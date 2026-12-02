@@ -6,8 +6,8 @@ Status: **good** — container header, pointer table, node walk and the full typ
 `"CHRTK4 \0  0.003\0"`) **and by running the real loader**: `t4r_diffharness --call 0x1FFEC8
 --load ctx@0x1300000 --load blk3@0x1400000 --dump …` executes the fixup driver on the real
 container (211,611 instructions, no trap) and the before/after diff pins every patch
-(`build/scratch_diff_blk3.py`, `build/scratch_patchmap.py`, `build/scratch_n22.py`). The internal
-layout of the 0x2c vertex entry is the main item still **open**.
+(`build/scratch_diff_blk3.py`, `build/scratch_patchmap.py`, `build/scratch_n22.py`). The 0x2c vertex
+entry reads as three xyz triples (one triangle) + 2 attribute f32 — see below.
 
 110 records contain `CHRTK4` (decoded; `build/scratch_chrt2.py`). A fighter record is a blockdir
 (rec 321: 17 blocks, 975,424 B); blk3 is the `CHRTK4` container (368,656 B). Paired records share a
@@ -61,13 +61,15 @@ nodes at entry+0x56050): 1×f2=4 + 9×f2=0 + 174×f2=1 + 27×f2=2; g1: 10 nodes 
   | then | `n` × 8 B: 4 × s16 bone indices (values 0–20, mostly 1–2 nonzero); loader patches each `s → s*4 + 10` (matrix-array slot for skinning) |
   | then | display-list segments up to the next batch's target — see below |
 
-## The 0x2c vertex entry (**open**)
+## The 0x2c vertex entry (layout **inferred**, semantics open)
 
-Mostly 11 f32 that read as 3 xyz-like triples (values ~±800, mirror-symmetric pairs across
-entries) + 2 trailing f32 — but a few entries embed GS AD register qwords (low 7 bits 4 = XYZF2,
-e.g. dwords `0x01000104 0x6c90405f`), so the entries are **prebuilt GS vertex packets**, not a
-plain struct. Which triple is the rest position, and what the extra floats are (morph targets?
-normal/tangent scaled ~700?) needs the VU0 microcode (J4). The bone array is per-entry (4 slots).
+11 f32 = **three xyz triples + 2 trailing f32**. Plotting all nine floats of every entry of rec 321
+blk3 as a point cloud (browser CHRTK4 preview) gives a coherent standing humanoid — head, torso,
+outstretched arms, legs — so the three triples are the **three vertices of one triangle** (inferred;
+`build/shot_rec321.png`). The 2 trailing f32 are per-triangle attributes (open). A few entries embed
+GS AD register qwords (low 7 bits 4 = XYZF2, e.g. dwords `0x01000104 0x6c90405f`), so the entries
+double as **prebuilt GS vertex packets**. The bone array is per-entry (4 slots). Exact register
+semantics wait for the VU0 microcode (J4).
 
 ## The display-list region (verified by runtime diff)
 
@@ -88,14 +90,21 @@ framing, and an `idx | 0x8000` last-flag (all artifacts of a drifting static wal
 
 ## Open questions (next)
 
-1. The 0x2c vertex entry: which triple is the rest position, what the 2 extra f32 are, and how the
-   display-list records assemble into primitives (strip order?) — needs the VU0 microcode (J4).
-   For previews, triple 0 + display-list UVs give a usable mesh.
+1. The 0x2c vertex entry: the 2 trailing f32 and how the display-list records assemble into
+   primitives (strip order?) — needs the VU0 microcode (J4). The three triples render as a coherent
+   humanoid when plotted together.
 2. Texture mapping: fighter records contain **no TIM2** (`build/scratch_texmap3.py`); the 33
-   FF-TIM2 records (243–275) hold face/costume art. CHRTK4 `texidx` values (max 127–140, ~114
-   distinct on rec 321) index a TEX buffer filled elsewhere — the filling code is not yet found.
-   Fighter blocks also include `CLT\0` containers (magic + `"TK4002"` stamp, 16–25 KB, 28 of 110
-   records) — content open.
+   FF-TIM2 records (243–275) are single large portraits (248×307 / 424×241, 8bpp — face art). The
+   TEX buffer is allocated by `fn @ 0x001FFBC8` (called from the loader when path slot 0 is loaded):
+   `nTex = hdr[0x64] + hdr[0x68]` (128 on rec 321) entries of 0x40 B at ctx+0x190, plus parallel
+   arrays at ctx+0x18c (nTex·0x90), +0x194 (nTex·0x40), +0x1a0/+0x1a4 (nTex·0xc). `fn @ 0x001FFD78`
+   fills them from a **descriptor table at container+0xe0** (32 B entries `{i32 idx, 6 f32, u32
+   0xffffffff}`; the f32 are UV-transform matrices — values like `0x3fc90fda` = π/2). The CLUT base
+   is `fn @ 0x00214320(charIdx)` = managed buffer `DAT_01b3d7a8[charIdx+7] << 5`. Which array holds
+   the pixel/CLUT source and how the setup-block TEX0 qwords point at it is open (GS memory model,
+   J4). Fighter blocks also include `CLT\0` containers (magic + `"TK4002"` stamp, 16–25 KB, 28 of
+   110 records) and a 336 KB `02 00 00 00` block (blk16: 31-entry table, 30 pages of 0x2100 = 0x2000
+   sparse 4bpp pixels + 0x100) — likely the pixel/CLUT source; parser not yet found.
 3. blk0 (186,880 B, `01 00 00 00 …` tagged records `50/51/52/53…`, high entropy), blk6 (82,400 B,
    zeros+float), blk16 (336,112 B, `02 00 00 00` + pointer table of `{00210000, off}` pairs) of a
    fighter record: skeleton? motions? textures?

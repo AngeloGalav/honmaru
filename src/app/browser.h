@@ -2,7 +2,7 @@
 
 // The asset browser (plan J2): lists the DATA.BIN records, scrolls with the virtual pad, verifies the
 // selected record's checksum, and previews the selection: decoded TIM2 textures (J3, L1/R1 to browse
-// the images of a record) or a hex head.
+// the images of a record), a rotating CHRTK4 vertex cloud (J3), or a hex head.
 
 #include <string>
 #include <vector>
@@ -41,6 +41,13 @@ private:
     std::vector<u32> preview_; // RGBA8, preview_w_ x preview_h_
     int preview_w_ = 0, preview_h_ = 0;
     std::string preview_label_;
+
+    // CHRTK4 records with no TIM2: batch vertices as a slowly rotating point cloud (J3 preview).
+    std::vector<float> mesh_; // xyz triples
+    std::vector<u32> mesh_col_; // per vertex
+    float mesh_lo_[3] = {}, mesh_hi_[3] = {};
+    std::string mesh_label_;
+    u32 tick_ = 0;
 };
 
 } // namespace t4r

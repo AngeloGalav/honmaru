@@ -3,9 +3,11 @@
 #include <SDL3/SDL_stdinc.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 #include "app/engine.h"
+#include "disc/chrtk4.h"
 #include "disc/tim2.h"
 #include "input/pad.h"
 
@@ -86,6 +88,9 @@ void BrowserScreen::refresh_preview(Engine& eng) {
     if (rec != preview_rec_) {
         preview_rec_ = rec;
         items_.clear();
+        mesh_.clear();
+        mesh_col_.clear();
+        mesh_label_.clear();
         data_ = rec < 0 ? Bytes() : eng.vfs().read_record(rec);
         blocks_ = rec < 0 ? std::vector<BlockDirEntry>()
                           : block_dir_parse(data_, eng.vfs().index()[rec].size);
@@ -103,8 +108,46 @@ void BrowserScreen::refresh_preview(Engine& eng) {
     preview_.clear();
     preview_w_ = preview_h_ = 0;
     preview_label_.clear();
-    if (items_.empty())
+    if (items_.empty()) {
+        // No TIM2 image: a CHRTK4 container's batch vertices make a rotating point-cloud preview.
+        static const u32 kCols[6] = {rgba(240, 90, 90), rgba(90, 240, 120), rgba(120, 160, 255),
+                                     rgba(240, 220, 90), rgba(220, 120, 255), rgba(90, 230, 230)};
+        for (size_t b = 0; b < blocks_.size(); b++) {
+            ByteSpan blk = data_;
+            if (blocks_[b].size && blocks_[b].size < data_.size())
+                blk = ByteSpan(data_).subspan(blocks_[b].offset, blocks_[b].size);
+            Chrtk4 ch;
+            if (!ch.parse(blk))
+                continue;
+            u32 ci = 0;
+            for (const Chrtk4Batch& bat : ch.batches()) {
+                for (u32 i = 0; i < bat.count; i++) {
+                    size_t o = ch.vertex_offset(bat, i);
+                    // The 0x2c entry holds three xyz triples (a triangle) + two attribute floats.
+                    for (int c = 0; c < 9; c++) {
+                        float v = rdf(blk, o + size_t(c) * 4);
+                        mesh_.push_back(std::isfinite(v) && std::fabs(v) < 5000.f ? v : 0.f);
+                    }
+                    for (int k = 0; k < 3; k++)
+                        mesh_col_.push_back(kCols[ci % 6]);
+                }
+                ci++;
+            }
+            char buf[96];
+            SDL_snprintf(buf, sizeof(buf), "CHRTK4 blk %u - %zu batches, %zu verts (rotating)",
+                         unsigned(b), ch.batches().size(), mesh_col_.size());
+            mesh_label_ = buf;
+            break; // first CHRTK4 block only
+        }
+        for (int c = 0; c < 3; c++)
+            mesh_lo_[c] = 1e30f, mesh_hi_[c] = -1e30f;
+        for (size_t i = 0; i < mesh_.size(); i += 3)
+            for (int c = 0; c < 3; c++) {
+                mesh_lo_[c] = std::min(mesh_lo_[c], mesh_[i + size_t(c)]);
+                mesh_hi_[c] = std::max(mesh_hi_[c], mesh_[i + size_t(c)]);
+            }
         return;
+    }
     if (item_ >= items_.size())
         item_ = 0;
     const BlockDirEntry& b = blocks_[items_[item_].blk];
@@ -177,6 +220,28 @@ void BrowserScreen::draw(Engine& eng, Framebuffer& fb) {
             }
         fb.blit(ox, oy, dw, dh, scaled.data());
         fb.text(px, 44, preview_label_, rgba(160, 170, 200));
+        return;
+    }
+    if (!mesh_.empty()) {
+        int max_w = fb.width() - px - 8, max_h = fb.height() - 76;
+        float cx = (mesh_lo_[0] + mesh_hi_[0]) / 2, cy = (mesh_lo_[1] + mesh_hi_[1]) / 2,
+              cz = (mesh_lo_[2] + mesh_hi_[2]) / 2;
+        float ext = std::max(mesh_hi_[0] - mesh_lo_[0], mesh_hi_[1] - mesh_lo_[1]);
+        ext = std::max(ext, mesh_hi_[2] - mesh_lo_[2]);
+        if (!(ext > 1.f))
+            ext = 1.f;
+        float scale = 0.9f * std::min(float(max_w), float(max_h)) / ext;
+        float ang = float(tick_) * 0.02f; // slow spin about the model's Z axis
+        float ca = SDL_cosf(ang), sa = SDL_sinf(ang);
+        int ox = px + max_w / 2, oy = 60 + max_h / 2;
+        for (size_t i = 0; i < mesh_.size(); i += 3) {
+            float x = (mesh_[i] - cx) * scale, y = (mesh_[i + 1] - cy) * scale,
+                  z = (mesh_[i + 2] - cz) * scale;
+            int sx = ox + int(x * ca - y * sa), sy = oy - int(z);
+            fb.fill_rect(sx, sy, 2, 2, mesh_col_[i / 3]);
+        }
+        fb.text(px, 44, mesh_label_, rgba(160, 170, 200));
+        tick_++;
         return;
     }
     fb.text(px, 44, "decoded head", rgba(160, 170, 200));
