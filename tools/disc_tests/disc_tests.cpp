@@ -267,6 +267,43 @@ int main() {
     CHECK(chrtk_ok >= 100);
     std::printf("chrtk4: %d containers parsed, %d bad\n", chrtk_ok, chrtk_bad);
 
+    // TIM2 sweep (J3): every TIM2 container block in every record parses and every image decodes
+    // to width*height*4 RGBA bytes — the decoder covers the whole disc, not just the FF archives.
+    int t2_cont = 0, t2_imgs = 0, t2_bad = 0;
+    for (int i = 0; i < idx.count(); i++) {
+        if (idx[i].empty())
+            continue;
+        Bytes d = disc.read_record_decoded(i);
+        auto blocks = block_dir_parse(d, idx[i].size);
+        if (blocks.empty()) {
+            if (d.size() > 0x10 && tim2_is_container(d))
+                blocks.push_back({0, u32(d.size())});
+            else
+                continue;
+        }
+        for (const auto& b : blocks) {
+            ByteSpan cand(d);
+            cand = cand.subspan(b.offset, b.size);
+            if (cand.size() < 0x10 || !tim2_is_container(cand))
+                continue;
+            auto images = tim2_parse(cand);
+            if (images.empty()) {
+                t2_bad++;
+                continue;
+            }
+            t2_cont++;
+            for (const auto& im : images) {
+                Bytes rgba;
+                if (!tim2_decode(cand, im, rgba) || rgba.size() != size_t(im.width) * im.height * 4)
+                    t2_bad++;
+                else
+                    t2_imgs++;
+            }
+        }
+    }
+    CHECK(t2_bad == 0);
+    std::printf("tim2 sweep: %d containers, %d images decoded, %d bad\n", t2_cont, t2_imgs, t2_bad);
+
     // The IOP driver image embedded in the ELF at 0x002E3B00 (fn_00214678).
     {
         Bytes elf_bytes = disc.boot_elf();
