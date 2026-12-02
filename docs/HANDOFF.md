@@ -120,3 +120,40 @@ unhandled instructions.
   the hook must pass, and force-pushes, history rewrites, remote deletions and releases still need Angelo.
 - Angelo: the agent signs its commits as **Qwen Flash Next** (D7): a `Co-Authored-By` trailer, and the
   author stays the repo's git identity. Format in `AGENTS.md`.
+
+## 2026-12-02 — first push; CI green
+
+- J0 tooling and docs committed (`b2ea304..d5062d7`) and pushed to `origin main`.
+- **Verified:** the first GitHub Actions run of `.github/workflows/ci.yml` passed (run 46902027580).
+- `docker/dev.sh python3 -I tools/re/analyze.py "/game/SLUS-20328 (1.00).iso" build/re` re-run: same numbers
+  as before (4,753 functions, 44,772 refs, 1,525 strings).
+
+## 2026-12-02 — J1: DATA.BIN decoded (format doc + `src/disc/` + `t4tool`)
+
+- **The archive has no internal index.** The index is 1,121 records of 16 bytes in the program at
+  `0x00313390` (sentinel at `0x00313380`): `{u32 lba from DATA.BIN start, u32 size, u32 check, u16 id_lo,
+  u16 id_hi}`. A file's first `min(size/4, 1024)` words are stored as `w' = (id_hi − 1) − w` (self-inverse;
+  the game's loop at `0x00215008` writes `*p = ~*p + id_hi`); the rest is plain; `id_hi == 0xFFFF` means
+  stored raw. `check` = 32-bit sum of the decoded whole words. Full doc: `docs/formats/data_bin.md`.
+- **Verified** (scratch scripts in `build/`): `scratch_index.py` → 1,121 records, `id_lo == i+1` for all,
+  663 non-empty / 458 empty / 346 raw, contiguous with no gaps or overlaps, ending at sector 1,316,180 =
+  the file size. `scratch_checksum.py` → **ok=663 fail=0 empty=458** (every non-empty record decodes and
+  passes its checksum). Reads go through SIF RPC cmd `0x200` (`fn_00223360`, client `0x1CCA440`) at absolute
+  sectors 401+lba; the read thread is `fn_00214CB8`; the kind resolver is `fn_00196F98` + a 71-row table at
+  `0x309760`. Videos (records 47–74, 2,104,741,888 B) are raw MPEG-2 (`00 00 01 B3`); records 276–278 are
+  music streams; `TIM2` at 243–248; `CHRTK4` inside fighter records (e.g. rec 873 at +0x2190).
+  Prior art that pointed here: quanalabs QL-0014 (CC BY 4.0), credited in the doc; all facts re-derived here.
+- **Implemented:** `src/disc/` (`t4r_disc`: ISO9660, ELF mapper, DATA.BIN index/decode/checksum, `Disc`) and
+  `t4tool info|ls|extract` (`tools/t4tool/`). Unit tests `tools/disc_tests/` read `$T4R_DISC` and skip
+  without it.
+- **Verified:** `T4R_DISC=… build/dev/t4r_disc_tests` → `checksum: 627 records verified, 0 bad`,
+  `17 passed, 0 failed`; without `T4R_DISC` → `SKIP: T4R_DISC not set (4 synthetic checks passed)`.
+  `t4tool info` prints the layout and `index: 1121 records, 663 non-empty, 346 raw; contiguous=yes ends at
+  sector 1316180`. `t4tool ls` type guesses: 27 mpeg2, 33 tim2, 3 stream, 107 blocks, 493 data.
+  `t4tool extract … 19` → `size=480392 sha256=71b0cbdc…` `checksum OK`.
+- J1 criteria met: `ls` lists every entry with a type guess and size; `extract` round-trips with sizes and
+  hashes in `build/`; tests skip without a disc.
+
+**Next step:** J2 (engine skeleton on SDL3) per the plan; or start J3 format research from the decoded
+records (TIM2 textures and `CHRTK4` chunks are the nearest). The kind→record resolver semantics at
+`0x309760` and records 0 / 1120 are still open (listed in `docs/formats/data_bin.md`).
