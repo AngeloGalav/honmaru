@@ -54,6 +54,8 @@ int cmd_extract(const Disc& disc, int rec, bool raw, const std::string& outdir) 
         return 1;
     }
     Bytes data = raw ? disc.read_record_raw(rec) : disc.read_record_decoded(rec);
+    // The record's checksum covers the decoded bytes, so verify before any LZ decompression.
+    u32 sum = raw ? 0 : data_bin_word_sum(data, disc.index()[rec].size);
     bool lz = !raw && is_ff_tim2(data);
     if (lz) {
         Bytes plain;
@@ -68,7 +70,6 @@ int cmd_extract(const Disc& disc, int rec, bool raw, const std::string& outdir) 
     }
     std::fwrite(data.data(), 1, data.size(), f);
     std::fclose(f);
-    u32 sum = data_bin_word_sum(data, disc.index()[rec].size);
     std::printf("rec %d: %s size=%zu sha256=%s\n", rec, out.c_str(), data.size(),
                 Sha256::hex(Sha256::hash(data)).c_str());
     if (!raw && !disc.index()[rec].raw()) {
