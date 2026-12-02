@@ -239,6 +239,21 @@ texture container; render one texture in the browser.
 **Next step:** spec the character container (`fn @ 0x0019FA08`: the 0x1a0 header, its sections, and the
 `CHRTK4` chunks inside records 276–894); then the `d5`/kind-0x19 staging flow and GS VRAM model (J4).
 
+## 2026-12-02 — J3: first look at the character container (records 276–894)
+
+- **Verified** (`build/scratch_chrt2.py`, `build/scratch_chrt3.py`): 110 records contain `CHRTK4`
+  (decoded). A fighter record is a **blockdir of 17 blocks** (rec 321: 975,424 B): blk0 = 186,880 B
+  header block (`01 00 00 00 00 00 00 40 ee ee …`), blk3 = a **`CHRTK4` chunk container** (368 KB,
+  header `"CHRTK4 \0" + "  0.003\0" + build date "Jul 24 00:34:08 2001"`, zeros to +0x60, then counts
+  `0x6f`/`0x11` and float fields at +0x68), blk6 = 82,400 B, blk9 = a small `CHRTK4  0.002` (736 B),
+  blk13–15 small tables, blk16 = 336 KB. Paired records share a build stamp (321/322 same character?).
+- The d5 streams (279+) are **not** CHRTK4 — they are the kind-0x19 staging format (0x1a0 header, 28
+  pointer fields fixed up as `buf + field + 0x1a0`, all verified in range on recs 281/285).
+- Chunk-container spec (chunk table, geometry/texture chunks): open, next task.
+
+**Next step:** parse the `CHRTK4` chunk table (blk3 of a fighter record) and identify the geometry,
+bone and texture-reference chunks against the game's loaders; then a mesh dump in t4tool.
+
 
 ## 2026-12-02 — J3: the 75 `d5` character records are LZ77 streams too
 
