@@ -270,9 +270,20 @@ bone and texture-reference chunks against the game's loaders; then a mesh dump i
 - Fighter record blocks (rec 321): blk0 186,880 B header, blk3 CHRTK4 model, blk6 82,400 B, blk9
   small `CHRTK4 0.002`, blk13–15 tables, blk16 336,112 B — contents open (skeleton/motion?).
 
-**Next step:** crack the 0x2c vertex entry (positions/UVs) against a rendered batch; then
-`t4tool model` (mesh + texture refs → glTF). Interim: browser block/image browsing for blockdir
-records.
+**Next step:** crack the 0x2c vertex entry (positions/UVs/weights) against a rendered batch; then
+`t4tool model` (mesh + texture refs → glTF).
+
+## 2026-12-02 — J3: browser browses all textures; bone-index finding
+
+- The browser now lists **every TIM2 image across the selected record's blocks** (L1/R1 browse;
+  `--select rec[:tex]` for headless shots; verified: rec 1 blk 1 = 96×187 solid font). The record is
+  decompressed once per selection.
+- CHRTK4 correction (`build/scratch_chrt9.py`): the s16 array after the vertex array holds small
+  values (0–20) — **bone indices**, not texture coords (the `s*4+10` patch = matrix slots); the
+  terminator is `{0, 0x1400, 0, 0x1400}` on disk (loader writes 0x58d into it); batch counts 9–16,
+  skip 3. Vertex weights are likely inside the 0x2c entry. Spec updated.
+
+**Next step:** same as before — crack the 0x2c vertex entry; then `t4tool model`.
 
 
 ## 2026-12-02 — J3: the 75 `d5` character records are LZ77 streams too

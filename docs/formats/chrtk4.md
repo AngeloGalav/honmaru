@@ -48,9 +48,9 @@ if `type > 1` then `node+4 += entry` first. Rec 321 blk3 g0: 211 nodes = 1×type
   |---|---|
   | +0x00 | 0x24-byte header (starts `04 01 00 01 00 00 00 10 5e 40 90 68 …`, fields open) |
   | +0x24 | `count` × **0x2c-byte vertex entries** — float data (positions ~±700 seen); format **open** |
-  | then | `count` × 8 B texture coords: 4 × s16, each `s → s*4+10` (0 stays 0) |
-  | then | terminator qword `{0, 0x1400, 0x58d, 0x1400}` |
-  | then | batch table: u8 count at +10, u8 skip at +14; each batch patches a u64 CLUT pointer at +0x1c (`+= clut_base`, masked 14/15-bit fields = GS CLUTP/CBA, inferred) and per 32-byte entry `u16@+8 → v*4+0x5e`, `u16@+12 += 0x29e` |
+  | then | `count` × 8 B: 4 × s16 small values (0–20) — **bone indices** (inferred: the `s → s*4+10` patch turns them into matrix-array slots for skinning) |
+  | then | terminator qword (loader writes `{0, 0x1400, 0x58d, 0x1400}` over `{0, 0x1400, 0, 0x1400}` on disk) |
+  | then | batch table: u8 count at +10 (9–16 seen), u8 skip at +14 (3); each batch patches a u64 CLUT pointer at +0x1c (`+= clut_base`, masked 14/15-bit fields = GS CLUTP/CBA, inferred) and per 32-byte entry `u16@+8 → v*4+0x5e`, `u16@+12 += 0x29e` |
 
   The loader accumulates the GS packet size and writes `(size+15)>>4` back to `node+0` — these
   batches become GS display-list packets at draw time (VU1's job in the original).
@@ -58,8 +58,9 @@ if `type > 1` then `node+4 += entry` first. Rec 321 blk3 g0: 211 nodes = 1×type
 
 ## Open questions (next)
 
-1. The 0x2c vertex entry: which floats are position/normal/UV/index? (compare a batch rendered vs.
-   the game's VU1 microcode, `docs` J3).
+1. The 0x2c vertex entry: which floats are position/normal/UV/**weights** (the 4 bone indices per
+   vertex are in the separate s16 array, so the weights are likely among the 11 floats)? Compare a
+   batch rendered vs. the game's VU0/VU1 microcode (`docs` J3).
 2. What the type-0 runs' texture indices map to (TIM2 records? the TEX buffer is filled elsewhere).
 3. blk0 (186,880 B, starts `01 00 00 00 00 00 00 40 ee ee …`), blk6 (82,400 B), blk16 (336,112 B)
    of a fighter record: skeleton? motions? textures?
