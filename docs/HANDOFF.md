@@ -254,6 +254,26 @@ texture container; render one texture in the browser.
 **Next step:** parse the `CHRTK4` chunk table (blk3 of a fighter record) and identify the geometry,
 bone and texture-reference chunks against the game's loaders; then a mesh dump in t4tool.
 
+## 2026-12-02 — J3: CHRTK4 container structure decoded (vertex format still open)
+
+- **Verified** (`docs/formats/chrtk4.md`): the container header (`"CHRTK4 \0"` + version `"  0.003"`
+  + build date; counts at +0x64/+0x68; a **2×2×5 pointer table at +0x88** whose nonzero offsets are
+  fixed up `+= base` by `fn @ 0x001FFEC8`). Each table entry is `{u32 count, u32 offset}` to a list
+  of **16-byte nodes**; the walk is `fn @ 0x002006D8` (`type = u32@node+8 & 0xffffff`, `node+4 +=
+  entry` when type > 1).
+- Node types (rec 321 blk3 g0: 1×t4 + 9×t0 + 174×t1 + 27×t2): **type 1** = texture entry (GS TEXA
+  qword + texture index → `texbuf + idx*0x40`); **type 0** = texture-list header patching the
+  following type-1 run; **type 2** = mesh batch: 0x24 header, `count` × **0x2c float vertex
+  entries**, `count` × 8 B s16 texture coords (`s → s*4+10`), terminator qword, batch table that
+  patches GS CLUT pointers (`+= clut_base`) — the loader writes the computed GS packet size back to
+  `node+0`. The 0x2c vertex format is the open question for the mesh dump.
+- Fighter record blocks (rec 321): blk0 186,880 B header, blk3 CHRTK4 model, blk6 82,400 B, blk9
+  small `CHRTK4 0.002`, blk13–15 tables, blk16 336,112 B — contents open (skeleton/motion?).
+
+**Next step:** crack the 0x2c vertex entry (positions/UVs) against a rendered batch; then
+`t4tool model` (mesh + texture refs → glTF). Interim: browser block/image browsing for blockdir
+records.
+
 
 ## 2026-12-02 — J3: the 75 `d5` character records are LZ77 streams too
 
