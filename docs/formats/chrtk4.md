@@ -112,7 +112,9 @@ framing, and an `idx | 0x8000` last-flag (all artifacts of a drifting static wal
    not in the page — it lives in the `CLT` container or a tagged record; the CLUT→page pairing and
    the GS upload are open (J4).
 3. blk0 (186,880 B, `01 00 00 00 …` tagged records `50/51/52/53…`, high entropy) and blk6 (82,400
-   B, zeros+float) of a fighter record: skeleton? motions?
+   B, zeros+float) of a fighter record: skeleton? motions? The blk0 framing is now decoded — it is
+   the **tagged container** documented in `docs/formats/stage.md` (header + four `{tag, 0, off,
+   size/val}` entries 0x50–0x53); the payload semantics are open.
 4. The small `CHO ` block (blk9, 736 B; earlier noted `CHRTK4 0.002` — actually tag `"CHO    \0"`)
    — same loader, different version string?
 5. Loader constants: `idx*4 + 0x5e`, `2 → 0x2a0`, terminator `0x654`, CLUT slot `4*texidx + 0xa`.

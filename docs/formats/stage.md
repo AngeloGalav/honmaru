@@ -1,0 +1,65 @@
+# Stage records (J3, in progress)
+
+Status: **early** — record grouping, block inventory and the stage record table are **verified**
+(`build/scratch_survey.py`, `build/scratch_stage2.py`, `build/scratch_stage3.py`,
+`build/scratch_tagged2.py`); the MAPTK4 and tagged-container payloads are **not** decoded.
+
+## Record groups (verified, recs 992–1058)
+
+Stage asset sets occupy consecutive groups of four records (996–999, 1000–1003, …):
+
+| Slot | Example | Content |
+|---|---|---|
+| A | 996 | small blockdir: `03000000` + `07000000` blocks (3.6–9.6 KB) |
+| B | 997 | `05000000` blocks (55–230 KB) |
+| C | 998 | the stage record (1.5–5.1 MB) — below |
+| D | 999 | raw stream, ~170–210 KB (inferred audio; not decoded) |
+
+The stage record (rec 998, verified): version-stamped containers `LIGHT  \0  0.002\0` (~1 KB),
+`POS    \0  0.005\0` ×3, `MHO    \0  0.005\0` (~30–230 KB), `UNDNEW \0  0.001\0` — same stamp style
+as CHRTK4; two `03000000` sub-blockdirs — one holds a **MAPTK4** container at +0x20 (3.3 MB), the
+other a **tagged container** (1.4 MB, format below); small `01000000` (16 B) + `01000100` (~13 KB)
+blocks. Rec 998 contains **no TIM2** (searched) — stage textures are not TIM2. The `CLT` bytes at
+0x13dd79 are a false positive (ASCII text, not a container).
+
+## Stage record table (verified)
+
+25 u32 record numbers at vaddr `0x0032d910` (values 1001–1034, five groups of five), read by
+`fn @ 0x0027D8B0` (a UI screen requesting each via `fn @ 0x0027FC10` → `fn @ 0x00236EB8`). The main
+fight-stage load path is not yet identified. No `MAPTK4`/`LIGHT`/`POS`/`MHO`/`UNDNEW`/`CLT` literal
+exists in the program — these containers are addressed by block index, not tag comparison (unlike
+CHRTK4, whose tag the loader compares at `0x00356990`).
+
+## MAPTK4 container (header verified, payload open)
+
+Magic `"MAPTK4 \0"` + version `"  0.015\0"` + build date (e.g. `Feb 01 20:59:42 2002`) — CHRTK4's
+stamp style but a different header: `+0x64`=1, `+0x68`=0x7830, `+0x74`=trailer offset (0x336c00),
+`+0x78`=15, `+0x7c`=0x30c, `+0x80`=0x90, `+0x84`=0x335fd0. The CHRTK4 pointer table at +0x88 is
+absent (floats there instead). Inferred: stage geometry (CHRTK4's sibling). Loader not found.
+
+## Tagged container (`01 00 00 00` family) — char blk0, stage blk7
+
+Header (verified on char blk0 and stage blk7):
+
+| Off | Field |
+|---|---|
+| +0x00 | u32 1 |
+| +0x04 | u32 0x40000000 |
+| +0x08 | u32 `0x0000eeee` marker |
+| +0x0c, +0x10 | 0 |
+| +0x14 | u32 `0x14020000` (char) / `0x14040000` (stage) |
+| +0x18…+0x58 | four 16-byte tag entries `{u32 tag, u32 0, u32 off, u32 size/val}`, tags 0x50–0x53 |
+
+char blk0: `0x51`→(0x80, 0x248), `0x53`→(0x920, 0x08000000); stage blk7: `0x51`→(0x100, 0x800),
+`0x53`→(0x4000, 0x08000000). Payloads are high-entropy byte data (not float matrices, not TIM2);
+semantics open — needs the loader. The blk16 texture pages carry the same tag family in their page
+headers.
+
+## Open (next)
+
+1. MAPTK4 loader + geometry decode (vertex format, texture refs). Candidate route: the request-kind
+   switch in `fn @ 0x00202D78` (request struct: +2 kind u16, +4 record u16, +0x24 flag).
+2. Tagged-container payload semantics (skeleton? motions? textures?).
+3. Stage texture location + CLUT pairing (likely the tagged container or the `05` blocks) — resumes
+   with the PCSX2 GS capture together with the character CLUT thread (`docs/HANDOFF.md`).
+4. What the `05`/`07` blocks and the raw record D are.

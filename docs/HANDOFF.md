@@ -393,3 +393,25 @@ VU0/VU1 microcode study (setup-block TEX0 semantics, 0x2c trailing floats, skinn
 
 **Next step:** spec the character container (0x1a0 header fields via `fn_0019FA08`) and the FF 'TIM2'
 texture container; render one texture in the browser.
+
+
+## 2026-12-02 — J3: stage records mapped; MAPTK4 container found
+
+- **Verified** (`build/scratch_survey.py`, `build/scratch_stage2.py`): stage asset sets are groups of
+  four records (996–999, 1000–1003, …): small `03/07` meta record, `05` blocks record, the stage
+  record (1.5–5.1 MB: `LIGHT`/`POS`/`MHO`/`UNDNEW` stamped containers + two `03` sub-blockdirs +
+  small blocks), and a raw ~180 KB stream (inferred audio). Full survey in `docs/formats/stage.md`.
+- The stage record holds a **MAPTK4** container (`"MAPTK4 \0"` + `"  0.015\0"` + build date) —
+  CHRTK4's sibling for stage geometry — and a **tagged container** (`01 00 00 00` header + four
+  `{tag,0,off,size/val}` entries 0x50–0x53, same family as char blk0 and the blk16 page headers).
+  No TIM2 in stage records; no `MAPTK4`/`LIGHT`/`CLT` literal in the program (blocks addressed by
+  index, not tag compare). Stage record table: 25 u32s at vaddr `0x0032d910`, read by
+  `fn @ 0x0027D8B0` via the request system (`fn @ 0x0027FC10` → `fn @ 0x00236EB8`).
+- The VU microcode study needs a live dump: no VU disassembler in the toolchain, no VU/GIF register
+  refs in the CPU disassembly (SDK helpers use computed addresses), and the display-list constants
+  (`idx*4+0x5e`, `0x2a0`, `0x654`) fit **VU1 data-memory quad addresses** (inferred). PCSX2's VU
+  debugger + VU memory dump will settle this directly.
+
+**Next step:** with PCSX2 (Angelo, incoming): dump VU0/VU1 memory + GS VRAM/CLUT at a known frame →
+pin the CLUT swizzle, the texidx→CLUT pairing, and the display-list semantics. Static fallback: find
+the MAPTK4/tagged-container loader via the request-kind switch (`fn @ 0x00202D78`).
