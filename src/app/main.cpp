@@ -27,6 +27,8 @@ int main(int argc, char** argv) {
             opt.shot_path = next("a path");
         else if (a == "--frames")
             opt.frames = std::stoi(next("a number"));
+        else if (a == "--select")
+            opt.select_rec = std::stoi(next("a record number"));
         else if (a == "--mod")
             opt.mod_dir = next("a directory");
         else if (a == "--width")
@@ -45,7 +47,7 @@ int main(int argc, char** argv) {
     }
     if (opt.iso.empty()) {
         std::fprintf(stderr, "usage: t4r <iso> [--screen browser] [--shot out.png] [--mod dir]"
-                             " [--width N] [--height N] [--frames N]\n");
+                             " [--width N] [--height N] [--frames N] [--select rec]\n");
         return 2;
     }
 

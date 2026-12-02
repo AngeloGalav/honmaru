@@ -1,15 +1,20 @@
 // t4tool: the disc developer tool (plan J1). Reads the user's own image; extracts only where asked.
 //   t4tool info <iso>
 //   t4tool ls <iso> [--all]
+//   t4tool blocks <iso> <record>
+//   t4tool tex <iso> <record> [image] [-o outdir]
 //   t4tool extract <iso> <record> [--raw] [-o outdir]   (default outdir: build/extract)
 
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
 
+#include "app/png.h"
 #include "disc/disc.h"
 #include "disc/lz.h"
+#include "disc/tim2.h"
 #include "sha256.h"
 
 using namespace t4r;
@@ -57,8 +62,8 @@ int cmd_extract(const Disc& disc, int rec, bool raw, const std::string& outdir) 
     // The record's checksum covers the decoded bytes, so verify before any LZ decompression.
     u32 sum = raw ? 0 : data_bin_word_sum(data, disc.index()[rec].size);
     size_t lz_start = SIZE_MAX;
-    if (!raw)
-        lz_start = is_ff_tim2(data) ? 8 : (is_d5_stream(data) ? 0 : SIZE_MAX);
+    if (!raw && (is_ff_tim2(data) || is_d5_stream(data)))
+        lz_start = 0;
     bool lz = lz_start != SIZE_MAX;
     if (lz) {
         Bytes plain;
@@ -103,11 +108,53 @@ int cmd_blocks(const Disc& disc, int rec) {
     return 0;
 }
 
+int cmd_tex(const Disc& disc, int rec, int section, const std::string& outdir) {
+    if (rec < 0 || rec >= disc.index().count() || disc.index()[rec].empty()) {
+        std::fprintf(stderr, "record %d is empty or out of range\n", rec);
+        return 1;
+    }
+    Bytes data = disc.read_record_decompressed(rec);
+    // Block-directory records hold TIM2 containers in their blocks; plain records may be containers.
+    ByteSpan container = data;
+    int blk = -1;
+    if (auto blocks = block_dir_parse(data, disc.index()[rec].size); !blocks.empty()) {
+        blk = section < int(blocks.size()) ? section : int(blocks.size()) - 1;
+        ByteSpan head(data);
+        container = head.subspan(blocks[blk].offset, blocks[blk].size);
+        section = 0;
+    }
+    auto images = tim2_parse(container);
+    if (images.empty()) {
+        std::printf("rec %d: not a TIM2 container\n", rec);
+        return 1;
+    }
+    if (section < 0 || section >= int(images.size())) {
+        std::fprintf(stderr, "rec %d has %zu images\n", rec, images.size());
+        return 1;
+    }
+    Bytes rgba;
+    if (!tim2_decode(container, images[size_t(section)], rgba)) {
+        std::printf("rec %d: image %d failed to decode\n", rec, section);
+        return 1;
+    }
+    const Tim2Image& im = images[size_t(section)];
+    std::string out = outdir + "/rec" + std::to_string(rec) + (blk >= 0 ? "_b" + std::to_string(blk) : "") +
+                      "_i" + std::to_string(section) + ".png";
+    if (!write_png(out, im.width, im.height, reinterpret_cast<const u32*>(rgba.data()))) {
+        std::fprintf(stderr, "cannot write %s\n", out.c_str());
+        return 1;
+    }
+    std::printf("rec %d: %s %ux%u psm=%u (%zu images)\n", rec, out.c_str(), im.width, im.height, im.psm,
+                images.size());
+    return 0;
+}
+
 void usage() {
     std::fprintf(stderr,
                  "usage: t4tool info <iso>\n"
                  "       t4tool ls <iso> [--all]\n"
                  "       t4tool blocks <iso> <record>\n"
+                 "       t4tool tex <iso> <record> [image] [-o outdir]\n"
                  "       t4tool extract <iso> <record> [--raw] [-o outdir]\n");
 }
 
@@ -135,6 +182,18 @@ int main(int argc, char** argv) {
             return 2;
         }
         return cmd_blocks(disc, std::stoi(argv[3]));
+    }
+    if (cmd == "tex") {
+        if (argc < 4) {
+            usage();
+            return 2;
+        }
+        int section = argc > 4 && std::isdigit(argv[4][0]) ? std::stoi(argv[4]) : 0;
+        std::string outdir = "build/extract";
+        for (int i = 4; i + 1 < argc; i++)
+            if (std::strcmp(argv[i], "-o") == 0)
+                outdir = argv[i + 1];
+        return cmd_tex(disc, std::stoi(argv[3]), section, outdir);
     }
     if (cmd == "extract") {
         if (argc < 4) {

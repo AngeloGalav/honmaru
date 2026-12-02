@@ -3,8 +3,10 @@
 #include <SDL3/SDL_stdinc.h>
 
 #include <algorithm>
+#include <cstring>
 
 #include "app/engine.h"
+#include "disc/tim2.h"
 #include "input/pad.h"
 
 namespace t4r {
@@ -31,6 +33,13 @@ void BrowserScreen::ensure_list(Engine& eng) {
     for (int i = 0; i < eng.vfs().index().count(); i++)
         if (!eng.vfs().index()[i].empty())
             recs_.push_back(i);
+    int want = eng.options().select_rec;
+    for (size_t i = 0; i < recs_.size(); i++)
+        if (recs_[i] == want) {
+            sel_ = i;
+            top_ = i > 10 ? i - 10 : 0;
+            break;
+        }
 }
 
 void BrowserScreen::on_pad(Engine& eng, uint32_t pressed) {
@@ -55,6 +64,37 @@ void BrowserScreen::on_pad(Engine& eng, uint32_t pressed) {
         SDL_snprintf(buf, sizeof(buf), "rec %d checksum %s (%08x)", rec, ok ? "OK" : "MISMATCH", sum);
         status_ = buf;
     }
+}
+
+void BrowserScreen::refresh_preview(Engine& eng) {
+    int rec = recs_.empty() ? -1 : recs_[sel_];
+    if (rec == preview_rec_)
+        return;
+    preview_rec_ = rec;
+    preview_.clear();
+    preview_w_ = preview_h_ = 0;
+    preview_label_.clear();
+    if (rec < 0)
+        return;
+    Bytes data = eng.vfs().read_record(rec);
+    ByteSpan container = data;
+    auto blocks = block_dir_parse(data, eng.vfs().index()[rec].size);
+    if (!blocks.empty())
+        container = ByteSpan(data).subspan(blocks[0].offset, blocks[0].size);
+    auto images = tim2_parse(container);
+    if (images.empty())
+        return;
+    Bytes rgba;
+    if (!tim2_decode(container, images[0], rgba))
+        return;
+    preview_w_ = images[0].width;
+    preview_h_ = images[0].height;
+    preview_.resize(size_t(preview_w_) * preview_h_);
+    std::memcpy(preview_.data(), rgba.data(), rgba.size());
+    char buf[96];
+    SDL_snprintf(buf, sizeof(buf), "TIM2 image 0/%zu  %dx%d  psm %u", images.size(), preview_w_, preview_h_,
+                 images[0].psm);
+    preview_label_ = buf;
 }
 
 void BrowserScreen::draw(Engine& eng, Framebuffer& fb) {
@@ -82,8 +122,32 @@ void BrowserScreen::draw(Engine& eng, Framebuffer& fb) {
         fb.text(kListX + 4, y, line, sel ? rgba(255, 255, 255) : rgba(190, 195, 210));
     }
 
-    // Right pane: hex + ASCII of the selected record's decoded head.
+    // Right pane: decoded TIM2 preview if the record holds one, else the hex head.
     int px = kListX + kListW + 24;
+    refresh_preview(eng);
+    if (!status_.empty())
+        fb.text(8, fb.height() - 20, status_, rgba(120, 255, 120));
+    if (!preview_.empty()) {
+        int max_w = fb.width() - px - 8, max_h = fb.height() - 76;
+        int scale = std::max(1, std::min(max_w / preview_w_, max_h / preview_h_));
+        int dw = preview_w_ * scale, dh = preview_h_ * scale;
+        int ox = px + (max_w - dw) / 2, oy = 60 + (max_h - dh) / 2;
+        std::vector<u32> scaled(size_t(dw) * dh);
+        u32 bg = rgba(14, 16, 26);
+        for (int y = 0; y < dh; y++)
+            for (int x = 0; x < dw; x++) {
+                u32 p = preview_[size_t(y / scale) * preview_w_ + x / scale];
+                u32 a = p >> 24;
+                u32 b = bg;
+                u32 r = ((p & 0xFF) * a + (b & 0xFF) * (255 - a)) / 255;
+                u32 g = (((p >> 8) & 0xFF) * a + ((b >> 8) & 0xFF) * (255 - a)) / 255;
+                u32 bl = (((p >> 16) & 0xFF) * a + ((b >> 16) & 0xFF) * (255 - a)) / 255;
+                scaled[size_t(y) * dw + x] = rgba(u8(r), u8(g), u8(bl));
+            }
+        fb.blit(ox, oy, dw, dh, scaled.data());
+        fb.text(px, 44, preview_label_, rgba(160, 170, 200));
+        return;
+    }
     fb.text(px, 44, "decoded head", rgba(160, 170, 200));
     if (!recs_.empty()) {
         Bytes h = eng.vfs().read_record(recs_[sel_]);
@@ -105,9 +169,6 @@ void BrowserScreen::draw(Engine& eng, Framebuffer& fb) {
             fb.text(px, 60 + int(off / 16) * kRowH, line, rgba(150, 220, 150));
         }
     }
-
-    if (!status_.empty())
-        fb.text(8, fb.height() - 20, status_, rgba(120, 255, 120));
 }
 
 } // namespace t4r

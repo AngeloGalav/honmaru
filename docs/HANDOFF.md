@@ -216,8 +216,29 @@ decompressed header) and spec the texture container; then render one texture in 
   `fn @ 0x0019FA08` (block refs via `fn_00257D48`, GS VRAM address fixups with 0x4000/0x8000 flag bits).
   Slot staging buffers: `0x0071E300 + slot * 0x21980` (`fn @ 0x00205FA0`).
 
-**Next step:** spec the character container (kind 0x19: the 0x1a0 header + its 5 block refs via
-`fn_0019FA08`) and the FF 'TIM2' texture container; render one texture in the browser.
+**Next step:** spec the character container (0x1a0 header fields via `fn_0019FA08`) and the FF 'TIM2'
+texture container; render one texture in the browser.
+
+## 2026-12-02 — J3: TIM2 texture container decoded — textures render in the browser
+
+- **Verified** (`docs/formats/tim2.md`, `src/disc/tim2.cpp`): the "TIM2" container is Tekken 4's own
+  layout (not SDK TIM2 — `TIDP` appears nowhere): `"TIM2"` + version 4 + u16 count, then size-prefixed
+  sections (the game's walk is `fn @ 0x001EE2D0`). Each section: `u32 size = 16+data+clut+32`,
+  `u32 clut_size`, `u32 data_size = round16(w·h·bpp/8)`, u16 clut count, format bytes (psm 4 = 4bpp
+  high-nibble-first, 5 = 8bpp), u16 w/h; then **linear** (unswizzled) indexed pixels, RGBA32 CLUT, 32B tail.
+- **Verified:** the FF 'TIM2' records are LZ77 **from byte 0** — the first flag `0xFF` emits the 7-byte
+  container header as literals — so decompressing from 0 yields a complete 1-image container. All 33
+  decode and their image 0 renders (rec 243: 248×307 8bpp character face; rec 1 block 0: 360×671 4bpp
+  font atlas; both visually checked). `t4r_disc_tests` now **43 passed / 0 failed**.
+- Tools: `t4tool tex <iso> <rec> [image]` writes PNGs (handles blockdir records: block 0); the browser
+  shows a scaled preview of image 0 for any record holding a TIM2 container (`--select <rec>` for
+  headless shots). PNG writer moved to a `t4r_png` lib shared by engine and t4tool.
+- Also verified: the character-header pointer fixup model (`target = buf + field + 0x1a0`) holds for all
+  28 pointer fields on recs 281/285 (`build/scratch_char_hdr.py`).
+
+**Next step:** spec the character container (`fn @ 0x0019FA08`: the 0x1a0 header, its sections, and the
+`CHRTK4` chunks inside records 276–894); then the `d5`/kind-0x19 staging flow and GS VRAM model (J4).
+
 
 ## 2026-12-02 — J3: the 75 `d5` character records are LZ77 streams too
 

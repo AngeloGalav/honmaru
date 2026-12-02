@@ -27,6 +27,7 @@ public:
         std::string screen = "browser";
         int width = 1280, height = 720;
         int frames = 0; // >0: quit after this many frames (headless smoke test)
+        int select_rec = -1; // browser: start with this record selected (for headless checks)
     };
 
     ~Engine();
@@ -37,6 +38,7 @@ public:
     int run();
 
     Vfs& vfs() { return *vfs_; }
+    const Options& options() const { return opt_; }
     Framebuffer& fb() { return fb_; }
     void quit() { quit_ = true; }
     void push_screen(std::unique_ptr<Screen> s) { stack_.push_back(std::move(s)); }
