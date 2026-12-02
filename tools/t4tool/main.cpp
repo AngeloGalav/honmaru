@@ -213,9 +213,22 @@ int cmd_model(const Disc& disc, int rec, const std::string& outdir) {
         }
         ntri += b.count;
     }
-    // glTF wants a 4-byte-aligned base64 payload.
-    while (pos.size() % 4)
+    // glTF: VEC3/VEC2 accessors need whole vectors (12/8-byte bufferViews, already 4-aligned);
+    // the base64 payload also needs a 3-byte tail group.
+    while (pos.size() % 3)
         pos.push_back(0);
+    while (uv.size() % 2)
+        uv.push_back(0);
+    // The POSITION accessor covers the padded array; recompute its bbox over sane values only.
+    for (size_t i = 0; i + 2 < pos.size(); i += 3)
+        for (int c = 0; c < 3; c++) {
+            float x = pos[i + size_t(c)];
+            if (!sane(x))
+                x = 0;
+            pos[i + size_t(c)] = x;
+            if (x < pmin[c]) pmin[c] = x;
+            if (x > pmax[c]) pmax[c] = x;
+        }
     auto bytes_to_b64 = [](const void* p, size_t n) {
         static const char* tab = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         const u8* b = static_cast<const u8*>(p);
@@ -233,6 +246,12 @@ int cmd_model(const Disc& disc, int rec, const std::string& outdir) {
     };
     std::string pos_b64 = bytes_to_b64(pos.data(), pos.size() * 4);
     std::string uv_b64 = bytes_to_b64(uv.data(), uv.size() * 4);
+    // Pad the concatenated payload so its length is a multiple of 3 (clean base64, no padding chars).
+    size_t pad = (3 - (pos.size() * 4 + uv.size() * 4) % 3) % 3;
+    std::string payload(reinterpret_cast<const char*>(pos.data()), pos.size() * 4);
+    payload.append(reinterpret_cast<const char*>(uv.data()), uv.size() * 4);
+    payload.append(pad, '\0');
+    std::string buf_b64 = bytes_to_b64(payload.data(), payload.size());
     size_t pos_bytes = pos.size() * 4, uv_bytes = uv.size() * 4;
     std::fprintf(f,
                  "{\"asset\":{\"generator\":\"t4tool model (T4R)\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],"
@@ -240,9 +259,9 @@ int cmd_model(const Disc& disc, int rec, const std::string& outdir) {
     if (!uv.empty())
         std::fprintf(f, ",\"TEXCOORD_0\":1");
     std::fprintf(f,
-                 "}}]}],\"buffers\":[{\"uri\":\"data:application/octet-stream;base64,%s%s\",\"byteLength\":%zu}],"
+                 "}}]}],\"buffers\":[{\"uri\":\"data:application/octet-stream;base64,%s\",\"byteLength\":%zu}],"
                  "\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":%zu}",
-                 pos_b64.c_str(), uv_b64.c_str(), pos_bytes + uv_bytes, pos_bytes);
+                 buf_b64.c_str(), payload.size(), pos_bytes);
     if (!uv.empty())
         std::fprintf(f, ",{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu}", pos_bytes, uv_bytes);
     std::fprintf(f,
