@@ -1,24 +1,32 @@
 #!/usr/bin/env python3
-"""GS VRAM swizzle decode, verified against a PCSX2 capture.
+"""GS VRAM addressing (swizzle), byte-exact against PCSX2 save-state captures.
 
-Tables transcribed from PCSX2 GSTables.cpp (block/column swizzle tables).
-Address model (classic GS manual form, matches the tables):
+Verified 2026-12-03: every HostToLocalBus upload in a character-select gs dump
+reconstructs at 100 % in the save-state VRAM with this addressor (PSMT4 and
+PSMCT32 uploads, DBW 1..6, sizes 8x2 .. 360x671). The model is PCSX2's
+GSOffset::pixelAddressZeroXRaw + PAHelper (GSTables.cpp tables), in units of
+8/trbpp bytes — half-bytes for PSMT4, bytes for PSMT8, words for PSMCT32:
 
-    byte = base_bytes + page*8192 + block*256 + col*bytes_per_pixel
+    pa(x, y) = (bp << (psx + psy - 5))
+             + ((y & ~(pageH - 1)) * (bw >> (psx - 6))) << psx     # page rows
+             + col[y & (pageH - 1)]                                # block + y in page
+             + row[y & 7][x]                                       # x in page
 
-    page  = (y // pageH) * (bw*64 // pageW) + (x // pageW)
-    block = blockTable[(y // blockH) % BH][(x // blockW) % BW]
-    col   = colTable[y % blockH][x % blockW]
+    PSMT4:   byte = pa >> 1,  nibble = pa & 1     (WritePixel4: shift = (addr&1)<<2)
+    PSMT8:   byte = pa
+    PSMCT32: byte = pa * 4
 
-base_bytes = TBP0*16 for TEX0, FBP*256 for FRAME.
-bw (TBW/FBW) is in 64-pixel units for every PSM.
+bp (TBP0 / DBP / FBP / CBP) is in 256-byte blocks for every PSM; bw (TBW/FBW/DBW)
+is in 64-pixel units, converted to pages with bw >> (psx - 6). PSMT8/PSMT4 pick
+their row table by y & 7 ({0,1,6,7} -> the y=0 table, {2,3,4,5} -> the y=2 one);
+PSMCT32 has a single row table.
 
-Usage: vram.py <vram.bin> frame|tex4|tex8 ...
+Usage: vram.py <vram.bin> frame   (FRAME_1 640x480 CT32 -> build/.../vram_frame.rgba)
 """
 import struct
 import sys
 
-# --- tables from PCSX2 GSTables.cpp ---
+# --- raw tables from PCSX2 GSTables.cpp ---
 BLOCK32 = [
     [0, 1, 4, 5, 16, 17, 20, 21],
     [2, 3, 6, 7, 18, 19, 22, 23],
@@ -97,39 +105,79 @@ COL8 = [
     [193, 197, 209, 213, 225, 229, 241, 245, 195, 199, 211, 215, 227, 231, 243, 247],
     [201, 205, 217, 221, 233, 237, 249, 253, 203, 207, 219, 223, 235, 239, 251, 255],
 ]
+BLOCK8 = BLOCK32  # PCSX2 _blockTable8 == _blockTable32
+
+GS_MAX_PAGES = 512  # 4 MB / 8 KB
 
 
-def make_addr(blockT, colT, pageW, pageH, bpp_bits):
-    """Return f(base_bytes, bw, x, y) -> byte address in VRAM."""
-    BH, BW = len(blockT), len(blockT[0])
-    CH, CW = len(colT), len(colT[0])
-    blockW, blockH = pageW // BW, pageH // BH
-    bpb = bpp_bits // 8  # bytes per pixel (may be < 1 for 4bpp)
-
-    def addr(base_bytes, bw, x, y):
-        pages_wide = max(1, (bw * 64) // pageW)
-        page = (y // pageH) * pages_wide + (x // pageW)
-        block = blockT[(y // blockH) % BH][(x // blockW) % BW]
-        col = colT[y % blockH][x % blockW]
-        return page * 8192 + block * 256 + int(col * bpb) + base_bytes
-    return addr
+def _px_offset(blockT, colT, x, y):
+    """PCSX2 pxOffset(): page/block/column offset in units of 8/trbpp bytes."""
+    ch, cw = len(colT), len(colT[0])
+    bh, bw = len(blockT), len(blockT[0])
+    block_size = ch * cw
+    page_width = bw * cw
+    page_x = x // page_width
+    sub_x = x % page_width
+    return (page_x * block_size * bh * bw
+            + blockT[y // ch][sub_x // cw] * block_size
+            + colT[y % ch][sub_x % cw])
 
 
-ADDR32 = make_addr(BLOCK32, COL32, 64, 32, 32)
-ADDR8 = make_addr(BLOCK32, COL8, 128, 64, 8)  # blockTable8 == blockTable32
-ADDR4 = make_addr(BLOCK4, COL4, 128, 128, 4)
+class _Offset:
+    """One PSM's addressor. psx/psy are log2 of the page size in pixels."""
+
+    def __init__(self, blockT, colT, page_w, page_h, psx, psy):
+        self.psx, self.psy = psx, psy
+        self.page_h = page_h
+        self.col = [_px_offset(blockT, colT, 0, y) for y in range(page_h)]
+        self.row_a = [_px_offset(blockT, colT, x, 0) - self.col[0] for x in range(4096)]
+        self.row_b = [_px_offset(blockT, colT, x, 2)
+                      - _px_offset(blockT, colT, 0, 2) for x in range(4096)]
+        self.two_rows = page_w >= 128
+
+    def pa(self, bp, bw, x, y):
+        """Address in units of 8/trbpp bytes (half-bytes / bytes / words)."""
+        base = bp << (self.psx + self.psy - 5)
+        base += ((y & ~(self.page_h - 1)) * (bw >> (self.psx - 6))) << self.psx
+        base &= (GS_MAX_PAGES << (self.psx + self.psy)) - 1
+        base += self.col[y & (self.page_h - 1)]
+        if self.two_rows and (y & 7) in (2, 3, 4, 5):
+            return base + self.row_b[x]
+        return base + self.row_a[x]
 
 
-def decode_frame(vram, fbp, fbw, w, h, psm=0):
-    """Decode a framebuffer region to a list of RGBA tuples."""
-    addr = ADDR32 if psm == 0 else ADDR8
-    base = fbp * 256
-    out = []
-    for y in range(h):
-        for x in range(w):
-            a = addr(base, fbw, x, y)
-            out.append(struct.unpack_from('<I', vram, a)[0])
-    return out
+# PSMT4: half-byte units; PSMT8: byte units; PSMCT32: word units.
+_OFF4 = _Offset(BLOCK4, COL4, 128, 128, 7, 7)
+_OFF8 = _Offset(BLOCK8, COL8, 128, 64, 7, 6)
+_OFF32 = _Offset(BLOCK32, COL32, 64, 32, 6, 5)
+
+
+def pa4(bp, bw, x, y):
+    """PSMT4 pixel -> (byte address, nibble 0=low 1=high). bp in 256-byte blocks."""
+    pa = _OFF4.pa(bp, bw, x, y)
+    return pa >> 1, pa & 1
+
+
+def pa8(bp, bw, x, y):
+    """PSMT8 pixel -> byte address. bp in 256-byte blocks."""
+    return _OFF8.pa(bp, bw, x, y)
+
+
+def pa32(bp, bw, x, y):
+    """PSMCT32 pixel -> byte address. bp in 256-byte blocks."""
+    return _OFF32.pa(bp, bw, x, y) * 4
+
+
+def clut4(vram, cbp, n=16):
+    """Read a 4bpp CLUT (n<=16 entries) stored CT32 at CBP: entry i at (i%8, i//8)."""
+    return [struct.unpack_from('<I', vram, pa32(cbp, 1, i % 8, i // 8))[0]
+            for i in range(n)]
+
+
+def decode_frame(vram, fbp, fbw, w, h):
+    """Decode a PSMCT32 framebuffer region to a list of RGBA u32s."""
+    return [struct.unpack_from('<I', vram, pa32(fbp, fbw, x, y))[0]
+            for y in range(h) for x in range(w)]
 
 
 def main():
@@ -138,8 +186,7 @@ def main():
     if cmd == 'frame':
         # FRAME_1: FBP=0 FBW=10 PSMCT32, 640x480
         px = decode_frame(vram, 0, 10, 640, 480)
-        import struct as st
-        rgba = b''.join(st.pack('<I', p) for p in px)
+        rgba = b''.join(struct.pack('<I', p) for p in px)
         open('build/pcsx2_dump/vram_frame.rgba', 'wb').write(rgba)
         print('wrote vram_frame.rgba 640x480')
 

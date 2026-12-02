@@ -123,6 +123,17 @@ def decode_texclut(v):
     return dict(CBW=v & 0x3F, COU=(v >> 6) & 0x3F, COV=(v >> 12) & 0x3FF)
 
 
+# A save-state GS.bin block is: u32 version, register prefix, 4 MB VRAM, register
+# suffix (0x54 bytes). Verified 2026-12-03: VRAM starts at 0x1A9 — uploads land at
+# DBP*256 exactly from there (see vram.py).
+GSBIN_VRAM_OFF = 0x1A9
+
+
+def gsbin_vram(gs_bytes):
+    """Return the 4 MB VRAM image from a save-state GS.bin block."""
+    return gs_bytes[GSBIN_VRAM_OFF:GSBIN_VRAM_OFF + 0x400000]
+
+
 def freeze_regs(data, freeze_off):
     """Decode the GS freeze register prefix (GSState::Freeze order)."""
     off = freeze_off
@@ -147,13 +158,13 @@ def print_freeze(path):
     print(f'freeze version {ver}')
     t1 = decode_tex0(r['TEX0_1']); t2 = decode_tex0(r['TEX0_2'])
     for n, t in (('TEX0_1', t1), ('TEX0_2', t2)):
-        print(f"{n}: TBP0={t['TBP0']:#x}(+{t['TBP0']*16:#x}) TBW={t['TBW']} PSM={t['PSM']} "
-              f"{1 << t['TW']}x{1 << t['TH']} TFX={t['TFX']} CBP={t['CBP']:#x}(+{t['CBP']*8:#x}) "
+        print(f"{n}: TBP0={t['TBP0']:#x}(+{t['TBP0']*256:#x}) TBW={t['TBW']} PSM={t['PSM']} "
+              f"{1 << t['TW']}x{1 << t['TH']} TFX={t['TFX']} CBP={t['CBP']:#x}(+{t['CBP']*256:#x}) "
               f"CPSM={t['CPSM']} CSA={t['CSA']} CLD={t['CLD']}")
     for n in ('TEX2_1', 'TEX2_2'):
         if n in r:
             t = decode_tex2(r[n])
-            print(f"{n}: PSM={t['PSM']} CBP={t['CBP']:#x}(+{t['CBP']*8:#x}) CPSM={t['CPSM']}")
+            print(f"{n}: PSM={t['PSM']} CBP={t['CBP']:#x}(+{t['CBP']*256:#x}) CPSM={t['CPSM']}")
     for n in ('FRAME_1', 'FRAME_2'):
         f = decode_frame(r[n])
         print(f"{n}: FBP={f['FBP']:#x}(+{f['FBP']*256:#x}) FBW={f['FBW']} PSM={f['PSM']}")
@@ -200,6 +211,8 @@ def uploads(d):
         p = off + 16
         for _ in range(nloop):
             for reg in reglist:
+                if p + 8 > len(data):  # truncated packet at end of dump
+                    return out
                 val = struct.unpack_from('<Q', data, p)[0]
                 p += 16
                 if reg == 0x0E:  # A_D packed: DATA u64 at byte 0, ADDR u8 at byte 8

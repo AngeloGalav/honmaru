@@ -460,3 +460,31 @@ re-capture with the software renderer for exact VRAM. Then MAPTK4 payload decode
 **Follow-up (same day):** CLUT slot rule tied to the capture: slot `4*texidx+0xa` → VRAM DBP
 `0x3b6c+slot`, CLUTs are RGBA32 verbatim disc→RAM→VRAM (docs/formats/chrtk4.md §CLUT facts).
 Runtime texture table found at EE `0x00124400` stride 0x150 (fields open).
+
+## 2026-12-03 — GS memory model byte-exact (swizzle + save-state VRAM base verified)
+
+- **Save-state `GS.bin` VRAM starts at file offset `0x1A9`**, not `0x1FD` (the block is version +
+  register prefix + 4 MB VRAM + a 0x54-byte register suffix). `gsdump.gsbin_vram()` carves it.
+  Proof: every upload reconstructs at `DBP*256` exactly from `0x1A9`; from `0x1FD` every CLUT sat at
+  a constant −0x54.
+- **`tools/pcsx2_state/vram.py` rewritten** as an exact port of PCSX2's `GSOffset`
+  (`pixelAddressZeroXRaw` + `PAHelper`, GSTables.cpp tables): `pa4` (half-byte units, nibble = `pa&1`),
+  `pa8`, `pa32` (word units). `bp` in 256-byte blocks for every PSM; pages-wide = `bw >> (psx−6)`;
+  PSMT4/8 pick the row table by `y&7`. Page permutation sanity: 16384/16384 (T4), 2048/2048 (CT32).
+- **Verified 100 %**: all 10 distinct-DBP uploads in `build/pcsx2_dump/paused.gs` (PSMT4 24×24,
+  96×24, 96×96, 144×24, 360×671; CT32 8×2 ×5) reproduce byte-exactly in `paused.p2s` VRAM
+  (9216/9216 etc.). Command: the snippet in this entry's commit, or rerun
+  `python3 build/scratch_tex14.py` (scratch, gitignored). Upload payload pixel order: raster,
+  **even pixel = low nibble** of each payload byte (so the game's RAM repacks TIM2's high-first data).
+- The gs-dump freeze VRAM remains unfaithful under the Vulkan HW renderer; the **save state** is the
+  VRAM ground truth (docs/dev/PCSX2_CAPTURE.md §Verified capture facts).
+- **blk16 pages are NOT uploaded verbatim**: swizzling rec 321/322/327/328 page-1 pixels (both nibble
+  orders) finds nothing in char-select VRAM, though the container pages sit verbatim in EE RAM
+  (e.g. 0xa77510). The loader transforms pages between RAM and the GIF transfer. Character-select
+  TEX0_1 (PSMT4 256×1024 @0x3260) renders as stale UI noise — the character textures were uploaded
+  before the 4-frame dump window.
+- Fixed `gsdump.print_freeze` to print TBP0/CBP byte addresses as ×256 (was ×16/×8).
+
+**Next step:** capture a gs dump + save state *during a character/fight load* so the character
+texture uploads land inside the dump window; match their payloads against EE RAM (blk16 pages,
+transformed?) to pin the loader's page transform and the CLT→page CLUT pairing. Then MAPTK4 and J4.

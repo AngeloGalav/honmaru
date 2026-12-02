@@ -129,10 +129,20 @@ framing, and an `idx | 0x8000` last-flag (all artifacts of a drifting static wal
   in the live EE RAM (0x6c5490, 0x6c5620, 0x6c6890, 0x6c6d80, 0x6c74b0 — same internal gaps).
   So: disc CLUT = RGBA32 run, copied unchanged disc → EE RAM → VRAM.
 - CLUT VRAM placement matches the loader slot rule exactly: slot `s = 4*texidx + 0xa` →
-  `BITBLTBUF.DBP = 0x3b6c + s` (16-byte units; observed DBPs 0x3b7a/0x3b7e = slots 0xe/0x12 …).
-  Slot step 4 × 16 B = 64 B = one 16-colour RGBA32 CLUT.
+  `BITBLTBUF.DBP = 0x3b6c + s` (**256-byte block units**, verified 2026-12-03: uploads land at
+  `DBP*256` exactly; observed DBPs 0x3b7a/0x3b7e = slots 0xe/0x12 …).
+  Slot step 4 → 4 blocks = 1 KB reserved per slot (a 16-colour RGBA32 CLUT is 64 B).
 - A runtime texture table at EE `0x00124400` (stride 0x150, program data segment) holds per-texture
   entries containing the CLUT RAM pointer (`u32 0x006c5490` at +0x150·n+…) plus a prebuilt
   BITBLTBUF/TRXPOS/TRXREG/TRXDIR GIF-AD qword set per upload (fields open).
-- PSMT4 texture pages are likewise uploaded verbatim (64-B probe of a 360×671 upload matches ISO
-  0x2604120) — the blk16 page layout needs no transform for VRAM.
+- The 360×671 PSMT4 upload is **not** a blk16 page: its ISO match (0x2604120) is inside **record 1**,
+  a blockdir record whose block 0 is a TIM2 container (docs/formats/tim2.md). TIM2 pixel data is
+  linear (docs/formats/tim2.md), so the game HOST-uploads linear rows and the GS applies the PSMT4
+  swizzle when writing VRAM. The five CLUT uploads above are that TIM2's CLUTs. Whether blk16 pages
+  are stored swizzled or linear on disc is **open** — needs a capture of a CHRTK4 character render.
+- **VRAM ground truth (verified 2026-12-03)**: the save-state `GS.bin` VRAM (at file offset `0x1A9`,
+  see `gsdump.gsbin_vram`) **is** faithful — every HostToLocalBus upload in the gs dump reconstructs
+  at **100 %** there with the addressor in `tools/pcsx2_state/vram.py` (PSMT4 + PSMCT32, DBW 1..6).
+  The gs-dump freeze VRAM is the unreliable one. blk16 pages do **not** appear in VRAM swizzled from
+  their container bytes (both nibble orders tested against char records 321/322/327/328) — the loader
+  transforms them; the upload payload is not the container page verbatim.

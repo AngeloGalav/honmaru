@@ -43,6 +43,22 @@ paths here; analysis output goes to `build/` only.
 - Locate the fixed-up containers in EE RAM to confirm the loader semantics recorded in
   `docs/formats/chrtk4.md` and find the MAPTK4/tagged-container loaders.
 
+## Verified capture facts (2026-12-03)
+
+- **`.p2s` `GS.bin` layout**: `u32 version` + register prefix + **4 MB VRAM at file offset `0x1A9`**
+  + a 0x54-byte register suffix (total `0x4001FD`). `gsdump.gsbin_vram()` carves it. The VRAM is a
+  faithful image: every gs-dump upload reconstructs in it at 100 % (see below). The gs-dump freeze
+  VRAM is *not* faithful under the hardware renderer — use the save state.
+- **GS addressing** (`tools/pcsx2_state/vram.py`, byte-exact vs capture): `bp` (TBP0/DBP/FBP/CBP) is
+  in **256-byte blocks for every PSM**; `bw` in 64-pixel units → pages via `bw >> (log2(pageW) − 6)`.
+  PSMT4 addresses are half-byte units (`byte = pa >> 1`, `nibble = pa & 1`), PSMCT32 word units.
+  Upload payloads carry pixels raster-order, **even pixel = low nibble** of each payload byte.
+  Verification: all 10 uploads (PSMT4 24×24…360×671, CT32 8×2) in `build/pcsx2_dump/paused.*`
+  reproduce at 100 % — command in `docs/HANDOFF.md` 2026-12-03.
+- **Keyboard automation**: `python3 build/k.py <key>` (XTEST, explicit `set_input_focus` on the
+  "Tekken 4" window). `F1` = save state slot 1, `Shift+F8` = GS dump, `F8` = screenshot. Take the
+  GS dump and the save state back-to-back so registers and VRAM describe the same frame.
+
 ## Reference facts to match against
 
 - Disc: NTSC-U `SLUS-20328`, DATA.BIN at LBA 401; the record index lives in the loaded program at
