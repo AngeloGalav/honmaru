@@ -118,3 +118,21 @@ framing, and an `idx | 0x8000` last-flag (all artifacts of a drifting static wal
 4. The small `CHO ` block (blk9, 736 B; earlier noted `CHRTK4 0.002` — actually tag `"CHO    \0"`)
    — same loader, different version string?
 5. Loader constants: `idx*4 + 0x5e`, `2 → 0x2a0`, terminator `0x654`, CLUT slot `4*texidx + 0xa`.
+
+## CLUT facts from the PCSX2 capture (2026-12-02, verified)
+
+- The GS draws 4bpp textures as **PSMT4 with 16-colour CLUTs stored as PSMCT32** (RGBA32):
+  live TEX0_2 = `PSMT4 128×256 TBP0=0x2300 TBW=2 CBP=0x2340 CPSM=0 CLD=1` (GS freeze decode).
+- Each frame the game HOST-uploads the CLUTs in use as 8×2 CT32 sprites (64 B = 16 RGBA32
+  colours). The uploaded payloads are **byte-identical to disc bytes** (found at ISO
+  0x2820250/0x28203e0/0x2821650/0x2821b40/0x2822270 — a CLUT cluster) and appear **verbatim once**
+  in the live EE RAM (0x6c5490, 0x6c5620, 0x6c6890, 0x6c6d80, 0x6c74b0 — same internal gaps).
+  So: disc CLUT = RGBA32 run, copied unchanged disc → EE RAM → VRAM.
+- CLUT VRAM placement matches the loader slot rule exactly: slot `s = 4*texidx + 0xa` →
+  `BITBLTBUF.DBP = 0x3b6c + s` (16-byte units; observed DBPs 0x3b7a/0x3b7e = slots 0xe/0x12 …).
+  Slot step 4 × 16 B = 64 B = one 16-colour RGBA32 CLUT.
+- A runtime texture table at EE `0x00124400` (stride 0x150, program data segment) holds per-texture
+  entries containing the CLUT RAM pointer (`u32 0x006c5490` at +0x150·n+…) plus a prebuilt
+  BITBLTBUF/TRXPOS/TRXREG/TRXDIR GIF-AD qword set per upload (fields open).
+- PSMT4 texture pages are likewise uploaded verbatim (64-B probe of a 360×671 upload matches ISO
+  0x2604120) — the blk16 page layout needs no transform for VRAM.

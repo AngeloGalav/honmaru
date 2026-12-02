@@ -420,3 +420,43 @@ texture container; render one texture in the browser.
 fight + screenshot) → dump VU0/VU1 memory + GS VRAM/CLUT at a known frame → pin the CLUT swizzle,
 the texidx→CLUT pairing, and the display-list semantics. Static fallback: find the MAPTK4/tagged-
 container loader via the request-kind switch (`fn @ 0x00202D78`).
+
+## 2026-12-02 — D4: PCSX2 reference captures working (keyboard unblocked, GS dump parsed)
+
+- **Keyboard works** after `set_input_focus` on the Tekken window (XTEST keycode send; the earlier
+  "dead keyboard" was focus-only). `build/k.py Return K Down` sends keys; F1 savestate, F8 screenshot,
+  Shift+F8 GS dump all fire. vpad Cross/Start also confirmed reaching the game (mode select reached).
+- **Captured during the attract demo fight** (full 3D render): save state
+  `~/.config/PCSX2/sstates/SLUS-20328 (833FE0A4).01.p2s` (19.4 MB), GS dump `snaps/*.gs.zst`,
+  screenshots. Copies + extracts in `build/pcsx2_dump/` (gitignored).
+- `tools/pcsx2_state/p2s.py` (list/blocks/raw) verified on the real state: `eeMemory.bin` 32 MB,
+  `vu0/vu1Memory.bin`, `vu0/vu1MicroMem.bin`, `GS.bin` = 0x1FD register prefix + 4 MB VRAM,
+  `Screenshot.png`. Python 3.14 `zipfile` reads the zstd (method 93) entries natively.
+- `tools/pcsx2_state/gsdump.py` parses the .gs format (PCSX2 GSDump.cpp/h):
+  `[0xFFFFFFFF][hdr][serial][RGBA screenshot][GS freeze][GSPrivRegSet 0x2000]` then records
+  `0=transfer(path,size,data) 2=fifo 3=vsync(regs,field)`. Freeze prefix = GSState::Freeze order
+  (PRIM…TRXREG, CTXT1/2 ×12 regs, m_v, m_tr) — `regs` command decodes live TEX0/TEX2/FRAME/ZBUF.
+  This capture: TEX0_2 = **PSMT4 128×256 TBP0=0x2300 TBW=2 CBP=0x2340 CPSM=CT32 CLD=1**;
+  TEX0_1 = PSMT8 128×1024; FRAME FBP=0 FBW=10 CT32; ZBUF PSMZ16S. 8545 PATH3 transfers, 4 vsyncs.
+- `tools/pcsx2_state/vram.py`: GS swizzle addressor ported from PCSX2 GSTables.cpp tables
+  (block/col tables for CT32/T8/T4), `byte = base + page*8192 + block*256 + col*bpp`.
+- **Verified against the capture**: the game HOST-uploads **16-colour RGBA32 CLUTs verbatim from the
+  disc** (five 8×2 CT32 uploads/frame; their 64-byte payloads found byte-identical in the ISO at
+  0x2820250/0x28203e0/0x2821650/0x2821b40/0x2822270 — a CLUT cluster), and **PSMT4 texture pages
+  verbatim** (a 64-byte probe from the 360×671 upload matches ISO 0x2604120). So blk16 pages and
+  CLUTs need no transform between disc and GS — the texidx→CLUT slot rule (`4*texidx+0xa`,
+  docs/formats/chrtk4.md) is the pairing, and the CLUT bytes are RGBA32.
+- **Caveat (inferred)**: with the Vulkan hardware renderer the freeze's 4 MB VRAM block is NOT a
+  faithful VRAM copy (framebuffer region all-zero; upload payloads not locatable at DBP×16 or
+  ×256). The register prefix and transfer payloads are good; for a true VRAM capture switch PCSX2
+  to the software renderer and re-dump. The GS.bin VRAM offset used: `GS.bin[0x1FD:]`.
+- No disc pointer (abs or DATA.BIN-relative u32) references the CLUT cluster — pairing is by
+  index/structure, consistent with the loader-rewritten CLUT slot.
+
+**Next step:** disassemble `vu1MicroMem.bin` (VU1 microcode now in hand); find the 64-B TEX buffer
+(ctx+0x190) entries in `eeMemory.bin` to see the runtime texidx→(page,CLUT) table; optionally
+re-capture with the software renderer for exact VRAM. Then MAPTK4 payload decode and J4.
+
+**Follow-up (same day):** CLUT slot rule tied to the capture: slot `4*texidx+0xa` → VRAM DBP
+`0x3b6c+slot`, CLUTs are RGBA32 verbatim disc→RAM→VRAM (docs/formats/chrtk4.md §CLUT facts).
+Runtime texture table found at EE `0x00124400` stride 0x150 (fields open).
