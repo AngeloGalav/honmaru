@@ -202,3 +202,19 @@ run in parallel.
 
 **Next step:** find the game's FF 'TIM2' loader (who decompresses records 243–275 and parses the
 decompressed header) and spec the texture container; then render one texture in the browser.
+
+## 2026-12-02 — J3: block-directory container speced (386 records)
+
+- **Verified** (`build/scratch_blockdir2.py`): the container used by 386 records is `u32 count` (1..64)
+  then `count × {u32 offset, u32 size}` at bytes `8i+4 / 8i+8`, offsets from the record base (matches
+  the game's accessor `fn @ 0x00257D48`). All 386 records: every block in-file, all contiguous.
+- Implemented `block_dir_parse` in `src/disc/data_bin.{h,cpp}` (accepts a truncated head + record size),
+  `t4tool blocks <iso> <rec>`, and tests (synthetic + all-386 disc pass): `t4r_disc_tests` now
+  **34 passed / 0 failed** with the disc, 15 without. `t4tool ls` type guess now uses the real parser.
+- Also learned: the kind-dispatch machine is `fn @ 0x00202D78` (switch on request kind at +2); kind 0x19
+  (characters) decompresses its slot buffer with the LZ77 and parses a 0x1a0-byte header via
+  `fn @ 0x0019FA08` (block refs via `fn_00257D48`, GS VRAM address fixups with 0x4000/0x8000 flag bits).
+  Slot staging buffers: `0x0071E300 + slot * 0x21980` (`fn @ 0x00205FA0`).
+
+**Next step:** spec the character container (kind 0x19: the 0x1a0 header + its 5 block refs via
+`fn_0019FA08`) and the FF 'TIM2' texture container; render one texture in the browser.
