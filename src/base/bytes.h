@@ -41,6 +41,7 @@ inline T read_le(ByteSpan data, size_t offset) {
 inline u16 rd16(ByteSpan d, size_t o) { return read_le<u16>(d, o); }
 inline u32 rd32(ByteSpan d, size_t o) { return read_le<u32>(d, o); }
 inline u64 rd64(ByteSpan d, size_t o) { return read_le<u64>(d, o); }
+inline float rdf(ByteSpan d, size_t o) { return read_le<float>(d, o); }
 
 inline bool has_magic(ByteSpan d, const char* magic) {
     size_t n = std::strlen(magic);

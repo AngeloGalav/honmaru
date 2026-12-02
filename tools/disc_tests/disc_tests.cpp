@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <string>
 
+#include "disc/chrtk4.h"
 #include "disc/disc.h"
 #include "disc/lz.h"
 #include "disc/tim2.h"
@@ -228,6 +229,43 @@ int main() {
     CHECK(bd_bad == 0);
     CHECK(bd_ok == 386);
     std::printf("blockdir: %d records parsed, %d bad\n", bd_ok, bd_bad);
+
+    // CHRTK4 containers: every record whose blk3 (or any block) starts "CHRTK4 " parses; each
+    // batch's vertex + bone arrays fit its region, and rec 321 blk3 has the known shape.
+    int chrtk_ok = 0, chrtk_bad = 0;
+    for (int i = 0; i < idx.count(); i++) {
+        if (idx[i].empty())
+            continue;
+        Bytes d = disc.read_record_decoded(i);
+        ByteSpan cont;
+        if (auto blocks = block_dir_parse(d, idx[i].size); !blocks.empty()) {
+            for (const auto& b : blocks) {
+                ByteSpan cand(d);
+                cand = cand.subspan(b.offset, b.size);
+                if (cand.size() > 0x100 && has_magic(cand, "CHRTK4 "))
+                    cont = cand;
+            }
+        } else if (d.size() > 0x100 && has_magic(d, "CHRTK4 ")) {
+            cont = d;
+        }
+        if (cont.empty())
+            continue;
+        Chrtk4 c;
+        if (!c.parse(cont)) {
+            chrtk_bad++;
+            continue;
+        }
+        bool ok = !c.batches().empty();
+        for (const Chrtk4Batch& b : c.batches())
+            if (b.target + 0x24 + b.count * 0x34 > b.next)
+                ok = false;
+        if (i == 321)
+            ok = ok && c.batches().size() == 28 && c.batches()[1].count == 144 && c.tex_indices().size() == 181;
+        ok ? chrtk_ok++ : chrtk_bad++;
+    }
+    CHECK(chrtk_bad == 0);
+    CHECK(chrtk_ok >= 100);
+    std::printf("chrtk4: %d containers parsed, %d bad\n", chrtk_ok, chrtk_bad);
 
     // The IOP driver image embedded in the ELF at 0x002E3B00 (fn_00214678).
     {

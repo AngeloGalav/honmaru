@@ -3,15 +3,18 @@
 //   t4tool ls <iso> [--all]
 //   t4tool blocks <iso> <record>
 //   t4tool tex <iso> <record> [image] [-o outdir]
+//   t4tool model <iso> <record> [-o outdir]
 //   t4tool extract <iso> <record> [--raw] [-o outdir]   (default outdir: build/extract)
 
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
 
 #include "app/png.h"
+#include "disc/chrtk4.h"
 #include "disc/disc.h"
 #include "disc/lz.h"
 #include "disc/tim2.h"
@@ -149,12 +152,119 @@ int cmd_tex(const Disc& disc, int rec, int section, const std::string& outdir) {
     return 0;
 }
 
+// CHRTK4 batches → glTF preview (docs/formats/chrtk4.md). Each 0x2c vertex entry is read as
+// 3 xyz triples + 2 f32 (exact semantics open); triple 0 is the preview position, triple 1 the
+// second one. UVs come from the display-list records {f32 u, f32 v, u32 idx, u32 2}.
+int cmd_model(const Disc& disc, int rec, const std::string& outdir) {
+    if (rec < 0 || rec >= disc.index().count() || disc.index()[rec].empty()) {
+        std::fprintf(stderr, "record %d is empty or out of range\n", rec);
+        return 1;
+    }
+    Bytes data = disc.read_record_decoded(rec);
+    ByteSpan container = data;
+    int blk = -1;
+    if (auto blocks = block_dir_parse(data, disc.index()[rec].size); !blocks.empty()) {
+        for (size_t b = 0; b < blocks.size(); b++) {
+            ByteSpan cand(data);
+            cand = cand.subspan(blocks[b].offset, blocks[b].size);
+            if (cand.size() > 8 && std::memcmp(cand.data(), "CHRTK4 ", 8) == 0) {
+                container = cand;
+                blk = int(b);
+                break;
+            }
+        }
+    }
+    Chrtk4 chrtk;
+    if (!chrtk.parse(container)) {
+        std::printf("rec %d: no CHRTK4 container found\n", rec);
+        return 1;
+    }
+    std::string out = outdir + "/rec" + std::to_string(rec) + (blk >= 0 ? "_b" + std::to_string(blk) : "") + ".gltf";
+    std::FILE* f = std::fopen(out.c_str(), "wb");
+    if (!f) {
+        std::fprintf(stderr, "cannot write %s\n", out.c_str());
+        return 1;
+    }
+    // Collect positions (triples 0 and 1 of every entry) and UVs (display-list records).
+    std::vector<float> pos, uv;
+    float pmin[3] = {1e30f, 1e30f, 1e30f}, pmax[3] = {-1e30f, -1e30f, -1e30f};
+    auto sane = [](float x) { return std::isfinite(x) && std::fabs(x) < 5000.f; };
+    size_t ntri = 0, nrec = 0;
+    for (const Chrtk4Batch& b : chrtk.batches()) {
+        for (u32 i = 0; i < b.count; i++)
+            for (int t = 0; t < 2; t++)
+                for (int c = 0; c < 3; c++) {
+                    float x = rdf(container, b.target + 0x24 + i * 0x2c + t * 12 + c * 4);
+                    if (!sane(x))
+                        x = 0;
+                    if (x < pmin[c]) pmin[c] = x;
+                    if (x > pmax[c]) pmax[c] = x;
+                    pos.push_back(x);
+                }
+        // Display-list records {f32 u, f32 v, u32 idx, u32 2} after the bone array.
+        for (u32 p = b.target + 0x24 + b.count * 0x34; p + 16 <= b.next; p += 8) {
+            float u = rdf(container, p), v = rdf(container, p + 4);
+            u32 idx = rd32(container, p + 8), k = rd32(container, p + 12);
+            if (k == 2 && idx < b.count && u >= 0.f && u <= 1.f && v >= 0.f && v <= 1.f) {
+                uv.push_back(u);
+                uv.push_back(v);
+                nrec++;
+            }
+        }
+        ntri += b.count;
+    }
+    // glTF wants a 4-byte-aligned base64 payload.
+    while (pos.size() % 4)
+        pos.push_back(0);
+    auto bytes_to_b64 = [](const void* p, size_t n) {
+        static const char* tab = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        const u8* b = static_cast<const u8*>(p);
+        std::string s;
+        for (size_t i = 0; i < n; i += 3) {
+            u32 w = u32(b[i]) << 16;
+            if (i + 1 < n) w |= u32(b[i + 1]) << 8;
+            if (i + 2 < n) w |= u32(b[i + 2]);
+            s += tab[w >> 18];
+            s += tab[w >> 12 & 63];
+            s += i + 1 < n ? tab[w >> 6 & 63] : '=';
+            s += i + 2 < n ? tab[w & 63] : '=';
+        }
+        return s;
+    };
+    std::string pos_b64 = bytes_to_b64(pos.data(), pos.size() * 4);
+    std::string uv_b64 = bytes_to_b64(uv.data(), uv.size() * 4);
+    size_t pos_bytes = pos.size() * 4, uv_bytes = uv.size() * 4;
+    std::fprintf(f,
+                 "{\"asset\":{\"generator\":\"t4tool model (T4R)\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],"
+                 "\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0");
+    if (!uv.empty())
+        std::fprintf(f, ",\"TEXCOORD_0\":1");
+    std::fprintf(f,
+                 "}}]}],\"buffers\":[{\"uri\":\"data:application/octet-stream;base64,%s%s\",\"byteLength\":%zu}],"
+                 "\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":%zu}",
+                 pos_b64.c_str(), uv_b64.c_str(), pos_bytes + uv_bytes, pos_bytes);
+    if (!uv.empty())
+        std::fprintf(f, ",{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu}", pos_bytes, uv_bytes);
+    std::fprintf(f,
+                 "],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":%zu,\"type\":\"VEC3\","
+                 "\"min\":[%g,%g,%g],\"max\":[%g,%g,%g]}",
+                 pos.size() / 3, pmin[0], pmin[1], pmin[2], pmax[0], pmax[1], pmax[2]);
+    if (!uv.empty())
+        std::fprintf(f, ",{\"bufferView\":1,\"componentType\":5126,\"count\":%zu,\"type\":\"VEC2\"}", uv.size() / 2);
+    std::fprintf(f, "]}");
+    std::fclose(f);
+    std::printf("rec %d: %s — %zu batches, %zu vertex entries, %zu uv records, %zu tex refs\n", rec, out.c_str(),
+                chrtk.batches().size(), ntri, nrec, chrtk.tex_indices().size());
+    return 0;
+}
+
 void usage() {
     std::fprintf(stderr,
                  "usage: t4tool info <iso>\n"
                  "       t4tool ls <iso> [--all]\n"
                  "       t4tool blocks <iso> <record>\n"
                  "       t4tool tex <iso> <record> [image] [-o outdir]\n"
+                 "       t4tool model <iso> <record> [-o outdir]\n"
                  "       t4tool extract <iso> <record> [--raw] [-o outdir]\n");
 }
 
@@ -194,6 +304,17 @@ int main(int argc, char** argv) {
             if (std::strcmp(argv[i], "-o") == 0)
                 outdir = argv[i + 1];
         return cmd_tex(disc, std::stoi(argv[3]), section, outdir);
+    }
+    if (cmd == "model") {
+        if (argc < 4) {
+            usage();
+            return 2;
+        }
+        std::string outdir = "build/extract";
+        for (int i = 4; i + 1 < argc; i++)
+            if (std::strcmp(argv[i], "-o") == 0)
+                outdir = argv[i + 1];
+        return cmd_model(disc, std::stoi(argv[3]), outdir);
     }
     if (cmd == "extract") {
         if (argc < 4) {
