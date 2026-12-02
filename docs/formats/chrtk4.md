@@ -104,11 +104,15 @@ framing, and an `idx | 0x8000` last-flag (all artifacts of a drifting static wal
    `0x01b3d7a8 + 4n`, returned `<< 5`). Which array holds
    the pixel/CLUT source and how the setup-block TEX0 qwords point at it is open (GS memory model,
    J4). Fighter blocks also include `CLT\0` containers (magic + `"TK4002"` stamp, 16–25 KB, 28 of
-   110 records) and a 336 KB `02 00 00 00` block (blk16: 31-entry table, 30 pages of 0x2100 = 0x2000
-   sparse 4bpp pixels + 0x100) — likely the pixel/CLUT source; parser not yet found.
-3. blk0 (186,880 B, `01 00 00 00 …` tagged records `50/51/52/53…`, high entropy), blk6 (82,400 B,
-   zeros+float), blk16 (336,112 B, `02 00 00 00` + pointer table of `{00210000, off}` pairs) of a
-   fighter record: skeleton? motions? textures?
+   110 records) and a 336 KB `02 00 00 00` block (blk16): a **texture-page container** — header
+   `{2,0x20,…}`, count 0x1f at +0x20, then `{off,size}` pairs (a 0x3a0 float table + **30 pages of
+   0x2100**). Each page = a 0x100 tagged-record header (tags 0x50–0x53, as in blk0) + **0x2000 of
+   128×128 4bpp indexed pixels** (high nibble first, linear rows); page 0 grayscale decodes to a
+   clean ring glyph (`build/blk16_p0_a100.png`), so these are the body textures. The 16-color CLUT is
+   not in the page — it lives in the `CLT` container or a tagged record; the CLUT→page pairing and
+   the GS upload are open (J4).
+3. blk0 (186,880 B, `01 00 00 00 …` tagged records `50/51/52/53…`, high entropy) and blk6 (82,400
+   B, zeros+float) of a fighter record: skeleton? motions?
 4. The small `CHO ` block (blk9, 736 B; earlier noted `CHRTK4 0.002` — actually tag `"CHO    \0"`)
    — same loader, different version string?
 5. Loader constants: `idx*4 + 0x5e`, `2 → 0x2a0`, terminator `0x654`, CLUT slot `4*texidx + 0xa`.
