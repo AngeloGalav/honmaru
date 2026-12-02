@@ -10,8 +10,10 @@ in `formats/`.
 | `SYSTEM.CNF` | 57 | `BOOT2 = cdrom0:\SLUS_203.28;1`, `VER = 1.00`, `VMODE = NTSC` |
 | `SLUS_203.28` | 1,956,544 | the program (MIPS R5900 ELF, stripped) |
 | `IRX/IOPRP243.IMG` | 253,201 | IOP replacement modules image (SDK 2.4.3 IOP kernel modules, inferred from the name) |
-| `TEKKEN/DATA.BIN` | 2,695,536,640 | every game asset in one archive: **format unknown** (plan J1) |
+| `TEKKEN/DATA.BIN` | 2,695,536,640 | every game asset in one archive: sector-indexed from the program, first 4 KiB of each file flipped — [details](formats/data_bin.md) |
 
 ## Archive: `TEKKEN/DATA.BIN`
 
-Unknown. To find out: the reader's call chain from `sceCdRead` in the program, then the table of contents.
+Decoded (J1): a plain sector archive whose 1,121-record index lives in the program at `0x00313390`; each
+file's first 4 KiB is flipped by its index entry unless marked raw, and every file carries a word-sum
+checksum. Full layout, addresses and verification: [formats/data_bin.md](formats/data_bin.md).
