@@ -91,8 +91,14 @@ framing, and an `idx | 0x8000` last-flag (all artifacts of a drifting static wal
 1. The 0x2c vertex entry: which triple is the rest position, what the 2 extra f32 are, and how the
    display-list records assemble into primitives (strip order?) — needs the VU0 microcode (J4).
    For previews, triple 0 + display-list UVs give a usable mesh.
-2. What the texture-node `texidx` values map to (TIM2 records? the TEX buffer is filled elsewhere).
-3. blk0 (186,880 B, starts `01 00 00 00 00 00 00 40 ee ee …`), blk6 (82,400 B), blk16 (336,112 B)
-   of a fighter record: skeleton? motions? textures?
-4. The small `CHRTK4 0.002` block (blk9, 736 B) — same loader, different version string?
+2. Texture mapping: fighter records contain **no TIM2** (`build/scratch_texmap3.py`); the 33
+   FF-TIM2 records (243–275) hold face/costume art. CHRTK4 `texidx` values (max 127–140, ~114
+   distinct on rec 321) index a TEX buffer filled elsewhere — the filling code is not yet found.
+   Fighter blocks also include `CLT\0` containers (magic + `"TK4002"` stamp, 16–25 KB, 28 of 110
+   records) — content open.
+3. blk0 (186,880 B, `01 00 00 00 …` tagged records `50/51/52/53…`, high entropy), blk6 (82,400 B,
+   zeros+float), blk16 (336,112 B, `02 00 00 00` + pointer table of `{00210000, off}` pairs) of a
+   fighter record: skeleton? motions? textures?
+4. The small `CHO ` block (blk9, 736 B; earlier noted `CHRTK4 0.002` — actually tag `"CHO    \0"`)
+   — same loader, different version string?
 5. Loader constants: `idx*4 + 0x5e`, `2 → 0x2a0`, terminator `0x654`, CLUT slot `4*texidx + 0xa`.
