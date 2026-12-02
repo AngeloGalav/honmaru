@@ -76,10 +76,21 @@ void usage() {
     std::fprintf(stderr,
                  "usage: t4r_diffharness <disc.iso | SLUS_203.28> [filter] [--iters N] [--seed S] [--verbose]\n"
                  "       t4r_diffharness <disc> --call <hexaddr> [i:N | f:X | s:TEXT]... [--trace]\n"
+                 "             [--load <file>@<hexaddr>]... [--dump <hexaddr>:<len>[@<file>]]... [--watch <hexaddr>]\n"
                  "       t4r_diffharness <disc> --probe <functions.tsv>   (tools/re output)\n"
                  "       t4r_diffharness --selftest [filter]\n"
                  "       t4r_diffharness --list\n");
 }
+
+// --load file@addr / --dump addr:len[@file] payloads for --call.
+struct LoadSpec {
+    std::string path;
+    u32 addr;
+};
+struct DumpSpec {
+    u32 addr, len;
+    std::string path; // empty: hex dump to stdout
+};
 
 } // namespace
 
@@ -92,6 +103,9 @@ int main(int argc, char** argv) {
         return t4r::diff::float_check(argv[2], argc == 4 ? std::atol(argv[3]) : 100);
     std::string disc, filter, call_addr, probe_file;
     std::vector<std::string> call_args;
+    std::vector<LoadSpec> loads;
+    std::vector<DumpSpec> dumps;
+    u32 watch_addr = 0;
     double iter_scale = 1.0;
     u64 seed = 12345;
     bool selftest = false, list = false, verbose = false, trace = false;
@@ -105,6 +119,22 @@ int main(int argc, char** argv) {
         else if (a == "--trace") trace = true;
         else if (a == "--call" && i + 1 < argc) call_addr = argv[++i];
         else if (a == "--probe" && i + 1 < argc) probe_file = argv[++i];
+        else if (a == "--load" && i + 1 < argc) {
+            std::string spec = argv[++i];
+            size_t at = spec.rfind('@');
+            if (at == std::string::npos) { std::fprintf(stderr, "--load wants file@addr\n"); return 2; }
+            loads.push_back({spec.substr(0, at), u32(std::strtoul(spec.c_str() + at + 1, nullptr, 16))});
+        } else if (a == "--dump" && i + 1 < argc) {
+            std::string spec = argv[++i];
+            DumpSpec d;
+            size_t colon = spec.find(':');
+            size_t at = spec.rfind('@');
+            if (colon == std::string::npos) { std::fprintf(stderr, "--dump wants addr:len[@file]\n"); return 2; }
+            d.addr = u32(std::strtoul(spec.c_str(), nullptr, 16));
+            d.len = u32(std::strtoul(spec.c_str() + colon + 1, nullptr, 16));
+            if (at != std::string::npos && at > colon) d.path = spec.substr(at + 1);
+            dumps.push_back(d);
+        } else if (a == "--watch" && i + 1 < argc) watch_addr = u32(std::strtoul(argv[++i], nullptr, 16));
         else if (!call_addr.empty()) call_args.push_back(a);
         else if (a == "-h" || a == "--help") { usage(); return 0; }
         else if (disc.empty() && !selftest) disc = a;
@@ -141,6 +171,27 @@ int main(int argc, char** argv) {
     if (!call_addr.empty()) {
         load();
         ee->trace = trace;
+        ee->watch = watch_addr;
+        for (const LoadSpec& l : loads) {
+            std::FILE* f = std::fopen(l.path.c_str(), "rb");
+            if (!f) {
+                std::fprintf(stderr, "cannot open %s\n", l.path.c_str());
+                return 2;
+            }
+            std::fseek(f, 0, SEEK_END);
+            long n = std::ftell(f);
+            std::fseek(f, 0, SEEK_SET);
+            std::vector<u8> buf;
+            buf.resize(size_t(n)); // not buf{n}: that is a one-element initializer_list
+            if (n > 0 && std::fread(buf.data(), 1, size_t(n), f) != size_t(n)) {
+                std::fprintf(stderr, "short read %s\n", l.path.c_str());
+                std::fclose(f);
+                return 2;
+            }
+            std::fclose(f);
+            ee->write_bytes(l.addr, ByteSpan(buf.data(), size_t(n)));
+            std::printf("loaded %s (%ld bytes) at %08X\n", l.path.c_str(), n, l.addr);
+        }
         std::vector<Arg> args;
         for (const std::string& a : call_args) {
             if (a.rfind("i:", 0) == 0) args.push_back(Arg::integer(std::strtoll(a.c_str() + 2, nullptr, 0)));
@@ -148,15 +199,34 @@ int main(int argc, char** argv) {
             else if (a.rfind("s:", 0) == 0) args.push_back(Arg::ptr(ee->alloc_cstr(a.substr(2))));
             else { std::fprintf(stderr, "bad argument %s (use i:N, f:X or s:TEXT)\n", a.c_str()); return 2; }
         }
+        bool call_ok = true;
         try {
             CallResult r = ee->call(u32(std::strtoul(call_addr.c_str(), nullptr, 16)), args);
             std::printf("v0=%s v1=%s f0=%s (%llu instructions)\n", hex128(r.v0).c_str(), hex128(r.v1).c_str(),
                         hexf(r.f0).c_str(), (unsigned long long)r.instructions);
         } catch (const std::exception& e) {
             std::printf("%s\n", e.what());
-            return 1;
+            call_ok = false; // dump what we got anyway
         }
-        return 0;
+        for (const DumpSpec& d : dumps) {
+            std::vector<u8> buf;
+            buf.resize(size_t(d.len));
+            ee->read_bytes(d.addr, buf.data(), d.len);
+            if (d.path.empty()) {
+                std::printf("dump %08X:%X\n", d.addr, d.len);
+                for (u32 o = 0; o + 16 <= d.len; o += 16) {
+                    std::printf("%08X", d.addr + o);
+                    for (u32 j = 0; j < 16; j++) std::printf(" %02x", buf[o + j]);
+                    std::printf("\n");
+                }
+            } else {
+                std::FILE* f = std::fopen(d.path.c_str(), "wb");
+                std::fwrite(buf.data(), 1, buf.size(), f);
+                std::fclose(f);
+                std::printf("dumped %08X:%X -> %s\n", d.addr, d.len, d.path.c_str());
+            }
+        }
+        return call_ok ? 0 : 1;
     }
     bool program_loaded = false;
     int failed = 0, passed = 0;

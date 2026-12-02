@@ -292,6 +292,25 @@ bone and texture-reference chunks against the game's loaders; then a mesh dump i
 fixup framing; then `t4tool model`.
 
 
+## 2026-12-02 — J3: ran the real CHRTK4 loader in the diff harness — batch framing pinned
+
+- `t4r_diffharness --call` gained `--load file@addr`, `--dump addr:len[@file]` (fixed a
+  brace-init heap overflow on the way: `vector{n}` is a one-element list, not n bytes).
+- **Verified** by running `fn @ 0x001FFEC8` on the real rec-321 blk3 container (211,611 instrs, no
+  trap) and diffing before/after (`build/scratch_diff_blk3.py`, `scratch_patchmap.py`,
+  `scratch_n22.py`): node `{f0,f1,f2,f3}` walk keys on `f2` (1 = texture, 2 = batch); texture nodes
+  get `f1 → tex_base + texidx*0x40` and CLUT slot `4*texidx+0xa` in `f3`; batch nodes get
+  `f1 → base+entry+f1` and **region size/16** into `f0`. Batch region = 0x24 header + n×0x2c
+  vertex entries + n×8 B bone indices (`s*4+10`) + display-list segments; records are
+  `{f32 u, f32 v, u32 idx, u32 2}` → loader rewrites `idx*4+0x5e`, `2 → 0x2a0`; terminator
+  `{0,0x1400,0,0}` → constant `0x654`. Refuted: header+56 CLUT patch, 32-B entry framing,
+  `idx|0x8000` flag. 0x2c entry = prebuilt GS vertex packets (3 xyz-like triples + 2 f32, some
+  embed XYZF2 qwords) — exact layout open (J4 VU0 microcode). Spec rewritten.
+
+**Next step:** `t4tool model` (batch → glTF preview: triple-0 positions + display-list UVs);
+then blk0/6/16 contents.
+
+
 ## 2026-12-02 — J3: the 75 `d5` character records are LZ77 streams too
 
 - **Verified** (`build/scratch_d5c.py`): all 75 records starting `D5 00 38 01` (279, 281, …) are the
