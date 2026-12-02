@@ -11,18 +11,22 @@ add_library(t4r_base STATIC src/base/ee_float.cpp)
 target_include_directories(t4r_base PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 # Disc access: ISO9660, the boot ELF, the DATA.BIN archive (docs/formats/data_bin.md). Joins t4r_engine at J2.
-add_library(t4r_disc STATIC src/disc/iso9660.cpp src/disc/elf.cpp src/disc/data_bin.cpp src/disc/lz.cpp src/disc/disc.cpp)
+add_library(t4r_disc STATIC src/disc/iso9660.cpp src/disc/elf.cpp src/disc/data_bin.cpp src/disc/lz.cpp src/disc/tim2.cpp src/disc/disc.cpp)
 target_link_libraries(t4r_disc PUBLIC t4r_base)
+
+# Minimal PNG writer, shared by the engine (--shot) and t4tool (tex export).
+find_package(ZLIB REQUIRED)
+add_library(t4r_png STATIC src/app/png.cpp)
+target_link_libraries(t4r_png PUBLIC t4r_base ZLIB::ZLIB)
 
 # The engine (plan J2): SDL3 window + loop, screen stack, asset browser, virtual pad, audio, VFS.
 option(T4R_BUILD_ENGINE "Build the engine (t4r_engine and the t4r app)" ON)
 if(T4R_BUILD_ENGINE)
   find_package(SDL3 CONFIG REQUIRED)
-  find_package(ZLIB REQUIRED)
   add_library(t4r_engine STATIC
     src/vfs/vfs.cpp src/input/pad.cpp src/audio/audio.cpp
-    src/app/framebuffer.cpp src/app/png.cpp src/app/browser.cpp src/app/engine.cpp)
-  target_link_libraries(t4r_engine PUBLIC t4r_disc SDL3::SDL3 ZLIB::ZLIB)
+    src/app/framebuffer.cpp src/app/browser.cpp src/app/engine.cpp)
+  target_link_libraries(t4r_engine PUBLIC t4r_disc t4r_png SDL3::SDL3)
   add_executable(t4r src/app/main.cpp)
   target_link_libraries(t4r PRIVATE t4r_engine)
 endif()

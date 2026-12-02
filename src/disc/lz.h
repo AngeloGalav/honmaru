@@ -20,7 +20,9 @@ namespace t4r {
 // ends at its 0 flag; if it would run past src or grow past max_output, throws FormatError).
 size_t namco_lz_decompress(ByteSpan src, size_t start, Bytes& out, size_t max_output = size_t(64) << 20);
 
-// True if the decoded record is an FF 'TIM2' archive (LZ stream starts at offset 8).
+// True if the decoded record is an FF 'TIM2' archive: a TIM2 container compressed with the LZ77 above,
+// stream starting at offset 0 — the first flag byte 0xFF simply emits the 7 header bytes "TIM2 04 00 01"
+// as literals, so decompressing from 0 yields the whole container (verified: output starts "TIM2").
 inline bool is_ff_tim2(ByteSpan decoded) {
     return decoded.size() > 8 && decoded[0] == 0xFF && has_magic(decoded.subspan(1), "TIM2");
 }

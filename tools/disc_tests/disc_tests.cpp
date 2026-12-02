@@ -7,6 +7,7 @@
 
 #include "disc/disc.h"
 #include "disc/lz.h"
+#include "disc/tim2.h"
 
 using namespace t4r;
 
@@ -77,10 +78,37 @@ static void test_blockdir_synthetic() {
     CHECK(block_dir_parse(d).empty());
 }
 
+static void test_tim2_synthetic() {
+    // One 8bpp image 2x1 (data rounded to 16), 2-entry CLUT, 32-byte tail.
+    Bytes c(16 + 16 + 16 + 8 + 32, 0);
+    memcpy(c.data(), "TIM2\x04\x00\x01\x00", 8);
+    u32 sec[5] = {16 + 16 + 8 + 32, 8, 16, 0, 0};
+    memcpy(c.data() + 16, sec, sizeof(sec));
+    c[16 + 0x13] = 5; // psm
+    c[16 + 0x14] = 2; // width
+    c[16 + 0x16] = 1; // height
+    c[16 + 16] = 0;   // pixel 0 -> CLUT[0]
+    c[16 + 17] = 1;   // pixel 1 -> CLUT[1]
+    const u8 clut[8] = {10, 20, 30, 255, 40, 50, 60, 128};
+    memcpy(c.data() + 16 + 16 + 16, clut, 8);
+    auto images = tim2_parse(c);
+    CHECK(images.size() == 1);
+    CHECK(images[0].width == 2 && images[0].height == 1 && images[0].psm == 5);
+    Bytes rgba;
+    CHECK(tim2_decode(c, images[0], rgba));
+    CHECK(rgba.size() == 8);
+    CHECK(rgba[0] == 10 && rgba[1] == 20 && rgba[2] == 30 && rgba[3] == 255);
+    CHECK(rgba[4] == 40 && rgba[7] == 128);
+    // A bad size relation (no 32-byte tail) must not parse.
+    c[16] = u32(16 + 16 + 8);
+    CHECK(tim2_parse(c).empty());
+}
+
 int main() {
     test_flip_synthetic();
     test_lz_synthetic();
     test_blockdir_synthetic();
+    test_tim2_synthetic();
 
     const char* disc_path = std::getenv("T4R_DISC");
     if (!disc_path || !*disc_path) {
@@ -135,7 +163,9 @@ int main() {
     CHECK(bad == 0);
     std::printf("checksum: %d records verified, %d bad\n", checked, bad);
 
-    // Namco LZ77: every FF 'TIM2' archive decompresses and ends exactly at the record's end.
+    // Namco LZ77: every FF 'TIM2' archive decompresses from offset 0 (the 0xFF flag emits the 7-byte
+    // "TIM2 04 00 01" header as literals) and ends exactly at the record's end; the output is a TIM2
+    // container whose first image decodes cleanly.
     int lz_ok = 0, lz_bad = 0;
     for (int i = 0; i < idx.count(); i++) {
         Bytes d = disc.read_record_decoded(i);
@@ -143,8 +173,11 @@ int main() {
             continue;
         Bytes plain;
         try {
-            size_t used = namco_lz_decompress(d, 8, plain);
-            if (used == d.size() && !plain.empty())
+            size_t used = namco_lz_decompress(d, 0, plain);
+            auto images = tim2_parse(plain);
+            Bytes rgba;
+            if (used == d.size() && !images.empty() && tim2_decode(plain, images[0], rgba) &&
+                rgba.size() == size_t(images[0].width) * images[0].height * 4)
                 lz_ok++;
             else
                 lz_bad++;
@@ -154,7 +187,7 @@ int main() {
     }
     CHECK(lz_bad == 0);
     CHECK(lz_ok == 33);
-    std::printf("lz: %d FF 'TIM2' archives decompressed, %d bad\n", lz_ok, lz_bad);
+    std::printf("lz: %d FF 'TIM2' archives decompressed + first image decoded, %d bad\n", lz_ok, lz_bad);
 
     // d5 streams (character records): LZ from offset 0, ending 0..3 bytes before the record end.
     int d5_ok = 0, d5_bad = 0;

@@ -91,25 +91,22 @@ before the first block). `t4tool blocks <iso> <rec>` lists them.
 
 ## Compression: Namco LZ77 (verified: `src/disc/lz.cpp`, tests `t4r_disc_tests`)
 
-33 records (243–275) are **FF 'TIM2' archives**: `{u8 0xFF, "TIM2", u8 04, u8 00, u8 01, LZ stream}`
-(the meaning of the three header bytes at +5 is unknown). The stream at offset 8 is the same LZ77 the
-game uses for the IOP driver image embedded in the ELF at `0x002E3B00` (routine `fn @ 0x00197CC8`):
+33 records (243–275, ids `0xF4`–`0x114`) are **FF 'TIM2' archives**: one LZ77 stream from byte 0. The
+first flag byte `0xFF` emits the 7 bytes `"TIM2" 04 00 01` as literals, so decompressing from 0 yields a
+complete 1-image **TIM2 container** (docs/formats/tim2.md) — the `0xFF` prefix is the "compressed" marker
+and the rest of the header is the container's own. The stream is the same LZ77 the game uses for the IOP
+driver image embedded in the ELF at `0x002E3B00` (routine `fn @ 0x00197CC8`):
 
 - flag byte, LSB first; `0` = end of stream, `1` = empty (next flag); otherwise the bits **below the
   highest set bit** (which is a stop sentinel) are chunk kinds: `1` = literal byte; `0` = match token,
   2 bytes **big-endian**: distance = low 11 bits (0 means 2048), count = high 5 bits (0 means 32),
   copying count bytes from `out[len − distance]` (overlap allowed).
 - **Verified:** decompresses the IOP image to 236,096 bytes consuming exactly `0x1C670` input bytes,
-  and all 33 FF 'TIM2' archives consume exactly to the record end (e.g. rec 243: 52,028 → 77,225 bytes).
+  and all 33 FF 'TIM2' archives consume exactly to the record end (e.g. rec 243: 52,028 → 77,232 bytes,
+  output starts `"TIM2"`); every one parses as a TIM2 container and its image decodes.
 - Open question: a few matches near a stream's start reach before the output start (the game reads
   adjacent memory; ≤ 7 matches, < 100 bytes, all in the first ~500 output bytes, same pattern in every
-  archive). We model those reads as zeros (the PS2 heap is zero on first touch); revisit when the
-  texture container is decoded.
-
-Decompressed, the FF 'TIM2' payload starts with a mostly-zero header (identical first 44 bytes across
-the 33 archives, e.g. `00*9 a0 2d 2d 00 00 04 00 01 29 70 00 30 00 30 00 …`) followed by texture data
-(entropy ≈ 6.1). The container is not standard TIM2 (`TIDP` appears nowhere); it is Namco's own layout,
-to be decoded against the game's loader (J3).
+  archive). We model those reads as zeros (the PS2 heap is zero on first touch).
 
 **d5 streams (verified: `build/scratch_d5c.py`, all 75 pass):** the 75 records starting
 `D5 00 38 01` (279, 281, … odd — the character models) are the same LZ77 **from offset 0**, ending
@@ -123,7 +120,7 @@ it as a `0x1a0`-byte header plus block refs (via `fn_00257D48`) with GS-VRAM fix
 |---|---|
 | 47–74 | the 27 FMV videos (record 59 empty), raw MPEG-2 program streams (`00 00 01 B3`), 2,104,741,888 bytes = 78.08 % of the archive |
 | 276–278 | music streams, raw, start `00 02 00 00` |
-| 243–248 | `TIM2` textures |
+| 243–275 | FF 'TIM2' LZ77 archives → TIM2 texture containers (docs/formats/tim2.md) |
 | 279–894 | fighter files; decoded files contain the `CHRTK4` chunk magic (e.g. record 873 at +0x2190) |
 | 0, 1120 | unknown, high entropy |
 
