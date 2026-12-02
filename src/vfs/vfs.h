@@ -20,7 +20,8 @@ public:
     const Disc& disc() const { return *disc_; }
     const DataBinIndex& index() const { return disc_->index(); }
 
-    // The bytes of a record as the game sees them (decoded), or the mod's file if one shadows it.
+    // The bytes of a record as the game sees them: decoded, LZ containers decompressed (src/disc/lz.h),
+    // or the mod's file if one shadows it.
     Bytes read_record(int rec) const;
     bool record_is_modded(int rec) const;
 

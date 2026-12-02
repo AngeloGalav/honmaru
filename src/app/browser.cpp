@@ -86,7 +86,7 @@ void BrowserScreen::draw(Engine& eng, Framebuffer& fb) {
     int px = kListX + kListW + 24;
     fb.text(px, 44, "decoded head", rgba(160, 170, 200));
     if (!recs_.empty()) {
-        Bytes h = eng.vfs().disc().read_record_head(recs_[sel_], 256);
+        Bytes h = eng.vfs().read_record(recs_[sel_]);
         if (h.size() > 256)
             h.resize(256);
         char line[96];

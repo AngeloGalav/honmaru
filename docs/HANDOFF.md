@@ -218,3 +218,18 @@ decompressed header) and spec the texture container; then render one texture in 
 
 **Next step:** spec the character container (kind 0x19: the 0x1a0 header + its 5 block refs via
 `fn_0019FA08`) and the FF 'TIM2' texture container; render one texture in the browser.
+
+## 2026-12-02 — J3: the 75 `d5` character records are LZ77 streams too
+
+- **Verified** (`build/scratch_d5c.py`): all 75 records starting `D5 00 38 01` (279, 281, …) are the
+  same Namco LZ77 **from offset 0**, ending 0–3 bytes before the record end (sector padding);
+  decompressed entropy ≈ 3.8, header `00*8 14 00 00 00 …`. `t4r_disc_tests` now **36 passed / 0 failed**.
+- `Disc::read_record_decompressed` and `t4tool extract` now handle both LZ containers (FF 'TIM2' @8,
+  d5 @0); `Vfs::read_record` returns decompressed bytes, so engine code (and the browser hex pane)
+  sees plain data. `t4tool ls` shows `tim2lz` / `d5lz` types.
+- Kind dispatch machine noted: `fn @ 0x00202D78` switches on request kind; kind 0x19 (characters)
+  decompresses the d5 stream and parses a 0x1a0-byte header (`fn @ 0x0019FA08`) referencing 5 blocks
+  of a second record via `fn_00257D48`.
+
+**Next step:** spec the character container (0x1a0 header fields via `fn_0019FA08`) and the FF 'TIM2'
+texture container; render one texture in the browser.

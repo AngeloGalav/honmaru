@@ -28,7 +28,7 @@ Bytes Vfs::read_record(int rec) const {
             return data;
         }
     }
-    return disc_->read_record_decoded(rec);
+    return disc_->read_record_decompressed(rec);
 }
 
 bool Vfs::record_is_modded(int rec) const {
