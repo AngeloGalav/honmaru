@@ -16,7 +16,7 @@ using namespace t4r;
 namespace {
 
 // A first guess at what a record holds, from its decoded head (docs/formats/data_bin.md).
-const char* guess_type(ByteSpan head) {
+const char* guess_type(ByteSpan head, u32 record_size) {
     if (head.empty())
         return "empty";
     if (head.size() >= 4 && rd32(head, 0) == 0xB3010000u) // 00 00 01 B3: MPEG-2 pack start
@@ -25,13 +25,15 @@ const char* guess_type(ByteSpan head) {
         return "tim2";
     if (head.size() >= 4 && rd32(head, 0) == 0x00000200u)
         return "stream";
-    if (head.size() >= 0x90) { // block directory: count then {size, offset} pairs
+    if (head.size() >= 16) { // block directory: count then {size, offset} pairs (fn_00257D48)
         u32 count = rd32(head, 0);
-        if (count > 0 && count <= 64) {
+        if (count > 0 && count <= 64 && u64(count) * 8 + 8 <= record_size) {
             bool plausible = true;
-            for (u32 i = 0; i < count && i < 8; i++)
-                if (rd32(head, 8 + i * 8) >= head.size() && rd32(head, 8 + i * 8) != 0)
+            for (u32 i = 0; i < count && i < 8; i++) {
+                u32 off = rd32(head, 8 + i * 8);
+                if (off != 0 && off >= record_size)
                     plausible = false;
+            }
             if (plausible)
                 return "blocks";
         }
@@ -68,7 +70,7 @@ int cmd_ls(const Disc& disc, bool all) {
         if (r.empty() && !all)
             continue;
         std::printf("%4d %9u %11u %6u %-8s", i, r.lba, r.size, r.id_hi,
-                    guess_type(disc.read_record_head(i, 1u << 16)));
+                    guess_type(disc.read_record_head(i, 1u << 16), r.size));
         if (r.empty())
             std::printf(" (empty)");
         std::printf("\n");
