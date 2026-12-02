@@ -1,0 +1,201 @@
+// Differential test harness entry point. Adapted from GT3 Revisited's tools/diffharness/main.cpp (MIT, see
+// THIRD-PARTY-NOTICES.md): GT3's program versions, locator and disc classes replaced by program.h.
+
+#include "asm.h"
+#include "harness.h"
+#include "program.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <memory>
+
+using namespace t4r;
+using namespace t4r::diff;
+
+namespace {
+
+std::string hex32(u32 v) {
+    char b[12];
+    std::snprintf(b, sizeof b, "%08X", v);
+    return b;
+}
+
+int probe(Ee& ee, const std::string& path) {
+    std::FILE* f = std::fopen(path.c_str(), "r");
+    if (!f) {
+        std::fprintf(stderr, "cannot open %s\n", path.c_str());
+        return 2;
+    }
+    std::map<std::string, int> tally;
+    std::map<std::string, std::string> example;
+    char line[512];
+    int total = 0;
+    while (std::fgets(line, sizeof line, f)) {
+        unsigned start = 0, end = 0, size = 0, ncallers = 0, ncalls = 0;
+        char name[256], lib[64];
+        if (std::sscanf(line, "%x\t%x\t%u\t%255s\t", &start, &end, &size, name) != 4) continue;
+        // columns 5-7: lib (may be empty), ncallers, ncalls
+        const char* p = line;
+        for (int col = 0; col < 4 && p; ++col) p = std::strchr(p, '\t') ? std::strchr(p, '\t') + 1 : nullptr;
+        if (!p) continue;
+        lib[0] = 0;
+        if (*p != '\t') std::sscanf(p, "%63[^\t]", lib);
+        p = std::strchr(p, '\t');
+        if (!p || std::sscanf(p + 1, "%u\t%u", &ncallers, &ncalls) != 2 || ncalls != 0 || size > 8192) continue;
+        ee.reset();
+        u32 buf = ee.alloc(0x10000);
+        std::vector<Arg> args;
+        for (int i = 0; i < 8; ++i) args.push_back(Arg::ptr(buf + 0x1000 * u32(i)));
+        for (int i = 0; i < 8; ++i) args.push_back(Arg::flt(1.0f));
+        std::string key;
+        try {
+            ee.call(start, args, 200000);
+            key = "returned";
+        } catch (const EeTrap& e) {
+            std::string w = e.what();
+            if (e.kind == TrapKind::Unimplemented) key = "unimplemented " + w.substr(w.find(": ") + 2, 40);
+            else key = w.substr(0, w.find(" at pc"));
+            if (!example.count(key)) example[key] = std::string(name) + " " + hex32(e.pc);
+        } catch (const std::exception& e) {
+            key = std::string("exception ") + e.what();
+        }
+        ++tally[key];
+        ++total;
+    }
+    std::fclose(f);
+    std::printf("%d leaf functions probed\n", total);
+    for (auto& [k, n] : tally) std::printf("%6d  %s%s\n", n, k.c_str(), example.count(k) ? ("   e.g. " + example[k]).c_str() : "");
+    return 0;
+}
+
+void usage() {
+    std::fprintf(stderr,
+                 "usage: t4r_diffharness <disc.iso | SLUS_203.28> [filter] [--iters N] [--seed S] [--verbose]\n"
+                 "       t4r_diffharness <disc> --call <hexaddr> [i:N | f:X | s:TEXT]... [--trace]\n"
+                 "       t4r_diffharness <disc> --probe <functions.tsv>   (tools/re output)\n"
+                 "       t4r_diffharness --selftest [filter]\n"
+                 "       t4r_diffharness --list\n");
+}
+
+} // namespace
+
+namespace t4r::diff {
+int float_check(const char* library, long millions); // float_check.cpp
+}
+
+int main(int argc, char** argv) {
+    if ((argc == 3 || argc == 4) && std::string(argv[1]) == "--float-check")
+        return t4r::diff::float_check(argv[2], argc == 4 ? std::atol(argv[3]) : 100);
+    std::string disc, filter, call_addr, probe_file;
+    std::vector<std::string> call_args;
+    double iter_scale = 1.0;
+    u64 seed = 12345;
+    bool selftest = false, list = false, verbose = false, trace = false;
+    for (int i = 1; i < argc; ++i) {
+        std::string a = argv[i];
+        if (a == "--iters" && i + 1 < argc) iter_scale = std::atof(argv[++i]);
+        else if (a == "--seed" && i + 1 < argc) seed = std::strtoull(argv[++i], nullptr, 0);
+        else if (a == "--selftest") selftest = true;
+        else if (a == "--list") list = true;
+        else if (a == "--verbose" || a == "-v") verbose = true;
+        else if (a == "--trace") trace = true;
+        else if (a == "--call" && i + 1 < argc) call_addr = argv[++i];
+        else if (a == "--probe" && i + 1 < argc) probe_file = argv[++i];
+        else if (!call_addr.empty()) call_args.push_back(a);
+        else if (a == "-h" || a == "--help") { usage(); return 0; }
+        else if (disc.empty() && !selftest) disc = a;
+        else filter = a;
+    }
+    if (list) {
+        for (const DiffTest& t : registry())
+            std::printf("%-28s %s%s\n", t.name, t.description, t.needs_disc ? "" : " [no disc]");
+        return 0;
+    }
+    if (!selftest && disc.empty()) { usage(); return 2; }
+
+    LoadedProgram prog;
+    if (!selftest) {
+        try {
+            prog = load_program_file(disc);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "%s: %s\n", disc.c_str(), e.what());
+            return 2;
+        }
+        const ProgramInfo& p = prog.info;
+        std::printf("program: %s load %08X entry %08X text_end %08X bss %08X-%08X gp %08X\n", p.source.c_str(), p.load,
+                    p.entry, p.text_end, p.bss_start, p.bss_end, p.gp);
+    }
+    auto ee = std::make_unique<Ee>();
+    auto load = [&] {
+        const ProgramInfo& p = prog.info;
+        ee->load_program(prog.image, p.load, p.text_end, p.bss_start, p.bss_end, p.gp);
+    };
+    if (!probe_file.empty()) {
+        load();
+        return probe(*ee, probe_file);
+    }
+    if (!call_addr.empty()) {
+        load();
+        ee->trace = trace;
+        std::vector<Arg> args;
+        for (const std::string& a : call_args) {
+            if (a.rfind("i:", 0) == 0) args.push_back(Arg::integer(std::strtoll(a.c_str() + 2, nullptr, 0)));
+            else if (a.rfind("f:", 0) == 0) args.push_back(Arg::flt(std::strtof(a.c_str() + 2, nullptr)));
+            else if (a.rfind("s:", 0) == 0) args.push_back(Arg::ptr(ee->alloc_cstr(a.substr(2))));
+            else { std::fprintf(stderr, "bad argument %s (use i:N, f:X or s:TEXT)\n", a.c_str()); return 2; }
+        }
+        try {
+            CallResult r = ee->call(u32(std::strtoul(call_addr.c_str(), nullptr, 16)), args);
+            std::printf("v0=%s v1=%s f0=%s (%llu instructions)\n", hex128(r.v0).c_str(), hex128(r.v1).c_str(),
+                        hexf(r.f0).c_str(), (unsigned long long)r.instructions);
+        } catch (const std::exception& e) {
+            std::printf("%s\n", e.what());
+            return 1;
+        }
+        return 0;
+    }
+    bool program_loaded = false;
+    int failed = 0, passed = 0;
+    for (const DiffTest& t : registry()) {
+        if (selftest == t.needs_disc) continue; // --selftest runs only self tests, a disc run only diff tests
+        if (!filter.empty() && std::string(t.name).find(filter) == std::string::npos) continue;
+        DiffContext ctx(*ee, seed);
+        ctx.iterations = std::max(1, int(1000 * iter_scale));
+        ctx.verbose = verbose;
+        if (t.needs_disc) {
+            ctx.program = &prog.info;
+            if (!program_loaded) { load(); program_loaded = true; }
+            ee->protect_text = true;
+            ee->clear_allowed_calls();
+            ee->reset();
+        } else {
+            self_test_setup(*ee);
+            program_loaded = false;
+        }
+        auto t0 = std::chrono::steady_clock::now();
+        std::string trap;
+        try {
+            t.fn(ctx);
+        } catch (const EeTrap& e) {
+            trap = e.what();
+        } catch (const std::exception& e) {
+            trap = std::string("exception: ") + e.what();
+        }
+        double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        bool ok = trap.empty() && ctx.stats.mismatches == 0;
+        ok ? ++passed : ++failed;
+        std::printf("%-4s %-30s %7llu samples %5llu mismatches  max_abs %-10.4g max_rel %-10.4g %7.1f ms\n",
+                    ok ? "PASS" : "FAIL", t.name, (unsigned long long)ctx.stats.samples,
+                    (unsigned long long)ctx.stats.mismatches, ctx.stats.max_abs, ctx.stats.max_rel, ms);
+        if (!trap.empty()) std::printf("     TRAP: %s\n", trap.c_str());
+        for (const std::string& n : ctx.notes) std::printf("     note: %s\n", n.c_str());
+        for (const std::string& ex : ctx.stats.examples) std::printf("     %s\n", ex.c_str());
+        if (!ctx.stats.worst.empty() && (verbose || !ok)) std::printf("     worst: %s\n", ctx.stats.worst.c_str());
+    }
+    std::printf("%d passed, %d failed\n", passed, failed);
+    return failed ? 1 : 0;
+}
