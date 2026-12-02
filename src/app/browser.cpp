@@ -19,7 +19,12 @@ constexpr int kListX = 8, kListW = 560;
 void BrowserScreen::move(int delta) {
     if (recs_.empty())
         return;
+    size_t was = sel_;
     sel_ = size_t(std::clamp<ptrdiff_t>(ptrdiff_t(sel_) + delta, 0, ptrdiff_t(recs_.size()) - 1));
+    if (sel_ != was) {
+        item_ = 0; // new record: restart its texture list at image 0
+        preview_dirty_ = true;
+    }
     if (sel_ < top_)
         top_ = sel_;
     size_t visible = 30;
@@ -38,6 +43,8 @@ void BrowserScreen::ensure_list(Engine& eng) {
         if (recs_[i] == want) {
             sel_ = i;
             top_ = i > 10 ? i - 10 : 0;
+            item_ = size_t(std::max(0, eng.options().select_item));
+            preview_dirty_ = true;
             break;
         }
 }
@@ -56,6 +63,11 @@ void BrowserScreen::on_pad(Engine& eng, uint32_t pressed) {
         move(30);
     if (pressed & kPadSelect)
         status_.clear();
+    if (!items_.empty() && (pressed & (kPadL1 | kPadR1))) {
+        int n = int(items_.size());
+        item_ = size_t((int(item_) + (pressed & kPadL1 ? n - 1 : 1)) % n);
+        preview_dirty_ = true;
+    }
     if (pressed & kPadStart) {
         int rec = recs_[sel_];
         u32 sum = 0;
@@ -68,32 +80,51 @@ void BrowserScreen::on_pad(Engine& eng, uint32_t pressed) {
 
 void BrowserScreen::refresh_preview(Engine& eng) {
     int rec = recs_.empty() ? -1 : recs_[sel_];
-    if (rec == preview_rec_)
+    if (rec == preview_rec_ && !preview_dirty_)
         return;
-    preview_rec_ = rec;
+    preview_dirty_ = false;
+    if (rec != preview_rec_) {
+        preview_rec_ = rec;
+        items_.clear();
+        data_ = rec < 0 ? Bytes() : eng.vfs().read_record(rec);
+        blocks_ = rec < 0 ? std::vector<BlockDirEntry>()
+                          : block_dir_parse(data_, eng.vfs().index()[rec].size);
+        if (rec >= 0 && blocks_.empty())
+            blocks_.push_back({0, u32(data_.size())});
+        for (size_t b = 0; b < blocks_.size(); b++) {
+            ByteSpan blk = data_;
+            if (blocks_[b].size && blocks_[b].size < data_.size())
+                blk = ByteSpan(data_).subspan(blocks_[b].offset, blocks_[b].size);
+            auto images = tim2_parse(blk);
+            for (size_t i = 0; i < images.size(); i++)
+                items_.push_back({u32(b), u32(i)});
+        }
+    }
     preview_.clear();
     preview_w_ = preview_h_ = 0;
     preview_label_.clear();
-    if (rec < 0)
+    if (items_.empty())
         return;
-    Bytes data = eng.vfs().read_record(rec);
-    ByteSpan container = data;
-    auto blocks = block_dir_parse(data, eng.vfs().index()[rec].size);
-    if (!blocks.empty())
-        container = ByteSpan(data).subspan(blocks[0].offset, blocks[0].size);
+    if (item_ >= items_.size())
+        item_ = 0;
+    const BlockDirEntry& b = blocks_[items_[item_].blk];
+    ByteSpan container = data_;
+    if (b.size && b.size < data_.size())
+        container = ByteSpan(data_).subspan(b.offset, b.size);
     auto images = tim2_parse(container);
-    if (images.empty())
+    if (items_[item_].img >= images.size())
         return;
+    const Tim2Image& im = images[items_[item_].img];
     Bytes rgba;
-    if (!tim2_decode(container, images[0], rgba))
+    if (!tim2_decode(container, im, rgba))
         return;
-    preview_w_ = images[0].width;
-    preview_h_ = images[0].height;
+    preview_w_ = im.width;
+    preview_h_ = im.height;
     preview_.resize(size_t(preview_w_) * preview_h_);
     std::memcpy(preview_.data(), rgba.data(), rgba.size());
     char buf[96];
-    SDL_snprintf(buf, sizeof(buf), "TIM2 image 0/%zu  %dx%d  psm %u", images.size(), preview_w_, preview_h_,
-                 images[0].psm);
+    SDL_snprintf(buf, sizeof(buf), "TIM2 blk %u img %u/%zu  %dx%d  psm %u", items_[item_].blk,
+                 items_[item_].img, images.size(), preview_w_, preview_h_, im.psm);
     preview_label_ = buf;
 }
 
@@ -103,7 +134,7 @@ void BrowserScreen::draw(Engine& eng, Framebuffer& fb) {
     const DataBinIndex& idx = eng.vfs().index();
     fb.text(8, 6, "TEKKEN 4 REVISITED - asset browser", rgba(240, 200, 60), 2);
     char head[128];
-    SDL_snprintf(head, sizeof(head), "%zu of %d records   arrows: move   Enter: checksum   Esc: quit",
+    SDL_snprintf(head, sizeof(head), "%zu of %d records   L1/R1: texture   Enter: checksum   Esc: quit",
                  recs_.size(), idx.count());
     fb.text(8, 30, head, rgba(160, 170, 200));
 

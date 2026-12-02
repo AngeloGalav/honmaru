@@ -27,7 +27,8 @@ public:
         std::string screen = "browser";
         int width = 1280, height = 720;
         int frames = 0; // >0: quit after this many frames (headless smoke test)
-        int select_rec = -1; // browser: start with this record selected (for headless checks)
+        int select_rec = -1;    // browser: start with this record selected (for headless checks)
+        int select_item = 0;    // browser: and this texture (block/image) of it
     };
 
     ~Engine();
