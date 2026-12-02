@@ -157,3 +157,28 @@ unhandled instructions.
 **Next step:** J2 (engine skeleton on SDL3) per the plan; or start J3 format research from the decoded
 records (TIM2 textures and `CHRTK4` chunks are the nearest). The kind→record resolver semantics at
 `0x309760` and records 0 / 1120 are still open (listed in `docs/formats/data_bin.md`).
+
+## 2026-12-02 — J2: engine skeleton on SDL3 (`t4r`, asset browser, `--shot`)
+
+- **Dev image:** SDL3 built from source in `docker/dev.Dockerfile`, pinned `release-3.4.22`, static,
+  X11/Wayland off with `SDL_UNIX_CONSOLE_BUILD=ON` (SDL's documented no-display switch); the dummy
+  video/audio drivers make the engine run headless in Docker and CI. **Verified:** image builds;
+  `find_package(SDL3)` works from `/usr/local`.
+- **Implemented:** `t4r_engine` + `t4r` (`src/app/` SDL window, main loop, screen stack, 8×8-font
+  framebuffer, zlib PNG writer; `src/vfs/` record VFS with `rec<N>.bin` mod shadowing; `src/input/`
+  virtual DualShock 2 from keyboard + SDL gamepad; `src/audio/` SDL audio stream, silence until J5).
+  The asset browser lists the 663 non-empty records with type guesses, scrolls, shows a hex+ASCII
+  decoded head, and verifies the selected record's checksum (Start). Keys: arrows move, Enter checksum,
+  Esc quit. `--shot out.png` renders one frame headless; `--frames N` smoke-tests the loop.
+  `src/app/font8x8.h` is generated from public-domain font8x8 (notices added).
+- **Verified:** `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy t4r <iso> --shot build/shot.png` →
+  `wrote build/shot.png (1280x720)`, a valid PNG showing the browser with 663 records and the decoded
+  head of record 0; `--frames 5` exits cleanly (`LOOP-OK`). Full check suite green: tree guard 0 findings
+  (87 files), code checker self-test, `t4r_disc_tests` 17 passed / 627 checksums, diffharness 34/34.
+  CI gained a `t4r_disc_tests` step (skips without a disc).
+- J2 criteria met: `t4r <iso> --screen browser` opens (dummy driver headless), `--shot` writes a PNG,
+  builds in Docker from a clean checkout (CI).
+
+**Next step:** J3 (assets) — start from the TIM2 textures (records 243–248) and the `CHRTK4` chunk
+container (fighter records), each getting a format doc; J4 research (game tick entry, input buffer) can
+run in parallel.

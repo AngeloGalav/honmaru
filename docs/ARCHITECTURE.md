@@ -1,8 +1,8 @@
-# Architecture (planned)
+# Architecture
 
 The engine follows GT3 Revisited's architecture (`THIRD-PARTY-NOTICES.md`, `docs/PLAN-2026-12-02.md` §3).
-Nothing below exists yet except `src/base/` and the developer tools. This page is the target, updated as
-modules land.
+`src/base/`, `src/disc/`, `src/vfs/`, `src/input/`, `src/audio/` and the `app/` skeleton exist (J1–J2); the
+rest is the target, updated as modules land.
 
 ```
             ┌──────────────────────────── app/ ─────────────────────────────┐
@@ -38,18 +38,18 @@ modules land.
   of operations and PS2 single-precision rounding (`src/base/ee_float.h`), checked step by step with the
   differential harness. It is deterministic, so replays and the attract demos play out as on the PS2.
 
-## Modules (planned)
+## Modules
 
-| Module | Responsibility |
-|---|---|
-| `base/` | bytes, logging, files, INI, PS2 float helpers (`ee_float.h`, exists) |
-| `disc/` | ISO9660, disc identification, `SLUS_203.28`, `DATA.BIN` |
-| `vfs/` | mods layered over `DATA.BIN` |
-| `formats/` | decoders: textures, models, skeletons, motion, stages, sound banks, text, FMV |
-| `input/` | virtual DualShock 2, bindings, devices |
-| `audio/` | SDL audio, SPU2-style voice mixer, sequencer |
-| `video/` | MPEG-2 decoder and movie player |
-| `render/`, `scene/` | SDL_GPU device, shaders, character and stage rendering, effects |
-| `fight/` | the exact game tick: characters, moves, hits, rounds, AI |
-| `menu/`, `game/` | menus, game modes, saves |
-| `app/` | screens, main menu, asset browser, developer tools |
+| Module | Responsibility | Status |
+|---|---|---|
+| `base/` | bytes, logging, files, INI, PS2 float helpers (`ee_float.h`) | exists (J0) |
+| `disc/` | ISO9660, disc identification, `SLUS_203.28`, `DATA.BIN` | exists (J1) |
+| `vfs/` | mods layered over `DATA.BIN` | exists (J2, record-level) |
+| `formats/` | decoders: textures, models, skeletons, motion, stages, sound banks, text, FMV | J3 |
+| `input/` | virtual DualShock 2, bindings, devices | exists (J2, keyboard + SDL gamepad) |
+| `audio/` | SDL audio, SPU2-style voice mixer, sequencer | device open (J2); mixer J5 |
+| `video/` | MPEG-2 decoder and movie player | J5 |
+| `render/`, `scene/` | SDL_GPU device, shaders, character and stage rendering, effects | J3/J5 |
+| `fight/` | the exact game tick: characters, moves, hits, rounds, AI | J4 |
+| `menu/`, `game/` | menus, game modes, saves | J6 |
+| `app/` | screens, main menu, asset browser, developer tools | skeleton (J2): window, loop, screen stack, browser, `--shot` |
