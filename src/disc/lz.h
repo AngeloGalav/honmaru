@@ -25,4 +25,10 @@ inline bool is_ff_tim2(ByteSpan decoded) {
     return decoded.size() > 8 && decoded[0] == 0xFF && has_magic(decoded.subspan(1), "TIM2");
 }
 
+// True if the decoded record is a d5 stream (the 75 character-model records): the LZ stream starts at
+// offset 0 and ends 0..3 bytes before the record end (sector padding).
+inline bool is_d5_stream(ByteSpan decoded) {
+    return decoded.size() > 4 && has_magic(decoded, "\xd5\x00\x38\x01");
+}
+
 } // namespace t4r

@@ -56,10 +56,13 @@ int cmd_extract(const Disc& disc, int rec, bool raw, const std::string& outdir) 
     Bytes data = raw ? disc.read_record_raw(rec) : disc.read_record_decoded(rec);
     // The record's checksum covers the decoded bytes, so verify before any LZ decompression.
     u32 sum = raw ? 0 : data_bin_word_sum(data, disc.index()[rec].size);
-    bool lz = !raw && is_ff_tim2(data);
+    size_t lz_start = SIZE_MAX;
+    if (!raw)
+        lz_start = is_ff_tim2(data) ? 8 : (is_d5_stream(data) ? 0 : SIZE_MAX);
+    bool lz = lz_start != SIZE_MAX;
     if (lz) {
         Bytes plain;
-        namco_lz_decompress(data, 8, plain);
+        namco_lz_decompress(data, lz_start, plain);
         data = std::move(plain);
     }
     std::string out = outdir + "/rec" + std::to_string(rec) + (raw ? ".raw.bin" : lz ? ".lz.bin" : ".bin");

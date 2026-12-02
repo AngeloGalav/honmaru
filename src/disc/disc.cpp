@@ -90,10 +90,10 @@ Bytes Disc::read_record_head(int i, size_t n) const {
 
 Bytes Disc::read_record_decompressed(int i) const {
     Bytes data = read_record_decoded(i);
-    if (is_ff_tim2(data)) {
+    size_t start = is_ff_tim2(data) ? 8 : (is_d5_stream(data) ? 0 : SIZE_MAX);
+    if (start != SIZE_MAX) {
         Bytes plain;
-        size_t used = namco_lz_decompress(data, 8, plain, size_t(64) << 20);
-        (void)used;
+        namco_lz_decompress(data, start, plain, size_t(64) << 20);
         return plain;
     }
     return data;

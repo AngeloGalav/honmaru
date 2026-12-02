@@ -111,6 +111,12 @@ the 33 archives, e.g. `00*9 a0 2d 2d 00 00 04 00 01 29 70 00 30 00 30 00 …`) f
 (entropy ≈ 6.1). The container is not standard TIM2 (`TIDP` appears nowhere); it is Namco's own layout,
 to be decoded against the game's loader (J3).
 
+**d5 streams (verified: `build/scratch_d5c.py`, all 75 pass):** the 75 records starting
+`D5 00 38 01` (279, 281, … odd — the character models) are the same LZ77 **from offset 0**, ending
+0–3 bytes before the record end (sector padding). Decompressed output has entropy ≈ 3.8 and starts
+`00*8 14 00 00 00 …`; the game's kind-0x19 path (`fn @ 0x00202D78` case 25 → `fn @ 0x0019FA08`) parses
+it as a `0x1a0`-byte header plus block refs (via `fn_00257D48`) with GS-VRAM fixups. Container spec: open.
+
 ## What the records hold (verified: `build/scratch_magic.py`, `build/scratch_chrt.py`)
 
 | Records | Content |

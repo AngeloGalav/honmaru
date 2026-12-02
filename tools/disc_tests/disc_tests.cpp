@@ -156,6 +156,27 @@ int main() {
     CHECK(lz_ok == 33);
     std::printf("lz: %d FF 'TIM2' archives decompressed, %d bad\n", lz_ok, lz_bad);
 
+    // d5 streams (character records): LZ from offset 0, ending 0..3 bytes before the record end.
+    int d5_ok = 0, d5_bad = 0;
+    for (int i = 0; i < idx.count(); i++) {
+        Bytes d = disc.read_record_decoded(i);
+        if (!is_d5_stream(d))
+            continue;
+        Bytes plain;
+        try {
+            size_t used = namco_lz_decompress(d, 0, plain);
+            if (used <= d.size() && d.size() - used <= 3 && !plain.empty())
+                d5_ok++;
+            else
+                d5_bad++;
+        } catch (const FormatError&) {
+            d5_bad++;
+        }
+    }
+    CHECK(d5_bad == 0);
+    CHECK(d5_ok == 75);
+    std::printf("lz: %d d5 streams decompressed, %d bad\n", d5_ok, d5_bad);
+
     // Block directories: every blockdir record parses and all blocks fit the record.
     int bd_ok = 0, bd_bad = 0;
     for (int i = 0; i < idx.count(); i++) {

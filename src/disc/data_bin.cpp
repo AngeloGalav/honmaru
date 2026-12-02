@@ -70,6 +70,8 @@ const char* data_bin_guess_type(ByteSpan head, u32 record_size) {
         return "stream";
     if (head.size() >= 5 && head[0] == 0xFF && has_magic(head.subspan(1), "TIM2"))
         return "tim2lz"; // Namco LZ77 texture archive (src/disc/lz.h)
+    if (head.size() >= 4 && has_magic(head, "\xd5\x00\x38\x01"))
+        return "d5lz"; // LZ77 character stream (src/disc/lz.h)
     if (!block_dir_parse(head, record_size).empty())
         return "blocks";
     bool all_zero = true;
