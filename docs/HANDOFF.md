@@ -416,6 +416,7 @@ texture container; render one texture in the browser.
   records are stamped `2DL` containers + multi-section TIM2 atlases (inferred UI art). `05` blocks
   are `{count=5, hdr 0x30, {size,end}×5}` sub-block dirs. Tests now **46 passed / 0 failed**.
 
-**Next step:** with PCSX2 (Angelo, incoming): dump VU0/VU1 memory + GS VRAM/CLUT at a known frame →
-pin the CLUT swizzle, the texidx→CLUT pairing, and the display-list semantics. Static fallback: find
-the MAPTK4/tagged-container loader via the request-kind switch (`fn @ 0x00202D78`).
+**Next step:** with PCSX2 (Angelo, incoming): follow `docs/dev/PCSX2_CAPTURE.md` (save state in a
+fight + screenshot) → dump VU0/VU1 memory + GS VRAM/CLUT at a known frame → pin the CLUT swizzle,
+the texidx→CLUT pairing, and the display-list semantics. Static fallback: find the MAPTK4/tagged-
+container loader via the request-kind switch (`fn @ 0x00202D78`).
