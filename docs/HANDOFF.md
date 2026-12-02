@@ -311,6 +311,24 @@ fixup framing; then `t4tool model`.
 then blk0/6/16 contents.
 
 
+## 2026-12-02 — J3: `t4tool model` exports glTF; fighter-block survey
+
+- `src/disc/chrtk4` parses the node lists on the raw container (f2-keyed walk; batch regions tile
+  between consecutive type-2 targets). `t4tool model <iso> <rec>` writes a glTF (embedded base64
+  buffer): positions = vertex-entry triples 0/1, UVs = display-list records. rec 321 → 28 batches,
+  3641 entries, 181 tex refs; glTF validates (count*12 == byteLength, aligned views).
+- Disc test added: all **110 CHRTK4 containers parse**, rec-321 shape asserted; `t4r_disc_tests`
+  now **45 passed / 0 failed**.
+- Survey (`build/scratch_texmap3.py`, `scratch_blk016.py`, `scratch_clt.py`): fighter records hold
+  **no TIM2** — textures live in the 33 FF-TIM2 records (243–275); `texidx` (max 127–140) indexes
+  a TEX buffer filled elsewhere (code not found yet). Fighters carry `CLT\0`+`"TK4002"` containers
+  (28/110, 16–25 KB), blk16 = `02 00 00 00` + pointer table (336 KB), blk0 = tagged records
+  (tags 0x50–0x53…, high entropy). blk9 tag is `"CHO    \0"`. Spec open questions updated.
+
+**Next step:** blk16 / `CLT` containers (skeleton? motions?) via their loaders; TEX-buffer filling
+code; then stage assets. The 0x2c entry internals wait for the VU0 microcode (J4).
+
+
 ## 2026-12-02 — J3: the 75 `d5` character records are LZ77 streams too
 
 - **Verified** (`build/scratch_d5c.py`): all 75 records starting `D5 00 38 01` (279, 281, …) are the
