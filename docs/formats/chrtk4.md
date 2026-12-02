@@ -100,7 +100,8 @@ framing, and an `idx | 0x8000` last-flag (all artifacts of a drifting static wal
    arrays at ctx+0x18c (nTex·0x90), +0x194 (nTex·0x40), +0x1a0/+0x1a4 (nTex·0xc). `fn @ 0x001FFD78`
    fills them from a **descriptor table at container+0xe0** (32 B entries `{i32 idx, 6 f32, u32
    0xffffffff}`; the f32 are UV-transform matrices — values like `0x3fc90fda` = π/2). The CLUT base
-   is `fn @ 0x00214320(charIdx)` = managed buffer `DAT_01b3d7a8[charIdx+7] << 5`. Which array holds
+   is `fn @ 0x00214320(charIdx)` = the managed buffer at table entry `charIdx+7` (u32 at vaddr
+   `0x01b3d7a8 + 4n`, returned `<< 5`). Which array holds
    the pixel/CLUT source and how the setup-block TEX0 qwords point at it is open (GS memory model,
    J4). Fighter blocks also include `CLT\0` containers (magic + `"TK4002"` stamp, 16–25 KB, 28 of
    110 records) and a 336 KB `02 00 00 00` block (blk16: 31-entry table, 30 pages of 0x2100 = 0x2000

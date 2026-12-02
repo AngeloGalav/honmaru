@@ -329,6 +329,34 @@ then blk0/6/16 contents.
 code; then stage assets. The 0x2c entry internals wait for the VU0 microcode (J4).
 
 
+## 2026-12-02 — J3: browser shows the character mesh; TEX-buffer allocation found
+
+- **Browser CHRTK4 preview** (`src/app/browser.cpp`): a record with no TIM2 but a `CHRTK4` container
+  now previews as a slowly rotating point cloud (one colour per batch). Plotting **all three xyz
+  triples** of each 0x2c entry gives a coherent standing humanoid (head, torso, outstretched arms,
+  legs) on recs 321 and 351 (`build/shot_rec321.png`, `build/shot_351.png`) — so the 0x2c entry is
+  **one triangle (3 xyz) + 2 attribute f32**, not one vertex. `t4r_disc_tests` still 45/0.
+- **TEX-buffer allocation** (`fn @ 0x001FFBC8`, called from the loader `fn @ 0x001FFEC8` when path
+  slot 0 loads): `nTex = hdr[0x64] + hdr[0x68]` (128 on rec 321) entries of 0x40 B at ctx+0x190, plus
+  parallel arrays at ctx+0x18c (nTex·0x90), +0x194 (nTex·0x40), +0x1a0/+0x1a4 (nTex·0xc). The bump
+  allocator is `fn @ 0x00213E70(pool,size,id,align)`; the managed-buffer table `fn @ 0x002142D0(n)`
+  reads a u32 at vaddr `0x01b3d7a8 + 4n` and returns it `<< 5`. CLUT base = `fn @ 0x00214320(charIdx)`
+  = buffer `charIdx+7`.
+- **Descriptor table** at container+0xe0 (32 B entries `{i32 idx, 6 f32, u32 0xffffffff}`) filled into
+  the TEX arrays by `fn @ 0x001FFD78`; the f32 are UV-transform matrices (values like `0x3fc90fda` =
+  π/2). The setup-block TEX0 qwords get `+= clut_base` in their texture/CLUT pointer fields and a
+  log2 TW field (from `fn @ 0x002006D8` case 2).
+- **blk16** (336 KB) parsed: header `{2,0x20,…}`, count 0x1f at +0x20, then `{off,size}` pairs — a
+  0x3a0 float table then **30 pages of 0x2100** (0x2000 sparse 4bpp pixels + 0x100). Likely the pixel
+  source; the parser that uploads it to GS VRAM is not yet found (GS memory model = J4).
+- The 33 FF-TIM2 records (243–275) are single large portraits (248×307 / 424×241, 8bpp) — face art,
+  not body textures.
+
+**Next step:** find the blk16→GS upload (the TEX0 qwords in the display-list setup blocks point at
+it); decode one blk16 page to a PNG. Then stage assets. Skeleton/motions (blk0/CLT) and the 0x2c
+trailing floats wait for the VU0 microcode (J4).
+
+
 ## 2026-12-02 — J3: the 75 `d5` character records are LZ77 streams too
 
 - **Verified** (`build/scratch_d5c.py`): all 75 records starting `D5 00 38 01` (279, 281, …) are the
