@@ -357,6 +357,28 @@ it); decode one blk16 page to a PNG. Then stage assets. Skeleton/motions (blk0/C
 trailing floats wait for the VU0 microcode (J4).
 
 
+## 2026-12-02 — J3: CLT palette hunt — colour textures blocked on the GS model (J4)
+
+- `t4tool model` now emits each 0x2c entry as **one triangle** (3641 triangles on rec 321); the
+  invalid TEXCOORD_0 accessor (UV count ≠ POSITION count) is dropped (`fe53036`).
+- blk16 pages decoded to PNG grayscale: rec 321 page 0 (128×128 4bpp at page+0x100) is a clean ring
+  glyph (`build/blk16_p0_a100.png`) — the pixel layout is confirmed. Page size varies per texture
+  (rec 345 pages are 0x14c0), so dimensions live in each page's GS setup header (J4).
+- **CLT container** (rec 345 blk12, 16 KB): holds the palettes but **not** as linear RGBA8888 rows —
+  rendering the whole container as 16-colour rows is mostly noise with a few structured bands
+  (`build/clt_rows.png`), i.e. GS-swizzled/interleaved CLUT format. The header (`"CLT\0"` + id +
+  `"TK4002\0"` + a section table with offsets like 0x1ec0/0x3db0) is not self-decoding without the
+  loader. The CLUT base is a **managed buffer** (`fn @ 0x00214320(charIdx)` → table entry `charIdx+7`)
+  filled by the async resource loader / DMA (arena set by `fn @ 0x00214340`), not a simple block copy.
+- **Conclusion:** the CLUT→page pairing and the blk16→GS VRAM upload are the **GS memory model (J4)**,
+  not a static-parse gap. **D4 (PCSX2) is now agreed** — a GS VRAM/CLUT capture at a known frame will
+  crack the swizzle and the texidx→CLUT pairing directly, so this thread resumes with the first capture.
+
+**Next step:** with PCSX2 available (Angelo, incoming), capture GS texture/CLUT memory for one fighter
+and match it to blk16 pages + the CLT container to pin the CLUT format and pairing. In parallel, J4
+VU0/VU1 microcode study (setup-block TEX0 semantics, 0x2c trailing floats, skinning).
+
+
 ## 2026-12-02 — J3: the 75 `d5` character records are LZ77 streams too
 
 - **Verified** (`build/scratch_d5c.py`): all 75 records starting `D5 00 38 01` (279, 281, …) are the
