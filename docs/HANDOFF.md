@@ -282,8 +282,12 @@ bone and texture-reference chunks against the game's loaders; then a mesh dump i
   values (0–20) — **bone indices**, not texture coords (the `s*4+10` patch = matrix slots); the
   terminator is `{0, 0x1400, 0, 0x1400}` on disk (loader writes 0x58d into it); batch counts 9–16,
   skip 3. Vertex weights are likely inside the 0x2c entry. Spec updated.
+- The batch region after the terminator is a **prebuilt GS display list** (register qwords with reg
+  byte 0x6c = TEXA; primitive entries `{idx, 2, f32 u, f32 v}` — the display list carries the UVs
+  and references the vertex array by index). Exact batch framing not yet pinned (naive walk drifts).
 
-**Next step:** same as before — crack the 0x2c vertex entry; then `t4tool model`.
+**Next step:** pin the batch framing (sub-entry strides) and crack the 0x2c vertex entry; then
+`t4tool model`.
 
 
 ## 2026-12-02 — J3: the 75 `d5` character records are LZ77 streams too

@@ -56,6 +56,16 @@ if `type > 1` then `node+4 += entry` first. Rec 321 blk3 g0: 211 nodes = 1×type
   batches become GS display-list packets at draw time (VU1's job in the original).
 - **default** — skipped.
 
+## What the type-2 batches are (inferred, from `build/scratch_chrt10.py`)
+
+The region after the terminator is a **prebuilt GS display list** (interlace-style register qwords:
+register byte 0x6c = TEXA appears repeatedly — that is what the loader's CLUT patch updates). Sampled
+primitive entries look like `{u32 vertex index, u32 2, f32 u, f32 v}` (vertex index < the batch's
+vertex count, UVs in 0..1) — i.e. **the display list carries the texture coordinates and references
+the vertex array by index**; the 0x2c vertex entries are the skinning input (position/normal/
+weights — format still open). Exact batch-table framing (header sizes, sub-entry strides) is **not
+yet pinned**: the naive walk drifts after the first batch.
+
 ## Open questions (next)
 
 1. The 0x2c vertex entry: which floats are position/normal/UV/**weights** (the 4 bone indices per
