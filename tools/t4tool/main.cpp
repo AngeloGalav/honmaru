@@ -152,9 +152,11 @@ int cmd_tex(const Disc& disc, int rec, int section, const std::string& outdir) {
     return 0;
 }
 
-// CHRTK4 batches → glTF preview (docs/formats/chrtk4.md). Each 0x2c vertex entry is read as
-// 3 xyz triples + 2 f32 (exact semantics open); triple 0 is the preview position, triple 1 the
-// second one. UVs come from the display-list records {f32 u, f32 v, u32 idx, u32 2}.
+// CHRTK4 batches → glTF preview (docs/formats/chrtk4.md). Each 0x2c vertex entry is one triangle:
+// three xyz triples + two attribute floats. We emit the three triples as an indexed-free TRIANGLES
+// list (every three consecutive vertices = one triangle). Display-list UV records are counted but
+// not emitted: they index the vertex *entry*, not the triangle corner, so they are not a per-vertex
+// attribute (emitting them as TEXCOORD_0 would break the POSITION/TEXCOORD count rule).
 int cmd_model(const Disc& disc, int rec, const std::string& outdir) {
     if (rec < 0 || rec >= disc.index().count() || disc.index()[rec].empty()) {
         std::fprintf(stderr, "record %d is empty or out of range\n", rec);
@@ -185,14 +187,14 @@ int cmd_model(const Disc& disc, int rec, const std::string& outdir) {
         std::fprintf(stderr, "cannot write %s\n", out.c_str());
         return 1;
     }
-    // Collect positions (triples 0 and 1 of every entry) and UVs (display-list records).
-    std::vector<float> pos, uv;
+    // Positions: the three xyz triples of every entry (a triangle list). UV records are counted only.
+    std::vector<float> pos;
     float pmin[3] = {1e30f, 1e30f, 1e30f}, pmax[3] = {-1e30f, -1e30f, -1e30f};
     auto sane = [](float x) { return std::isfinite(x) && std::fabs(x) < 5000.f; };
     size_t ntri = 0, nrec = 0;
     for (const Chrtk4Batch& b : chrtk.batches()) {
         for (u32 i = 0; i < b.count; i++)
-            for (int t = 0; t < 2; t++)
+            for (int t = 0; t < 3; t++)
                 for (int c = 0; c < 3; c++) {
                     float x = rdf(container, b.target + 0x24 + i * 0x2c + t * 12 + c * 4);
                     if (!sane(x))
@@ -201,34 +203,19 @@ int cmd_model(const Disc& disc, int rec, const std::string& outdir) {
                     if (x > pmax[c]) pmax[c] = x;
                     pos.push_back(x);
                 }
-        // Display-list records {f32 u, f32 v, u32 idx, u32 2} after the bone array.
+        // Display-list records {f32 u, f32 v, u32 idx, u32 2} after the bone array (counted only).
         for (u32 p = b.target + 0x24 + b.count * 0x34; p + 16 <= b.next; p += 8) {
             float u = rdf(container, p), v = rdf(container, p + 4);
             u32 idx = rd32(container, p + 8), k = rd32(container, p + 12);
-            if (k == 2 && idx < b.count && u >= 0.f && u <= 1.f && v >= 0.f && v <= 1.f) {
-                uv.push_back(u);
-                uv.push_back(v);
+            if (k == 2 && idx < b.count && u >= 0.f && u <= 1.f && v >= 0.f && v <= 1.f)
                 nrec++;
-            }
         }
         ntri += b.count;
     }
-    // glTF: VEC3/VEC2 accessors need whole vectors (12/8-byte bufferViews, already 4-aligned);
-    // the base64 payload also needs a 3-byte tail group.
+    // glTF: VEC3 accessor needs whole vectors (12-byte view, already 4-aligned); the base64 payload
+    // also needs a 3-byte tail group.
     while (pos.size() % 3)
         pos.push_back(0);
-    while (uv.size() % 2)
-        uv.push_back(0);
-    // The POSITION accessor covers the padded array; recompute its bbox over sane values only.
-    for (size_t i = 0; i + 2 < pos.size(); i += 3)
-        for (int c = 0; c < 3; c++) {
-            float x = pos[i + size_t(c)];
-            if (!sane(x))
-                x = 0;
-            pos[i + size_t(c)] = x;
-            if (x < pmin[c]) pmin[c] = x;
-            if (x > pmax[c]) pmax[c] = x;
-        }
     auto bytes_to_b64 = [](const void* p, size_t n) {
         static const char* tab = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         const u8* b = static_cast<const u8*>(p);
@@ -244,35 +231,21 @@ int cmd_model(const Disc& disc, int rec, const std::string& outdir) {
         }
         return s;
     };
-    std::string pos_b64 = bytes_to_b64(pos.data(), pos.size() * 4);
-    std::string uv_b64 = bytes_to_b64(uv.data(), uv.size() * 4);
-    // Pad the concatenated payload so its length is a multiple of 3 (clean base64, no padding chars).
-    size_t pad = (3 - (pos.size() * 4 + uv.size() * 4) % 3) % 3;
+    // Pad the payload so its length is a multiple of 3 (clean base64, no padding chars).
     std::string payload(reinterpret_cast<const char*>(pos.data()), pos.size() * 4);
-    payload.append(reinterpret_cast<const char*>(uv.data()), uv.size() * 4);
-    payload.append(pad, '\0');
+    payload.append((3 - payload.size() % 3) % 3, '\0');
     std::string buf_b64 = bytes_to_b64(payload.data(), payload.size());
-    size_t pos_bytes = pos.size() * 4, uv_bytes = uv.size() * 4;
     std::fprintf(f,
                  "{\"asset\":{\"generator\":\"t4tool model (T4R)\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],"
-                 "\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0");
-    if (!uv.empty())
-        std::fprintf(f, ",\"TEXCOORD_0\":1");
-    std::fprintf(f,
-                 "}}]}],\"buffers\":[{\"uri\":\"data:application/octet-stream;base64,%s\",\"byteLength\":%zu}],"
-                 "\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":%zu}",
-                 buf_b64.c_str(), payload.size(), pos_bytes);
-    if (!uv.empty())
-        std::fprintf(f, ",{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu}", pos_bytes, uv_bytes);
-    std::fprintf(f,
-                 "],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":%zu,\"type\":\"VEC3\","
-                 "\"min\":[%g,%g,%g],\"max\":[%g,%g,%g]}",
-                 pos.size() / 3, pmin[0], pmin[1], pmin[2], pmax[0], pmax[1], pmax[2]);
-    if (!uv.empty())
-        std::fprintf(f, ",{\"bufferView\":1,\"componentType\":5126,\"count\":%zu,\"type\":\"VEC2\"}", uv.size() / 2);
-    std::fprintf(f, "]}");
+                 "\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}],"
+                 "\"buffers\":[{\"uri\":\"data:application/octet-stream;base64,%s\",\"byteLength\":%zu}],"
+                 "\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":%zu}],"
+                 "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":%zu,\"type\":\"VEC3\","
+                 "\"min\":[%g,%g,%g],\"max\":[%g,%g,%g]}]}",
+                 buf_b64.c_str(), payload.size(), pos.size() * 4, pos.size() / 3, pmin[0], pmin[1], pmin[2],
+                 pmax[0], pmax[1], pmax[2]);
     std::fclose(f);
-    std::printf("rec %d: %s — %zu batches, %zu vertex entries, %zu uv records, %zu tex refs\n", rec, out.c_str(),
+    std::printf("rec %d: %s — %zu batches, %zu triangles, %zu uv records, %zu tex refs\n", rec, out.c_str(),
                 chrtk.batches().size(), ntri, nrec, chrtk.tex_indices().size());
     return 0;
 }
