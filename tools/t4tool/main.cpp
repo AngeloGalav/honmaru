@@ -9,42 +9,12 @@
 #include <vector>
 
 #include "disc/disc.h"
+#include "disc/lz.h"
 #include "sha256.h"
 
 using namespace t4r;
 
 namespace {
-
-// A first guess at what a record holds, from its decoded head (docs/formats/data_bin.md).
-const char* guess_type(ByteSpan head, u32 record_size) {
-    if (head.empty())
-        return "empty";
-    if (head.size() >= 4 && rd32(head, 0) == 0xB3010000u) // 00 00 01 B3: MPEG-2 pack start
-        return "mpeg2";
-    if (head.size() >= 5 && head[0] == 0xFF && has_magic(head.subspan(1), "TIM2"))
-        return "tim2";
-    if (head.size() >= 4 && rd32(head, 0) == 0x00000200u)
-        return "stream";
-    if (head.size() >= 16) { // block directory: count then {size, offset} pairs (fn_00257D48)
-        u32 count = rd32(head, 0);
-        if (count > 0 && count <= 64 && u64(count) * 8 + 8 <= record_size) {
-            bool plausible = true;
-            for (u32 i = 0; i < count && i < 8; i++) {
-                u32 off = rd32(head, 8 + i * 8);
-                if (off != 0 && off >= record_size)
-                    plausible = false;
-            }
-            if (plausible)
-                return "blocks";
-        }
-    }
-    bool all_zero = true;
-    for (size_t i = 0; i < head.size() && all_zero; i++)
-        all_zero = head[i] == 0;
-    if (all_zero)
-        return "zero";
-    return "data";
-}
 
 int cmd_info(const Disc& disc) {
     u64 end_sector = 0;
@@ -70,7 +40,7 @@ int cmd_ls(const Disc& disc, bool all) {
         if (r.empty() && !all)
             continue;
         std::printf("%4d %9u %11u %6u %-8s", i, r.lba, r.size, r.id_hi,
-                    guess_type(disc.read_record_head(i, 1u << 16), r.size));
+                    data_bin_guess_type(disc.read_record_head(i, 1u << 16), r.size));
         if (r.empty())
             std::printf(" (empty)");
         std::printf("\n");
@@ -84,7 +54,13 @@ int cmd_extract(const Disc& disc, int rec, bool raw, const std::string& outdir) 
         return 1;
     }
     Bytes data = raw ? disc.read_record_raw(rec) : disc.read_record_decoded(rec);
-    std::string out = outdir + "/rec" + std::to_string(rec) + (raw ? ".raw.bin" : ".bin");
+    bool lz = !raw && is_ff_tim2(data);
+    if (lz) {
+        Bytes plain;
+        namco_lz_decompress(data, 8, plain);
+        data = std::move(plain);
+    }
+    std::string out = outdir + "/rec" + std::to_string(rec) + (raw ? ".raw.bin" : lz ? ".lz.bin" : ".bin");
     std::FILE* f = std::fopen(out.c_str(), "wb");
     if (!f) {
         std::fprintf(stderr, "cannot write %s\n", out.c_str());

@@ -29,6 +29,8 @@ public:
     Bytes read_record_decoded(int i) const;
     // At most the first `n` decoded bytes (cheap for the huge video records).
     Bytes read_record_head(int i, size_t n) const;
+    // FF 'TIM2' archives decompressed with the game's Namco LZ77; other records as read_record_decoded.
+    Bytes read_record_decompressed(int i) const;
     // Decode and compare against the record's checksum, as the game does (status -4 on mismatch).
     bool verify_record(int i, u32& sum_out) const;
 

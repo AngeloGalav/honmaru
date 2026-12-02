@@ -1,0 +1,28 @@
+#pragma once
+
+// Namco LZ77 (the game's routine at 0x00197CC8, verified 2026-12-02): used for the 33 FF 'TIM2' texture
+// archives in DATA.BIN and for the IOP driver image embedded in the ELF. See docs/formats/data_bin.md.
+//
+// Stream: flag bytes, LSB first. flag 0 = end; flag 1 = empty (next flag); otherwise the bits below the
+// highest set bit are chunk kinds (that highest bit is the stop sentinel): 1 = literal byte; 0 = match
+// token, 2 bytes big-endian: distance = low 11 bits (0 means 2048), count = high 5 bits (0 means 32),
+// copying count bytes from out[len - distance].
+//
+// Open question: a few matches near a stream's start reach before the output start (the game reads
+// adjacent memory; on the zero-initialized PS2 heap this reads zeros, and the affected bytes are < 100
+// per stream, all in the header area). We model that as zeros. See docs/formats/data_bin.md.
+
+#include "base/bytes.h"
+
+namespace t4r {
+
+// Decompress src[start..] into out (cleared). Returns the number of input bytes consumed (the stream
+// ends at its 0 flag; if it would run past src or grow past max_output, throws FormatError).
+size_t namco_lz_decompress(ByteSpan src, size_t start, Bytes& out, size_t max_output = size_t(64) << 20);
+
+// True if the decoded record is an FF 'TIM2' archive (LZ stream starts at offset 8).
+inline bool is_ff_tim2(ByteSpan decoded) {
+    return decoded.size() > 8 && decoded[0] == 0xFF && has_magic(decoded.subspan(1), "TIM2");
+}
+
+} // namespace t4r

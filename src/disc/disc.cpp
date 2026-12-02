@@ -1,4 +1,5 @@
 #include "disc/disc.h"
+#include "disc/lz.h"
 
 #include <algorithm>
 #include <cctype>
@@ -84,6 +85,17 @@ Bytes Disc::read_record_head(int i, size_t n) const {
     if (take)
         iso_.read_at((u64(data_bin_.lba) + r.lba) * kSector, data.data(), take);
     data_bin_flip(reinterpret_cast<u32*>(data.data()), take / 4, r.id_hi);
+    return data;
+}
+
+Bytes Disc::read_record_decompressed(int i) const {
+    Bytes data = read_record_decoded(i);
+    if (is_ff_tim2(data)) {
+        Bytes plain;
+        size_t used = namco_lz_decompress(data, 8, plain, size_t(64) << 20);
+        (void)used;
+        return plain;
+    }
     return data;
 }
 

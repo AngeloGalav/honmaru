@@ -6,6 +6,7 @@
 #include <string>
 
 #include "disc/disc.h"
+#include "disc/lz.h"
 
 using namespace t4r;
 
@@ -38,8 +39,29 @@ static void test_flip_synthetic() {
           (orig[0] + orig[1] + orig[2]));
 }
 
+static void test_lz_synthetic() {
+    // flag 0x01 = empty; 0x03 = one literal 'A'; 0x02 = one match {dist 1, count 1}; 0 = end.
+    Bytes src = {0x01, 0x03, 'A', 0x02, 0x08, 0x01, 0x00}; // token BE: (1<<11)|1 = 0x0801
+    Bytes out;
+    size_t used = namco_lz_decompress(src, 0, out);
+    CHECK(used == src.size());
+    CHECK(out == Bytes({'A', 'A'}));
+    // flag 0xFF: 7 literals.
+    Bytes src2 = {0xFF, 1, 2, 3, 4, 5, 6, 7, 0x00};
+    Bytes out2;
+    CHECK(namco_lz_decompress(src2, 0, out2) == src2.size());
+    CHECK(out2 == Bytes({1, 2, 3, 4, 5, 6, 7}));
+    // A match that reaches before the output start reads zeros (the game reads adjacent heap memory).
+    Bytes src3 = {0x02, 0x00, 0x00, 0x00}; // token 0: dist 0→2048, count 0→32, no history yet
+    Bytes out3;
+    namco_lz_decompress(src3, 0, out3);
+    CHECK(out3.size() == 32);
+    CHECK(out3 == Bytes(32, 0));
+}
+
 int main() {
     test_flip_synthetic();
+    test_lz_synthetic();
 
     const char* disc_path = std::getenv("T4R_DISC");
     if (!disc_path || !*disc_path) {
@@ -93,6 +115,44 @@ int main() {
     }
     CHECK(bad == 0);
     std::printf("checksum: %d records verified, %d bad\n", checked, bad);
+
+    // Namco LZ77: every FF 'TIM2' archive decompresses and ends exactly at the record's end.
+    int lz_ok = 0, lz_bad = 0;
+    for (int i = 0; i < idx.count(); i++) {
+        Bytes d = disc.read_record_decoded(i);
+        if (!is_ff_tim2(d))
+            continue;
+        Bytes plain;
+        try {
+            size_t used = namco_lz_decompress(d, 8, plain);
+            if (used == d.size() && !plain.empty())
+                lz_ok++;
+            else
+                lz_bad++;
+        } catch (const FormatError&) {
+            lz_bad++;
+        }
+    }
+    CHECK(lz_bad == 0);
+    CHECK(lz_ok == 33);
+    std::printf("lz: %d FF 'TIM2' archives decompressed, %d bad\n", lz_ok, lz_bad);
+
+    // The IOP driver image embedded in the ELF at 0x002E3B00 (fn_00214678).
+    {
+        Bytes elf_bytes = disc.boot_elf();
+        ElfImage elf;
+        std::string eerr;
+        if (elf.load(elf_bytes, eerr)) {
+            ByteSpan src = elf.at(0x002E3B00, 0x20000);
+            Bytes plain;
+            size_t used = namco_lz_decompress(src, 0, plain, 1u << 22);
+            CHECK(plain.size() == 236096);
+            CHECK(used == 0x1C670);
+            std::printf("lz: IOP image %zu bytes from %#zx compressed\n", plain.size(), used);
+        } else {
+            CHECK(false); // boot ELF must map
+        }
+    }
 
     // Extract round-trip: decoded bytes of record 1 are stable across reads.
     Bytes a = disc.read_record_decoded(1);

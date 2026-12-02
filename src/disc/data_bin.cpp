@@ -47,10 +47,10 @@ const char* data_bin_guess_type(ByteSpan head, u32 record_size) {
         return "empty";
     if (head.size() >= 4 && rd32(head, 0) == 0xB3010000u) // 00 00 01 B3: MPEG-2 pack start
         return "mpeg2";
-    if (head.size() >= 5 && head[0] == 0xFF && has_magic(head.subspan(1), "TIM2"))
-        return "tim2";
     if (head.size() >= 4 && rd32(head, 0) == 0x00000200u)
         return "stream";
+    if (head.size() >= 5 && head[0] == 0xFF && has_magic(head.subspan(1), "TIM2"))
+        return "tim2lz"; // Namco LZ77 texture archive (src/disc/lz.h)
     if (head.size() >= 16) { // block directory: count then {size, offset} pairs (fn_00257D48)
         u32 count = rd32(head, 0);
         if (count > 0 && count <= 64 && u64(count) * 8 + 8 <= record_size) {
