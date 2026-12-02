@@ -182,3 +182,23 @@ records (TIM2 textures and `CHRTK4` chunks are the nearest). The kind→record r
 **Next step:** J3 (assets) — start from the TIM2 textures (records 243–248) and the `CHRTK4` chunk
 container (fighter records), each getting a format doc; J4 research (game tick entry, input buffer) can
 run in parallel.
+
+## 2026-12-02 — J3 start: the archive's compression is decoded (Namco LZ77)
+
+- **Verified:** the game's routine `fn @ 0x00197CC8` is a flag-byte LZ77 (LSB chunks under a stop-sentinel
+  bit; BE16 tokens: distance = low 11 bits (0→2048), count = high 5 bits (0→32), overlapping copies).
+  Implemented in `src/disc/lz.cpp`; tests: decompresses the IOP driver image embedded in the ELF at
+  `0x002E3B00` → 236,096 bytes consuming exactly `0x1C670`, and all **33 FF 'TIM2' texture archives
+  (records 243–275) consume exactly to the record end** (rec 243: 52,028 → 77,225 B). `t4r_disc_tests`
+  now 27 passed / 0 failed. `t4tool extract` decompresses FF 'TIM2' automatically (`.lz.bin`).
+- **Verified:** FF 'TIM2' records are `{0xFF, "TIM2", 04 00 01, LZ stream}` — not standard TIM2 (`TIDP`
+  appears nowhere in the game or the payload). Decompressed payload: identical 44-byte header across all
+  33 (`00*9 a0 2d 2d 00 00 04 00 01 29 70 00 30 00 30 00 …`), then texture-like data (entropy ≈ 6.1).
+- Open: a few matches near each stream's start read before the output start (≤ 7 matches, < 100 bytes,
+  same pattern everywhere) — modeled as zeros; revisit with the container spec. The FF 'TIM2' container
+  header and the block-directory container (`fn_00257D48`, 386 records) still need their loader specs.
+- Note: commit `67fbb84`'s message got mangled by a heredoc quoting slip (content is fine; history was
+  not rewritten).
+
+**Next step:** find the game's FF 'TIM2' loader (who decompresses records 243–275 and parses the
+decompressed header) and spec the texture container; then render one texture in the browser.
