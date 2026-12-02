@@ -10,6 +10,10 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(t4r_base STATIC src/base/ee_float.cpp)
 target_include_directories(t4r_base PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
+# Disc access: ISO9660, the boot ELF, the DATA.BIN archive (docs/formats/data_bin.md). Joins t4r_engine at J2.
+add_library(t4r_disc STATIC src/disc/iso9660.cpp src/disc/elf.cpp src/disc/data_bin.cpp src/disc/disc.cpp)
+target_link_libraries(t4r_disc PUBLIC t4r_base)
+
 # Developer tools: any tools/<name>/devtool.cmake (the differential harness today).
 file(GLOB T4R_DEVTOOLS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/*/devtool.cmake)
 foreach(t ${T4R_DEVTOOLS})
