@@ -75,9 +75,19 @@ In loop order (abridged to the recurring calls; each is a subsystem tick):
 
 ## Next (J4)
 
+- **The simulation is stateful, not a set of pure functions.** The per-frame subsystem calls read and
+  write many globals (mode word, frame counter, per-player objects at `0x002a9420`, gp-relative
+  state). There are few clean input→output routines to unit-test in isolation.
+- **Porting/test strategy** (matches GT3-revisited): port the frame as a stateful unit and compare
+  **whole-memory state after N frames** — run the original's frame function in `t4r_diffharness`
+  (it already runs original routines) with a fixed initial state + input trace, dump RAM, and require
+  the port to match byte-for-byte. This needs a fixed timestep (the RCNT0 pacing above) and an input
+  trace; the frame counter is the tick index.
+- **Blocked on verification tooling**: a frame-for-frame reference (D5: a replay/attract demo) and/or
+  PCSX2 (D4, agreed) to capture the original's per-frame memory. Writing the port before that exists
+  would be unverifiable ("looks right" is not verification — REVERSE_ENGINEERING.md), so the port
+  starts once a reference capture is available.
 - Name the mode word values by watching `0x00357d38` across a boot→fight transition (harness or
   PCSX2).
-- Pick the first fight-core routine to port: the per-fighter update (`fn @ 0x00246DC8` /
-  `fn @ 0x00247F80`) or the input/command path (`fn @ 0x00196940` / `fn @ 0x0020DB98`). Spec it, then
-  a differential harness test on generated inputs (the J4 criterion).
-- The frame counter and RCNT0 pacing define the fixed timestep the port must reproduce exactly.
+- First candidate routine to isolate once a reference exists: the per-fighter update (`fn @ 0x00246DC8`
+  / `fn @ 0x00247F80`) or the input/command path (`fn @ 0x00196940` / `fn @ 0x0020DB98`).
