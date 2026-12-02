@@ -89,5 +89,12 @@ In loop order (abridged to the recurring calls; each is a subsystem tick):
   starts once a reference capture is available.
 - Name the mode word values by watching `0x00357d38` across a boot→fight transition (harness or
   PCSX2).
-- First candidate routine to isolate once a reference exists: the per-fighter update (`fn @ 0x00246DC8`
-  / `fn @ 0x00247F80`) or the input/command path (`fn @ 0x00196940` / `fn @ 0x0020DB98`).
+- **Fighter state machine entry chain (verified structure, roles inferred):** `fn @ 0x00198DD0(action_id)`
+  is a switch over ~30 action states (0–0x20+), called from ~10 per-state handlers (`fn @ 0x0019C1B0`,
+  `fn @ 0x001AB240`, `fn @ 0x001BB6D0`, …) — the per-fighter action handler. `fn @ 0x001DF968` reads
+  the two player object pointers from the table at `0x002a9420`/`0x002a9424` and has no direct
+  callers (inferred: registered callback). The per-player main-loop calls `fn @ 0x00246DC8` /
+  `fn @ 0x00247F80` are visual/effect managers (stride-0x54 table at `0x002d5530`, stride-0xf20
+  render state at `0x01ce3220`), not the fight logic.
+- First candidate routine to isolate once a reference exists: the action handler
+  `fn @ 0x00198DD0` (state switch) or the input/command path (`fn @ 0x00196940` / `fn @ 0x0020DB98`).
