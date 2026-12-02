@@ -63,3 +63,16 @@ headers.
 3. Stage texture location + CLUT pairing (likely the tagged container or the `05` blocks) — resumes
    with the PCSX2 GS capture together with the character CLUT thread (`docs/HANDOFF.md`).
 4. What the `05`/`07` blocks and the raw record D are.
+
+## Block internals (verified, recs 996/997)
+
+- `05000000` blocks: sub-block directory `{u32 count=5, u32 header size 0x30, then count pairs
+  {u32 size, u32 end}}` — one large payload (e.g. 0x24cc B) + four 8-byte entries ending exactly at
+  the block end.
+- `07000000` / small `03000000` blocks: small tables `{u32 count, 0, 0xc, 0x14/0x15, 0x1f/0x20,
+  then per-entry u32s}` — semantics open.
+- `2DL` (62 records, each paired with one multi-section TIM2 atlas, e.g. rec 17: 23 images):
+  stamped container `"2DL    \0  0.010\0"` + build date + u32 offset table (stride 0x100).
+  Inferred: 2D-layer display list referencing the paired TIM2 atlas (UI/loading art).
+- Whole-disc TIM2 verification (`t4r_disc_tests`): **339 containers, 1982 images decode, 0 bad** —
+  every TIM2 block in every record, not just the 33 FF archives.

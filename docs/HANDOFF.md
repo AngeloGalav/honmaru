@@ -411,6 +411,10 @@ texture container; render one texture in the browser.
   refs in the CPU disassembly (SDK helpers use computed addresses), and the display-list constants
   (`idx*4+0x5e`, `0x2a0`, `0x654`) fit **VU1 data-memory quad addresses** (inferred). PCSX2's VU
   debugger + VU memory dump will settle this directly.
+- **Verified** (`t4r_disc_tests`): whole-disc TIM2 sweep — **339 containers, 1982 images decode,
+  0 bad** (every blockdir block or bare root starting `TIM2`, all sections). The 62 `TIM2`+`2DL`
+  records are stamped `2DL` containers + multi-section TIM2 atlases (inferred UI art). `05` blocks
+  are `{count=5, hdr 0x30, {size,end}×5}` sub-block dirs. Tests now **46 passed / 0 failed**.
 
 **Next step:** with PCSX2 (Angelo, incoming): dump VU0/VU1 memory + GS VRAM/CLUT at a known frame →
 pin the CLUT swizzle, the texidx→CLUT pairing, and the display-list semantics. Static fallback: find
