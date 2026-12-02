@@ -33,6 +33,10 @@ inline void data_bin_flip(u32* words, size_t n_words, u16 id_hi) {
 // The checksum the game compares against record.check: sum of the first size/4 whole words, decoded.
 u32 data_bin_word_sum(ByteSpan decoded, u32 size_bytes);
 
+// A display-only guess at what a decoded record starts with (mpeg2/tim2/stream/blocks/data/zero).
+// Heuristic, not format truth: see docs/formats/data_bin.md for what is actually verified.
+const char* data_bin_guess_type(ByteSpan head, u32 record_size);
+
 class DataBinIndex {
 public:
     static constexpr int kCount = 1121;

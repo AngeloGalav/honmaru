@@ -1,0 +1,116 @@
+#include "input/pad.h"
+
+#include <SDL3/SDL.h>
+
+namespace t4r {
+
+// Keyboard mapping (the fallback when no pad is plugged in): arrows = D-pad, Enter = Start,
+// Backspace = Select, Z/X/A/S = Cross/Circle/Triangle/Square, Q/W = L1/R1, 1/2 = L2/R2.
+// Gamepads use SDL's standard mapping (South = Cross, East = Circle, ...).
+
+namespace {
+struct KeyMap {
+    SDL_Keycode key;
+    uint32_t button;
+};
+constexpr KeyMap kKeys[] = {
+    {SDLK_UP, kPadUp},           {SDLK_DOWN, kPadDown},
+    {SDLK_LEFT, kPadLeft},       {SDLK_RIGHT, kPadRight},
+    {SDLK_RETURN, kPadStart},    {SDLK_BACKSPACE, kPadSelect},
+    {SDLK_Z, kPadCross},         {SDLK_X, kPadCircle},
+    {SDLK_A, kPadTriangle},      {SDLK_S, kPadSquare},
+    {SDLK_Q, kPadL1},            {SDLK_W, kPadR1},
+    {SDLK_1, kPadL2},            {SDLK_2, kPadR2},
+};
+
+uint32_t gamepad_button(SDL_GamepadButton b) {
+    switch (b) {
+    case SDL_GAMEPAD_BUTTON_DPAD_UP: return kPadUp;
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return kPadDown;
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return kPadLeft;
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return kPadRight;
+    case SDL_GAMEPAD_BUTTON_BACK: return kPadSelect;
+    case SDL_GAMEPAD_BUTTON_START: return kPadStart;
+    case SDL_GAMEPAD_BUTTON_LEFT_STICK: return kPadL3;
+    case SDL_GAMEPAD_BUTTON_RIGHT_STICK: return kPadR3;
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return kPadL1;
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return kPadR1;
+    case SDL_GAMEPAD_BUTTON_WEST: return kPadTriangle;
+    case SDL_GAMEPAD_BUTTON_EAST: return kPadCircle;
+    case SDL_GAMEPAD_BUTTON_SOUTH: return kPadCross;
+    case SDL_GAMEPAD_BUTTON_NORTH: return kPadSquare;
+    default: return 0;
+    }
+}
+} // namespace
+
+void Pad::open() {
+    int n = 0;
+    SDL_JoystickID* ids = SDL_GetJoysticks(&n);
+    if (ids && n > 0)
+        gamepad_ = SDL_OpenGamepad(ids[0]);
+    SDL_free(ids);
+}
+
+void Pad::feed(const SDL_Event& ev) {
+    switch (ev.type) {
+    case SDL_EVENT_KEY_DOWN:
+    case SDL_EVENT_KEY_UP: {
+        bool down = ev.type == SDL_EVENT_KEY_DOWN;
+        for (const auto& m : kKeys)
+            if (ev.key.key == m.key) {
+                if (down)
+                    cur_.buttons |= m.button;
+                else
+                    cur_.buttons &= ~m.button;
+            }
+        break;
+    }
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+    case SDL_EVENT_GAMEPAD_BUTTON_UP: {
+        if (!gamepad_ || ev.gbutton.which != SDL_GetGamepadID((SDL_Gamepad*)gamepad_))
+            break;
+        uint32_t b = gamepad_button((SDL_GamepadButton)ev.gbutton.button);
+        if (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
+            cur_.buttons |= b;
+        else
+            cur_.buttons &= ~b;
+        break;
+    }
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
+        if (!gamepad_ || ev.gaxis.which != SDL_GetGamepadID((SDL_Gamepad*)gamepad_))
+            break;
+        switch (ev.gaxis.axis) {
+        case SDL_GAMEPAD_AXIS_LEFTX: cur_.lx = ev.gaxis.value; break;
+        case SDL_GAMEPAD_AXIS_LEFTY: cur_.ly = ev.gaxis.value; break;
+        case SDL_GAMEPAD_AXIS_RIGHTX: cur_.rx = ev.gaxis.value; break;
+        case SDL_GAMEPAD_AXIS_RIGHTY: cur_.ry = ev.gaxis.value; break;
+        // SDL3 makes the triggers axes; the DS2 had them as buttons, so threshold them.
+        case SDL_GAMEPAD_AXIS_LEFT_TRIGGER:
+            if (ev.gaxis.value > 100)
+                cur_.buttons |= kPadL2;
+            else
+                cur_.buttons &= ~kPadL2;
+            break;
+        case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER:
+            if (ev.gaxis.value > 100)
+                cur_.buttons |= kPadR2;
+            else
+                cur_.buttons &= ~kPadR2;
+            break;
+        default: break;
+        }
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+uint32_t Pad::edges() {
+    uint32_t e = cur_.buttons & ~prev_.buttons;
+    prev_.buttons = cur_.buttons;
+    return e;
+}
+
+} // namespace t4r

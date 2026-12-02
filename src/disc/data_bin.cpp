@@ -42,4 +42,34 @@ u32 data_bin_word_sum(ByteSpan decoded, u32 size_bytes) {
     return sum;
 }
 
+const char* data_bin_guess_type(ByteSpan head, u32 record_size) {
+    if (head.empty())
+        return "empty";
+    if (head.size() >= 4 && rd32(head, 0) == 0xB3010000u) // 00 00 01 B3: MPEG-2 pack start
+        return "mpeg2";
+    if (head.size() >= 5 && head[0] == 0xFF && has_magic(head.subspan(1), "TIM2"))
+        return "tim2";
+    if (head.size() >= 4 && rd32(head, 0) == 0x00000200u)
+        return "stream";
+    if (head.size() >= 16) { // block directory: count then {size, offset} pairs (fn_00257D48)
+        u32 count = rd32(head, 0);
+        if (count > 0 && count <= 64 && u64(count) * 8 + 8 <= record_size) {
+            bool plausible = true;
+            for (u32 i = 0; i < count && i < 8; i++) {
+                u32 off = rd32(head, 8 + i * 8);
+                if (off != 0 && off >= record_size)
+                    plausible = false;
+            }
+            if (plausible)
+                return "blocks";
+        }
+    }
+    bool all_zero = true;
+    for (size_t i = 0; i < head.size() && all_zero; i++)
+        all_zero = head[i] == 0;
+    if (all_zero)
+        return "zero";
+    return "data";
+}
+
 } // namespace t4r

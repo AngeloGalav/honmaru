@@ -2,7 +2,14 @@
 
 Tools downloaded at image build time (not in this repository): Ghidra (Apache-2.0) and
 ghidra-emotionengine-reloaded (Apache-2.0), pinned in `docker/ghidra.Dockerfile`; decompdecomp, pinned in
-`docker/decompdecomp.Dockerfile`; rabbitizer (MIT), pinned in `docker/dev.Dockerfile`.
+`docker/decompdecomp.Dockerfile`; rabbitizer (MIT), pinned in `docker/dev.Dockerfile`; SDL3
+(zlib-libraries license), pinned and built from source in `docker/dev.Dockerfile`.
+
+## font8x8
+
+`src/app/font8x8.h` is generated from [font8x8](https://github.com/dhepper/font8x8) by Daniel Hepper
+(based on Marcel Sondaar and IBM's public-domain VGA fonts), Public Domain. The generated file keeps the
+attribution in its header comment.
 
 ## GT3 Revisited
 

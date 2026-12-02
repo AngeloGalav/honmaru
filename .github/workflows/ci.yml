@@ -30,3 +30,5 @@ jobs:
         run: docker/dev.sh sh -c 'cmake -S . -B build/dev -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/dev'
       - name: Interpreter self-tests
         run: docker/dev.sh ./build/dev/t4r_diffharness --selftest
+      - name: Disc tests (skip without a disc)
+        run: docker/dev.sh ./build/dev/t4r_disc_tests

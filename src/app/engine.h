@@ -1,0 +1,58 @@
+#pragma once
+
+// The engine: SDL window + main loop, the screen stack, and the systems the fight code will use (VFS,
+// virtual pad, audio). Screens never touch SDL; the engine feeds them pad edges and takes framebuffer
+// draws. --shot renders one frame and writes a PNG, headless (plan J2).
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "app/framebuffer.h"
+#include "app/screen.h"
+#include "audio/audio.h"
+#include "input/pad.h"
+#include "vfs/vfs.h"
+
+union SDL_Event;
+
+namespace t4r {
+
+class Screen;
+
+class Engine {
+public:
+    struct Options {
+        std::string iso, mod_dir, shot_path;
+        std::string screen = "browser";
+        int width = 1280, height = 720;
+        int frames = 0; // >0: quit after this many frames (headless smoke test)
+    };
+
+    ~Engine();
+    bool init(const Options&, std::string& err);
+    // One --shot frame: render the requested screen once and write the PNG. Returns the exit code.
+    int run_shot();
+    // The normal loop: events, pad, screen draw, present, until quit.
+    int run();
+
+    Vfs& vfs() { return *vfs_; }
+    Framebuffer& fb() { return fb_; }
+    void quit() { quit_ = true; }
+    void push_screen(std::unique_ptr<Screen> s) { stack_.push_back(std::move(s)); }
+
+private:
+    void pump_events();
+    void render_and_present();
+
+    Options opt_;
+    void* window_ = nullptr; // SDL_Window*
+    std::unique_ptr<Vfs> vfs_;
+    Pad pad_;
+    AudioDevice audio_;
+    Framebuffer fb_;
+    std::vector<std::unique_ptr<Screen>> stack_;
+    bool quit_ = false;
+};
+
+} // namespace t4r
