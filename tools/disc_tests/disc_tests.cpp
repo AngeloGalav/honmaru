@@ -59,9 +59,28 @@ static void test_lz_synthetic() {
     CHECK(out3 == Bytes(32, 0));
 }
 
+static void test_blockdir_synthetic() {
+    // {count, {off,size}×count}: two blocks at 16 and 48 (sizes 32, 64), file 112 bytes.
+    Bytes d(112, 0);
+    u32 dir[5] = {2, 16, 32, 48, 64};
+    memcpy(d.data(), dir, sizeof(dir));
+    auto ents = block_dir_parse(d);
+    CHECK(ents.size() == 2);
+    CHECK(ents[0].offset == 16 && ents[0].size == 32);
+    CHECK(ents[1].offset == 48 && ents[1].size == 64);
+    d[0] = 3; // directory (4 + 3*8 bytes) exceeds the truncated buffer
+    Bytes small(d.begin(), d.begin() + 20);
+    CHECK(block_dir_parse(small).empty());
+    d[0] = 2;
+    dir[4] = 200; // block past the file
+    memcpy(d.data(), dir, sizeof(dir));
+    CHECK(block_dir_parse(d).empty());
+}
+
 int main() {
     test_flip_synthetic();
     test_lz_synthetic();
+    test_blockdir_synthetic();
 
     const char* disc_path = std::getenv("T4R_DISC");
     if (!disc_path || !*disc_path) {
@@ -136,6 +155,25 @@ int main() {
     CHECK(lz_bad == 0);
     CHECK(lz_ok == 33);
     std::printf("lz: %d FF 'TIM2' archives decompressed, %d bad\n", lz_ok, lz_bad);
+
+    // Block directories: every blockdir record parses and all blocks fit the record.
+    int bd_ok = 0, bd_bad = 0;
+    for (int i = 0; i < idx.count(); i++) {
+        if (idx[i].empty())
+            continue;
+        Bytes head = disc.read_record_head(i, 4 + 64 * 8);
+        u32 c = rd32(head, 0);
+        if (c == 0 || c > 64)
+            continue;
+        auto ents = block_dir_parse(head, idx[i].size);
+        if (ents.empty())
+            bd_bad++;
+        else
+            bd_ok++;
+    }
+    CHECK(bd_bad == 0);
+    CHECK(bd_ok == 386);
+    std::printf("blockdir: %d records parsed, %d bad\n", bd_ok, bd_bad);
 
     // The IOP driver image embedded in the ELF at 0x002E3B00 (fn_00214678).
     {

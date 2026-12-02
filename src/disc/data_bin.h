@@ -33,9 +33,21 @@ inline void data_bin_flip(u32* words, size_t n_words, u16 id_hi) {
 // The checksum the game compares against record.check: sum of the first size/4 whole words, decoded.
 u32 data_bin_word_sum(ByteSpan decoded, u32 size_bytes);
 
-// A display-only guess at what a decoded record starts with (mpeg2/tim2/stream/blocks/data/zero).
+// A display-only guess at what a decoded record starts with (mpeg2/tim2lz/stream/blocks/data/zero).
 // Heuristic, not format truth: see docs/formats/data_bin.md for what is actually verified.
 const char* data_bin_guess_type(ByteSpan head, u32 record_size);
+
+// Block directory (verified 2026-12-02, the accessor is the game's fn @ 0x00257D48): a decoded record
+// starts with u32 count (1..64), then count entries {u32 offset, u32 size} at byte 8i+4/8i+8, blocks
+// from the record base. On the stock disc all 386 blockdir records are contiguous and in-file.
+// Pass a truncated head plus the full record_size to test membership cheaply.
+struct BlockDirEntry {
+    u32 offset;
+    u32 size;
+};
+
+// Parse the directory from a decoded record (or head + record_size); empty vector if it is not one.
+std::vector<BlockDirEntry> block_dir_parse(ByteSpan decoded, u64 record_size = 0);
 
 class DataBinIndex {
 public:

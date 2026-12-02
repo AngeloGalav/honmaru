@@ -42,6 +42,25 @@ u32 data_bin_word_sum(ByteSpan decoded, u32 size_bytes) {
     return sum;
 }
 
+std::vector<BlockDirEntry> block_dir_parse(ByteSpan decoded, u64 record_size) {
+    std::vector<BlockDirEntry> out;
+    if (decoded.size() < 12)
+        return out;
+    u32 count = rd32(decoded, 0);
+    if (count == 0 || count > 64 || decoded.size() < 4 + size_t(count) * 8)
+        return out;
+    if (record_size == 0)
+        record_size = decoded.size();
+    std::vector<BlockDirEntry> ents(count);
+    for (u32 i = 0; i < count; i++) {
+        ents[i].offset = rd32(decoded, 4 + size_t(i) * 8);
+        ents[i].size = rd32(decoded, 8 + size_t(i) * 8);
+        if (u64(ents[i].offset) + ents[i].size > record_size)
+            return {};
+    }
+    return ents;
+}
+
 const char* data_bin_guess_type(ByteSpan head, u32 record_size) {
     if (head.empty())
         return "empty";
@@ -51,19 +70,8 @@ const char* data_bin_guess_type(ByteSpan head, u32 record_size) {
         return "stream";
     if (head.size() >= 5 && head[0] == 0xFF && has_magic(head.subspan(1), "TIM2"))
         return "tim2lz"; // Namco LZ77 texture archive (src/disc/lz.h)
-    if (head.size() >= 16) { // block directory: count then {size, offset} pairs (fn_00257D48)
-        u32 count = rd32(head, 0);
-        if (count > 0 && count <= 64 && u64(count) * 8 + 8 <= record_size) {
-            bool plausible = true;
-            for (u32 i = 0; i < count && i < 8; i++) {
-                u32 off = rd32(head, 8 + i * 8);
-                if (off != 0 && off >= record_size)
-                    plausible = false;
-            }
-            if (plausible)
-                return "blocks";
-        }
-    }
+    if (!block_dir_parse(head, record_size).empty())
+        return "blocks";
     bool all_zero = true;
     for (size_t i = 0; i < head.size() && all_zero; i++)
         all_zero = head[i] == 0;

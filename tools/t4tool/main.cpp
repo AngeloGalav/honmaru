@@ -83,10 +83,28 @@ int cmd_extract(const Disc& disc, int rec, bool raw, const std::string& outdir) 
     return 0;
 }
 
+int cmd_blocks(const Disc& disc, int rec) {
+    if (rec < 0 || rec >= disc.index().count() || disc.index()[rec].empty()) {
+        std::fprintf(stderr, "record %d is empty or out of range\n", rec);
+        return 1;
+    }
+    Bytes head = disc.read_record_head(rec, 4 + 64 * 8);
+    auto blocks = block_dir_parse(head, disc.index()[rec].size);
+    if (blocks.empty()) {
+        std::printf("rec %d: not a block directory\n", rec);
+        return 1;
+    }
+    std::printf("rec %d: %zu blocks\n", rec, blocks.size());
+    for (size_t i = 0; i < blocks.size(); i++)
+        std::printf("  [%2zu] off=%8u size=%9u\n", i, blocks[i].offset, blocks[i].size);
+    return 0;
+}
+
 void usage() {
     std::fprintf(stderr,
                  "usage: t4tool info <iso>\n"
                  "       t4tool ls <iso> [--all]\n"
+                 "       t4tool blocks <iso> <record>\n"
                  "       t4tool extract <iso> <record> [--raw] [-o outdir]\n");
 }
 
@@ -108,6 +126,13 @@ int main(int argc, char** argv) {
         return cmd_info(disc);
     if (cmd == "ls")
         return cmd_ls(disc, argc > 3 && std::strcmp(argv[3], "--all") == 0);
+    if (cmd == "blocks") {
+        if (argc < 4) {
+            usage();
+            return 2;
+        }
+        return cmd_blocks(disc, std::stoi(argv[3]));
+    }
     if (cmd == "extract") {
         if (argc < 4) {
             usage();

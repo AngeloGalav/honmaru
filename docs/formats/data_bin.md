@@ -75,6 +75,20 @@ skip both.
 - Asset code asks for "file N of kind K" via the resolver `fn @ 0x00196F98` and a 71-entry table of
   16-byte rows at **`0x00309760`** (`{mode, ?, group, kind}`; full semantics still open).
 
+## Block directory container (verified: `build/scratch_blockdir2.py`, `src/disc/data_bin.cpp`)
+
+386 records start with a block directory (the game's accessor is `fn @ 0x00257D48`: `base + word[2i+1]`):
+
+| Off | Type | Field |
+|---|---|---|
+| +0x0 | u32 | `count` (1..64) |
+| +0x4 + 8i | u32 | block `i` offset from the record base |
+| +0x8 + 8i | u32 | block `i` size |
+
+**Verified on all 386 records:** every block fits inside the record and the blocks are contiguous
+(block `i` ends exactly where block `i+1` starts; the directory is padded to a multiple of 16 bytes
+before the first block). `t4tool blocks <iso> <rec>` lists them.
+
 ## Compression: Namco LZ77 (verified: `src/disc/lz.cpp`, tests `t4r_disc_tests`)
 
 33 records (243–275) are **FF 'TIM2' archives**: `{u8 0xFF, "TIM2", u8 04, u8 00, u8 01, LZ stream}`
