@@ -56,15 +56,23 @@ if `type > 1` then `node+4 += entry` first. Rec 321 blk3 g0: 211 nodes = 1×type
   batches become GS display-list packets at draw time (VU1's job in the original).
 - **default** — skipped.
 
-## What the type-2 batches are (inferred, from `build/scratch_chrt10.py`)
+## What the type-2 batches are (verified by raw dump, `build/scratch_chrt12.py`)
 
-The region after the terminator is a **prebuilt GS display list** (interlace-style register qwords:
-register byte 0x6c = TEXA appears repeatedly — that is what the loader's CLUT patch updates). Sampled
-primitive entries look like `{u32 vertex index, u32 2, f32 u, f32 v}` (vertex index < the batch's
-vertex count, UVs in 0..1) — i.e. **the display list carries the texture coordinates and references
-the vertex array by index**; the 0x2c vertex entries are the skinning input (position/normal/
-weights — format still open). Exact batch-table framing (header sizes, sub-entry strides) is **not
-yet pinned**: the naive walk drifts after the first batch.
+The region after the terminator interleaves two things:
+
+- **Setup blocks** starting `04 04 <u8> <u8>` containing GS register qwords (upper byte 0x6c and
+  0x20 — TEXA/CLUT registers; the loader's CLUT patch at header+56 targets the 0x20 one, whose
+  patched fields match TEXA CLUTP/CBA). Sizes vary (88 / 24 / 8 B seen); the first is 88 B.
+- **16-byte vertex records**: `{f32 u, f32 v, u32 vertex_index | 0x8000 (last), u32 k}` — UVs in
+  0..1, `vertex_index` < the batch's vertex count (all batches in rec 321 use n = 144), the 0x8000
+  bit marks the last record of a run. So **the display list carries the texture coordinates and
+  references the 0x2c vertex array by index**; the vertex entries are the skinning input
+  (position/normal/weights — exact layout still **open**).
+
+The loader's own fixup framing (32-B "entries" with k at +30 and k × 8-B sub-entries patched
+`u16 → v*4+0x5e` / `v += 0x29e`) does **not** cleanly line up with this semantic framing in a static
+walk (it would corrupt UV mantissas if applied naively) — resolving it needs runtime evidence
+(PCSX2 trace or the VU0 microcode). Open.
 
 ## Open questions (next)
 
