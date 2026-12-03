@@ -1158,3 +1158,16 @@ Suite: selftest 34, diff tests 14, disc tests 65.
 (`fn @ 0x1AD968` 688 instr, `fn @ 0x1A9B60` 876, `fn @ 0x1AABD8` 756) — no clean leaf; needs the
 state-machine approach (port a whole handler with its callees allowed). Small input accessors
 (`fn @ 0x197A48/197A68/197BF0/197C08`) remain trivial ports. atan2 chain porting is a J3-scale task.
+
+## 2026-12-03 (latest) — J4: SDK atan2 chain ported, facing callback closed
+
+`t4r::sdk::atan2f` / `atanf` (`src/sdk/atan2.cpp`, spec `docs/specs/sdk_libm.md`): the libm
+wrapper `fn @ 0x297EA8`, core `fn @ 0x2989F8` and atanf `fn @ 0x2976E0` (Sun-style reduction +
+11-term series), all bit-exact — diff tests `sdk_atan2`/`sdk_atanf` with random bits and
+specials. Surprises recorded in the spec: atan2(±0, ±0) returns +0.0 (the wrapper's error
+handler's value, errno write not ported); atan2(−finite, +inf) returns the `0x353884` slot,
+which holds 1.0f; `y = ±inf` with finite x returns ±π/2 (a branch Ghidra folds away).
+`facing_update` now calls it directly — no callbacks remain in `t4r_fight`. Harness: `--call`
+accepts `b:HEXBITS` raw float args.
+
+Suite: selftest 34, diff tests 16, disc tests 65.
