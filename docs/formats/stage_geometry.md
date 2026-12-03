@@ -203,6 +203,11 @@ The top view (`build/sg/map998w_near.png`) shows a coherent stage:
 - an aircraft in the middle and figures around it;
 - a building block with columns to the west.
 
+**Engine export (2026-12-03):** `src/disc/maptk4.{h,cpp}` parses this spec (instances with resolved
+world matrices, deduplicated models, strips) and `t4tool model <iso> 998` writes a glTF with
+POSITION/COLOR_0/TEXCOORD_0 — verified to reproduce exactly the numbers above (743 models, 780
+instances, 37,535 triangles) and the same top-down shape from the exported file.
+
 The MHO collision outline runs along the edges of the render footprint. The side view shows level floors
 and vertical walls.
 

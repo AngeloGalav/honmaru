@@ -3,7 +3,7 @@
 //   t4tool ls <iso> [--all]
 //   t4tool blocks <iso> <record>
 //   t4tool tex <iso> <record> [image] [-o outdir]
-//   t4tool model <iso> <record> [-o outdir]
+//   t4tool model <iso> <record> [-o outdir]   (CHRTK4 character or MAPTK4 stage → glTF)
 //   t4tool extract <iso> <record> [--raw] [-o outdir]   (default outdir: build/extract)
 
 #include <cctype>
@@ -17,6 +17,7 @@
 #include "disc/chrtk4.h"
 #include "disc/disc.h"
 #include "disc/lz.h"
+#include "disc/maptk4.h"
 #include "disc/texpkt.h"
 #include "disc/tim2.h"
 #include "sha256.h"
@@ -112,8 +113,25 @@ int cmd_blocks(const Disc& disc, int rec) {
     return 0;
 }
 
-// GIF texture packet container (docs/formats/texture_packets.md): each PSMT4/PSMT8 half is followed
-// by its own CT32 CLUT half. Decode image [section] of the container to PNG; a section beyond the
+std::string bytes_to_b64(const void* p, size_t n) {
+    static const char* tab = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const u8* b = static_cast<const u8*>(p);
+    std::string s;
+    for (size_t i = 0; i < n; i += 3) {
+        u32 w = u32(b[i]) << 16;
+        if (i + 1 < n)
+            w |= u32(b[i + 1]) << 8;
+        if (i + 2 < n)
+            w |= u32(b[i + 2]);
+        s += tab[w >> 18];
+        s += tab[w >> 12 & 63];
+        s += i + 1 < n ? tab[w >> 6 & 63] : '=';
+        s += i + 2 < n ? tab[w & 63] : '=';
+    }
+    return s;
+}
+
+// GIF texture packet container (docs/formats/texture_packets.md): each PSMT4/PSMT8 half is followed// by its own CT32 CLUT half. Decode image [section] of the container to PNG; a section beyond the
 // last decodable texture prints the inventory instead.
 int cmd_tex_packets(ByteSpan c, int rec, int blk, int section, const std::string& outdir) {
     std::vector<Texpkt> pkts = texpkt_scan(c, 0, c.size());
@@ -211,6 +229,77 @@ int cmd_tex(const Disc& disc, int rec, int section, const std::string& outdir) {
     return 0;
 }
 
+// MAPTK4 stage → glTF (docs/formats/stage_geometry.md). Each batch is one triangle strip, expanded
+// to consecutive triples; positions are model-local and transformed by the instance world matrix.
+// Colour and UV ride along (per-vertex RGBA8 and (s,t)).
+int cmd_stage(ByteSpan container, int rec, const std::string& outdir) {
+    Stage st;
+    if (!maptk4_parse(container, st)) {
+        std::printf("rec %d: MAPTK4 container failed to parse\n", rec);
+        return 1;
+    }
+    std::vector<float> pos, col, uv;
+    float pmin[3] = {1e30f, 1e30f, 1e30f}, pmax[3] = {-1e30f, -1e30f, -1e30f};
+    size_t ntri = 0;
+    for (const StageInstance& inst : st.instances) {
+        if (inst.model < 0)
+            continue;
+        for (const StageStrip& s : st.models[size_t(inst.model)].strips) {
+            if (s.verts.size() < 3)
+                continue;
+            ntri += s.verts.size() - 2;
+            for (size_t k = 0; k + 2 < s.verts.size(); k++)
+                for (int j = 0; j < 3; j++) {
+                    const StageVertex& v = s.verts[k + j];
+                    float w[3];
+                    stage_xform(inst.world.data(), v.pos.data(), w);
+                    for (int c = 0; c < 3; c++) {
+                        if (!std::isfinite(w[c]))
+                            w[c] = 0;
+                        if (w[c] < pmin[c])
+                            pmin[c] = w[c];
+                        if (w[c] > pmax[c])
+                            pmax[c] = w[c];
+                        pos.push_back(w[c]);
+                    }
+                    for (u8 x : v.rgba)
+                        col.push_back(x / 255.f);
+                    uv.insert(uv.end(), {v.uv[0], v.uv[1]});
+                }
+        }
+    }
+    std::string payload(reinterpret_cast<const char*>(pos.data()), pos.size() * 4);
+    payload.append(reinterpret_cast<const char*>(col.data()), col.size() * 4);
+    payload.append(reinterpret_cast<const char*>(uv.data()), uv.size() * 4);
+    payload.append((3 - payload.size() % 3) % 3, '\0');
+    std::string out = outdir + "/rec" + std::to_string(rec) + ".gltf";
+    std::FILE* f = std::fopen(out.c_str(), "wb");
+    if (!f) {
+        std::fprintf(stderr, "cannot write %s\n", out.c_str());
+        return 1;
+    }
+    size_t pb = pos.size() * 4, cb = col.size() * 4, ub = uv.size() * 4;
+    std::fprintf(f,
+                 "{\"asset\":{\"generator\":\"t4tool model (T4R)\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],"
+                 "\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,"
+                 "\"COLOR_0\":1,\"TEXCOORD_0\":2}}]}],"
+                 "\"buffers\":[{\"uri\":\"data:application/octet-stream;base64,%s\",\"byteLength\":%zu}],"
+                 "\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":%zu},"
+                 "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu},"
+                 "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu}],"
+                 "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":%zu,\"type\":\"VEC3\","
+                 "\"min\":[%g,%g,%g],\"max\":[%g,%g,%g]},"
+                 "{\"bufferView\":1,\"componentType\":5126,\"count\":%zu,\"type\":\"VEC4\"},"
+                 "{\"bufferView\":2,\"componentType\":5126,\"count\":%zu,\"type\":\"VEC2\"}]}",
+                 bytes_to_b64(payload.data(), payload.size()).c_str(), payload.size(), pb, pb, cb, pb + cb, ub,
+                 pos.size() / 3, pmin[0], pmin[1], pmin[2], pmax[0], pmax[1], pmax[2], col.size() / 4,
+                 uv.size() / 2);
+    std::fclose(f);
+    std::printf("rec %d: %s — %zu models, %zu instances, %zu triangles\n", rec, out.c_str(), st.models.size(),
+                st.instances.size(), ntri);
+    return 0;
+}
+
 // CHRTK4 batches → glTF preview (docs/formats/chrtk4.md). Each 0x2c vertex entry is one triangle:
 // three xyz triples + two attribute floats. We emit the three triples as an indexed-free TRIANGLES
 // list (every three consecutive vertices = one triangle). Display-list UV records are counted but
@@ -222,6 +311,10 @@ int cmd_model(const Disc& disc, int rec, const std::string& outdir) {
         return 1;
     }
     Bytes data = disc.read_record_decoded(rec);
+    // Stage records carry a MAPTK4 container (docs/formats/stage.md); character records carry CHRTK4.
+    for (size_t p = 0; p + 8 <= data.size(); p++)
+        if (std::memcmp(data.data() + p, "MAPTK4 \x00", 8) == 0)
+            return cmd_stage(ByteSpan(data).subspan(p), rec, outdir);
     ByteSpan container = data;
     int blk = -1;
     if (auto blocks = block_dir_parse(data, disc.index()[rec].size); !blocks.empty()) {
@@ -275,21 +368,6 @@ int cmd_model(const Disc& disc, int rec, const std::string& outdir) {
     // also needs a 3-byte tail group.
     while (pos.size() % 3)
         pos.push_back(0);
-    auto bytes_to_b64 = [](const void* p, size_t n) {
-        static const char* tab = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        const u8* b = static_cast<const u8*>(p);
-        std::string s;
-        for (size_t i = 0; i < n; i += 3) {
-            u32 w = u32(b[i]) << 16;
-            if (i + 1 < n) w |= u32(b[i + 1]) << 8;
-            if (i + 2 < n) w |= u32(b[i + 2]);
-            s += tab[w >> 18];
-            s += tab[w >> 12 & 63];
-            s += i + 1 < n ? tab[w >> 6 & 63] : '=';
-            s += i + 2 < n ? tab[w & 63] : '=';
-        }
-        return s;
-    };
     // Pad the payload so its length is a multiple of 3 (clean base64, no padding chars).
     std::string payload(reinterpret_cast<const char*>(pos.data()), pos.size() * 4);
     payload.append((3 - payload.size() % 3) % 3, '\0');
@@ -315,7 +393,7 @@ void usage() {
                  "       t4tool ls <iso> [--all]\n"
                  "       t4tool blocks <iso> <record>\n"
                  "       t4tool tex <iso> <record> [image] [-o outdir]\n"
-                 "       t4tool model <iso> <record> [-o outdir]\n"
+                 "       t4tool model <iso> <record> [-o outdir]  (CHRTK4 character or MAPTK4 stage)\n"
                  "       t4tool extract <iso> <record> [--raw] [-o outdir]\n");
 }
 
