@@ -528,3 +528,30 @@ at a fight load. Deferred as a focused RE task.
 
 **Pivot:** to MAPTK4 stage-geometry decode (independent of the texture blocker) while the upload
 transform is parked.
+
+## 2026-12-03 — blk16 upload: format facts from disasm + capture (still parked)
+
+Follow-up disassembly/capture pass on the upload transform. New **verified** facts:
+
+- **No direct GS-register writes anywhere** in the program (`lui $?,0x1200` count = 0). All GS
+  access is via GIF DMA packets built in RAM. So the upload transform is in a RAM-packet builder.
+- The game stores a GS command as an **array of 16-byte descriptors**: bytes 0–7 = the 64-bit
+  register value, byte 8 = the GS register number. Example (attract, EE 0x8a74e0): a chain of
+  reg 0x50 BITBLTBUF / 0x51 TRXPOS / 0x52 TRXREG / 0x53 TRXDIR descriptors, TRXREG=128×128,
+  BITBLTBUF D BP=0x3b60 DBW=8 DPSM=CT32. The engine walks this array and emits the GIF packet.
+- The descriptor's **pixel payload buffer is zeroed at save-state time** (EE 0x8a75c0+ all 0) and
+  the destination VRAM (0x3b6000) is `0xdd`-filled (overwritten by UI). So the linear payload is
+  **not recoverable from a save state** — only the builder disassembly can reveal the transform.
+- **The wrestlers do NOT use the 0x2100 blk16 page format.** Rec 472/562 blk16 has count=2 with
+  entries sized 0xd7c0/0x900 (rec 472), not 30×0x2100 pages. Rec 321 (a different fighter) uses
+  30×0x2100 pages. So the character texture container is **per-character variable** and fully
+  data-driven — there is no single page-size literal to anchor a disasm search (0x2100 appears
+  exactly once, as a disc-read request size at 0x00222868, not an upload).
+- **No TIM2 in character records** (recs 472/562/416: 0 TIM2 magics). blk16 entropy ~2.28 bits/B
+  (consistent with 4bpp index data, not compressed).
+
+**Conclusion:** the blk16→VRAM transform is a per-character, data-driven path through the request
+system (submit API `fn_00281D98`, pool @0x1E39200, handler stubs `fn_00282060/2130/21C8/22B0`)
+into a GIF-packet builder that emits the descriptor array above. Cracking it needs a focused
+multi-hour trace of that builder (find the DMA send on the GIF channel, walk back to the page
+transform). Parked as a deep-RE task; capture path is exhausted (payload cleared at save time).
