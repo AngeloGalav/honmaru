@@ -44,11 +44,15 @@ nodes at entry+0x56050): 1×f2=4 + 9×f2=0 + 174×f2=1 + 27×f2=2; g1: 10 nodes 
   `base + entry + f1` back (rec 321: 0x10 → 0x1110).
 - **f2 = 0** — group header node (`30000000 00000014 10000000 01000404`), left untouched; it
   precedes a run of f2=1 texture nodes and then f2=2 batch nodes.
-- **f2 = 1** — texture entry on disk `{0x30000004, texidx, 0x00000001, 0x6c044000}`. The loader
-  rewrites it to `{0x10000004, tex_base + texidx*0x40, 1, 0x6c040000 | (4*texidx + 0xa)}`: `f1`
-  becomes a pointer into the TEX buffer (ctx+0x190, 64 B per texture), and the low u16 of `f3`
-  becomes the CLUT slot `4*texidx + 0xa`. Verified by diff (tex-base sweep: only `f1` moves with
-  the TEX base; the CLUT slot does **not** depend on any ctx base).
+- **f2 = 1** — **bone-matrix upload node** (corrected 2026-12-03, [skeleton.md](skeleton.md)). On disk
+  `{0x30000004, bone, 0x00000001, 0x6c044000}`; the loader rewrites it to `{0x10000004, mtx_base +
+  bone*0x40, 1, 0x6c040000 | (0xe + 4k)}` where **k = the node's position in its group** (0, 1, 2, …),
+  not `4·texidx + 0xa` as noted earlier (verified on the harness diff of rec 321: group 1 = bones 4, 8,
+  39, 58 → VU 0x0e, 0x12, 0x16, 0x1a). `f1` becomes a pointer into the per-character **skinning
+  matrix buffer** (ctx+0x190, 64 B per bone); `f3` is the VIF code `UNPACK V4-32 ×4` to VU1 address
+  `0xe + 4k`. So local bone index `s` in this group's batches (slot `4s + 10`) is skeleton bone
+  `list[s − 1]`; `s = 0` (slot 0xa) never carries weight (verified: 0 weighted uses in recs 321, 393,
+  417, 513, 537).
 - **f2 = 2** — mesh batch: `f1` = offset **relative to the group entry**, `f3` = vertex count `n`
   (144 = 0x90 on all rec-321 batches but 0x74/0x7a exist). The loader writes `base + entry + f1`
   into `f1` and **region size / 16** into `f0 & 0xffffff` (the GS packet size in 16-byte qwords;
@@ -146,13 +150,10 @@ and COLOR_0 (the texture colour sampled at each vertex UV) — reproducing exact
 (rec 321) and 6,237 (rec 417), and the exported file rasterises to the same fully textured character.
 The browser preview uses the same path.
 
-**The f2 = 1 texture nodes and the "CLUT slot"** (reinterpreted, **inferred**): `f3 = 0x6c04xxxx` is a
-VIF code `UNPACK V4-32 ×4` to VU1 address `4·texidx + 0xa`, i.e. the node uploads the 64-byte TEX-buffer
-entry (`f1` → ctx+0x190 + 0x40·texidx; per-texture UV transform from the descriptor table at
-container+0xe0) into a VU1 slot. It is **not** the batch → page binding, which is TEX0 above, and
-`4·texidx + 0xa` is a VU address rather than a CLUT location. (The VRAM DBPs 0x3b76/0x3b7a/0x3b7e
-matched in the 2026-12-02 capture below belong to TIM2 CLUT uploads; the coincidence is noted, not
-explained.)
+**The f2 = 1 nodes** are not texture nodes: they upload bone matrices (see §Node lists and
+[skeleton.md](skeleton.md)). They take no part in the batch → page binding, which is TEX0 above. The
+"descriptor table at container+0xe0" is the skeleton. (The VRAM DBPs 0x3b76/0x3b7a/0x3b7e matched in
+the 2026-12-02 capture below belong to TIM2 CLUT uploads; the coincidence is noted, not explained.)
 
 Earlier static claims **refuted by the runtime diff**: a CLUT patch at batch header +56
 (changing the ctx CLUT base changes nothing anywhere), the 32-byte-entry/8-byte-sub-entry
@@ -170,7 +171,7 @@ framing, and an `idx | 0x8000` last-flag (all artifacts of a drifting static wal
    `nTex = hdr[0x64] + hdr[0x68]` (128 on rec 321) entries of 0x40 B at ctx+0x190, plus parallel
    arrays at ctx+0x18c (nTex·0x90), +0x194 (nTex·0x40), +0x1a0/+0x1a4 (nTex·0xc). `fn @ 0x001FFD78`
    fills them from a **descriptor table at container+0xe0** (32 B entries `{i32 idx, 6 f32, u32
-   0xffffffff}`; the f32 are UV-transform matrices — values like `0x3fc90fda` = π/2). The CLUT base
+   0xffffffff}`; **corrected 2026-12-03: this is the skeleton** — parent, translation, euler rotation, tag; see skeleton.md). The CLUT base
    is `fn @ 0x00214320(charIdx)` = the managed buffer at table entry `charIdx+7` (u32 at vaddr
    `0x01b3d7a8 + 4n`, returned `<< 5`). Which array holds
    the pixel/CLUT source and how the setup-block TEX0 qwords point at it is open (GS memory model,
