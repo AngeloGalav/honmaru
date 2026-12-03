@@ -76,6 +76,43 @@ not a single flat vertex/index split; a block classification scan shows FLOAT/mi
 a milestone-level decode (needs the MAPTK4 loader). Loader route: the request-kind switch in
 `fn @ 0x00202D78`.
 
+## MHO container (mesh geometry) — rec 998 @ +0x4a4140, v0.005, size 0x1c950
+
+**Verified**: the stage's actual mesh geometry lives in an `MHO` container that MAPTK4 references via
+its `+0x74` field (0x336c00 → rec+0x4a4130, 0x10 before the MHO stamp). The block earlier logged as
+the "MAPTK4 trailer" **is** this MHO header. Header (rec 998):
+
+| Off | Value | Note |
+|---|---|---|
+| +0x00 | `"MHO    \0"` | magic |
+| +0x08 | `"  0.005\0"` | version |
+| +0x10 | build date string | 0x14 bytes |
+| +0x30 | 0x11cd0 | |
+| +0x34 | 0x1cc | |
+| +0x38 | 0x11cd0 | |
+| +0x50 | 0x7f0 | |
+| +0x54 | 0x190 | |
+| +0x58 | 0x33c0 | |
+| +0x64 | 0x3b | |
+| +0x68 | 0xfbc0 | |
+| +0x74 | 0x190 | |
+| +0x78 | 0x11690 | |
+| +0x7c | 0x98 | data region start |
+
+Data region (from +0x98):
+- **+0x90..~+0x104**: a **u16-pair group table** — pairs like `(1,1),(1,21),(1,41),(1,61),…` where the
+  second u16 steps by 20, then a new group restarts at `(1,2),(1,22),…`; later pairs grow into the
+  hundreds (`(4,142),(455,458),(459,1),…`). **Inferred**: per-primitive-group `(count, vertex-offset)`
+  or strip descriptors indexing the vertex arrays below. Exact semantics open.
+- **~+0x6090 onward**: **vec4 `(x, y, z, w)` vertex arrays at stride 16** — positions in world-space
+  thousands with `w = 1.0` (verified: e.g. `−7841.0, −1588.0, 1981.1, 1.0`), with occasional `w = 0`
+  vec4s interleaved (inferred: normals or per-vertex attributes). Vertex arrays appear as per-mesh
+  blocks (a block map shows VERT bands from +0x6090 to ~+0x11090).
+
+**Open**: the exact per-mesh record framing (how the group table indexes each vertex block), the
+`w = 0` attribute meaning, UV/CLUT/material references, and how MAPTK4 instances bind to MHO meshes.
+Full stage-mesh decode remains milestone-level.
+
 ## Tagged container (`01 00 00 00` family) — char blk0, stage blk7
 
 Header (verified on char blk0 and stage blk7):

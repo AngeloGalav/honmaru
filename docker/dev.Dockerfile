@@ -24,6 +24,9 @@ RUN git clone --depth 1 --branch ${SDL3_VERSION} https://github.com/libsdl-org/S
 
 # Python tools run in isolated mode (python3 -I) with this venv's interpreter.
 RUN python3 -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir rabbitizer==1.16.2
+# zstandard: PCSX2 save states (.p2s) store their members zstd-compressed (zip method 93), which
+# Python 3.12's zipfile cannot read; tools/pcsx2_state falls back to this module.
+RUN /opt/venv/bin/pip install --no-cache-dir zstandard==0.23.0
 ENV PATH=/opt/venv/bin:$PATH \
     HOME=/tmp \
     PYTHONDONTWRITEBYTECODE=1

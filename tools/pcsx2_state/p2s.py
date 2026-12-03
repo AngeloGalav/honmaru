@@ -22,13 +22,42 @@ import zipfile
 sys.dont_write_bytecode = True  # keep the repo free of __pycache__
 
 
+ZIP_ZSTD = 93  # PCSX2 2.x stores most members zstd-compressed
+
+
+def read_member(path, name):
+    """Return one member of a .p2s as bytes.
+
+    Python 3.14's zipfile reads zstd members natively; older interpreters (the dev image has 3.12)
+    get them through the `zstandard` module by reading the raw compressed stream from the archive.
+    """
+    with zipfile.ZipFile(path) as z:
+        info = z.getinfo(name)
+        if info.compress_type != ZIP_ZSTD:
+            return z.read(name)
+        try:
+            return z.read(name)
+        except NotImplementedError:
+            pass
+    import zstandard  # installed in docker/dev.Dockerfile
+    with open(path, "rb") as f:
+        f.seek(info.header_offset)
+        hdr = f.read(30)
+        if hdr[:4] != b"PK\x03\x04":
+            sys.exit(f"error: bad local header for {name} in {path}")
+        nlen, xlen = struct.unpack_from("<HH", hdr, 26)
+        f.seek(info.header_offset + 30 + nlen + xlen)
+        raw = f.read(info.compress_size)
+    return zstandard.ZstdDecompressor().decompress(raw, max_output_size=info.file_size)
+
+
 def read_vmstate(path):
     """Return vmstate.bin from the state as bytes."""
     with zipfile.ZipFile(path) as z:
         names = z.namelist()
-        if "vmstate.bin" not in names:
-            sys.exit(f"error: no vmstate.bin in {path} (entries: {', '.join(names)})")
-        return z.read("vmstate.bin")
+    if "vmstate.bin" not in names:
+        sys.exit(f"error: no vmstate.bin in {path} (entries: {', '.join(names)})")
+    return read_member(path, "vmstate.bin")
 
 
 def iter_blocks(data):
