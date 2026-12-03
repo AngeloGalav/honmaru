@@ -21,10 +21,15 @@ public:
     void draw(Engine&, Framebuffer&) override;
 
 private:
+    struct Item {
+        u32 blk, idx;
+        u8 kind; // 0 TIM2 image, 1 GIF texture packet, 2 character mesh (blk), 3 stage mesh (idx)
+    };
+
     void move(int delta);
     void ensure_list(Engine&);
     void refresh_preview(Engine&);
-    void build_mesh(Engine&);
+    void build_mesh(Engine&, const Item&);
 
     std::vector<int> recs_; // non-empty record numbers
     size_t sel_ = 0, top_ = 0;
@@ -36,10 +41,6 @@ private:
     int preview_rec_ = -1;
     Bytes data_; // decompressed selected record
     std::vector<BlockDirEntry> blocks_; // its blocks; one full-record span when not a blockdir
-    struct Item {
-        u32 blk, idx;
-        u8 kind; // 0 TIM2 image, 1 GIF texture packet, 2 mesh (character or stage)
-    };
     std::vector<Item> items_;
     size_t item_ = 0;
     bool preview_dirty_ = true;
@@ -51,6 +52,7 @@ private:
     // when its mesh item is selected (mesh_ready_). Characters keep their triangles + skeleton so
     // L2/R2 can cycle test poses (bind, bend7, bend14, both).
     int mesh_kind_ = 0; // 0 none, 1 CHRTK4 character, 2 MAPTK4 stage
+    size_t mesh_item_ = size_t(-1); // items_ index the current mesh was built from
     bool mesh_ready_ = false;
     std::vector<float> mesh_; // xyz triples
     std::vector<u32> mesh_col_; // per vertex

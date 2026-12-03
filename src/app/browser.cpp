@@ -73,7 +73,8 @@ void BrowserScreen::on_pad(Engine& eng, uint32_t pressed) {
         item_ = size_t((int(item_) + (pressed & kPadL1 ? n - 1 : 1)) % n);
         preview_dirty_ = true;
     }
-    if (mesh_kind_ == 1 && chr_sk_ready_ && (pressed & (kPadL2 | kPadR2))) {
+    if (mesh_ready_ && mesh_kind_ == 1 && chr_sk_ready_ && item_ < items_.size() &&
+        items_[item_].kind == 2 && (pressed & (kPadL2 | kPadR2))) {
         pose_ = (pose_ + (pressed & kPadL2 ? 3 : 1)) & 3; // cycle bind / bend7 / bend14 / both
         apply_pose();
     }
@@ -101,6 +102,7 @@ void BrowserScreen::refresh_preview(Engine& eng) {
         mesh_label0_.clear();
         mesh_kind_ = 0;
         mesh_ready_ = false;
+        mesh_item_ = size_t(-1);
         chr_tris_.clear();
         chr_col_.clear();
         chr_sk_ready_ = false;
@@ -125,20 +127,31 @@ void BrowserScreen::refresh_preview(Engine& eng) {
             for (size_t i = 0, n = texpkt_count(blk); i < n; i++)
                 items_.push_back({u32(b), u32(i), 1});
         }
-        // A CHRTK4 character or MAPTK4 stage anywhere in the record adds a rotating-mesh item,
-        // first so the record opens on its model (textures follow when browsing).
-        for (size_t p = 0; p + 8 <= data_.size(); p++) {
-            if (std::memcmp(data_.data() + p, "CHRTK4 ", 8) == 0) {
-                mesh_kind_ = 1;
-                break;
-            }
-            if (std::memcmp(data_.data() + p, "MAPTK4 \x00", 8) == 0) {
-                mesh_kind_ = 2;
-                break;
-            }
+        // One rotating-mesh item per mesh container, first so the record opens on its model
+        // (textures follow when browsing): per CHRTK4 block (2-costume records hold two) and per
+        // MAPTK4 container (stage records 1002/1006/... hold two or three).
+        std::vector<Item> meshes;
+        for (size_t b = 0; b < blocks_.size(); b++) {
+            ByteSpan blk = data_;
+            if (blocks_[b].size && blocks_[b].size < data_.size())
+                blk = ByteSpan(data_).subspan(blocks_[b].offset, blocks_[b].size);
+            if (blk.size() > 8 && std::memcmp(blk.data(), "CHRTK4 ", 8) == 0)
+                meshes.push_back({u32(b), 0, 2});
         }
-        if (mesh_kind_)
-            items_.insert(items_.begin(), {0, 0, 2});
+        // Container size proxy: the gap to the next container (they are laid out back to back),
+        // so the main stage — the biggest container — opens first.
+        std::vector<u32> offs;
+        for (size_t p = 0; p + 8 <= data_.size(); p++)
+            if (std::memcmp(data_.data() + p, "MAPTK4 \x00", 8) == 0)
+                offs.push_back(u32(p));
+        std::vector<std::pair<u32, u32>> maps; // (offset, gap)
+        for (size_t i = 0; i < offs.size(); i++)
+            maps.push_back({offs[i], (i + 1 < offs.size() ? offs[i + 1] : u32(data_.size())) - offs[i]});
+        std::sort(maps.begin(), maps.end(),
+                  [](const std::pair<u32, u32>& a, const std::pair<u32, u32>& b) { return a.second > b.second; });
+        for (auto [p, gap] : maps)
+            meshes.push_back({0, p, 3});
+        items_.insert(items_.begin(), meshes.begin(), meshes.end());
     }
     preview_.clear();
     preview_w_ = preview_h_ = 0;
@@ -148,8 +161,8 @@ void BrowserScreen::refresh_preview(Engine& eng) {
     if (item_ >= items_.size())
         item_ = 0;
     const Item& it = items_[item_];
-    if (it.kind == 2) {
-        build_mesh(eng);
+    if (it.kind >= 2) {
+        build_mesh(eng, it);
         return;
     }
     ByteSpan container = data_;
@@ -185,24 +198,32 @@ void BrowserScreen::refresh_preview(Engine& eng) {
     preview_label_ = buf;
 }
 
-// Build the rotating point cloud once per record: CHRTK4 batch triangles coloured by sampling each
-// vertex UV in the record's texture window, or MAPTK4 stage strips in world space with their
-// per-vertex colour (docs/formats/chrtk4.md, stage_geometry.md).
-void BrowserScreen::build_mesh(Engine& eng) {
-    if (mesh_ready_)
+// Build the rotating point cloud for one mesh item: CHRTK4 batch triangles coloured by sampling
+// each vertex UV in the record's texture window, or MAPTK4 stage strips in world space with their
+// per-vertex colour (docs/formats/chrtk4.md, stage_geometry.md). Rebuilt when the chosen item
+// changes; the character keeps its triangles so apply_pose can re-skin without re-parsing.
+void BrowserScreen::build_mesh(Engine& eng, const Item& it) {
+    if (mesh_ready_ && mesh_item_ == item_)
         return;
     mesh_ready_ = true;
+    mesh_item_ = item_;
+    mesh_.clear();
+    mesh_col_.clear();
+    mesh_label_.clear();
+    mesh_label0_.clear();
+    chr_tris_.clear();
+    chr_col_.clear();
+    chr_sk_ready_ = false;
     if (pose_ < 0)
         pose_ = eng.options().pose & 3;
     char buf[96];
-    if (mesh_kind_ == 1) {
-        for (size_t b = 0; b < blocks_.size(); b++) {
-            ByteSpan blk = data_;
-            if (blocks_[b].size && blocks_[b].size < data_.size())
-                blk = ByteSpan(data_).subspan(blocks_[b].offset, blocks_[b].size);
-            std::vector<ChrTriangle> tris;
-            if (!chrmesh_parse(blk, tris))
-                continue;
+    if (it.kind == 2) {
+        mesh_kind_ = 1;
+        ByteSpan blk = data_;
+        if (blocks_[it.blk].size && blocks_[it.blk].size < data_.size())
+            blk = ByteSpan(data_).subspan(blocks_[it.blk].offset, blocks_[it.blk].size);
+        std::vector<ChrTriangle> tris;
+        if (chrmesh_parse(blk, tris)) {
             GsVram vram;
             gsvram_load_packets(vram, data_, 0, size_t(blk.data() - data_.data()));
             for (const ChrTriangle& t : tris)
@@ -214,19 +235,15 @@ void BrowserScreen::build_mesh(Engine& eng) {
             chr_sk_ready_ = chr_sk_.parse(blk);
             if (chr_sk_ready_)
                 skeleton_bind_world(chr_sk_, chr_bind_);
-            SDL_snprintf(buf, sizeof(buf), "CHRTK4 blk %u - %zu triangles, textured (rotating)", unsigned(b),
+            SDL_snprintf(buf, sizeof(buf), "CHRTK4 blk %u - %zu triangles, textured (rotating)", it.blk,
                          chr_tris_.size());
             mesh_label0_ = buf;
             apply_pose();
-            break; // first CHRTK4 block only
         }
-    } else if (mesh_kind_ == 2) {
-        for (size_t p = 0; p + 8 <= data_.size(); p++) {
-            if (std::memcmp(data_.data() + p, "MAPTK4 \x00", 8) != 0)
-                continue;
-            Stage st;
-            if (!maptk4_parse(ByteSpan(data_).subspan(p), st))
-                continue;
+    } else {
+        mesh_kind_ = 2;
+        Stage st;
+        if (maptk4_parse(ByteSpan(data_).subspan(it.idx), st)) {
             // Texture window: the block with +0x04 == 0x20 (texture_packets.md §1).
             GsVram vram;
             const GsVram* pv = nullptr;
@@ -262,12 +279,11 @@ void BrowserScreen::build_mesh(Engine& eng) {
                     }
                 }
             }
-            SDL_snprintf(buf, sizeof(buf), "MAPTK4 - %zu models, %zu triangles (rotating)", st.models.size(),
-                         ntri);
+            SDL_snprintf(buf, sizeof(buf), "MAPTK4 +%zx - %zu models, %zu triangles (rotating)", size_t(it.idx),
+                         st.models.size(), ntri);
             mesh_label_ = buf;
-            break; // first MAPTK4 container only
+            frame_mesh();
         }
-        frame_mesh();
     }
 }
 
