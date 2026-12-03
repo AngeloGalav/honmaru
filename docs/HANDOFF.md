@@ -1171,3 +1171,33 @@ which holds 1.0f; `y = ±inf` with finite x returns ±π/2 (a branch Ghidra fold
 accepts `b:HEXBITS` raw float args.
 
 Suite: selftest 34, diff tests 16, disc tests 65.
+
+## 2026-12-03 (latest) — J4: pad accessors, hitbox A builder, hurtbox builder
+
+- Pad accessors (`src/fight/input.cpp`): `pad_active`/`pad_active_p2` (`fn @ 0x197A48/0x197A68`),
+  `global_357D58_set` (`fn @ 0x197BF0`), `pad_present_scan` (`fn @ 0x197C08`, returns 1 when a
+  scanned word is non-zero — the original's `beqz`). Diff test `input_pad_accessors`.
+- Hitbox A-point builder `hitbox_build` (`fn @ 0x1B4340`, `src/fight/hitbox.cpp`): both passes
+  (move record via skeleton + `fn @ 0x1B4210` offset shift, node array via the `0x2B0AC8` map),
+  with the quirks kept: ids ≥ 0x6f reuse the previous bone/source, the count reloads only after
+  processed entries, skipped entries keep last frame's point. Facts in frame_data.md.
+- Hurtbox builder `hurtbox_build` (`fn @ 0x1B4538`, `src/fight/hurtbox.cpp`): writes **both** box
+  points (byte 0 of a list entry → B, byte 1 → A — complementary to `fn @ 0x1B4340`), the 14
+  sphere centres (bone table `0x2AFD08`, y nudges on spheres 8/11) and the 8 radius sources
+  (table `0x2AFC90`, raw floats). Gates on `fighter+0x4c`: 0 skeleton, 6 node, other <8 collapse
+  to own position (radius slots then read `fighter+0x00` — quirk), ≥8 no-op. The two special
+  bones (`+0x610/+0x620`, skeleton pass with `(s16)fighter+0x40 == 4`) come from a VU0 matrix
+  multiply of the `skel+0x700` matrix by a translated identity (`0x30B1F0`/`0x30B200`); ported
+  through the shared float model (`fn @ 0x1D59D8/0x1D5958/0x1D57C0`). Bone helpers moved to
+  `src/fight/bones.*`. All facts in frame_data.md "Hit and hurt boxes".
+- Port lesson (cost a long debug): the VU0 multiply's **operand order matters** — the interpreter
+  multiplies (vector lane, broadcast scalar) and `ee::mul` is operand-order sensitive
+  (`mul(1.0, x)` can be one ulp below `mul(x, 1.0)`), so ports must keep the original's order.
+  The diff test's own bookkeeping bug (a doubled translate) made the harness look wrong for
+  hours — the harness VU0 model was exact throughout.
+
+Suite: selftest 34, diff tests 19, disc tests 65.
+
+**Next (engine):** remaining hit-test pieces — `fn @ 0x1C0C38` segment/sphere test (its last
+distance test unread, smart agent has the geometry), `fn @ 0x1C0FB0` hit loop; or the animation
+clock step in `fn @ 0x1A25A8`.

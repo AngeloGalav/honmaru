@@ -198,6 +198,41 @@ Called with (fighter, other). Ten float constants live at `0x354D08..0x354D2C` (
 - **Hurtboxes** (defender): **14 spheres** at fighter+0x39c, stride 0x14: `{int x, y, z, r², r}`, built
   by `fn @ 0x001B4538` from skeleton nodes. Radii in the LP capture: 200, 200, 120, 120, 300, 300, 100,
   100, 250, 300, 300, 200, 400, 400 (verified dump).
+- **Box/hurtbox builder `fn @ 0x001B4538(fighter)` — ported:** `src/fight/hurtbox.cpp`
+  (`hurtbox_build`), diff test `hurtbox_build`. It writes **both box points** (so it owns point B,
+  which `fn @ 0x001B4340` never touches), the 14 sphere centres and 8 radius-source points.
+  Verified facts:
+  - Gated on `fighter+0x4c`: **0** → skeleton pass; **6** → node pass; any other value `< 8` →
+    collapse pass; `≥ 8` → does nothing.
+  - Box points (skeleton and node passes): for each list entry (same list, count and reload rules as
+    `fn @ 0x001B4340`), byte **0** is the bone of point **B** (`entry+0xc`) and byte **1**, when
+    non-zero, is the bone of point **A** (`entry+0x00`) — complementary to `fn @ 0x001B4340`, which
+    writes A only for entries whose byte 1 is zero. Bone selection and carry-over are the same as in
+    that routine (skeleton pass: `id < 0x6f` → `skel + id*0x90 + 0x70`, `0x70` → `fighter+0x610`,
+    `0x71` → `fighter+0x620`, else previous, initially `skel+0x70`; node pass: the `0x2B0AC8` map,
+    initially `fighter+0xE00`). The `fn @ 0x001B4210` shift applies in the skeleton pass only.
+    Points are stored truncated (cvt.w.s).
+  - **Sphere centres:** 14 truncated bone points at `fighter+0x39c + j*0x14`, bone = the j-th int of
+    the table at **0x2AFD08** = {0x14, 0x10, 0xc, 0x8, 0x13, 0xf, 0xb, 0x7, 0x3, 0xa, 0x6, 0x0, 0x12,
+    0xe}; after truncation `y += 0x78` for j = 8 and `y += 0x3c` for j = 0xb (integer add). Radii are
+    not written here.
+  - **Radius sources:** 8 slots at `fighter+0x4b4 + j*0x10`, raw float xyz (no truncation) of the
+    bone given by the j-th int of the table at **0x2AFC90** = {0x3, 0xb, 0x7, 0x0, 0x13, 0xf, 0x14,
+    0x10}.
+  - **Collapse pass** (`0 < fighter+0x4c < 8`): every sphere centre = `fighter+0xE00` xyz (truncated,
+    `y − 600` for j = 0); every radius slot copies the three floats at **`fighter+0x00`** (not
+    `+0xE00` — verified quirk).
+  - **Special bones (skeleton pass, `(s16)fighter+0x40 == 4`):** `fighter+0x610` and `+0x620` get the
+    last row of `T(v) × M`, where `T(v)` is the identity with row 3 replaced by `(v.x, v.y, v.z, 1)`,
+    `v` = the four floats at **0x30B1F0** = {100.0, 0.0, 720.0, 1.0} or **0x30B200** = {100.0, 0.0,
+    400.0, 1.0}, and `M` = the 4×4 row-major float matrix at `skel+0x700`. Computed on the stack
+    through three VU0 macro-mode helpers: `fn @ 0x001D59D8` writes
+    the identity (rows 0–2 zero with 1.0 at +0x00/+0x14/+0x28, row 3 = (0,0,0,1)); `fn @ 0x001D5958`
+    copies a matrix and adds a vector's xyz to row 3; `fn @ 0x001D57C0(out, m1, m2)` = `m2 × m1`
+    (per output lane one `vmulax` then `vmadday/vmaddaz/vmaddw`; all rows are loaded before any store,
+    so aliasing `out == m2` is safe). Only row 3 of each product is stored (`sq` to +0x610/+0x620).
+    The multiply's **operand order matters**: the VU0 multiplies (m1 element, m2 element) and the
+    shared float model's multiply is operand-order sensitive.
 - **Test:** `fn @ 0x001C0FB0(attacker, defender, slot)` returns on the first (hitbox, hurtbox) pair that
   `fn @ 0x001C0C38(segment, sphere)` accepts, and fills the hit slot. `0x1C0C38` rejects on each axis
   when `|centre − segment midpoint| > |segment extent|/2 + r`, then clips the segment to the sphere's y
@@ -214,6 +249,6 @@ Called with (fighter, other). Ten float constants live at `0x354D08..0x354D2C` (
    (counter hit, crouching, airborne…).
 2. The +0x0c list (cancels) and its consumer: needed for "recovery" and "hitstun until actionable".
 3. Why slot+0x2e (80 % damage) was set in all test hits; the meaning of fighter+0x261 / record +0x1d/+0x1e.
-4. The rest of `0x1C0C38` (exact intersection), `0x1B4210` (bone point offset), and who writes hitbox
-   point B.
+4. The rest of `0x1C0C38` (exact intersection). (`0x1B4210` and hitbox point B are since read: see
+   "Hit and hurt boxes".)
 5. A block test (P1 holding back) to confirm the +0x48/+0x4a block columns; a crouch test for +0x34.
