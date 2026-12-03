@@ -110,8 +110,10 @@ frame's applied total. Starting value in the save: 165.0 for both fighters (veri
 ## Reactions — what decides hitstun and blockstun (verified structure)
 
 Ported: `src/fight/reaction.cpp` (`reaction_class` = `fn @ 0x001A0B68` + helper `0x1A0B28`,
-`reaction_pick` = `fn @ 0x001A21D0`; diff tests `reaction_class` / `reaction_pick`). The indirect
-helper `fn @ 0x001B19B8` is not ported yet, so the picker takes it as a callback.
+`reaction_indirect` = `fn @ 0x001B19B8` (six-entry id table at `0x30A6B0`, indexed by the
+direction class stored at `+0x158`; `+0x331 = 1` when the bit-9 path finds `+0x15a == 0`),
+`reaction_pick` = `fn @ 0x001A21D0`; diff tests `reaction_class` / `reaction_indirect` /
+`reaction_pick`).
 
 The reaction pointer (defender+0x338) points at a **0x50-byte block**: seven pointers (+0x00..+0x18), twelve
 u16 (+0x1c..+0x32, zero in the LP block), then **fourteen u16 move ids at +0x34..+0x4e**. LP block:

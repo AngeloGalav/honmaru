@@ -37,7 +37,32 @@ u16 reaction_class(std::span<u8> ram, u32 fighter, u16 key) {
     return u16(s0);
 }
 
-void reaction_pick(std::span<u8> ram, u32 defender, u32 attacker, ReactionIndirect indirect) {
+void reaction_indirect(std::span<u8> ram, u32 defender) {
+    wr16(ram, defender + 0x158, 0);
+    s32 dir = s16(rd16(ram, defender + 0x88));
+    s32 idx;
+    if ((s32(rd32(ram, defender + 0xc8)) >> 9) & 1) {
+        s16 v = 0;
+        if (dir < 3) {
+            if (dir > 0)
+                v = 5;
+            else if (dir == 0)
+                v = 2;
+        } else if (dir == 3)
+            v = 2;
+        wr16(ram, defender + 0x158, u16(v));
+        if (s16(rd16(ram, defender + 0x15a)) == 0)
+            wr8(ram, defender + 0x331, 1);
+        idx = v;
+    } else {
+        s16 v = s16(dir == 1 ? 4 : dir == 3 ? 3 : 0);
+        wr16(ram, defender + 0x158, u16(v));
+        idx = v;
+    }
+    wr16(ram, defender + 0x328, rd16(ram, 0x30A6B0 + 2 * idx));
+}
+
+void reaction_pick(std::span<u8> ram, u32 defender, u32 attacker) {
     wr32(ram, defender + 0x330, 0);
     u32 react = rd32(ram, defender + 0x338);
     u32 c8 = rd32(ram, defender + 0xc8);
@@ -98,7 +123,7 @@ void reaction_pick(std::span<u8> ram, u32 defender, u32 attacker, ReactionIndire
     } else { // the +0x1d/+0x1e window or c8 bit 0x400: the indirect path
         wr16(ram, defender + 0x324, reaction_class(ram, defender, 0x2318));
         if (s16(rd16(ram, defender + 0x32c)) == 0) {
-            indirect(ram, defender, attacker); // writes the id at defender+0x328
+            reaction_indirect(ram, defender); // writes the id at defender+0x328
         } else {
             s32 dir = s16(rd16(ram, defender + 0x88));
             u32 off;

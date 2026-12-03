@@ -14,14 +14,16 @@ namespace t4r::fight {
 // to defender+0x324 in the picker; & 0x3c00 == 0x400 marks throw-type reactions.
 u16 reaction_class(std::span<u8> ram, u32 fighter, u16 key);
 
-// The indirect-id helper behind the picker (the original's 0x1B19B8 is not ported yet): it writes
-// the move id at fighter+0x328.
-using ReactionIndirect = void (*)(std::span<u8> ram, u32 defender, u32 attacker);
+// The indirect reaction id (the original's 0x1B19B8): picks a sidestep/dodge id from the six-entry
+// table at 0x30A6B0 by the defender's direction state (+0xc8 bit 9, +0x88 direction, +0x15a),
+// stores the class id at +0x158 (and +0x331 = 1 when +0x15a is 0 in the bit-9 path) and the move
+// id at +0x328.
+void reaction_indirect(std::span<u8> ram, u32 defender);
 
 // The reaction move picker (the original's 0x1A21D0). Clears fighter+0x330..0x333; picks the id
 // from the reaction block at fighter+0x338 (docs/specs/frame_data.md table), writes the class to
 // +0x324 where a key was taken, then stores the id at +0x328, id >> 15 at +0x32a, the frame
 // (+0x94) at +0x322, and queues the record moveset_record(fighter, id) at +0x334.
-void reaction_pick(std::span<u8> ram, u32 defender, u32 attacker, ReactionIndirect indirect);
+void reaction_pick(std::span<u8> ram, u32 defender, u32 attacker);
 
 } // namespace t4r::fight

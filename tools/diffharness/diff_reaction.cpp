@@ -1,9 +1,7 @@
 // Differential test: the reaction selection ports (src/fight/reaction.cpp) against the originals
-// at 0x1A0B68 (class) and 0x1A21D0 (picker) — docs/specs/frame_data.md "Reactions". Synthetic
-// defender/attacker/reaction-block/record layouts in emulated RAM — no game data — with random
-// state bits; the whole RAM image is compared after each call. The indirect-id helper 0x1B19B8 is
-// not ported yet, so one synthetic writer is installed on both sides (HLE stub / callback).
-// Facts only.
+// at 0x1A0B68 (class), 0x1B19B8 (indirect id) and 0x1A21D0 (picker) — docs/specs/frame_data.md
+// "Reactions". Synthetic defender/attacker/reaction-block/record layouts in emulated RAM — no game
+// data — with random state bits; the whole RAM image is compared after each call. Facts only.
 
 #include "harness.h"
 
@@ -12,13 +10,6 @@
 #include "fight/reaction.h"
 
 namespace t4r::diff {
-
-namespace {
-// The synthetic 0x1B19B8: a deterministic id from the defender's direction.
-void indirect_stub(std::span<u8> ram, u32 defender, u32) {
-    wr16(ram, defender + 0x328, u16(rd16(ram, defender + 0x88) ^ 0x1234));
-}
-} // namespace
 
 DIFF_TEST(reaction_class, "fn_001A0B68 vs t4r::fight::reaction_class") {
     static constexpr u32 kWin = 0x20000;
@@ -55,16 +46,39 @@ DIFF_TEST(reaction_class, "fn_001A0B68 vs t4r::fight::reaction_class") {
              std::to_string(ctx.iterations));
 }
 
+DIFF_TEST(reaction_indirect, "fn_001B19B8 vs t4r::fight::reaction_indirect") {
+    static constexpr u32 kWin = 0x30A6C0; // covers the id table at 0x30A6B0
+    u32 defender = 0x11000;
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        for (u32 o = 0; o < 12; o += 2)
+            ee.w16(0x30A6B0 + o, u16(ctx.rng.range(0, 0xffff)));
+        ee.w32(defender + 0xc8, u32(ctx.rng.range(0, 0xffffffff))); // bit 9 varies
+        ee.w16(defender + 0x88, u16(s16(ctx.rng.range(-3, 6))));    // incl. negative directions
+        ee.w16(defender + 0x15a, u16(ctx.rng.chance(0.5) ? 0 : ctx.rng.range(1, 4)));
+        ee.w16(defender + 0x158, u16(ctx.rng.range(0, 8)));
+        ee.w8(defender + 0x331, u8(ctx.rng.range(0, 1)));
+        ee.w16(defender + 0x328, u16(ctx.rng.range(0, 0xffff)));
+        std::vector<u8> base(kWin);
+        ee.read_bytes(0, base.data(), kWin);
+        ee.call(0x001B19B8, {Arg::integer(defender), Arg::integer(0x12000)});
+        std::vector<u8> orig(kWin);
+        ee.read_bytes(0, orig.data(), kWin);
+        std::vector<u8> port = base;
+        fight::reaction_indirect(std::span<u8>(port), defender);
+        for (u32 i = 0; i < kWin; i++)
+            if ((i < 0x1ff000 || i >= 0x200000) && orig[i] != port[i]) {
+                ctx.expect_eq(u64(port[i]), u64(orig[i]),
+                              [&] { return "ram @" + std::to_string(i); });
+                break;
+            }
+    }
+}
+
 DIFF_TEST(reaction_pick, "fn_001A21D0 vs t4r::fight::reaction_pick") {
-    static constexpr u32 kWin = 0x20000;
-    ctx.ee.allow_calls({0x001A0B68, 0x001A0B28, 0x001A0250, 0x001A0360});
-    ctx.ee.hle(
-        0x001B19B8,
-        [](Ee& e) {
-            u32 d = u32(e.a(0));
-            e.w16(d + 0x328, u16(e.r16(d + 0x88) ^ 0x1234));
-        },
-        "indirect");
+    static constexpr u32 kWin = 0x30A6C0; // covers the indirect id table at 0x30A6B0
+    ctx.ee.allow_calls({0x001A0B68, 0x001A0B28, 0x001A0250, 0x001A0360, 0x001B19B8});
     u32 defender = 0x11000, attacker = 0x12000, react = 0x14000, queued = 0x15000;
     for (int it = 0; it < ctx.iterations; ++it) {
         ctx.ee.reset();
@@ -115,6 +129,11 @@ DIFF_TEST(reaction_pick, "fn_001A21D0 vs t4r::fight::reaction_pick") {
         ee.w32(defender + 0x330, u32(ctx.rng.range(0, 0xffffffff)));
         ee.w32(defender + 0x334, queued);
         ee.w32(defender + 0x338, react);
+        // Indirect-id inputs: the table at 0x30A6B0, the direction state and +0x15a.
+        for (u32 o = 0; o < 12; o += 2)
+            ee.w16(0x30A6B0 + o, u16(ctx.rng.range(0, 0xffff)));
+        ee.w16(defender + 0x15a, u16(ctx.rng.chance(0.5) ? 0 : ctx.rng.range(1, 4)));
+        ee.w16(defender + 0x158, u16(ctx.rng.range(0, 8)));
 
         std::vector<u8> base(kWin);
         ee.read_bytes(0, base.data(), kWin);
@@ -122,15 +141,14 @@ DIFF_TEST(reaction_pick, "fn_001A21D0 vs t4r::fight::reaction_pick") {
         std::vector<u8> orig(kWin);
         ee.read_bytes(0, orig.data(), kWin);
         std::vector<u8> port = base;
-        fight::reaction_pick(std::span<u8>(port), defender, attacker, indirect_stub);
+        fight::reaction_pick(std::span<u8>(port), defender, attacker);
         for (u32 i = 0; i < kWin; i++)
-            if (i < 0x1ff000 && orig[i] != port[i]) {
+            if ((i < 0x1ff000 || i >= 0x200000) && orig[i] != port[i]) {
                 ctx.expect_eq(u64(port[i]), u64(orig[i]),
                               [&] { return "ram @" + std::to_string(i); });
                 break;
             }
     }
-    ctx.ee.unhle(0x001B19B8);
 }
 
 } // namespace t4r::diff
