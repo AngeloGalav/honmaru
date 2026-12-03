@@ -1133,3 +1133,28 @@ move_attr_entry, move_hit_condition, hit_apply_damage, reaction_class, reaction_
 spheres at +0x39c) as RAM-image ports; then the move-setup clock step (`0x1A25A8`'s accumulator
 block — needs its freeze/slowdown counters `+0x148/+0x14a` understood first); `0x1C0C38`'s
 distance test is still unread (smart agent).
+
+## 2026-12-03 (later) — J4: input pipeline, indirect reaction, facing
+
+Nine fight routines now in `t4r_fight` (each with a whole-RAM-image diff test):
+
+- Input pipeline (`src/fight/input.cpp`, spec `docs/specs/input.md`): `input_remap`
+  (`fn @ 0x197590`, button table + opposite-direction cancel), `input_buttons`
+  (`fn @ 0x197668`, demo-masked edge, sixteen hold counters pulsing every 4 frames after 20),
+  `input_merge` (`fn @ 0x197770`), `input_frame` (`fn @ 0x197800` minus pad read and the
+  demo/menu handlers, which the test HLE-stubs). Globals at `0x356020..0x35605C`, counters at
+  `0x357D18`, tables at `0x2A8F70/0x2A8FB0`.
+- `reaction_indirect` (`fn @ 0x1B19B8`): sidestep/dodge id from the six-entry table at
+  `0x30A6B0`; `reaction_pick` now calls it directly (callback hole closed).
+- `facing_update` (`fn @ 0x1A54A0`, spec frame_data.md "Facing"): the `+0x88` direction index
+  (0..3) from the position delta via atan2 — the SDK atan2 chain `fn @ 0x297EA8` is NOT ported
+  (wrapper → `0x2989F8` → polynomials), injected as a callback; the test stubs both sides.
+  Constants `0x354D08..0x354D2C`. Port lesson: float operands for the bit-level `ee::` ops must be
+  read with `rd32`, never `rdf` (host float) — caught by the diff test.
+
+Suite: selftest 34, diff tests 14, disc tests 65.
+
+**Next (engine):** the command recognizers are inside the big fighter state machines
+(`fn @ 0x1AD968` 688 instr, `fn @ 0x1A9B60` 876, `fn @ 0x1AABD8` 756) — no clean leaf; needs the
+state-machine approach (port a whole handler with its callees allowed). Small input accessors
+(`fn @ 0x197A48/197A68/197BF0/197C08`) remain trivial ports. atan2 chain porting is a J3-scale task.
