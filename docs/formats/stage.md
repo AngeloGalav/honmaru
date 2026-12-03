@@ -51,10 +51,30 @@ stamp style but a different header. Verified header (rec 998, MAPTK4 at rec+0x16
 | +0x84 | 0x335fd0 | data region end (size 0x335f40) |
 | +0x88,+0x8c | 0 | CHRTK4's pointer table is absent here |
 
-The data region at +0x90 begins with world-space float vectors (e.g. −15712.1, 1708.6, −14279.1)
-followed by an identity-style 4×4 rotation matrix and scale 1.0 — **inferred**: an array of stage
-object instances (transform + bounds). Vertex/index/texture-ref layout is **open** (loader not
-found). Loader route: the request-kind switch in `fn @ 0x00202D78`.
+### Data region (rec 998, +0x90..+0x335fd0, size 0x335f40)
+
+**Verified**: the region opens with an **array of stage-object instances at stride 0xa0** (160 B).
+The first 207 records (0x0..0x8160) each pass an orthonormality test on their matrix (103/103 in a
+sampled scan). Record layout (offsets within the 0xa0 record):
+
+| Off | Field |
+|---|---|
+| +0x00 | float3 world position (e.g. −15712.1, 1708.6, −14279.1) |
+| +0x0c | float — bounding radius / scale (large, e.g. 20384.3) |
+| +0x10 | 4×4 row-major transform matrix (16 floats; identity for axis-aligned props) |
+| +0x50…+0x84 | per-instance floats (bbox / params), often 0 or 1.0 |
+| +0x88 | u32 (often 0xffffffff) |
+| +0x90 | u32 (e.g. 0x0000b400) |
+| +0x9c | u32 0xffffffff |
+
+A **second 0xa0-stride array** follows at +0x8160 (position + quaternion-like components 0.707/0.707
++ a scaled transform) — a different object class (inferred: colliders / spawn / camera points).
+Beyond ~+0x18000 the region is **float-heavy interleaved per-mesh geometry** (vertices + attributes),
+not a single flat vertex/index split; a block classification scan shows FLOAT/mix bands throughout.
+
+**Open**: exact vertex attribute format, index/strip encoding, and texture/material references —
+a milestone-level decode (needs the MAPTK4 loader). Loader route: the request-kind switch in
+`fn @ 0x00202D78`.
 
 ## Tagged container (`01 00 00 00` family) — char blk0, stage blk7
 
