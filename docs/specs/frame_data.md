@@ -79,7 +79,8 @@ bone pair (byte +0x2e) is non-zero. `0x1C0FB0` tests up to `min(fighter+0x26b, 4
 
 **Hit-condition list (record+0x18):** entries of 12 bytes `{ptr requirements, u32 damage, ptr reaction}`.
 `fn @ 0x001A4298(attacker, defender, record)` walks it and takes the **first entry whose requirement list
-passes**. A requirement list is a sequence of `{u16 id, u16 param}` ended by id **0x107**; each is evaluated
+passes** (ported: `src/fight/moveset.cpp` `move_hit_condition`, diff test `move_hit_condition`; the
+requirement ids are evaluated through an injected callback since `0x1B5088` is not ported yet). A requirement list is a sequence of `{u16 id, u16 param}` ended by id **0x107**; each is evaluated
 by `fn @ 0x001B5088` (an empty list — just 0x107 — always passes). While walking, id 0x18 sets
 defender+0x32e and id 0xe9 sets defender+0x32c. The chosen entry's `damage & 0x3fff` goes to
 attacker+0x152; its reaction pointer to defender+0x338. (LP: first entry `{0x1334000 → [0x107], 5,

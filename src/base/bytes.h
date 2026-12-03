@@ -43,6 +43,16 @@ inline u32 rd32(ByteSpan d, size_t o) { return read_le<u32>(d, o); }
 inline u64 rd64(ByteSpan d, size_t o) { return read_le<u64>(d, o); }
 inline float rdf(ByteSpan d, size_t o) { return read_le<float>(d, o); }
 
+// The writable counterparts: routines ported from the game read and write a byte image of EE RAM.
+template <typename T>
+inline void write_le(std::span<u8> data, size_t offset, T v) {
+    if (offset > data.size() || data.size() - offset < sizeof(T))
+        throw FormatError("write past end of buffer");
+    std::memcpy(data.data() + offset, &v, sizeof(T));
+}
+inline void wr16(std::span<u8> d, size_t o, u16 v) { write_le<u16>(d, o, v); }
+inline void wr32(std::span<u8> d, size_t o, u32 v) { write_le<u32>(d, o, v); }
+
 inline bool has_magic(ByteSpan d, const char* magic) {
     size_t n = std::strlen(magic);
     return d.size() >= n && std::memcmp(d.data(), magic, n) == 0;

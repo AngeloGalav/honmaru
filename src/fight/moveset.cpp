@@ -14,6 +14,38 @@ u32 move_attr_entry(ByteSpan ram, u32 record) {
     }
 }
 
+u32 move_hit_condition(std::span<u8> ram, u32 attacker, u32 defender, u32 record,
+                       HitRequirement req_pass) {
+    u32 entry = rd32(ram, record + 0x18);
+    wr16(ram, attacker + 0x32c, 0);
+    for (;;) {
+        u32 req = rd32(ram, entry);
+        bool all = true;
+        u16 flag18 = 0, flage9 = 0;
+        u16 id = rd16(ram, req);
+        while (id != 0x107) {
+            if (all) {
+                all = req_pass(ram, req, attacker, defender);
+                id = rd16(ram, req); // the original re-reads the id after each evaluation
+            }
+            req += 4;
+            if (id == 0x18)
+                flag18 = 1;
+            bool is_e9 = id == 0xe9;
+            id = rd16(ram, req);
+            if (is_e9)
+                flage9 = 1;
+        }
+        if (all) {
+            wr16(ram, defender + 0x32e, flag18);
+            wr16(ram, defender + 0x32c, flage9);
+            wr16(ram, attacker + 0x152, u16(rd16(ram, entry + 4) & 0x3fff));
+            return entry;
+        }
+        entry += 12;
+    }
+}
+
 u32 moveset_record(ByteSpan ram, u32 fighter, u32 id) {
     if ((id & 0x8000) == 0) {
         u32 base;

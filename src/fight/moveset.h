@@ -12,11 +12,24 @@ namespace t4r::fight {
 // The move-record indirection table (the original's 0x1A0360): header + 0x14 + i * 4.
 u32 moveset_indirect(ByteSpan ram, u32 header, u32 i);
 
-// The record's per-bone attr table scan (the original's 0x1A13A8): the record's +0x18 table holds
-// stride-12 entries {attr-list ptr, flag word, data ptr}; return the first entry whose attr-list's
-// first u16 is 0x107 (the key the move setup looks for) or 0 (end of table). The meaning of the
-// 0x107 key is still open (docs/formats/skeleton.md §5.3).
+// The record's hit-condition list scan (the original's 0x1A13A8): the record's +0x18 table holds
+// stride-12 entries {requirement-list ptr, damage, reaction ptr}; return the first entry whose
+// requirement list starts with 0x107 (the requirement-list terminator: an unconditional entry)
+// or 0 (end of table). docs/specs/frame_data.md.
 u32 move_attr_entry(ByteSpan ram, u32 record);
+
+// The requirement evaluator behind the hit-condition walk. The original's evaluator (0x1B5088,
+// requirement ids) is not ported yet, so the walk takes it as a callback: it returns whether the
+// requirement pair {u16 id, u16 param} at req passes for this attacker/defender.
+using HitRequirement = bool (*)(std::span<u8> ram, u32 req, u32 attacker, u32 defender);
+
+// The hit-condition walk (the original's 0x1A4298, docs/specs/frame_data.md "Damage"): walk the
+// record's +0x18 list and take the first entry whose requirement list passes (all pairs,
+// short-circuiting on the first failure; the id is re-read after each evaluation). Zero
+// attacker+0x32c; on the chosen entry write the 0x18/0xe9 requirement flags to defender+0x32e/
+// +0x32c and (entry+4 damage u16) & 0x3fff to attacker+0x152; return the entry pointer.
+u32 move_hit_condition(std::span<u8> ram, u32 attacker, u32 defender, u32 record,
+                       HitRequirement req_pass);
 
 // The move record for a move id (the original's 0x1A0250). The fighter's current-context header is
 // at fighter+0xb8, its own-character header at fighter+0x54, the opponent fighter at fighter+0x60.

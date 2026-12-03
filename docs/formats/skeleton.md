@@ -235,10 +235,13 @@ the hit/damage sub-tables). The fighter's **current record** sits at fighter+0xb
 `fn @ 0x001833D0` samples its motion at the fighter's time float (+0xa8) through the §5.7 decoder.
 
 **Port.** `src/fight/moveset.cpp` (`t4r::fight::moveset_record` / `moveset_indirect` /
-`move_attr_entry`) reproduces `fn @ 0x001A0250`/`0x1A0360`/`0x1A13A8` operation for operation; the
-diff tests `moveset_record` and `move_attr_entry` build a synthetic fighter/header/attr layout in
-emulated RAM (no game data) and map random in-range, out-of-range and indirect ids, and random
-attr-table shapes, through both sides.
+`move_attr_entry` / `move_hit_condition`) reproduces `fn @ 0x001A0250`/`0x1A0360`/`0x1A13A8`/
+`0x1A4298` operation for operation; the diff tests build synthetic fighter/header/record layouts
+in emulated RAM (no game data) and map random in-range, out-of-range and indirect ids, random
+hit-condition lists (requirement flags 0x18/0xe9, unsigned ids above 0x107, short-circuit
+failures) through both sides, comparing the whole RAM image afterwards. The hit-condition walk
+takes the requirement evaluator as a callback (`fn @ 0x001B5088` is not ported yet); the test
+installs one synthetic predicate as an HLE stub on both sides.
 
 **First field semantics (2026-12-03, from the move-setup consumer).** At move start `fn @ 0x001A25A8`
 copies **record+0x04** and **record+0x08**

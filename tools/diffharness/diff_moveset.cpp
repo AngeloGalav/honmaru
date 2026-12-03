@@ -89,4 +89,71 @@ DIFF_TEST(move_attr_entry, "fn_001A13A8 vs t4r::fight::move_attr_entry") {
     }
 }
 
+namespace {
+// Synthetic requirement predicate: the original's evaluator (0x1B5088) is not ported yet, so the
+// walk is tested with this one installed as an HLE stub on both sides.
+bool req_pred(u16 id, u16 param) { return (u32(id) * 31u + param) % 7u != 0; }
+bool req_cb(std::span<u8> ram, u32 req, u32, u32) { return req_pred(rd16(ram, req), rd16(ram, req + 2)); }
+} // namespace
+
+DIFF_TEST(move_hit_condition, "fn_001A4298 vs t4r::fight::move_hit_condition") {
+    static constexpr u32 kWin = 0x20000;
+    ctx.ee.hle(
+        0x001B5088,
+        [](Ee& e) {
+            u32 r = u32(e.a(0));
+            e.set_v0(req_pred(e.r16(r), e.r16(r + 2)) ? 1 : 0);
+        },
+        "req_eval");
+    int chosen = 0, total_entries = 0;
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        u32 attacker = 0x11000, defender = 0x12000, record = 0x13000, entries = 0x18000;
+        u32 n = u32(ctx.rng.range(1, 6));
+        for (u32 i = 0; i < n; i++) {
+            u32 list = 0x1A000 + 0x100 * i;
+            u32 k = i == n - 1 ? 0 : u32(ctx.rng.range(0, 4)); // last entry always passes
+            for (u32 j = 0; j < k; j++) {
+                u16 id;
+                switch (int(ctx.rng.range(0, 3))) {
+                case 0: id = 0x18; break;
+                case 1: id = 0xe9; break;
+                case 2: id = u16(ctx.rng.range(1, 0x106)); break;
+                default: id = u16(ctx.rng.range(0x108, 0xffff)); break; // must not terminate
+                }
+                ee.w32(list + 4 * j, u32(id) | u32(ctx.rng.range(0, 0xffff)) << 16);
+            }
+            ee.w32(list + 4 * k, 0x107); // requirement-list terminator
+            ee.w32(entries + 12 * i, list);
+            ee.w32(entries + 12 * i + 4, u32(ctx.rng.range(0, 0xffffffff)));
+            ee.w32(entries + 12 * i + 8, u32(ctx.rng.range(0x1000, 0x1fff)));
+        }
+        ee.w32(record + 0x18, entries);
+        ee.w16(attacker + 0x152, u16(ctx.rng.range(0, 0xffff))); // garbage to be overwritten
+        ee.w16(attacker + 0x32c, u16(ctx.rng.range(0, 0xffff)));
+        ee.w16(defender + 0x32c, u16(ctx.rng.range(0, 0xffff)));
+        ee.w16(defender + 0x32e, u16(ctx.rng.range(0, 0xffff)));
+        std::vector<u8> base(kWin);
+        ee.read_bytes(0, base.data(), kWin);
+
+        u64 orig = ee.call(0x001A4298, {Arg::integer(attacker), Arg::integer(defender),
+                                        Arg::integer(record)})
+                       .v0.lo;
+        std::vector<u8> orig_img(kWin);
+        ee.read_bytes(0, orig_img.data(), kWin);
+        std::vector<u8> port_img = base;
+        u32 ours = fight::move_hit_condition(std::span<u8>(port_img), attacker, defender, record,
+                                             req_cb);
+        chosen += (orig - entries) / 12;
+        total_entries += int(n);
+        ctx.expect_eq(orig, ours, [&] { return "entry"; });
+        for (u32 b = 0; b < kWin; b++)
+            ctx.expect_eq(u64(orig_img[b]), u64(port_img[b]),
+                          [&] { return "ram byte +" + std::to_string(b); });
+    }
+    ctx.ee.unhle(0x001B5088);
+    ctx.note("chosen entry index " + std::to_string(double(chosen) / total_entries) + " of list");
+}
+
 } // namespace t4r::diff
