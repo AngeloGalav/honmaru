@@ -841,3 +841,13 @@ locals within 8.7° mean (median 33°); with left and right swapped, the best is
 - The order of trunk channels 2–5, 7 and 8.
 - Slerp vs nlerp, and 30 vs 60 fps.
 - The codec internals, needed for the reimplementation. Its differential test should use 0x1856B8.
+
+**J3 close-out sweep (same day):** all 110 character records (bone_inventory.csv) + 17 stage
+records (994–1058 step 4) previewed headless (`--shot`, mesh item) and exported via
+`t4tool model`: **127/127 view, 144 glTFs, 930,209 triangles** (scripts `build/j3_sweep.sh`,
+`build/j3_check.py`). Recs 879/880 are genuine 2-triangle placeholder models (1 batch, 4 verts —
+the parser is fine). The sweep found and fixed one gap: multi-container stage records (1002/1006/…)
+now get one mesh item per MAPTK4 container, biggest first (browser, this commit). **J3's criterion
+is met**: every character and stage viewable in the browser, textures byte-compared with PCSX2
+captures, models export to glTF. Remaining J3 work items: motion payload codec internals (open,
+skeleton.md §5.6), fonts/text layout (proposed deferral to J6), VU1 microcode read (reference only).
