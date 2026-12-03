@@ -234,6 +234,11 @@ the hit/damage sub-tables). The fighter's **current record** sits at fighter+0xb
 `fn @ 0x001A16F8` init and `fn @ 0x001A25A8` move setup) and the per-frame animation update
 `fn @ 0x001833D0` samples its motion at the fighter's time float (+0xa8) through the §5.7 decoder.
 
+**Port.** `src/fight/moveset.cpp` (`t4r::fight::moveset_record` / `moveset_indirect`) reproduces
+`fn @ 0x001A0250`/`0x1A0360` operation for operation; the diff test `moveset_record` builds a
+synthetic fighter/header/record layout in emulated RAM (no game data) and maps random in-range,
+out-of-range and indirect ids through both sides.
+
 **First field semantics (2026-12-03, from the move-setup consumer).** At move start `fn @ 0x001A25A8`
 copies **record+0x04** and **record+0x08** (move-flag bitfields: bits 0xb–0xf → fighter+0x171, bit
 0x100 tested, low short → fighter+0x154) into the fighter. **record+0x18** is a stride-12 table of

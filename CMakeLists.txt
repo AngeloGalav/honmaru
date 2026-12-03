@@ -14,6 +14,10 @@ target_include_directories(t4r_base PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 add_library(t4r_disc STATIC src/disc/iso9660.cpp src/disc/elf.cpp src/disc/data_bin.cpp src/disc/lz.cpp src/disc/tim2.cpp src/disc/texpkt.cpp src/disc/gs_vram.cpp src/disc/maptk4.cpp src/disc/chrtk4.cpp src/disc/chrmesh.cpp src/disc/skeleton.cpp src/disc/motion.cpp src/disc/motiondec.cpp src/disc/disc.cpp)
 target_link_libraries(t4r_disc PUBLIC t4r_base)
 
+# Fight core: the exact game logic, ported routine by routine (docs/REVERSE_ENGINEERING.md). Joins t4r_engine as routines land.
+add_library(t4r_fight STATIC src/fight/moveset.cpp)
+target_link_libraries(t4r_fight PUBLIC t4r_base)
+
 # Minimal PNG writer, shared by the engine (--shot) and t4tool (tex export).
 find_package(ZLIB REQUIRED)
 add_library(t4r_png STATIC src/app/png.cpp)
@@ -26,7 +30,7 @@ if(T4R_BUILD_ENGINE)
   add_library(t4r_engine STATIC
     src/vfs/vfs.cpp src/input/pad.cpp src/audio/audio.cpp
     src/app/framebuffer.cpp src/app/browser.cpp src/app/engine.cpp)
-  target_link_libraries(t4r_engine PUBLIC t4r_disc t4r_png SDL3::SDL3)
+  target_link_libraries(t4r_engine PUBLIC t4r_disc t4r_fight t4r_png SDL3::SDL3)
   add_executable(t4r src/app/main.cpp)
   target_link_libraries(t4r PRIVATE t4r_engine)
 endif()
