@@ -133,7 +133,8 @@ std::string bytes_to_b64(const void* p, size_t n) {
     return s;
 }
 
-// GIF texture packet container (docs/formats/texture_packets.md): each PSMT4/PSMT8 half is followed// by its own CT32 CLUT half. Decode image [section] of the container to PNG; a section beyond the
+// GIF texture packet container (docs/formats/texture_packets.md): each PSMT4/PSMT8 half is followed
+// by its own CT32 CLUT half. Decode image [section] of the container to PNG; a section beyond the
 // last decodable texture prints the inventory instead.
 int cmd_tex_packets(ByteSpan c, int rec, int blk, int section, const std::string& outdir) {
     std::vector<Texpkt> pkts = texpkt_scan(c, 0, c.size());

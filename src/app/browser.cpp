@@ -9,6 +9,8 @@
 #include "app/engine.h"
 #include "disc/chrmesh.h"
 #include "disc/gs_vram.h"
+#include "disc/maptk4.h"
+#include "disc/texpkt.h"
 #include "disc/tim2.h"
 #include "input/pad.h"
 
@@ -92,6 +94,8 @@ void BrowserScreen::refresh_preview(Engine& eng) {
         mesh_.clear();
         mesh_col_.clear();
         mesh_label_.clear();
+        mesh_kind_ = 0;
+        mesh_ready_ = false;
         data_ = rec < 0 ? Bytes() : eng.vfs().read_record(rec);
         blocks_ = rec < 0 ? std::vector<BlockDirEntry>()
                           : block_dir_parse(data_, eng.vfs().index()[rec].size);
@@ -102,16 +106,86 @@ void BrowserScreen::refresh_preview(Engine& eng) {
             if (blocks_[b].size && blocks_[b].size < data_.size())
                 blk = ByteSpan(data_).subspan(blocks_[b].offset, blocks_[b].size);
             auto images = tim2_parse(blk);
-            for (size_t i = 0; i < images.size(); i++)
-                items_.push_back({u32(b), u32(i)});
+            if (!images.empty()) {
+                for (size_t i = 0; i < images.size(); i++)
+                    items_.push_back({u32(b), u32(i), 0});
+                continue;
+            }
+            // No TIM2: GIF texture packets, unless the block is itself a mesh container.
+            if (blk.size() > 8 && (std::memcmp(blk.data(), "CHRTK4 ", 8) == 0 || maptk4_is(blk)))
+                continue;
+            for (size_t i = 0, n = texpkt_count(blk); i < n; i++)
+                items_.push_back({u32(b), u32(i), 1});
         }
+        // A CHRTK4 character or MAPTK4 stage anywhere in the record adds a rotating-mesh item,
+        // first so the record opens on its model (textures follow when browsing).
+        for (size_t p = 0; p + 8 <= data_.size(); p++) {
+            if (std::memcmp(data_.data() + p, "CHRTK4 ", 8) == 0) {
+                mesh_kind_ = 1;
+                break;
+            }
+            if (std::memcmp(data_.data() + p, "MAPTK4 \x00", 8) == 0) {
+                mesh_kind_ = 2;
+                break;
+            }
+        }
+        if (mesh_kind_)
+            items_.insert(items_.begin(), {0, 0, 2});
     }
     preview_.clear();
     preview_w_ = preview_h_ = 0;
     preview_label_.clear();
-    if (items_.empty()) {
-        // No TIM2 image: a CHRTK4 container's batch triangles make a rotating point-cloud preview,
-        // each vertex coloured by sampling its segment's texture (docs/formats/chrtk4.md).
+    if (items_.empty())
+        return; // hex head
+    if (item_ >= items_.size())
+        item_ = 0;
+    const Item& it = items_[item_];
+    if (it.kind == 2) {
+        build_mesh();
+        return;
+    }
+    ByteSpan container = data_;
+    const BlockDirEntry& b = blocks_[it.blk];
+    if (b.size && b.size < data_.size())
+        container = ByteSpan(data_).subspan(b.offset, b.size);
+    char buf[96];
+    if (it.kind == 0) {
+        auto images = tim2_parse(container);
+        if (it.idx >= images.size())
+            return;
+        const Tim2Image& im = images[it.idx];
+        Bytes rgba;
+        if (!tim2_decode(container, im, rgba))
+            return;
+        preview_w_ = im.width;
+        preview_h_ = im.height;
+        preview_.resize(size_t(preview_w_) * preview_h_);
+        std::memcpy(preview_.data(), rgba.data(), rgba.size());
+        SDL_snprintf(buf, sizeof(buf), "TIM2 blk %u img %u/%zu  %dx%d  psm %u", it.blk, it.idx, images.size(),
+                     preview_w_, preview_h_, im.psm);
+    } else {
+        Bytes rgba;
+        u32 w = 0, h = 0;
+        if (!texpkt_decode_nth(container, it.idx, rgba, w, h))
+            return;
+        preview_w_ = int(w);
+        preview_h_ = int(h);
+        preview_.resize(size_t(w) * h);
+        std::memcpy(preview_.data(), rgba.data(), rgba.size());
+        SDL_snprintf(buf, sizeof(buf), "texture blk %u tex %u  %ux%u", it.blk, it.idx, preview_w_, preview_h_);
+    }
+    preview_label_ = buf;
+}
+
+// Build the rotating point cloud once per record: CHRTK4 batch triangles coloured by sampling each
+// vertex UV in the record's texture window, or MAPTK4 stage strips in world space with their
+// per-vertex colour (docs/formats/chrtk4.md, stage_geometry.md).
+void BrowserScreen::build_mesh() {
+    if (mesh_ready_)
+        return;
+    mesh_ready_ = true;
+    char buf[96];
+    if (mesh_kind_ == 1) {
         for (size_t b = 0; b < blocks_.size(); b++) {
             ByteSpan blk = data_;
             if (blocks_[b].size && blocks_[b].size < data_.size())
@@ -131,42 +205,46 @@ void BrowserScreen::refresh_preview(Engine& eng) {
                                                        t.tex.th, t.tex.wms, t.tex.wmt, t.tex.minu, t.tex.maxu,
                                                        t.tex.minv, t.tex.maxv, t.uv[j][0], t.uv[j][1]));
                 }
-            char buf[96];
             SDL_snprintf(buf, sizeof(buf), "CHRTK4 blk %u - %zu triangles, textured (rotating)", unsigned(b),
                          tris.size());
             mesh_label_ = buf;
             break; // first CHRTK4 block only
         }
-        for (int c = 0; c < 3; c++)
-            mesh_lo_[c] = 1e30f, mesh_hi_[c] = -1e30f;
-        for (size_t i = 0; i < mesh_.size(); i += 3)
-            for (int c = 0; c < 3; c++) {
-                mesh_lo_[c] = std::min(mesh_lo_[c], mesh_[i + size_t(c)]);
-                mesh_hi_[c] = std::max(mesh_hi_[c], mesh_[i + size_t(c)]);
+    } else if (mesh_kind_ == 2) {
+        for (size_t p = 0; p + 8 <= data_.size(); p++) {
+            if (std::memcmp(data_.data() + p, "MAPTK4 \x00", 8) != 0)
+                continue;
+            Stage st;
+            if (!maptk4_parse(ByteSpan(data_).subspan(p), st))
+                continue;
+            size_t ntri = 0;
+            for (const StageInstance& inst : st.instances) {
+                if (inst.model < 0)
+                    continue;
+                for (const StageStrip& s : st.models[size_t(inst.model)].strips) {
+                    ntri += s.verts.size() >= 3 ? s.verts.size() - 2 : 0;
+                    for (const StageVertex& v : s.verts) {
+                        float w[3];
+                        stage_xform(inst.world.data(), v.pos.data(), w);
+                        for (float x : w)
+                            mesh_.push_back(std::isfinite(x) ? x : 0.f);
+                        mesh_col_.push_back(rgba(v.rgba[0], v.rgba[1], v.rgba[2]));
+                    }
+                }
             }
-        return;
+            SDL_snprintf(buf, sizeof(buf), "MAPTK4 - %zu models, %zu triangles (rotating)", st.models.size(),
+                         ntri);
+            mesh_label_ = buf;
+            break; // first MAPTK4 container only
+        }
     }
-    if (item_ >= items_.size())
-        item_ = 0;
-    const BlockDirEntry& b = blocks_[items_[item_].blk];
-    ByteSpan container = data_;
-    if (b.size && b.size < data_.size())
-        container = ByteSpan(data_).subspan(b.offset, b.size);
-    auto images = tim2_parse(container);
-    if (items_[item_].img >= images.size())
-        return;
-    const Tim2Image& im = images[items_[item_].img];
-    Bytes rgba;
-    if (!tim2_decode(container, im, rgba))
-        return;
-    preview_w_ = im.width;
-    preview_h_ = im.height;
-    preview_.resize(size_t(preview_w_) * preview_h_);
-    std::memcpy(preview_.data(), rgba.data(), rgba.size());
-    char buf[96];
-    SDL_snprintf(buf, sizeof(buf), "TIM2 blk %u img %u/%zu  %dx%d  psm %u", items_[item_].blk,
-                 items_[item_].img, images.size(), preview_w_, preview_h_, im.psm);
-    preview_label_ = buf;
+    for (int c = 0; c < 3; c++)
+        mesh_lo_[c] = 1e30f, mesh_hi_[c] = -1e30f;
+    for (size_t i = 0; i < mesh_.size(); i += 3)
+        for (int c = 0; c < 3; c++) {
+            mesh_lo_[c] = std::min(mesh_lo_[c], mesh_[i + size_t(c)]);
+            mesh_hi_[c] = std::max(mesh_hi_[c], mesh_[i + size_t(c)]);
+        }
 }
 
 void BrowserScreen::draw(Engine& eng, Framebuffer& fb) {
@@ -175,7 +253,7 @@ void BrowserScreen::draw(Engine& eng, Framebuffer& fb) {
     const DataBinIndex& idx = eng.vfs().index();
     fb.text(8, 6, "TEKKEN 4 REVISITED - asset browser", rgba(240, 200, 60), 2);
     char head[128];
-    SDL_snprintf(head, sizeof(head), "%zu of %d records   L1/R1: texture   Enter: checksum   Esc: quit",
+    SDL_snprintf(head, sizeof(head), "%zu of %d records   L1/R1: preview   Enter: checksum   Esc: quit",
                  recs_.size(), idx.count());
     fb.text(8, 30, head, rgba(160, 170, 200));
 

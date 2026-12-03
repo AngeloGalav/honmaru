@@ -1,8 +1,8 @@
 #pragma once
 
 // The asset browser (plan J2): lists the DATA.BIN records, scrolls with the virtual pad, verifies the
-// selected record's checksum, and previews the selection: decoded TIM2 textures (J3, L1/R1 to browse
-// the images of a record), a rotating CHRTK4 vertex cloud (J3), or a hex head.
+// selected record's checksum, and previews the selection: decoded TIM2 textures and GIF texture
+// packets (J3, L1/R1 to browse), a rotating character/stage point cloud (J3), or a hex head.
 
 #include <string>
 #include <vector>
@@ -22,18 +22,21 @@ private:
     void move(int delta);
     void ensure_list(Engine&);
     void refresh_preview(Engine&);
+    void build_mesh();
 
     std::vector<int> recs_; // non-empty record numbers
     size_t sel_ = 0, top_ = 0;
     std::string status_;
 
-    // Decoded preview of the selected record: every TIM2 image across its blocks, one decoded at a
-    // time (L1/R1 browse). Cached until the selection or the chosen image changes.
+    // Decoded preview of the selected record: TIM2 images and GIF texture packets across its
+    // blocks, plus a mesh item when the record holds a CHRTK4 character or MAPTK4 stage; one is
+    // decoded at a time (L1/R1 browse). Cached until the selection or the chosen item changes.
     int preview_rec_ = -1;
     Bytes data_; // decompressed selected record
     std::vector<BlockDirEntry> blocks_; // its blocks; one full-record span when not a blockdir
     struct Item {
-        u32 blk, img;
+        u32 blk, idx;
+        u8 kind; // 0 TIM2 image, 1 GIF texture packet, 2 mesh (character or stage)
     };
     std::vector<Item> items_;
     size_t item_ = 0;
@@ -42,7 +45,10 @@ private:
     int preview_w_ = 0, preview_h_ = 0;
     std::string preview_label_;
 
-    // CHRTK4 records with no TIM2: batch vertices as a slowly rotating point cloud (J3 preview).
+    // Mesh preview: batch vertices as a slowly rotating point cloud (J3). Built once per record
+    // when its mesh item is selected (mesh_ready_).
+    int mesh_kind_ = 0; // 0 none, 1 CHRTK4 character, 2 MAPTK4 stage
+    bool mesh_ready_ = false;
     std::vector<float> mesh_; // xyz triples
     std::vector<u32> mesh_col_; // per vertex
     float mesh_lo_[3] = {}, mesh_hi_[3] = {};

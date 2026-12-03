@@ -78,4 +78,44 @@ bool texpkt_decode(ByteSpan d, const Texpkt& pkt, const u32* clut, size_t n_clut
     return true;
 }
 
+namespace {
+// Walk d and call fn(k, pkt, clut) for each texture whose matching CLUT follows it.
+template <class F> void each_decodable(ByteSpan d, F fn) {
+    std::vector<Texpkt> pkts = texpkt_scan(d, 0, d.size());
+    for (size_t k = 0; k < pkts.size(); k++) {
+        const Texpkt& t = pkts[k];
+        if (t.psm != kPsmt4 && t.psm != kPsmt8)
+            continue;
+        size_t want = size_t(t.psm == kPsmt4 ? 16 : 256);
+        std::vector<u32> clut;
+        if (k + 1 < pkts.size())
+            texpkt_clut(d, pkts[k + 1], clut);
+        if (clut.size() != want)
+            continue; // CLUT not adjacent at the matching depth (open for large PSMT8 atlases)
+        fn(k, t, clut);
+    }
+}
+} // namespace
+
+size_t texpkt_count(ByteSpan d) {
+    size_t n = 0;
+    each_decodable(d, [&](size_t, const Texpkt&, const std::vector<u32>&) { n++; });
+    return n;
+}
+
+bool texpkt_decode_nth(ByteSpan d, size_t index, Bytes& rgba_out, u32& w, u32& h) {
+    bool found = false, done = false;
+    size_t i = 0;
+    each_decodable(
+        d, [&](size_t, const Texpkt& t, const std::vector<u32>& clut) {
+            if (done || i++ != index)
+                return;
+            found = true;
+            done = texpkt_decode(d, t, clut.data(), clut.size(), rgba_out);
+            w = t.width;
+            h = t.height;
+        });
+    return found && done;
+}
+
 } // namespace t4r

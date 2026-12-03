@@ -39,4 +39,12 @@ bool texpkt_decode(ByteSpan d, const Texpkt& pkt, const u32* clut, size_t n_clut
 // If the packet at o is a CT32 CLUT half of 16 or 256 entries, copy the entries out.
 bool texpkt_clut(ByteSpan d, const Texpkt& pkt, std::vector<u32>& clut_out);
 
+// Textures in [0, size) whose matching CLUT follows them in the walk (PSMT4 + 16 or PSMT8 + 256
+// colours). Large PSMT8 atlases keep their CLUT elsewhere and are not counted.
+size_t texpkt_count(ByteSpan d);
+
+// Decode the index-th such texture (same RGBA8888 output as texpkt_decode). False if index is
+// past the end or the decode fails.
+bool texpkt_decode_nth(ByteSpan d, size_t index, Bytes& rgba_out, u32& w, u32& h);
+
 } // namespace t4r
