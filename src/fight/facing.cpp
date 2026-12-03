@@ -1,6 +1,7 @@
 #include "fight/facing.h"
 
 #include "base/ee_float.h"
+#include "sdk/atan2.h"
 
 namespace t4r::fight {
 namespace {
@@ -13,7 +14,7 @@ constexpr u32 kConst = 0x354D08;
 
 } // namespace
 
-void facing_update(std::span<u8> ram, u32 fighter, u32 other, Atan2 atan2) {
+void facing_update(std::span<u8> ram, u32 fighter, u32 other) {
     // The fighter's facing angle, wrapped into range and scaled to a 16-bit turn value.
     u32 f = rd32(ram, fighter + 0x20);
     u32 zone = rd32(ram, fighter + 0xb8) + u32(rd8(ram, fighter + 0x18c)) * 8 + 0x98;
@@ -35,7 +36,7 @@ void facing_update(std::span<u8> ram, u32 fighter, u32 other, Atan2 atan2) {
         src = rd32(ram, fighter + 0x68);
     s32 dy = ee::to_int(ee::sub(rd32(ram, src + 0xe00), rd32(ram, fighter + 0xe00)));
     s32 dz = ee::to_int(ee::sub(rd32(ram, src + 0xe08), rd32(ram, fighter + 0xe08)));
-    u32 scaled = ee::mul(atan2(ee::from_int(dy), ee::from_int(dz)), rd32(ram, kConst + 0x24));
+    u32 scaled = ee::mul(sdk::atan2f(ee::from_int(dy), ee::from_int(dz)), rd32(ram, kConst + 0x24));
     s32 v0 = ee::to_int(scaled);
 
     wr16(ram, fighter + 0x80, u16(s4 - v0));

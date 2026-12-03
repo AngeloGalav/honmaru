@@ -149,8 +149,8 @@ the seven pointers at the start of the reaction block (**inferred**, not yet rea
 ## Facing — the direction index at +0x88 (`fn @ 0x1A54A0`, verified)
 
 Ported: `src/fight/facing.cpp` (`facing_update`); diff test `facing_update`. The SDK atan2 wrapper
-`fn @ 0x297EA8` is a libm chain (wrapper → `fn @ 0x2989F8` → polynomials) and is **not ported yet**,
-so the port takes it as a callback; the diff test installs one synthetic atan2 on both sides.
+`fn @ 0x297EA8` is ported in `src/sdk/atan2.cpp` (docs/specs/sdk_libm.md); the diff test lets the
+original run its real chain.
 
 Called with (fighter, other). Ten float constants live at `0x354D08..0x354D2C` (gp−0x7e68, C0..C9).
 

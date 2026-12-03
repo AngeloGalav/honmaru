@@ -1,8 +1,9 @@
 // Differential test: the facing port (src/fight/facing.cpp) against the original at 0x1A54A0 —
 // docs/specs/frame_data.md "Facing". Synthetic fighters, positions, facing constants and zone
 // tables in emulated RAM — no game data; the whole RAM image (the interpreter stack excluded) is
-// compared after each call. The SDK atan2 wrapper 0x297EA8 is a libm chain that is not ported
-// yet, so one synthetic atan2 is installed on both sides (HLE stub / callback). Facts only.
+// compared after each call. The original runs its real atan2 chain (ported in src/sdk/atan2.cpp);
+// positions are kept away from the atan2 (0, 0) domain-error path, whose errno write the port
+// does not reproduce. Facts only.
 
 #include "harness.h"
 
@@ -10,25 +11,17 @@
 
 #include "fight/facing.h"
 
+#include "base/ee_float.h"
+
 namespace t4r::diff {
 
 namespace {
-// The synthetic atan2: a finite float in [0.5, 1) with the sign of y, mixed from both inputs.
-// Pure integer math so the HLE stub and the port callback agree bit for bit.
-u32 fake_atan2(u32 y, u32 x) {
-    u32 h = y * 2654435761u + x * 40503u;
-    return ((y >> 31) << 31) | 0x3F000000u | (h & 0x7FFFFFu);
-}
-
 constexpr u32 kWin = 0x357E00; // covers the constants (0x354D08), replay globals and fighters
 } // namespace
 
 DIFF_TEST(facing_update, "fn_001A54A0 vs t4r::fight::facing_update") {
-    ctx.ee.allow_calls({0x0025C028, 0x001978A0});
-    ctx.ee.hle(
-        0x00297EA8,
-        [](Ee& e) { e.fpr[0] = fake_atan2(e.fpr[12], e.fpr[13]); },
-        "atan2");
+    ctx.ee.allow_calls({0x0025C028, 0x001978A0,           // replay mode and its input accessor
+                        0x00297EA8, 0x002989F8, 0x002976E0, 0x00297A70, 0x0029A3A0}); // atan2 chain
     u32 fighter = 0x11000, other = 0x12000, opp = 0x13000, header = 0x18000;
     int dirs[4] = {0, 0, 0, 0};
     for (int it = 0; it < ctx.iterations; ++it) {
@@ -49,9 +42,18 @@ DIFF_TEST(facing_update, "fn_001A54A0 vs t4r::fight::facing_update") {
         ee.w16(fighter + 0x7e, u16(ctx.rng.range(0, 0xffff)));
         ee.w8(fighter + 0x19d, u8(ctx.rng.range(0, 2)));
         ee.w32(fighter + 0x68, opp);
-        for (u32 f : {fighter, other, opp})
-            for (u32 o : {0xe00u, 0xe08u})
-                ee.w32(f + o, flt());
+        // atan2(0, 0) would take the wrapper's domain-error path (errno write, not ported):
+        // re-roll the positions if either opponent would give two zero integer differences.
+        auto both_zero = [&](u32 src) {
+            return t4r::ee::to_int(t4r::ee::sub(ee.r32(src + 0xe00), ee.r32(fighter + 0xe00))) ==
+                       0 &&
+                   t4r::ee::to_int(t4r::ee::sub(ee.r32(src + 0xe08), ee.r32(fighter + 0xe08))) == 0;
+        };
+        do {
+            for (u32 f : {fighter, other, opp})
+                for (u32 o : {0xe00u, 0xe08u})
+                    ee.w32(f + o, flt());
+        } while (both_zero(other) || both_zero(opp));
 
         std::vector<u8> base(kWin);
         ee.read_bytes(0, base.data(), kWin);
@@ -59,7 +61,7 @@ DIFF_TEST(facing_update, "fn_001A54A0 vs t4r::fight::facing_update") {
         std::vector<u8> orig(kWin);
         ee.read_bytes(0, orig.data(), kWin);
         std::vector<u8> port = base;
-        fight::facing_update(std::span<u8>(port), fighter, other, fake_atan2);
+        fight::facing_update(std::span<u8>(port), fighter, other);
         for (u32 i = 0; i < kWin; i++)
             if ((i < 0x1ff000 || i >= 0x200000) && orig[i] != port[i]) {
                 ctx.expect_eq(u64(orig[i]), u64(port[i]),
@@ -71,7 +73,6 @@ DIFF_TEST(facing_update, "fn_001A54A0 vs t4r::fight::facing_update") {
     }
     ctx.note("directions 0..3: " + std::to_string(dirs[0]) + "/" + std::to_string(dirs[1]) + "/" +
              std::to_string(dirs[2]) + "/" + std::to_string(dirs[3]));
-    ctx.ee.unhle(0x00297EA8);
 }
 
 } // namespace t4r::diff
