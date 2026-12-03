@@ -118,6 +118,26 @@ save states the slot holds a UI glyph texture, and no resident character page or
 there. This is why no blk16 page appears anywhere in save-state VRAM (the earlier negative results),
 and why it cannot be checked in a single save state.
 
+### 3.1 Container blocks, page tables and upload lists (verified 2026-12-03, fight4/char2/charsel/attract/paused)
+
+- A container `{off,size}` entry may be a **packed block of several texture+CLUT pairs**, not one page.
+  rec 417: 2 entries — `0xf780` (= 12 × `0x14c0`) + `0x14c0`; the true unit is a 64×64 PSMT8 packet
+  (payload `0x1000`) + its 16×16 CT32 CLUT (256 colours) = `0x14c0` per pair, 30 pairs in the container.
+- At run time the container is copied to EE RAM and a page table `{u32 count, {u32 ptr, u32 size}…}`
+  is built over the copy (fight4 rec 417: EE `0xaa1d40`, count 30: the `0x340` float table, then 29
+  pairs of `0x14c0`, terminator `{0xffffffff, 0x900}`). The first table entry (disc `0x3a0`/`0x340`) is
+  **animation float data** (VIF-style tags `0x10500/0x10003` + f32 tracks), not a texture.
+- The per-character **upload list** (the `0x40`-byte entries above) holds **one entry per container
+  page, in container order** — verified by matching every entry's packet against the disc index across
+  the save states: rec 321 → 31 entries (attract/char2/paused, same address each), rec 417 → 29 + 1
+  rec-16 entry, rec 513 → 29, rec 537 → 30, rec 393 → 24, rec 1054 → 32. The shared UI list (rec 16)
+  has 201 entries at EE `0x1cdb210` in every state.
+- So the upload list is the streaming mechanism, **not** the batch→page binding: rec 321 has 27 mesh
+  batches but 31 upload entries. Which page a given batch draws with is still **open** — the CHRTK4
+  node list is groups of `{f2=0 header, 20 × f2=1 texture nodes, 1–7 × f2=2 batches}` (rec 321: 9
+  groups; rec 417: 7), and the binding must be in the batch display-list setup qwords whose register
+  semantics are open (chrtk4.md §display list).
+
 ## 4. GS side (no game logic)
 
 The GS writes the payload with the standard HOST→LOCAL swizzle for DPSM/DBW at DBP (`tools/pcsx2_state/

@@ -117,6 +117,9 @@ framing, and an `idx | 0x8000` last-flag (all artifacts of a drifting static wal
    B, zeros+float) of a fighter record: skeleton? motions? The blk0 framing is now decoded — it is
    the **tagged container** documented in `docs/formats/stage.md` (header + four `{tag, 0, off,
    size/val}` entries 0x50–0x53); the payload semantics are open.
+   **2026-12-03**: the node list is groups `{f2=0 header, 20 × f2=1 texture nodes, 1–7 × f2=2 batches}`
+   (rec 321: 9 groups + 1 in the second table entry; rec 417: 7 groups). The batch→page binding is not
+   positional (rec 321: 27 batches vs 31 upload entries) — see texture_packets.md §3.1.
 4. The small `CHO ` block (blk9, 736 B; earlier noted `CHRTK4 0.002` — actually tag `"CHO    \0"`)
    — same loader, different version string?
 5. Loader constants: `idx*4 + 0x5e`, `2 → 0x2a0`, terminator `0x654`, CLUT slot `4*texidx + 0xa`.
