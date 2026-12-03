@@ -59,6 +59,7 @@ DIFF_TEST(hitbox_build, "fn_001B4340 vs t4r::fight::hitbox_build") {
         std::vector<u8> orig(kBig);
         ee.read_bytes(0, orig.data(), kBig);
         std::vector<u8> port = base;
+        ctx.sample();
         fight::hitbox_build(std::span<u8>(port), fighter);
         for (u32 i = 0; i < kBig; i++) {
             // The interesting ranges only: the fighters' window and the offset table.
