@@ -63,4 +63,30 @@ DIFF_TEST(moveset_record, "fn_001A0250 vs t4r::fight::moveset_record") {
     ctx.note("indirect ids " + std::to_string(indirects) + ", fallback ids " + std::to_string(fallbacks));
 }
 
+DIFF_TEST(move_attr_entry, "fn_001A13A8 vs t4r::fight::move_attr_entry") {
+    static constexpr u32 kWin = 0x20000;
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        u32 record = 0x11000, table = 0x18000, attrs = 0x19000;
+        u32 n = u32(ctx.rng.range(1, 8));
+        u32 hit = ctx.rng.chance(0.75) ? u32(ctx.rng.range(0, s64(n) - 1)) : n; // n: only the 0 terminator
+        for (u32 i = 0; i <= n; i++) {
+            u32 key = i == hit ? 0x107u : (i == n ? 0u : u32(ctx.rng.range(1, 0x106)));
+            ee.w32(attrs + 0x10 * i, key);
+            ee.w32(table + 12 * i, attrs + 0x10 * i);
+            ee.w32(table + 12 * i + 4, u32(ctx.rng.range(0, 0x3fff)));
+            ee.w32(table + 12 * i + 8, attrs + 0x10 * i);
+        }
+        ee.w32(record + 0x18, table);
+        u64 orig = ee.call(0x001A13A8, {Arg::integer(0), Arg::integer(0), Arg::integer(record)}).v0.lo;
+        std::vector<u8> img(kWin);
+        ee.read_bytes(0, img.data(), kWin);
+        u32 ours = fight::move_attr_entry(ByteSpan(img), record);
+        ctx.expect_eq(orig, ours, [&] {
+            return "n=" + std::to_string(n) + " hit=" + std::to_string(hit);
+        });
+    }
+}
+
 } // namespace t4r::diff
