@@ -851,3 +851,14 @@ now get one mesh item per MAPTK4 container, biggest first (browser, this commit)
 is met**: every character and stage viewable in the browser, textures byte-compared with PCSX2
 captures, models export to glTF. Remaining J3 work items: motion payload codec internals (open,
 skeleton.md §5.6), fonts/text layout (proposed deferral to J6), VU1 microcode read (reference only).
+
+**Motion bank framing ported to the engine (same day, ce2d3bb):** `src/disc/motion.{h,cpp}` parses the
+verified bank layout (§5.2–5.3: header, aliasing offset table, 23 type codes + bone map, u16 frame
+count + unknown s16, payload extent to the next distinct offset) and `t4tool motion <iso> <rec>`
+lists every motion with its payload size. Verified against the harness table: rec 320 motion 1 at
+0x3728, 85 frames, payload 0xcec ending exactly at the next motion; rec 18 #0x22 at 0x2ada8, 250
+frames. Disc tests now **65**. Bank inventory QA (light agent CSV cross-check): the 110 character
+records share **55 distinct banks** (costume pairs; recs 280/320/326 are byte-identical duplicates —
+bank content repeats across characters with shared movesets), plus shared rec 18 and rec 21 (one
+128-frame motion). B/frame varies 39–71 within one bank, so the open codec is not a fixed per-frame
+record size — keyframe/skip compression inferred.
