@@ -232,7 +232,7 @@ int cmd_tex(const Disc& disc, int rec, int section, const std::string& outdir) {
 // MAPTK4 stage → glTF (docs/formats/stage_geometry.md). Each batch is one triangle strip, expanded
 // to consecutive triples; positions are model-local and transformed by the instance world matrix.
 // Colour and UV ride along (per-vertex RGBA8 and (s,t)).
-int cmd_stage(ByteSpan container, int rec, const std::string& outdir) {
+int cmd_stage(ByteSpan container, int rec, const std::string& outdir, int idx) {
     Stage st;
     if (!maptk4_parse(container, st)) {
         std::printf("rec %d: MAPTK4 container failed to parse\n", rec);
@@ -272,7 +272,7 @@ int cmd_stage(ByteSpan container, int rec, const std::string& outdir) {
     payload.append(reinterpret_cast<const char*>(col.data()), col.size() * 4);
     payload.append(reinterpret_cast<const char*>(uv.data()), uv.size() * 4);
     payload.append((3 - payload.size() % 3) % 3, '\0');
-    std::string out = outdir + "/rec" + std::to_string(rec) + ".gltf";
+    std::string out = outdir + "/rec" + std::to_string(rec) + (idx ? "_" + std::to_string(idx) : "") + ".gltf";
     std::FILE* f = std::fopen(out.c_str(), "wb");
     if (!f) {
         std::fprintf(stderr, "cannot write %s\n", out.c_str());
@@ -311,10 +311,16 @@ int cmd_model(const Disc& disc, int rec, const std::string& outdir) {
         return 1;
     }
     Bytes data = disc.read_record_decoded(rec);
-    // Stage records carry a MAPTK4 container (docs/formats/stage.md); character records carry CHRTK4.
-    for (size_t p = 0; p + 8 <= data.size(); p++)
-        if (std::memcmp(data.data() + p, "MAPTK4 \x00", 8) == 0)
-            return cmd_stage(ByteSpan(data).subspan(p), rec, outdir);
+    // Stage records carry one or more MAPTK4 containers (docs/formats/stage.md); character records
+    // carry CHRTK4. Export every MAPTK4 found (records 1002/1006/… hold 2–3).
+    {
+        int n = 0;
+        for (size_t p = 0; p + 8 <= data.size(); p++)
+            if (std::memcmp(data.data() + p, "MAPTK4 \x00", 8) == 0)
+                cmd_stage(ByteSpan(data).subspan(p), rec, outdir, n++);
+        if (n)
+            return 0;
+    }
     ByteSpan container = data;
     int blk = -1;
     if (auto blocks = block_dir_parse(data, disc.index()[rec].size); !blocks.empty()) {
