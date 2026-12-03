@@ -11,6 +11,7 @@
 #include "disc/chrtk4.h"
 #include "disc/disc.h"
 #include "disc/lz.h"
+#include "disc/motion.h"
 #include "disc/skeleton.h"
 #include "disc/tim2.h"
 
@@ -337,6 +338,29 @@ int main() {
         CHECK(moved > 0);
         CHECK(wrong == 0);
         std::printf("skeleton: 128 bones, bend7 moved %ld verts, %ld wrong\n", moved, wrong);
+    }
+
+    // Motion banks (docs/formats/skeleton.md §5.2–5.3, §5.5): the character bank (block 0 of
+    // rec 320) and the shared bank (rec 18, no block dir) parse with the spec counts, and the
+    // motions the harness decoded have the verified offset / frame count / payload extent.
+    {
+        Bytes d = disc.read_record_decoded(320);
+        auto blocks = block_dir_parse(d, idx[320].size);
+        CHECK(!blocks.empty());
+        MotionBank mb;
+        CHECK(mb.parse(ByteSpan(d).subspan(blocks[0].offset, blocks[0].size)));
+        CHECK(mb.entries() == 275 && mb.distinct() == 192);
+        CHECK(mb.is_body_bank());
+        CHECK(mb.channel_type(0) == 12 && mb.channel_type(2) == 8 && mb.channel_type(6) == 12);
+        CHECK(mb.motion_offset(1) == 0x3728 && mb.frame_count(1) == 85);
+        CHECK(mb.payload(1).size() == 0x4418 - 0x3728 - 4); // next motion at 0x4418 (§5.5 table)
+        MotionBank sh;
+        CHECK(sh.parse(disc.read_record_decoded(18)));
+        CHECK(sh.entries() == 1665 && sh.distinct() == 683);
+        CHECK(sh.motion_offset(0x22) == 0x2ada8 && sh.frame_count(0x22) == 250);
+        CHECK(motion_ref_bank(make_motion_ref(2, 0x22)) == 2 && motion_ref_index(make_motion_ref(2, 0x22)) == 0x22);
+        std::printf("motion: rec320 %u/%u motions, rec18 %u/%u\n", mb.entries(), mb.distinct(), sh.entries(),
+                    sh.distinct());
     }
 
     // TIM2 sweep (J3): every TIM2 container block in every record parses and every image decodes

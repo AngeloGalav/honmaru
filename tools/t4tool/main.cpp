@@ -6,6 +6,7 @@
 //   t4tool model <iso> <record> [-o outdir]   (CHRTK4 character or MAPTK4 stage → glTF)
 //   t4tool extract <iso> <record> [--raw] [-o outdir]   (default outdir: build/extract)
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -20,6 +21,7 @@
 #include "disc/lz.h"
 #include "disc/gs_vram.h"
 #include "disc/maptk4.h"
+#include "disc/motion.h"
 #include "disc/skeleton.h"
 #include "disc/texpkt.h"
 #include "disc/tim2.h"
@@ -472,6 +474,47 @@ int cmd_model(const Disc& disc, int rec, const std::string& outdir,
     return cmd_chr(ByteSpan(data), container, rec, outdir, blk, bends);
 }
 
+// Motion bank listing (docs/formats/skeleton.md §5.2): the bank is block 0 of a 5-block record
+// or the whole record (shared bank rec 18). Lists each distinct motion with its payload size —
+// the bytes/frame column is what the open codec (§5.5) must consume exactly.
+int cmd_motion(const Disc& disc, int rec) {
+    if (rec < 0 || rec >= disc.index().count() || disc.index()[rec].empty()) {
+        std::fprintf(stderr, "record %d is empty or out of range\n", rec);
+        return 1;
+    }
+    Bytes data = disc.read_record_decoded(rec);
+    ByteSpan span = data;
+    if (auto blocks = block_dir_parse(data, disc.index()[rec].size); !blocks.empty())
+        span = ByteSpan(data).subspan(blocks[0].offset, blocks[0].size);
+    MotionBank mb;
+    if (!mb.parse(span)) {
+        std::fprintf(stderr, "rec %d: block 0 is not a motion bank\n", rec);
+        return 1;
+    }
+    std::printf("rec %d: %u entries, %u distinct motions, %s\n", rec, mb.entries(), mb.distinct(),
+                mb.is_body_bank() ? "body bank (23 ch: 12=translation, 8=quaternion, bones 0..22)"
+                                  : "non-standard channel table");
+    std::printf("types:");
+    for (int c = 0; c < kMotionChannels; c++)
+        std::printf(" %u", mb.channel_type(c));
+    std::printf("\nbones:");
+    for (int c = 0; c < kMotionChannels; c++)
+        std::printf(" %u", mb.channel_bone(c));
+    std::printf("\n  offset  frames   s16  payload  B/frame\n");
+    std::vector<u32> seen;
+    for (u32 e = 0; e < mb.entries(); e++) {
+        u32 off = mb.motion_offset(e);
+        if (std::find(seen.begin(), seen.end(), off) != seen.end())
+            continue;
+        seen.push_back(off);
+        u32 fr = mb.frame_count(e);
+        size_t pay = mb.payload(e).size();
+        std::printf("  %6x  %5u  %5d  %7zu  %6.2f\n", off, fr, mb.second_field(e), pay,
+                    fr ? double(pay) / fr : 0.0);
+    }
+    return 0;
+}
+
 void usage() {
     std::fprintf(stderr,
                  "usage: t4tool info <iso>\n"
@@ -479,6 +522,7 @@ void usage() {
                  "       t4tool blocks <iso> <record>\n"
                  "       t4tool tex <iso> <record> [image] [-o outdir]\n"
                  "       t4tool model <iso> <record> [-o outdir] [--bend bone:rad[,...]]  (CHRTK4 character or MAPTK4 stage)\n"
+                 "       t4tool motion <iso> <record>   (motion bank listing)\n"
                  "       t4tool extract <iso> <record> [--raw] [-o outdir]\n");
 }
 
@@ -545,6 +589,13 @@ int main(int argc, char** argv) {
             }
         }
         return cmd_model(disc, std::stoi(argv[3]), outdir, bends);
+    }
+    if (cmd == "motion") {
+        if (argc < 4) {
+            usage();
+            return 2;
+        }
+        return cmd_motion(disc, std::stoi(argv[3]));
     }
     if (cmd == "extract") {
         if (argc < 4) {
