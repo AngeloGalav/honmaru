@@ -130,7 +130,7 @@ LoadedProgram load_program_file(const std::string& path) {
     const std::string elf = boot_name(std::string(cnf.begin(), cnf.end()));
     if (!iso_find_root(f, elf, lba, size)) throw FormatError("boot ELF " + elf + " not in the disc's root");
     LoadedProgram lp = parse_elf(read_range(f, u64(lba) * kSector, size));
-    lp.info.source = path.substr(path.find_last_of('/') + 1) + ":" + elf;
+    lp.info.source = path + ":" + elf; // full path: diff tests reopen the disc through it
     return lp;
 }
 
