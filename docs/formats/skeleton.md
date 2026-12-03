@@ -167,7 +167,7 @@ these are per-costume secondary bones such as coat tails, hair and straps.
 | 0x5e + 4i | vertex *i*: position, normal, weights, bone slots |
 | 0x29e | per-batch V4-8 colours (**unknown**) |
 
-## 5. Motion data: banks and moveset references (framing verified, payload open)
+## 5. Motion data: banks, moveset references and the decoded channels (codec run in the harness)
 
 ### 5.1 Where the motions are
 
@@ -188,18 +188,17 @@ Records 279–318 are 20 {d5 moveset, 5-block record} pairs. From 319 on, each c
 | +0x02 | u16 | **n** = number of motion entries: 275 (rec 320), 1,152 (rec 416), 1,665 (rec 18) |
 | +0x04 | u16 ×2 | 23, 23: the number of channels, twice |
 | +0x08 | u32 × n | motion offsets from the bank start. Entries may repeat (aliases): rec 320 has 192 distinct motions, rec 18 has 683. |
-| then | u16 × 23 | per-channel size: 12, 12, 8, 8, 8, 8, 12, then 8 × 16. Meaning **inferred**: bytes per decoded key. |
+| then | u16 × 23 | per-channel **type code**: 12, 12, 8, 8, 8, 8, 12, then 8 × 16 (§5.5: 12 = translation, 8 = quaternion). Not a byte size. |
 | then | u16 × 23 | channel → bone map: 0, 1, 2 … 22 (identity onto standard bones 0–22) |
 | first offset | | motion data |
 
-- **Channels (inferred):** the 23 animated channels are skeleton bones 0–22: root, pelvis, spine, arms,
-  legs and the head end. Fingers, face, helpers and extra bones are not driven by the bank. **Unknown**:
-  how the game drives them (procedurally, or from other data).
-- **Motion header:** each motion starts with a **u32 frame count** (rec 320: 15–255 frames; rec 18:
-  3–255).
-- **Payload (open):** the rest is a packed 16-bit stream. Its size grows with the frame count at 30–72
-  bytes per frame (median about 62) for 23 channels. **Inferred:** per-frame compressed values, not
-  sparse keys. **Unknown**: the codec.
+- **Channels:** the 23 channels are **not** skeleton bones 0–22 one to one: 3 are translations and 20 are
+  rotations (§5.5). Fingers, face, helpers and extra bones are not driven by this bank.
+- **Motion header:** each motion starts with a **u16 frame count** (rec 320: 15–255 frames; rec 18:
+  3–255), then an s16 whose meaning is **unknown** (0 in most motions; also 1, 2, 3, 10, 20, 80, −1,
+  −4, −14, −179 …). Reading the first word as a u32 gives nonsense for 55 of rec 320's 192 motions.
+- **Payload:** the rest is a packed 16-bit stream, 30–72 bytes per frame (median about 62). The codec's
+  internals are not documented; its output is (§5.5).
 
 ### 5.3 Moveset → motion references (verified, `char2.p2s`, scratch `build/sg/mot3.py`)
 
@@ -219,15 +218,90 @@ at EE 0x13a7440, rec 320 at 0x1739f80, rec 18's bank at 0x3c61a8 − its motion 
 
 ### 5.4 Open (next)
 
-1. **The motion codec.** The way in is to locate the routine that reads a bank's channel-size table
-   (bank + 8 + 4n), then run it in the diffharness on one motion with a known frame count (rec 320
-   motion 1: 85 frames) and dump the decoded per-bone values.
-2. **Checking the decode.** Decoded values can be checked against live data: the live skinning matrices
-   (§3) give each bone's posed world rotation, so `R_local = R_world(bone) · R_world(parent)⁻¹` is
-   recoverable from `char2.p2s` for comparison.
-3. The meaning of the moveset record fields and sections, and of the two records after the 2-costume
+1. **The codec internals** (§5.5): how the packed stream encodes the values. Needed to reimplement
+   the decoder; the harness output is the reference for a differential test.
+2. **Exact live match** (§5.6): no decoded frame reproduces char2's pose exactly. Find the player's
+   current-motion state (motion pointer, time, blend weight) and run the original pose builder on it.
+3. **Trunk channels 2, 3, 4, 5, 7, 8** → bones {1, 2, 3, 4, 13, 22}; the role of translation channel 6.
+4. The meaning of the moveset record fields and sections, and of the two records after the 2-costume
    model (**unknown**).
-4. blk6, 82,400 bytes in rec 321. Its header is {0, 0, f32 100.0, 0, 0x2b0, 1, 0x13f3, 8}, followed by
+5. blk6, 82,400 bytes in rec 321. Its header is {0, 0, f32 100.0, 0, 0x2b0, 1, 0x13f3, 8}, followed by
    (x, y, z, 1.0) vec4 data and VIF UNPACK codes (`…6c` at +0x141a0): a second VIF mesh (a shadow or LOD
    model, **inferred**). **Unknown**, and not part of the skeleton or motion.
-5. The extra bones' tag field, and how bones 23–110 and the extra bones are driven.
+6. The extra bones' tag field, and how bones 23–110 and the extra bones are driven (the hands and face
+   use other banks: 15 and 38 channels, §5.5).
+7. Slerp or normalised lerp between frames (§5.5).
+
+### 5.5 Decoded channels (verified by running the original decoder in the diffharness)
+
+The decoder is the routine at **0x1856B8**, called with (destination, bank address, motion index, f32
+time). It writes one 16-byte record per channel (23 records for a body bank). It was located statically
+(it is the routine that reads bank+2 and skips `8 + 4n` bytes to the type table) and run with
+`t4r_diffharness --call 1856B8 i:<dest> i:<bank> i:<index> f:<time> --load <bank>@<bank> --dump …`.
+Scratch: `build/sg/mc12.py`, `decall.sh`, `mc13.py`–`mc19.py`.
+
+| Channel | Type code | Record | Rec 320 motion 1, frame 0 |
+|---|---|---|---|
+| 0 | 12 | translation (x, y, z, ·): root travel. z moves forward over a walking motion (0, 21, 77, 165, 273 …). | (0, 0, 0) |
+| 1 | 12 | translation: pelvis height on y (motion 5: 830, a crouch) | (0, 1115, 0) |
+| 6 | 12 | translation: (−400, 0, 0) in 851 of 875 motions. Role **unknown**. | (−400, 0, 0) |
+| 2–5, 7–22 | 8 | unit quaternion (x, y, z, w) | e.g. ch 15 (0, 0, 0.83, 0.56) |
+
+- **Type codes, verified by the code path** (the face-bank consumer's jump table, entry = code − 1):
+  1, 2, 3 = one rotation about x, y or z; 4 = three rotations (x, y, z); 5–8 = quaternion to matrix;
+  9–12 and 17–20 = translation (matrix row 3); 13–16 = ignored. The body bank uses 8 and 12 only.
+- **Quaternion → matrix** (the routine at 0x252C28, run in the harness on a unit quaternion), row-vector,
+  rows: `[1−2(y²+z²), 2(xy−wz), 2(xz+wy)]`, `[2(xy+wz), 1−2(x²+z²), 2(yz−wx)]`,
+  `[2(xz−wy), 2(yz+wx), 1−2(x²+y²)]`. The harness output matched this formula to 4 decimals. The routine
+  writes three rows and leaves row 3 alone; the caller writes the translation row and its w = 1.
+- **Time is in frames.** Fractional times interpolate between neighbouring frames (motion 1 at t = 10.5
+  equals the normalised mean of frames 10 and 11 to 4 decimals; slerp vs nlerp is not distinguished).
+  t ≥ frame count − 1 returns the last frame. The 30 vs 60 fps playback rate is **unknown**.
+- **Exact payload consumption (verified, `build/sg/mc12.py`):** XOR-ing bytes and re-decoding every
+  frame shows the last byte the output depends on, and that bytes past the motion change nothing.
+
+  | Motion | Offset, size | Frames | Last byte used | Unused tail |
+  |---|---|---|---|---|
+  | rec 320 #1 | 0x3728, 0xcf0 | 85 | 0x4417 | 0 |
+  | rec 320 #5 | 0x6b08, 0x458 | 20 | 0x6f5d | 2 bytes (00 00) |
+  | rec 18 #0x22 | 0x2ada8, 0x3784 | 250 | 0x2e52a | 1 byte (01) |
+
+  Motions start 4-byte aligned, so the tails are **inferred** alignment padding.
+- **Plausibility, start → end:** rec 320 #1 (85 frames) ends where it starts: the pelvis
+  is at 1115 on frames 0 and 84 (1119 in between), and the elbows and knees are within 0.6°, so it looks like a loop. Rec 320 #5 holds a crouch: the pelvis at 830 → 829, knees about −94° and −88°.
+  Rec 18 #0x22 travels (root z 1 → −922), the pelvis drops 1070 → 1042, and the elbows go from 99°/87° to
+  64°/57°.
+- The hand banks (15 channels, the routine at 0x184028) and the face banks (38 channels, the routine at
+  0x183B88, channel → bone table at EE 0x2DA4E0: bones 85–110) use the same decoder.
+
+### 5.6 Channel → bone mapping (inferred, strong; char2 cross-check)
+
+Live local rotations come from char2's skinning buffer (§3): `R_local = R_world(b) · R_world(parent)ᵀ`,
+with `R_world = bind world · skin matrix`. In that pose, the elbows (bones 7, 11) and knees (15, 19)
+rotate purely about z, and the toes (17, 21) and head (22) sit exactly at bind. In every decoded motion,
+channels 11, 15, 18 and 21 are pure-z quaternions. That fixes the limbs:
+
+| Channels | Bones |
+|---|---|
+| 9, 10, 11, 12 | right arm 5, 6, 7 (elbow), 8 |
+| 13, 14, 15, 16 | left arm 9, 10, 11 (elbow), 12 |
+| 17, 18, 19 | right leg 14, 15 (knee), 16 |
+| 20, 21, 22 | left leg 18, 19 (knee), 20 |
+| 2, 3, 4, 5, 7, 8 | the trunk bones {1, 2, 3, 4, 13, 22} (order **open**; the best frame suggests 4 → 1 and 5 → 13) |
+
+The local rotation is the quaternion's matrix as-is (`abs`). Composing it with the bind rotation on
+either side is worse. That makes 20 quaternion channels for the 20 skeleton bones that move: toes 17 and
+21 are never driven.
+
+**Evidence.** All 51,982 frames of rec 320 (192 motions) and rec 18 (683) were decoded in the harness and
+scored by the mean angle between the decoded and live locals of the 14 limb bones:
+
+- with the mapping: best **8.7°** (rec 18 motion 1023, frame 30), 1st percentile 12.5°, median 33.1°;
+- with left and right swapped: best 46.7°, median 67.9°;
+- earlier tries, on fewer frames: an identity channel = bone map (rec 320 motion 1, all frames, plus
+  frame 0 of every rec 320 motion) never went below 83°; reading the raw header blocks as Euler triples
+  never went below 75°.
+
+**Not exact:** no single frame reproduces the live pose. A 40/60 normalised blend of two candidate frames
+reaches 4.8°, consistent with a pose caught mid-transition, but that fit has free parameters and proves
+nothing. **Open:** the char2 player's current motion state; bar (b) of the codec brief is not met.

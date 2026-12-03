@@ -806,3 +806,38 @@ chrmesh carries per-vertex weights + skeleton bone ids, and `t4tool model --bend
 the export. Verified: bind joints match the spec table to <1 unit, identity skin = identity (2e-4),
 bend7 moves 1,218 verts all descending from bone 7, and the raster shows exactly one forearm raised
 and one leg lifted. Disc tests now 54.
+
+## 2026-12-03 — J3: motion decoder found and run in the harness; channel layout and limb mapping
+
+Spec: [docs/formats/skeleton.md](formats/skeleton.md) §5.2, §5.5 and §5.6.
+
+**Verified (diffharness, scratch `build/sg/mc12.py`–`mc19.py`, `decall.sh`):**
+
+- **The decoder is the routine at 0x1856B8** `(dest, bank, motion index, f32 time)`. For a body bank it
+  writes 23 × 16-byte records:
+  - channels 0, 1 and 6 are translations: root travel, pelvis height (y = 1115 standing, 830 crouched),
+    and a constant (−400, 0, 0);
+  - the other 20 are unit quaternions (x, y, z, w);
+  - quaternion → matrix is the routine at 0x252C28; the row-vector formula in §5.5 matches its output.
+- **The bank's "channel sizes" are type codes:** 12 = translation, 8 = quaternion. 1–4 are axis or Euler
+  rotations, used only by the face banks.
+- **The frame count is a u16,** followed by an s16 of unknown meaning; the doc said u32.
+- **Exact payload consumption:**
+  - rec 320 motion 1: the decode depends on the last byte and nothing past it;
+  - motion 5 and rec 18 #0x22: the same, with an unused tail of 2 bytes and 1 byte (motions are 4-aligned).
+- **Time is in frames,** interpolated between neighbouring frames and clamped at the last.
+- The hand banks (15 channels) and face banks (38 channels → bones 85–110 through the table at EE
+  0x2DA4E0) use the same decoder.
+
+**Inferred (strong):** channels 9–12 drive the right arm (bones 5–8), 13–16 the left arm (9–12), 17–19
+the right leg (14–16) and 20–22 the left leg (18–20). The local rotation is the quaternion's matrix with
+no bind factor. Of 51,982 decoded frames (all of rec 320 and rec 18), the best matches char2's live limb
+locals within 8.7° mean (median 33°); with left and right swapped, the best is 46.7°.
+
+**Open:**
+- **No exact live match:** the brief's bar (b) is not met. A two-frame blend reaches 4.8°, which suggests a
+  transition but proves nothing. Next: find char2's current-motion state and run the original pose
+  builder on it.
+- The order of trunk channels 2–5, 7 and 8.
+- Slerp vs nlerp, and 30 vs 60 fps.
+- The codec internals, needed for the reimplementation. Its differential test should use 0x1856B8.
