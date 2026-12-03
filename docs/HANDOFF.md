@@ -622,3 +622,35 @@ Unblocks the parked blk16 upload task. Spec: **`docs/formats/texture_packets.md`
 **Next step:** a native renderer needs only the payload + CLUT per page (no swizzle, no transform). Use
 this in J4 together with the CHRTK4 texidx → page/CLUT pairing. Optionally, locate the relocation routine
 with the diffharness (watch writes to packet+0x14) to pin the base's source.
+
+## 2026-12-03 — J3: stage geometry decoded (rec 998): MAPTK4 = render mesh, MHO = collision
+
+Spec: [docs/formats/stage_geometry.md](formats/stage_geometry.md). It supersedes the "MHO = mesh" and
+"207 instances" readings in stage.md, which another agent maintains and which was not edited here.
+
+**Verified on rec 998** (disc image vs the fight4 EE copy; scratch scripts in `build/sg/`):
+
+- **MAPTK4 render mesh:**
+  - 780 instance records (stride 0xa0, count = header +0x7c), each with a 4×4 row-vector matrix and a
+    parent index (+0x88 hi u16).
+  - A 780-entry instance→model table (header +0x84) points at 743 models.
+  - A model is a DMA REF chain of VIF batches. Each batch: a 6-qword GS state header (ALPHA, CLAMP,
+    TEX0, TEST, strip GIFtag), V4-8 colours, then V3-32 (ST, normal, position) per vertex, then MSCAL.
+  - **One batch = one triangle strip** (PRIM 0x5c/0x1c; NLOOP = vertex count, 15,072/15,072). There is
+    no index buffer.
+  - Binding proof: the world-space batch bounding spheres contain each instance's chained-world-matrix
+    vertices for 743/768 instances. The 25 misses are all extra users of shared models.
+  - Loader patches fully classified (every differing word). TEX0 TBP0/CBP += 0x2360, and 7,448/7,448
+    batches then hit a resident stage texture upload with matching PSM/TBW plus a CT32 CLUT. MSCALF 0 →
+    MSCAL to one of five VU1 entry points.
+- **MHO is collision:**
+  - A 20×20 grid (3000 units) with per-cell 1-based object lists.
+  - 400 floor records (two planes + a 4-vertex strip; plane fit 400/400).
+  - 59 wall objects / 74 quads (unit normals 74/74). The `w = 0` rows are plane normals.
+- **Render check:** every instance transformed and drawn top-down gives a coherent hangar stage (floor
+  with skylight lattice, aircraft, figures, side building), with the MHO wall outline along the edges
+  (`build/sg/map998w_near.png`, not committed).
+
+**Open:** VU1 microprogram selection and maths; a few header and flag words; the 88 run-time-texture
+batches (TBP 0x3b60, PSMCT16); the up-axis sign; other stages (only rec 998 checked). Next step: put a
+stage loader in the engine (`t4tool`/browser) from this spec, then check a second stage record.
