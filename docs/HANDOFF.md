@@ -862,3 +862,15 @@ records share **55 distinct banks** (costume pairs; recs 280/320/326 are byte-id
 bank content repeats across characters with shared movesets), plus shared rec 18 and rec 21 (one
 128-frame motion). B/frame varies 39–71 within one bank, so the open codec is not a fixed per-frame
 record size — keyframe/skip compression inferred.
+
+**Full save-state → harness workflow verified (same day):** `tools/pcsx2_state/p2s.py raw` now reads
+new-format states (each block is a zip member; the old path needed vmstate.bin). Extracted
+`eeMemory.bin` (32 MB) from `fight4.p2s`/`char2.p2s` and loaded it whole into the diffharness
+(`--load build/fight4_mem.bin@0`): the motion decoder run against the **live resident bank**
+(shared rec 18 at EE 0x39b400 in both captures) produced output **byte-identical** to decoding from
+the disc copy — the J4 "run the original against real game state" workflow works today. Facts:
+rec 320's bank is resident at 0x1739fb0 in char2.p2s (record base 0x1739f80 + 0x30, §5.3); the mode
+word at 0x357d38 is **4 in char2.p2s and 8 in fight4.p2s** — no current capture sits in a fight
+(mode 6/7), and fight4.p2s holds no character bank header (only shared rec 18 + small banks at
+0x3189e8/0x318df0/0x318e10/0x319448/0x5cd970). **J4's frame-for-frame reference needs a capture
+taken mid-fight — feeds the open D5 decision.**

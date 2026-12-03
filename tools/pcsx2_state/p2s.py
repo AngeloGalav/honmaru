@@ -91,8 +91,13 @@ def main():
                 print(f"{info.file_size:>10}  {info.compress_size:>10}  method={info.compress_type}  {info.filename}")
         return
 
-    data = read_vmstate(args.state)
     if args.cmd == "blocks":
+        with zipfile.ZipFile(args.state) as z:
+            names = z.namelist()
+        if "vmstate.bin" not in names:
+            print("no vmstate.bin: new-format state, every block is a zip member (see list)")
+            return
+        data = read_vmstate(args.state)
         print(f"vmstate.bin: {len(data)} bytes")
         for tag, off, size in iter_blocks(data):
             print(f"  {printable_tag(tag):<6}  off={off:#010x}  size={size:#08x} ({size})")
@@ -100,6 +105,16 @@ def main():
 
     if not args.tag or not args.out:
         sys.exit("usage: p2s.py raw <state> <tag> <outfile>")
+    with zipfile.ZipFile(args.state) as z:
+        names = z.namelist()
+    if "vmstate.bin" not in names and args.tag in names:
+        # New-format state (PCSX2 2.x): the block is a zip member of that name.
+        blob = read_member(args.state, args.tag)
+        with open(args.out, "wb") as f:
+            f.write(blob)
+        print(f"wrote {len(blob)} bytes to {args.out}")
+        return
+    data = read_vmstate(args.state)
     want = args.tag.encode("latin-1")
     found = False
     for tag, off, size in iter_blocks(data):
