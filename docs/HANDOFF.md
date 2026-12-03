@@ -654,3 +654,24 @@ Spec: [docs/formats/stage_geometry.md](formats/stage_geometry.md). It supersedes
 **Open:** VU1 microprogram selection and maths; a few header and flag words; the 88 run-time-texture
 batches (TBP 0x3b60, PSMCT16); the up-axis sign; other stages (only rec 998 checked). Next step: put a
 stage loader in the engine (`t4tool`/browser) from this spec, then check a second stage record.
+
+## 2026-12-03 — textures → images and tools; upload lists decoded
+
+- `texpkt.py png` (Python) and **`t4tool tex`** (C++, `src/disc/texpkt.{h,cpp}`) decode the GIF
+  texture-packet containers to PNG: PSMT4 + 16-colour CLUT and PSMT8 + 256-colour CLUT, CLUT bytes
+  CT32 little-endian `R,G,B,0`. Verified equal on recs 321/472 (31/32 textures; fire-effect pages,
+  256×256 stone walls). Large PSMT8 atlases keep their CLUT non-adjacent — open.
+- **Upload lists** (texture_packets.md §3.1): a container `{off,size}` entry can pack many
+  texture+CLUT pairs (rec 417: `0xf780` = 12 × `0x14c0`); the container is copied to EE RAM with a
+  `{count,{ptr,size}}` page table; the per-character `0x40`-entry list is **one entry per container
+  page in container order** (rec 321 → 31 entries in 3 states, 417 → 29+1, 513 → 29, 537 → 30,
+  393 → 24, 1054 → 32, shared rec-16 list → 201). It is the streaming mechanism, not the
+  batch→page binding (rec 321: 27 batches vs 31 pages). The binding is in the batch setup qwords —
+  open, being traced now (brief `build/chrtk4_binding_brief.md`).
+- **`t4tool model` exports stages to glTF** (`src/disc/maptk4.{h,cpp}` from stage_geometry.md):
+  rec 998 → 743 models / 780 instances / 37,535 triangles (exact spec match) and the exported file
+  rasterises to the same top-down shape; all 17 stage records parse; multi-container records export
+  one glTF per MAPTK4. Character path unchanged.
+
+**Next step:** the character batch→page binding (smart agent); then a textured character render and
+the browser screens.
