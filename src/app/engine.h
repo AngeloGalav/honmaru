@@ -29,6 +29,7 @@ public:
         int frames = 0; // >0: quit after this many frames (headless smoke test)
         int select_rec = -1;    // browser: start with this record selected (for headless checks)
         int select_item = 0;    // browser: and this texture (block/image) of it
+        int pose = 0;           // browser: character test pose 0..3 (bind, bend7, bend14, both)
     };
 
     ~Engine();

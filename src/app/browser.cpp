@@ -73,6 +73,10 @@ void BrowserScreen::on_pad(Engine& eng, uint32_t pressed) {
         item_ = size_t((int(item_) + (pressed & kPadL1 ? n - 1 : 1)) % n);
         preview_dirty_ = true;
     }
+    if (mesh_kind_ == 1 && chr_sk_ready_ && (pressed & (kPadL2 | kPadR2))) {
+        pose_ = (pose_ + (pressed & kPadL2 ? 3 : 1)) & 3; // cycle bind / bend7 / bend14 / both
+        apply_pose();
+    }
     if (pressed & kPadStart) {
         int rec = recs_[sel_];
         u32 sum = 0;
@@ -94,8 +98,12 @@ void BrowserScreen::refresh_preview(Engine& eng) {
         mesh_.clear();
         mesh_col_.clear();
         mesh_label_.clear();
+        mesh_label0_.clear();
         mesh_kind_ = 0;
         mesh_ready_ = false;
+        chr_tris_.clear();
+        chr_col_.clear();
+        chr_sk_ready_ = false;
         data_ = rec < 0 ? Bytes() : eng.vfs().read_record(rec);
         blocks_ = rec < 0 ? std::vector<BlockDirEntry>()
                           : block_dir_parse(data_, eng.vfs().index()[rec].size);
@@ -141,7 +149,7 @@ void BrowserScreen::refresh_preview(Engine& eng) {
         item_ = 0;
     const Item& it = items_[item_];
     if (it.kind == 2) {
-        build_mesh();
+        build_mesh(eng);
         return;
     }
     ByteSpan container = data_;
@@ -180,10 +188,12 @@ void BrowserScreen::refresh_preview(Engine& eng) {
 // Build the rotating point cloud once per record: CHRTK4 batch triangles coloured by sampling each
 // vertex UV in the record's texture window, or MAPTK4 stage strips in world space with their
 // per-vertex colour (docs/formats/chrtk4.md, stage_geometry.md).
-void BrowserScreen::build_mesh() {
+void BrowserScreen::build_mesh(Engine& eng) {
     if (mesh_ready_)
         return;
     mesh_ready_ = true;
+    if (pose_ < 0)
+        pose_ = eng.options().pose & 3;
     char buf[96];
     if (mesh_kind_ == 1) {
         for (size_t b = 0; b < blocks_.size(); b++) {
@@ -196,18 +206,18 @@ void BrowserScreen::build_mesh() {
             GsVram vram;
             gsvram_load_packets(vram, data_, 0, size_t(blk.data() - data_.data()));
             for (const ChrTriangle& t : tris)
-                for (int j = 0; j < 3; j++) {
-                    for (int c = 0; c < 3; c++) {
-                        float v = t.pos[j][c];
-                        mesh_.push_back(std::isfinite(v) && std::fabs(v) < 5000.f ? v : 0.f);
-                    }
-                    mesh_col_.push_back(vram.sample_uv(t.tex.tbp0, t.tex.tbw, t.tex.psm, t.tex.cbp, t.tex.tw,
-                                                       t.tex.th, t.tex.wms, t.tex.wmt, t.tex.minu, t.tex.maxu,
-                                                       t.tex.minv, t.tex.maxv, t.uv[j][0], t.uv[j][1]));
-                }
+                for (int j = 0; j < 3; j++)
+                    chr_col_.push_back(vram.sample_uv(t.tex.tbp0, t.tex.tbw, t.tex.psm, t.tex.cbp, t.tex.tw,
+                                                      t.tex.th, t.tex.wms, t.tex.wmt, t.tex.minu, t.tex.maxu,
+                                                      t.tex.minv, t.tex.maxv, t.uv[j][0], t.uv[j][1]));
+            chr_tris_ = std::move(tris);
+            chr_sk_ready_ = chr_sk_.parse(blk);
+            if (chr_sk_ready_)
+                skeleton_bind_world(chr_sk_, chr_bind_);
             SDL_snprintf(buf, sizeof(buf), "CHRTK4 blk %u - %zu triangles, textured (rotating)", unsigned(b),
-                         tris.size());
-            mesh_label_ = buf;
+                         chr_tris_.size());
+            mesh_label0_ = buf;
+            apply_pose();
             break; // first CHRTK4 block only
         }
     } else if (mesh_kind_ == 2) {
@@ -257,9 +267,13 @@ void BrowserScreen::build_mesh() {
             mesh_label_ = buf;
             break; // first MAPTK4 container only
         }
+        frame_mesh();
     }
-    // Framing: characters use the plain box (no outliers); a stage's sky dome spans far beyond
-    // the playable area, so frame on the 1%/99% percentile box there.
+}
+
+// Frame the point cloud: characters use the plain box (no outliers); a stage's sky dome spans far
+// beyond the playable area, so frame on the 1%/99% percentile box there.
+void BrowserScreen::frame_mesh() {
     bool percentile = mesh_kind_ == 2;
     for (int c = 0; c < 3; c++) {
         std::vector<float> xs;
@@ -284,13 +298,42 @@ void BrowserScreen::build_mesh() {
     }
 }
 
+// Rebuild the character cloud with the current test pose (skeleton.md §2–3): 1 = bend bone 7
+// (forearm) 1.2 rad, 2 = bend bone 14 (thigh) 0.8 rad, 3 = both.
+void BrowserScreen::apply_pose() {
+    mesh_.clear();
+    std::vector<std::pair<int, float>> bends;
+    if (pose_ & 1)
+        bends.push_back({7, 1.2f});
+    if (pose_ & 2)
+        bends.push_back({14, 0.8f});
+    std::vector<float> skin;
+    if (chr_sk_ready_ && !bends.empty())
+        chr_skin_matrices(chr_sk_, chr_bind_, bends, skin);
+    for (const ChrTriangle& t : chr_tris_)
+        for (int j = 0; j < 3; j++) {
+            std::array<float, 3> p = t.pos[j];
+            if (!skin.empty()) {
+                std::array<float, 3> p2;
+                chr_skin_point(skin.data(), t.w[j], t.bone[j], p, p2);
+                p = p2;
+            }
+            for (float v : p)
+                mesh_.push_back(std::isfinite(v) && std::fabs(v) < 5000.f ? v : 0.f);
+        }
+    mesh_col_ = chr_col_;
+    frame_mesh();
+    static const char* pn[] = {"", " - bend7", " - bend14", " - bend7+14"};
+    mesh_label_ = mesh_label0_ + (chr_sk_ready_ ? pn[pose_ & 3] : "");
+}
+
 void BrowserScreen::draw(Engine& eng, Framebuffer& fb) {
     ensure_list(eng);
     fb.clear(rgba(14, 16, 26));
     const DataBinIndex& idx = eng.vfs().index();
     fb.text(8, 6, "TEKKEN 4 REVISITED - asset browser", rgba(240, 200, 60), 2);
     char head[128];
-    SDL_snprintf(head, sizeof(head), "%zu of %d records   L1/R1: preview   Enter: checksum   Esc: quit",
+    SDL_snprintf(head, sizeof(head), "%zu of %d records   L1/R1: preview   L2/R2: pose   Enter: checksum   Esc: quit",
                  recs_.size(), idx.count());
     fb.text(8, 30, head, rgba(160, 170, 200));
 
@@ -344,13 +387,13 @@ void BrowserScreen::draw(Engine& eng, Framebuffer& fb) {
         if (!(ext > 1.f))
             ext = 1.f;
         float scale = 0.9f * std::min(float(max_w), float(max_h)) / ext;
-        float ang = float(tick_) * 0.02f; // slow spin about the model's Z axis
+        float ang = float(tick_) * 0.02f; // slow turntable about the model's up (y) axis
         float ca = SDL_cosf(ang), sa = SDL_sinf(ang);
         int ox = px + max_w / 2, oy = 60 + max_h / 2;
         for (size_t i = 0; i < mesh_.size(); i += 3) {
             float x = (mesh_[i] - cx) * scale, y = (mesh_[i + 1] - cy) * scale,
                   z = (mesh_[i + 2] - cz) * scale;
-            int sx = ox + int(x * ca - y * sa), sy = oy - int(z);
+            int sx = ox + int(x * ca + z * sa), sy = oy - int(y); // yaw about the model's up (y) axis
             fb.fill_rect(sx, sy, 2, 2, mesh_col_[i / 3]);
         }
         fb.text(px, 44, mesh_label_, rgba(160, 170, 200));

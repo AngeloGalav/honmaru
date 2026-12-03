@@ -33,6 +33,8 @@ int main(int argc, char** argv) {
             opt.select_rec = r;
             opt.select_item = it;
         }
+        else if (a == "--pose")
+            opt.pose = std::stoi(next("0..3")) & 3;
         else if (a == "--mod")
             opt.mod_dir = next("a directory");
         else if (a == "--width")

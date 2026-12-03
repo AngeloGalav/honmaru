@@ -9,7 +9,9 @@
 
 #include "app/screen.h"
 #include "base/bytes.h"
+#include "disc/chrmesh.h"
 #include "disc/data_bin.h"
+#include "disc/skeleton.h"
 
 namespace t4r {
 
@@ -22,7 +24,7 @@ private:
     void move(int delta);
     void ensure_list(Engine&);
     void refresh_preview(Engine&);
-    void build_mesh();
+    void build_mesh(Engine&);
 
     std::vector<int> recs_; // non-empty record numbers
     size_t sel_ = 0, top_ = 0;
@@ -46,14 +48,24 @@ private:
     std::string preview_label_;
 
     // Mesh preview: batch vertices as a slowly rotating point cloud (J3). Built once per record
-    // when its mesh item is selected (mesh_ready_).
+    // when its mesh item is selected (mesh_ready_). Characters keep their triangles + skeleton so
+    // L2/R2 can cycle test poses (bind, bend7, bend14, both).
     int mesh_kind_ = 0; // 0 none, 1 CHRTK4 character, 2 MAPTK4 stage
     bool mesh_ready_ = false;
     std::vector<float> mesh_; // xyz triples
     std::vector<u32> mesh_col_; // per vertex
     float mesh_lo_[3] = {}, mesh_hi_[3] = {};
     std::string mesh_label_;
+    std::string mesh_label0_; // without the pose suffix
     u32 tick_ = 0;
+    void apply_pose();
+    void frame_mesh();
+    int pose_ = -1; // -1 until options are read; then 0..3
+    std::vector<ChrTriangle> chr_tris_;
+    std::vector<u32> chr_col_; // per-vertex texture colours (pose independent)
+    ChrSkeleton chr_sk_;
+    bool chr_sk_ready_ = false;
+    std::vector<float> chr_bind_;
 };
 
 } // namespace t4r
