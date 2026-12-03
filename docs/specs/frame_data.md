@@ -115,6 +115,20 @@ direction class stored at `+0x158`; `+0x331 = 1` when the bit-9 path finds `+0x1
 `reaction_pick` = `fn @ 0x001A21D0`; diff tests `reaction_class` / `reaction_indirect` /
 `reaction_pick`).
 
+**Reaction-application leaves — ported** (diff tests in `diff_leaves.cpp`): the fighter roster
+`fighter_count` (`fn @ 0x001B9DF8`, `u32@0x3560E0`) and `fighter_at` (`fn @ 0x001B9E08`,
+`u32@0x2A9420 + (i+2)·4`; the per-fighter stride is 0xf20 — `src/fight/fighters.cpp`);
+`moveset_record_alt` (`fn @ 0x001A0308`, like `moveset_record` but always through the own header
+`fighter+0x54`); `reaction_whiff` (`fn @ 0x001A18C8`: queues move 0x8019 at frame 1 — +0x328 =
+0x8019, +0x94 = +0x322 = 1, record at +0x334 (stored in the class call's delay slot), class of
+key 0x40 at +0x324, +0x257 = 1 **after** the class call, +0x32a = 1, +0x330..0x333/+0x256/+0x156
+= 0); and the demo throw link `demo_throw_link` (`fn @ 0x001B2B40`: when `fighter+0x4c == 0` and
+`fighter+0x19d == 0`, zeroes `u32@0x3577FC/0x357800` and replaces `fighter+0x68` with the other
+fighter when it points at the demo fighter — `u32@0x357468 + 0x7E0`, `fn @ 0x0025C0F0`). The
+reaction application itself is `fn @ 0x001A6348` (calls `facing_update`, `reaction_pick`, and the
+not-yet-ported frame walker `fn @ 0x001A1BF8` → `fn @ 0x001A04C0`, which needs the requirement
+system of §Open).
+
 The reaction pointer (defender+0x338) points at a **0x50-byte block**: seven pointers (+0x00..+0x18), twelve
 u16 (+0x1c..+0x32, zero in the LP block), then **fourteen u16 move ids at +0x34..+0x4e**. LP block:
 

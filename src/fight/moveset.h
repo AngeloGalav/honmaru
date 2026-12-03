@@ -38,4 +38,8 @@ u32 move_hit_condition(std::span<u8> ram, u32 attacker, u32 defender, u32 record
 // own or opponent by the counts at header+0x120.
 u32 moveset_record(ByteSpan ram, u32 fighter, u32 id);
 
+// The original's 0x1A0308 with its helper 0x1A0360: like moveset_record but always through the
+// own-character header at fighter+0x54 (no context/opponent fallback).
+u32 moveset_record_alt(ByteSpan ram, u32 fighter, u32 id);
+
 } // namespace t4r::fight

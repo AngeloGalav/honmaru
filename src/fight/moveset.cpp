@@ -63,4 +63,10 @@ u32 moveset_record(ByteSpan ram, u32 fighter, u32 id) {
     return rd32(ram, own + 0x11c) + moveset_indirect(ram, own, id & 0xffff7fffu) * 0x34;
 }
 
+u32 moveset_record_alt(ByteSpan ram, u32 fighter, u32 id) {
+    if (id & 0x8000)
+        id = moveset_indirect(ram, rd32(ram, fighter + 0x54), id & 0xffff7fffu);
+    return rd32(ram, rd32(ram, fighter + 0x54) + 0x11c) + id * 0x34;
+}
+
 } // namespace t4r::fight

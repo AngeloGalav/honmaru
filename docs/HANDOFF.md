@@ -1239,3 +1239,25 @@ Suite: selftest 34, diff tests 24, disc tests 65.
 
 **Next (engine):** the reaction trigger after a recorded hit (who reads defender+0x173/+0x254 →
 `reaction_pick`), or the animation clock step in `fn @ 0x1A25A8`.
+
+## 2026-12-03 (latest) — J4: reaction-application leaves
+
+Four small originals around the reaction application ported with diff tests (`diff_leaves.cpp`):
+`fighter_count`/`fighter_at` (`fn @ 0x1B9DF8/0x1B9E08`, roster `u32@0x3560E0` + list
+`u32@0x2A9420+(i+2)·4`, stride 0xf20 — `src/fight/fighters.cpp`), `moveset_record_alt`
+(`fn @ 0x1A0308`, own-header record lookup), `reaction_whiff` (`fn @ 0x1A18C8`, queues move
+0x8019 at frame 1) and `demo_throw_link` (`fn @ 0x1B2B40` + `fn @ 0x25C0F0`, demo-fighter
+redirect of the throw link `+0x68`).
+
+Surveyed the next layer: `fn @ 0x1A6348` is the per-frame reaction application (calls
+`facing_update`, `reaction_pick`, `reaction_whiff`, `demo_throw_link` — all ported — plus the
+frame walker `fn @ 0x1A1BF8` (376 instrs) → `fn @ 0x1A04C0` (frame-chain walk with sentinels
+−0x8000/−0x7ffd/−0x7ffc, needs the requirement evaluators `fn @ 0x19DD08/0x1B4F38/0x1A4460` —
+the smart agent's open requirement-id item) and the pose evaluator `fn @ 0x1B2438` (444 instrs).
+`fn @ 0x1A25A8` (1846 instrs, 23 callees) is the whole per-fighter update. Both are multi-session
+targets gated on the requirement system.
+
+Suite: selftest 34, diff tests 28, disc tests 65.
+
+**Next (engine):** the requirement evaluators (`fn @ 0x19DD08` first — it gates the frame walk),
+then `fn @ 0x1A04C0`, then `fn @ 0x1A1BF8`/`fn @ 0x1A6348`.

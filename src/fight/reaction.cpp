@@ -156,4 +156,22 @@ void reaction_pick(std::span<u8> ram, u32 defender, u32 attacker) {
     wr32(ram, defender + 0x334, moveset_record(ram, defender, fin));
 }
 
+void reaction_whiff(std::span<u8> ram, u32 fighter) {
+    wr16(ram, fighter + 0x328, 0x8019);
+    const u32 rec = moveset_record(ram, fighter, 0x8019);
+    wr16(ram, fighter + 0x94, 1);
+    wr16(ram, fighter + 0x322, 1);
+    wr32(ram, fighter + 0x334, rec); // the original stores this in the class call's delay slot
+    const u16 cls = reaction_class(ram, fighter, 0x40);
+    wr8(ram, fighter + 0x257, 1);
+    wr16(ram, fighter + 0x324, cls);
+    wr16(ram, fighter + 0x32a, 1); // 0x8019 >> 15
+    wr8(ram, fighter + 0x331, 0);
+    wr8(ram, fighter + 0x330, 0);
+    wr8(ram, fighter + 0x332, 0);
+    wr8(ram, fighter + 0x333, 0);
+    wr8(ram, fighter + 0x256, 0);
+    wr16(ram, fighter + 0x156, 0);
+}
+
 } // namespace t4r::fight

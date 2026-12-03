@@ -26,4 +26,9 @@ void reaction_indirect(std::span<u8> ram, u32 defender);
 // (+0x94) at +0x322, and queues the record moveset_record(fighter, id) at +0x334.
 void reaction_pick(std::span<u8> ram, u32 defender, u32 attacker);
 
+// The original's 0x1A18C8: queue move 0x8019 with frame 1 — its record at +0x334, the class of
+// key 0x40 at +0x324, flag +0x257 = 1, and the reaction bookkeeping bytes (+0x32a, +0x330..0x333,
+// +0x256, +0x156) reset.
+void reaction_whiff(std::span<u8> ram, u32 fighter);
+
 } // namespace t4r::fight

@@ -49,4 +49,15 @@ void demo_hit_event(std::span<u8> ram) {
     wr32(ram, kCycle, u32(rem)); // the original stores this in the call's delay slot
 }
 
+bool demo_fighter(ByteSpan ram, u32 ptr) { return rd32(ram, kRecBase) + 0x7E0 == ptr; }
+
+void demo_throw_link(std::span<u8> ram, u32 fighter, u32 other) {
+    if (rd32(ram, fighter + 0x4C) != 0 || rd8(ram, fighter + 0x19D) != 0)
+        return;
+    wr32(ram, 0x3577FC, 0);
+    wr32(ram, 0x357800, 0);
+    if (demo_fighter(ram, rd32(ram, fighter + 0x68)))
+        wr32(ram, fighter + 0x68, other);
+}
+
 } // namespace t4r::fight
