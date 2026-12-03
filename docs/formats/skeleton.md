@@ -394,37 +394,38 @@ word-aligned, and bits are read **LSB first** across consecutive little-endian w
 **Values → records** (one 16-byte record per channel):
 
 - **Translation (type 12):** (float(x), float(y), float(z), 1.0). Bit-identical to the original.
-- **Quaternion (type 8):** angles a = s16 × π × 2⁻¹⁵ (so ±32768 = ±π). x and y set the rotation
-  **axis** and z the **angle**:
-  - axis = (cos aₓ · sin a_y, −sin aₓ, cos aₓ · cos a_y). This is row 2 of Rx(aₓ)·Ry(a_y) in the
-    skeleton's row-vector convention, i.e. the z axis tipped by x then y.
-  - q = (axis · sin(a_z/2), cos(a_z/2)).
-- **The game's sin/cos.** On VU0: y = π/2 − |a|; cos a = y + C3y³ + C5y⁵ + C7y⁷ + C9y⁹ with C3 =
-  −0.16666657, C5 = 0.0083330255, C7 = −1.9807414e-4 and C9 = 2.6018870e-6. The terms are added from
-  C3 upward, each product formed as ((C·y)·y²)·y²…; then sin a = ±√(1 − cos²a), with the sign of a.
-  Near 0 this loses precision: sin(±3 units) is exactly 0. With PS2 float rules (`src/base/ee_float`),
-  it reproduces the original's sin/cos to 9 digits on every probe.
+- **Quaternion (type 8):** angles a = (s16 × π) × 2⁻¹⁵ (two chopped muls; ±32768 = ±π). x and y set the
+  rotation **axis** and z the **angle**:
+  - axis = (sin a_y · cos aₓ, −sin aₓ, cos a_y · cos aₓ). This is row 2 of Rx(aₓ)·Ry(a_y) in the
+    skeleton's row-vector convention, i.e. the z axis tipped by x then y. Built on VU0 by fn_1D68C0
+    (aₓ) then fn_1D5C60 (a_y); the axis is the third quad (buf+0x20).
+  - q = (axis · sin(a_z/2), cos(a_z/2)), by fn_252B88 — which calls the **SDK** sinf (0x297B30) and
+    cosf (0x297988) for the half angle, not the game polynomial.
+  - **Operand order matters:** the EE multiplier is not commutative under its quirk, so the axis muls
+    take the sin/cos-a_y pair on the left (the original's `vmulaz` has vf28 = the a_y sincos there).
+    Negations the original does as `0 − x` (vsubq) keep +0 where a bit-flip would give −0.
+- **The game's sin/cos for the axis angles** (fn_1D4C60, VU0): y = π/2 − |a|; cos a = y + C3y³ + C5y⁵ +
+  C7y⁷ + C9y⁹ with C3 = −0.16666657, C5 = 0.0083330255, C7 = −1.9807414e-4 and C9 = 2.6018870e-6
+  (the four coefficients are one quad at 0x2B6330). The terms are added from C3 upward, each product
+  formed as ((C·y)·y²)·y²…; then sin a = ±√(1 − cos²a) via `vsqrt`, with the sign of a. Near 0 this
+  loses precision: sin(±3 units) is exactly 0.
+- **The SDK libm** (all reproduced bit-exact in `src/disc/motiondec.cpp`, swept by diff test):
+  sinf 0x297B30, cosf 0x297988, acosf 0x298228, sqrt 0x299310 (bit-by-bit, rounds up when inexact),
+  the sin polynomial 0x299EF0 (flag 1 = sin(hi+lo) with the lo·cos correction), the cos kernel
+  0x299448 (Kahan hi+lo), and the π/2 argument reduction 0x298F30.
 
-**Fractional time t:** f = ⌊t⌋ and fraction φ = t − f. If φ < 1e-5, frame f alone is used. Otherwise
-frames f and f + 1 are both decoded and blended:
+**Fractional time t:** f = ⌊t⌋ and fraction φ = t − f (fn_00297A90's bit-mask trunc). If φ < 1e-5,
+frame f alone is used. Otherwise frames f and f + 1 are both decoded and blended:
 
-- translations: a(1 − φ) + bφ;
-- quaternions: **slerp along the shortest arc**. The routine at 0x252D38 negates b when a·b < 0. Probed
-  on 160° and 200° z-pairs and a 73.7° x-pair at φ = 0.25, it matched slerp to 4 decimals, while nlerp
-  is off by 0.05.
+- translations: a(1 − φ) + bφ (EE float);
+- quaternions: **slerp along the shortest arc** (0x252D38): dot in EE float left to right, clamped to
+  [−1, 1]; θ = acosf(|dot|) via the acosf wrapper 0x297CA8; b's coefficient negated when dot ≤ 0;
+  |θ| < 1e-5 copies a; else out = (a·sin(θ(1−φ)) + b·sin(θφ)) · (1/sin θ).
 
-**Verification:**
-
-| Motion | Frames × channels | Worst difference | Bit-identical records |
-|---|---|---|---|
-| rec 320 #1 | 85 × 23 | 8.4e-6 | 255 (all translations) |
-| rec 320 #5 | 20 × 23 | 2.8e-6 | 60 (all translations) |
-| rec 18 #0x22 | 250 × 23 | 1.7e-5 | 751 (all translations) |
-
-- Fractional times (rec 320 #1 at 10.25, 10.5 and 84.5; #5 at 0.5 and 3.5) are within 6e-5 relative.
-- Structure, with no harness: in all 875 distinct motions of rec 320 and rec 18, the segment table is
-  contiguous and the sub-stream lengths chain exactly to the motion's end. 453 end flush, and 422 have
-  2 bytes left over because the next motion starts 4-byte aligned.
+**Verification (bit-exact):** `src/disc/motiondec.cpp` reproduces the original 0x1856B8 **byte for
+byte**. The diff test `motion_codec` (rec 320 body bank, integer and fractional times) reports
+max_abs 0 over 27600 samples; a full-bank sweep (all 192 motions, 1 377 884 floats) is 100%
+bit-identical; `motion_libm` and `motion_axis` sweep the SDK and VU0 trig bit-exact.
 
 
 ### 5.8 The body pose pipeline and the live match (verified in the harness on full char2 RAM)
