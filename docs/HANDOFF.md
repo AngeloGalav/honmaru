@@ -789,3 +789,12 @@ Spec: [docs/formats/skeleton.md](formats/skeleton.md), with corrections in chrtk
 - the moveset record semantics.
 
 The engine owner can port skeleton + skinning now (§1–3). Rest-pose posing works without motion.
+
+**Stage texture binding (same day, 1b03439):** MAPTK4 batches carry TEX0/CLAMP in their state header;
+the engine now samples them in the record's packet window at the **disc** DBPs (the +0x2360 shift is
+load-time only). Verified on rec 998: 7,536/7,536 CBPs land inside CT32 CLUT packets starting exactly
+at 0x1640 (right after the last texture page ends); every TBP0 base lies inside the six texture pages;
+the most-used TEX0 regions decode to recognizable stage art (framed door, stone slabs, grating,
+marble) in grayscale matching the fight4 frame. Nominal TW/TH often exceeds the uploaded page (atlas
++ CLAMP sub-rect, spec §1.5); 975 batches use CLAMP mask mode (open corner). A runtime-VRAM byte
+comparison is impossible in fight4.p2s — per-frame UI uploads overwrite DBP 0x2360 (see above).
