@@ -221,11 +221,10 @@ at EE 0x13a7440, rec 320 at 0x1739f80, rec 18's bank at 0x3c61a8 − its motion 
 1. **Bit-exact quaternions** (§5.7): the scratch decoder is within 1.7e-5 of the original, but only the
    translations are bit-identical. The order of float operations inside the rotation helpers (0x1D68C0,
    0x1D5C60, 0x252B88) decides the last bits; the C++ port's differential test against 0x1856B8 settles it.
-2. **Exact live match** (§5.6): no decoded frame reproduces char2's pose exactly. Find the player's
-   current-motion state (motion pointer, time, blend weight) and run the original pose builder on it.
-3. **Trunk channels** (§5.6): 4 → 1 and 5 → 13 are clear; 7, 8, 2 and 3 are not. Needs the body pose
-   builder (the routine that fills the skinning buffer from the channels, not located yet), run in the
-   harness on a crafted motion. The role of translation channel 6 (−400, 0, 0) also needs it.
+2. **The skinning buffer** (§5.8): the matrices at EE 0xb14fc0 in char2.p2s do not fit the pose
+   built from the same capture's channel buffer, and their writer is not located. The earlier "live
+   locals" (§5.6 evidence) came from this buffer, so treat them as approximate.
+3. **Channel 2 and translation channel 6:** what the pose builder does with them (§5.8).
 4. The meaning of the moveset record fields and sections, and of the two records after the 2-costume
    model (**unknown**).
 5. blk6, 82,400 bytes in rec 321. Its header is {0, 0, f32 100.0, 0, 0x2b0, 1, 0x13f3, 8}, followed by
@@ -233,7 +232,8 @@ at EE 0x13a7440, rec 320 at 0x1739f80, rec 18's bank at 0x3c61a8 − its motion 
    model, **inferred**). **Unknown**, and not part of the skeleton or motion.
 6. The extra bones' tag field, and how bones 23–110 and the extra bones are driven (the hands and face
    use other banks: 15 and 38 channels, §5.5).
-7. Playback rate: how the caller advances the f32 time each game frame (30 or 60 fps data).
+7. Playback rate: the motion clock advances in whole frames (§5.8). Whether a game tick is 1/60 s
+   is not measured.
 
 ### 5.5 Decoded channels (verified by running the original decoder in the diffharness)
 
@@ -277,7 +277,19 @@ Scratch: `build/sg/mc12.py`, `decall.sh`, `mc13.py`–`mc19.py`.
 - The hand banks (15 channels, the routine at 0x184028) and the face banks (38 channels, the routine at
   0x183B88, channel → bone table at EE 0x2DA4E0: bones 85–110) use the same decoder.
 
-### 5.6 Channel → bone mapping (inferred, strong; char2 cross-check)
+### 5.6 Channel → bone mapping (verified: engine table; first inferred from char2)
+
+**Verified (code and table):** the pose builder writes each quaternion channel c = 3…22 as a rotation
+matrix into node `table[c]`, where `table` is the s16 array at EE 0x2DBA00 (§5.8):
+
+| Channel | 3 | 4 | 5 | 7 | 8 | 9–12 | 13–16 | 17–19 | 20–22 |
+|---|---|---|---|---|---|---|---|---|---|
+| Bone | 0 (root) | 1 | 13 | 3 | 4 | 5–8 | 9–12 | 14–16 | 18–20 |
+
+Channels 0, 1, 2 and 6 are handled separately. Bones 2 and 22 and the toes (17, 21) are not driven by the
+bank. The inferred mapping below agrees for every limb channel, and for 4 → 1 and 5 → 13.
+
+The original inference follows.
 
 Live local rotations come from char2's skinning buffer (§3): `R_local = R_world(b) · R_world(parent)ᵀ`,
 with `R_world = bind world · skin matrix`. In that pose, the elbows (bones 7, 11) and knees (15, 19)
@@ -294,7 +306,7 @@ channels 11, 15, 18 and 21 are pure-z quaternions. That fixes the limbs:
 | 5 | hips 13 (inferred, strong: 10.9°, the next over 100°) |
 | 7 | a spine bone, 2 or 3 (15.5° / 19.4°; **open**) |
 | 8 | neck 4 (weak: 38.5°, against 43.8° for the pelvis) |
-| 2, 3 | **root-level, inferred** (below): not matched to a bone |
+| 2, 3 | **root-level, inferred** (below): not matched to a bone. Verified since: 3 → bone 0 (root); 2 is not in the table |
 
 The local rotation is the quaternion's matrix as-is (`abs`). Composing it with the bind rotation on
 either side is worse. Toes 17 and 21 are never driven.
@@ -411,3 +423,49 @@ frames f and f + 1 are both decoded and blended:
 - Structure, with no harness: in all 875 distinct motions of rec 320 and rec 18, the segment table is
   contiguous and the sub-stream lengths chain exactly to the motion's end. 453 end flush, and 422 have
   2 bytes left over because the next motion starts 4-byte aligned.
+
+
+### 5.8 The body pose pipeline and the live match (verified in the harness on full char2 RAM)
+
+**Pipeline** (per player, all in the harness on `build/sg/ee_char2.bin`):
+
+1. **Player update** (the routine at 0x1833D0, argument = player struct; char2's two players are
+   0x2a95b0 (122 bones) and 0x2aa4d0 (rec 321, 111 bones), listed at EE 0x356a50).
+   - It decodes or blends the body channels into a **single static 23-record buffer at EE 0x2DBA50**,
+     shared by both players. The routines it calls for this are 0x1847D0 and 0x182CC8 (twice), plus
+     0x1852E0.
+   - It then calls the per-character pose update.
+2. **Per-character pose update** (0x183170, same argument).
+   - 0x182D28 writes the body: for c = 22 down to 3, node[table[c]] ← quaternion→matrix
+     (0x252C28) of record c. The nodes are those of the animation struct (player+0xF08 → +0x18C),
+     stride 0x90: local 4×4 at +0x00 (translation row +0x30), world 4×4 at +0x40, parent pointer at
+     +0x80.
+   - The face (0x183B88, 38 channels → bones 85–110), hands (0x1842F8, 15 channels each side) and a
+     10-channel layer (0x2586A8) follow.
+   - Then one of two body variants (0x187808 / 0x18B5E8) composes the world matrices.
+   - Run alone on the capture, it executes 1.8 M instructions with no trap.
+
+**Live match:** in char2.p2s the 0x2DBA50 buffer is **rec 320 motion 27 at frame 54**. My decoder (§5.7)
+reproduces it to 1.5e-7 on every quaternion and the pelvis height (1026). The best single integer frame
+is 0.026° off, and t = 54.01 fits best; it is unclear whether that small offset is a real fraction or
+float noise.
+- Postprocessing in the buffer: root z is **negated** (stored −279 against the decoded 278.96), and
+  translation records have w = 0.
+- The state behind it, in player 0x2aa4d0:
+  - u16 move ids 0x176 / 0x177 at +0x80;
+  - u16 frame counters at +0x92… reading 54 and 55;
+  - f32 55.0 at +0xa4 and +0xa8;
+  - copies of pelvis y and root z at +0x70.
+- The moveset record for move 0x176 (EE 0x13d7ea4, stride 0x34) holds motion 27's EE address at +0x10
+  and its frame count (60) at +0x2c.
+
+**Playback (inferred):** the counters and the time are whole frames, so motion data is played one
+frame per game update. A 60 Hz update would make it 60 fps data. Not measured.
+
+**Not consistent:** the skinning buffer at 0xb14fc0 does not match the nodes rebuilt from this
+capture. Bind·S·Wᵀ is not one view matrix across bones, even though its bones do follow rec 321's
+skeleton. Its writer is not located (not 0x182430). That buffer gave §5.6's 8.7° "best frame", so that
+residual says nothing about the codec.
+
+Scratch: `build/sg/mc28.py`–`mc32.py` and `memdiff.py`; harness dumps `build/sg/after_183170.bin` and
+`after_1833D0.bin`.

@@ -914,3 +914,28 @@ Spec: [docs/formats/skeleton.md](formats/skeleton.md) §5.7. §5.2, §5.4 and §
 - the playback rate.
 
 The engine owner can port the codec from §5.7 now. The differential test calls 0x1856B8.
+
+## 2026-12-03 — J3: body pose pipeline located; live motion identified; trunk mapping verified
+
+Spec: [docs/formats/skeleton.md](formats/skeleton.md) §5.6 and §5.8.
+
+**Verified (harness on full char2 RAM):**
+
+- **The pipeline:** player update 0x1833D0 → static body channel buffer at EE 0x2DBA50 →
+  per-character pose update 0x183170 → 0x182D28, which writes node[table[c]] =
+  quaternion→matrix(record c) for c = 3…22.
+  - The channel→bone table is at EE 0x2DBA00:
+    3 → 0 (root), 4 → 1, 5 → 13, 7 → 3, 8 → 4, 9–12 → 5–8, 13–16 → 9–12, 17–19 → 14–16, 20–22 → 18–20.
+  - This confirms the inferred limb mapping and settles the trunk.
+  - Node layout (stride 0x90): local at +0x00, world at +0x40, parent pointer at +0x80.
+- **Live match:** char2's body buffer is rec 320 motion 27 at frame ≈54. The §5.7 decoder reproduces
+  it to 1.5e-7. Root z is negated on the way in.
+  - Player 0x2aa4d0 holds move 0x176 (its moveset record points at motion 27), u16 frame counters
+    54/55 and f32 55.0.
+  - The motion clock counts whole frames.
+
+**Open:**
+- the skinning buffer 0xb14fc0 is not consistent with the rebuilt pose, and its writer is not
+  located; §5.6's 8.7° residual came from it, not from the codec;
+- the use of channel 2 and translation channel 6;
+- whether a game tick is 1/60 s.
