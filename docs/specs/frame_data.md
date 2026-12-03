@@ -146,6 +146,32 @@ defender act again (its +0x0c list — **inferred**). Frame advantage = (defende
 actionable) − (attacker's remaining frames until actionable), both read from records. Pushback comes from
 the seven pointers at the start of the reaction block (**inferred**, not yet read).
 
+## Facing — the direction index at +0x88 (`fn @ 0x1A54A0`, verified)
+
+Ported: `src/fight/facing.cpp` (`facing_update`); diff test `facing_update`. The SDK atan2 wrapper
+`fn @ 0x297EA8` is a libm chain (wrapper → `fn @ 0x2989F8` → polynomials) and is **not ported yet**,
+so the port takes it as a callback; the diff test installs one synthetic atan2 on both sides.
+
+Called with (fighter, other). Ten float constants live at `0x354D08..0x354D2C` (gp−0x7e68, C0..C9).
+
+1. Angle wrap on `f = float(fighter+0x20)`: if `C0 < f` then `f −= C1`, else if `f < C2` then
+   `f += C3`; then if `f < 0` then `f += C4`; `ang = f * C5 / C7`; `s4 = low16((int)ang)`.
+   (`float(other+0x20)` is loaded and compared against C6/C8 — dead code, the flag is never used.)
+2. The opponent vector: `other` normally; in a replay (`fn @ 0x25C028`) with `fighter+0x19d != 1`
+   the stored opponent pointer `fighter+0x68` instead. `dx = (int)(src+0xe00 − fighter+0xe00)`,
+   `dz = (int)(src+0xe08 − fighter+0xe08)` (float subtract, truncate);
+   `v0 = (int)(atan2((float)dx, (float)dz) * C9)`.
+3. Stores: `+0x80 = low16(s4 − v0)`, `+0x84 = low16(u16(+0x7e) − v0)`, `+0x7c = low16(v0)`;
+   `+0x82 = s16(+0x80) < 0 ? ~s16(+0x80) : u16(+0x80)` (note: −v−1 for negatives), same for
+   `+0x86` from `+0x84`.
+4. Zone table: four u16 at `u32(+0xb8) + u8(+0x18c) * 8 + 0x98` (behind the moveset header).
+   With `u4 = (z1 + z2) & 0xffff` and `u7 = ((s4 − v0) + z0) & 0xffff`:
+   `+0x88 = u7 <= z1 ? 0 : u7 <= u4 ? 1 : ((u4 + z3) & 0xffff) < u7 ? 3 : 2`.
+5. When `float(+0x20c) > 512.0` (airborne, **inferred**): `+0x8a = u16(+0x7c) − (u16(+0x82) >=
+   0x4000 ? 0x8000 : 0)`.
+6. Last: `+0x88` 1 ↔ 3 swap (so 0 = forward, 1 and 3 are the sidesteps — **inferred**; the reaction
+   picker and `reaction_indirect` read `+0x88` as the direction 0..3, values ≥ 4 mean "no key").
+
 ## Hit and hurt boxes (verified layout, geometry partly read)
 
 - **Hitboxes** (attacker): up to 4 entries at fighter+0x33c, stride 0x18, each two int points
