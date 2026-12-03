@@ -33,9 +33,28 @@ CHRTK4, whose tag the loader compares at `0x00356990`).
 ## MAPTK4 container (header verified, payload open)
 
 Magic `"MAPTK4 \0"` + version `"  0.015\0"` + build date (e.g. `Feb 01 20:59:42 2002`) — CHRTK4's
-stamp style but a different header: `+0x64`=1, `+0x68`=0x7830, `+0x74`=trailer offset (0x336c00),
-`+0x78`=15, `+0x7c`=0x30c, `+0x80`=0x90, `+0x84`=0x335fd0. The CHRTK4 pointer table at +0x88 is
-absent (floats there instead). Inferred: stage geometry (CHRTK4's sibling). Loader not found.
+stamp style but a different header. Verified header (rec 998, MAPTK4 at rec+0x16d530):
+
+| Off | Value (rec 998) | Note |
+|---|---|---|
+| +0x00 | `"MAPTK4 \0"` | magic |
+| +0x08 | `"  0.015\0"` | version |
+| +0x10 | build date string | 0x14 bytes |
+| +0x64 | 1 | |
+| +0x68 | 0x7830 | |
+| +0x6c | 0x00e3c298 | |
+| +0x70 | 0xa00b1cfb | |
+| +0x74 | 0x336c00 | **not a trailer** — points to an adjacent `MHO 0.005` container stamp (verified) |
+| +0x78 | 15 | |
+| +0x7c | 0x30c | |
+| +0x80 | 0x90 | data region start |
+| +0x84 | 0x335fd0 | data region end (size 0x335f40) |
+| +0x88,+0x8c | 0 | CHRTK4's pointer table is absent here |
+
+The data region at +0x90 begins with world-space float vectors (e.g. −15712.1, 1708.6, −14279.1)
+followed by an identity-style 4×4 rotation matrix and scale 1.0 — **inferred**: an array of stage
+object instances (transform + bounds). Vertex/index/texture-ref layout is **open** (loader not
+found). Loader route: the request-kind switch in `fn @ 0x00202D78`.
 
 ## Tagged container (`01 00 00 00` family) — char blk0, stage blk7
 
