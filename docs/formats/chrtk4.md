@@ -106,11 +106,13 @@ framing, and an `idx | 0x8000` last-flag (all artifacts of a drifting static wal
    J4). Fighter blocks also include `CLT\0` containers (magic + `"TK4002"` stamp, 16–25 KB, 28 of
    110 records) and a 336 KB `02 00 00 00` block (blk16): a **texture-page container** — header
    `{2,0x20,…}`, count 0x1f at +0x20, then `{off,size}` pairs (a 0x3a0 float table + **30 pages of
-   0x2100**). Each page = a 0x100 tagged-record header (tags 0x50–0x53, as in blk0) + **0x2000 of
-   128×128 4bpp indexed pixels** (high nibble first, linear rows); page 0 grayscale decodes to a
-   clean ring glyph (`build/blk16_p0_a100.png`), so these are the body textures. The 16-color CLUT is
-   not in the page — it lives in the `CLT` container or a tagged record; the CLUT→page pairing and
-   the GS upload are open (J4).
+   0x2100**). **Corrected 2026-12-03** ([texture_packets.md](texture_packets.md)): the pair offsets
+   are relative to container+0x20, and each 0x2100 page is a complete **GIF packet**. It holds A+D
+   BITBLTBUF/TRXPOS/TRXREG/TRXDIR, an IMAGE tag, **0x2000 of 128×128 PSMT4 pixels at packet+0x60**
+   (raster order, even pixel = low nibble), then a second A+D block and the page's **own 16-colour
+   CT32 CLUT** (64 B at packet+0x20C0). The game sends it unchanged except for adding a VRAM base to
+   both BITBLTBUF.DBP fields (verified). The old reading (header 0x100, high nibble first, CLUT
+   elsewhere) was off by 0x80.
 3. blk0 (186,880 B, `01 00 00 00 …` tagged records `50/51/52/53…`, high entropy) and blk6 (82,400
    B, zeros+float) of a fighter record: skeleton? motions? The blk0 framing is now decoded — it is
    the **tagged container** documented in `docs/formats/stage.md` (header + four `{tag, 0, off,
@@ -143,6 +145,7 @@ framing, and an `idx | 0x8000` last-flag (all artifacts of a drifting static wal
 - **VRAM ground truth (verified 2026-12-03)**: the save-state `GS.bin` VRAM (at file offset `0x1A9`,
   see `gsdump.gsbin_vram`) **is** faithful — every HostToLocalBus upload in the gs dump reconstructs
   at **100 %** there with the addressor in `tools/pcsx2_state/vram.py` (PSMT4 + PSMCT32, DBW 1..6).
-  The gs-dump freeze VRAM is the unreliable one. blk16 pages do **not** appear in VRAM swizzled from
-  their container bytes (both nibble orders tested against char records 321/322/327/328) — the loader
-  transforms them; the upload payload is not the container page verbatim.
+  The gs-dump freeze VRAM is the unreliable one. blk16 pages do not appear in save-state VRAM
+  because they are **streamed** into the shared slot DBP 0x3b60 before each draw, and the HUD
+  overwrites that slot later in every frame. They are **not** transformed: the payload the GS
+  receives is the container page verbatim (verified 2026-12-03, [texture_packets.md](texture_packets.md)).

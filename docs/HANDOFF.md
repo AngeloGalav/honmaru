@@ -580,3 +580,45 @@ are **per-mesh local**, no single global array; coherent extraction needs the pe
 attribute meaning, UV/material refs, and MAPTK4-instance→MHO-mesh binding all need the MAPTK4/MHO
 loader. Next tool: trace `fn @ 0x00202D78`'s MAPTK4 branch, or run the loader in the diffharness on a
 loaded stage and dump the built mesh. Deferred as a milestone task (J3 stage geometry).
+
+## 2026-12-03 — blk16 → VRAM "transform" solved: there is none (packets sent verbatim, DBP relocated)
+
+Unblocks the parked blk16 upload task. Spec: **`docs/formats/texture_packets.md`**. Tool:
+`tools/pcsx2_state/texpkt.py` (`index` / `state` / `gs` / `replay`).
+
+- **Each blk16 page is already a complete GIF packet** (verified). It holds an A+D GIFtag,
+  BITBLTBUF/TRXPOS/TRXREG/TRXDIR, an IMAGE tag, the 128×128 PSMT4 pixels at packet+0x60, then a second
+  A+D block + IMAGE tag + the page's own 16-colour CT32 CLUT. The `{off,size}` table offsets are
+  relative to container+0x20. The old notes put the pixels at +0x100 (0x80 too far) and said the CLUT
+  was elsewhere; both are wrong and `chrtk4.md` is corrected.
+- **The only change before the GIF is `BITBLTBUF.DBP += base`** for both halves of a packet (verified):
+  - `texpkt.py gs` over 310 gs dumps: 34,926 texture packets received; 34,778 equal the disc except for
+    DBP. 30,659 of 30,659 texture+CLUT packets use one additive base for both halves (0x3b60 in 81 %).
+  - The 10 captured `{2,0x20}` 128×128 PSMT4 pages (recs 321/705/729) match the disc over all 0x2100
+    bytes except the two DBP qwords.
+  - `texpkt.py state fight4.p2s`: 615 of 617 EE-resident packets have a payload byte-identical to the
+    disc. 613 differ only in DBP; the other 2 are a rec 16 copy whose DBW is also changed.
+- **Why VRAM never showed the pages** (verified): character pages are streamed into a shared slot
+  **DBP 0x3b60** (CLUT 0x3b80/0x3b70) just before each draw. Each goes as one VIF1 `REF` +
+  `FLUSHE`/`DIRECTHL` transfer, preceded by a fixed TEXFLUSH packet at `0x002c7540`. The HUD reuses the
+  slot last in every frame, so in all 8 save states it holds a UI glyph texture.
+  - Per-character list of 0x40-byte entries {REF page, REF TEXFLUSH, ?, TEX0+pointer}, e.g. fight4 EE
+    `0xb0c380` for rec 417.
+- **VRAM byte-exact** (verified, `texpkt.py replay charsel.gs charsel.p2s`): 19 of 19 character-record
+  transfers (recs 537/538/549) reproduce exactly on every surviving nibble. Among them is a PSMT8
+  texture relocated into slot 0x3b60.
+  - A 128×128 blk16 page **cannot** be checked in a save state (slot overwritten). It is verified on the
+    GIF side and on the GS side separately. An end-to-end proof needs a gs dump + save state taken while
+    a page is the slot's last writer (HUD off).
+- Infra: `docker/dev.Dockerfile` now installs `zstandard==0.23.0`. `p2s.read_member()` reads zstd
+  members with Python 3.12, so `.p2s` tools work in the dev image (before, they only worked on a host
+  Python 3.14).
+- **Open:**
+  - the routine that adds the base, and where 0x3b60 comes from (no literal in `.text`);
+  - how the 0x40 entries become the frame's VIF1 chain;
+  - 4 run-time 64×64 PSMT4 payloads with no disc source;
+  - the rec 1054 select-screen packets that also get TRXPOS/EOP patched.
+
+**Next step:** a native renderer needs only the payload + CLUT per page (no swizzle, no transform). Use
+this in J4 together with the CHRTK4 texidx → page/CLUT pairing. Optionally, locate the relocation routine
+with the diffharness (watch writes to packet+0x14) to pin the base's source.

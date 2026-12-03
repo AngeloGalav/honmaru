@@ -17,3 +17,10 @@ in `formats/`.
 Decoded (J1): a plain sector archive whose 1,121-record index lives in the program at `0x00313390`; each
 file's first 4 KiB is flipped by its index entry unless marked raw, and every file carries a word-sum
 checksum. Full layout, addresses and verification: [formats/data_bin.md](formats/data_bin.md).
+
+## Textures: prebuilt GIF packets
+
+Character and UI textures are stored as complete GIF packets (A+D upload registers + IMAGE payload +
+the CLUT). The game sends them to the GS unchanged except for a VRAM base added to BITBLTBUF.DBP;
+character pages are streamed through one VRAM slot. Layout, relocation rule and verification:
+[formats/texture_packets.md](formats/texture_packets.md).
