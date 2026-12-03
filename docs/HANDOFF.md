@@ -675,3 +675,48 @@ stage loader in the engine (`t4tool`/browser) from this spec, then check a secon
 
 **Next step:** the character batch→page binding (smart agent); then a textured character render and
 the browser screens.
+
+## 2026-12-03 — J3: CHRTK4 batch → texture page/CLUT solved; textured characters render
+
+Spec: [docs/formats/chrtk4.md](formats/chrtk4.md) §Batch VIF stream and §Texture binding.
+
+**Verified:**
+
+- **A CHRTK4 batch region is a VIF1 stream.** The vertex half does four UNPACKs with CL=4 WL=1, so a vertex
+  owns 4 VU qwords at `0x5e + 4i`:
+  - V3-32 position (model space, bind pose)
+  - V4-32 unit normal
+  - V4-32 four skinning weights (sum 1)
+  - V4-16 four bone indices (`→ 4s+10`)
+
+  This replaces the "0x24 header + n×0x2c triangle entry" reading, which was the position, normal and
+  weight arrays seen as one array.
+- **Each segment** is: a 5-qword GS state header (ALPHA, CLAMP, **TEX0**, TEST, same form as the stage
+  batches), then one or more strips (strip GIFtag PRIM 0x1c/0x5c, then `{s, t, idx, 2}` records), then
+  `MSCAL` (patched 0 → 0x654, the old "terminator").
+  - One strip is one triangle strip with no index buffer.
+  - Header +0x78 = total triangles (rec 321: 4,662; rec 417: 6,237), and +0x7c = 3× that.
+- **Binding:** each segment's TEX0 (TBP0/CBP) points into the character record's **block-0** atlases
+  and CLUTs, in the same DBP space as those packets on the disc.
+  - Matched for 302/302 segments (rec 321) and 483/483 (rec 417).
+  - In the loaded copy (`char2.p2s`/`paused.p2s`, EE 0x9a4f10), only TBP0 and CBP change, both by +0x3b60
+    (302/302 segments).
+- **Proof:** rendering every strip with its segment TEX0/CLAMP from a local GS memory built from block 0
+  gives fully textured characters for rec 321 and rec 417 (`build/sg/chr321_front.png`,
+  `chr417_front.png`, scratch `build/sg/crender.py`; not committed).
+
+**Reinterpreted (inferred):** in the f2=1 texture node, `f3 = 0x6c04xxxx` is a VIF `UNPACK V4-32 ×4` to VU1
+address `4·texidx + 0xa`. It uploads a per-texture TEX-buffer entry (the UV transform), and it is not the
+CLUT/page binding.
+
+**Open:**
+- the VU1 programs (0, 0x58d, 0x654);
+- the q0 word-3 parameter, whose low byte the loader turns into log2;
+- the `2 → 0x2a0` patch;
+- the V4-8 @0x29e colours;
+- the few black patches: TBP0 = 0 segments that may draw a streamed blk16 page, and the blended
+  segments;
+- whether the window base (0x3b60) differs per player.
+
+**Next step:** port the batch decode into `t4tool model` / the browser. That is the engine owner's area,
+so it is not touched here. Then pose with the skeleton (blk0/blk6).
