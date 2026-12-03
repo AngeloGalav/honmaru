@@ -1,7 +1,8 @@
 # Character skeleton and skinning (J3)
 
-Status: the skeleton and skinning are **verified** (2026-12-03, recs 321, 393, 417, 513, 537). Motion is
-**open** (§5). Each fact is marked **verified** (with the scratch command), **inferred** or **unknown**. The
+Status: the skeleton and skinning are **verified** (2026-12-03, recs 321, 393, 417, 513, 537; invariants on
+all 110 CHRTK4 records). The motion framing (banks, moveset references) is **verified**; the motion
+payload codec is **open** (§5). Each fact is marked **verified** (with the scratch command), **inferred** or **unknown**. The
 scratch scripts are in `build/sg/` (not committed). Offsets are from the CHRTK4 container start
 ([chrtk4.md](chrtk4.md)).
 
@@ -35,7 +36,10 @@ Bone entry (32 bytes, bone *i* at +0xe0 + 32·*i*):
 **Checks (verified, scratch `build/sg/sk5.py`):**
 
 - On all 5 characters, bone count = +0x64 + +0x68.
-- Every parent index is lower than its child's (one forward pass resolves the hierarchy).
+- Every parent index is lower than its child's on these 5 records. **Not universal:** in recs 543/544,
+  753/754 and 759/760 a few extra bones (111+) point to a *later* extra bone (e.g. rec 543: 111 → 138).
+  The tree is still acyclic there, so resolve parents recursively or in topological order, not in one
+  forward pass.
 - The single root is bone 0.
 - The parent array of the 111 standard bones is **identical** on recs 321, 417, 513 and 537. Rec 393
   marks bones 85–110 with parent −1 (it has no face bones).
@@ -131,6 +135,28 @@ these are per-costume secondary bones such as coat tails, hair and straps.
     In both, only that limb moves.
   - Output files: `build/sg/chr321_live.png`, `chr321_bend7_1.2.png`, `chr321_bend14_0.8.png`.
 
+**All 110 CHRTK4 records (verified, scratch `build/sg/sk9.py` over the record list in
+`build/bone_inventory.csv`):**
+
+- Every container has +0x64 = 111 standard bones.
+- The standard parents are always lower than their children, and every hierarchy is acyclic.
+- Every weighted vertex influence maps through the f2 = 1 list, with 0 failures.
+- Skeleton sizes range from 111 to 156 bones, by costume:
+
+  | Bones | Containers |
+  |---|---|
+  | 111 | 11 |
+  | 112 | 18 |
+  | 116 | 15 |
+  | 121 | 21 |
+  | 122 | 13 |
+  | other counts | the rest |
+
+- The CSV's `max_bone` = 20 is the **local** batch index *s* (≤ 20 per node group), not the skeleton
+  size.
+- In a 2-costume record (e.g. rec 322), each CHRTK4 carries its own copy of the skeleton table. The two
+  copies have the same size.
+
 ## 4. VU1 memory layout during a batch (verified addresses)
 
 | VU1 qword | Content |
@@ -141,6 +167,67 @@ these are per-costume secondary bones such as coat tails, hair and straps.
 | 0x5e + 4i | vertex *i*: position, normal, weights, bone slots |
 | 0x29e | per-batch V4-8 colours (**unknown**) |
 
-## 5. Motion (open)
+## 5. Motion data: banks and moveset references (framing verified, payload open)
 
-To be filled: blk6, the motion records and the keyframe framing.
+### 5.1 Where the motions are
+
+| Record | Role |
+|---|---|
+| **Per-character bank** | Block 0 of the character's 5-block record. For rec 321 that is rec 320, which is byte-identical to recs 280 and 326. The fight4 character uses rec 416. |
+| **Shared bank** | **Rec 18**, which starts directly with a bank: 1,665 entries. |
+| **Moveset** | The character's d5 record (rec 319 for rec 321; decompressed, a {count, offset} section table at +0xd8 …). It refers to motions in both banks. |
+
+Records 279–318 are 20 {d5 moveset, 5-block record} pairs. From 319 on, each character set is {d5,
+5-block, model, 2-costume model, two more records (**unknown**)}.
+
+### 5.2 Bank layout (verified on rec 320 block 0, rec 416 block 0 and rec 18)
+
+| Off | Type | Field |
+|---|---|---|
+| +0x00 | u16 | 1 |
+| +0x02 | u16 | **n** = number of motion entries: 275 (rec 320), 1,152 (rec 416), 1,665 (rec 18) |
+| +0x04 | u16 ×2 | 23, 23: the number of channels, twice |
+| +0x08 | u32 × n | motion offsets from the bank start. Entries may repeat (aliases): rec 320 has 192 distinct motions, rec 18 has 683. |
+| then | u16 × 23 | per-channel size: 12, 12, 8, 8, 8, 8, 12, then 8 × 16. Meaning **inferred**: bytes per decoded key. |
+| then | u16 × 23 | channel → bone map: 0, 1, 2 … 22 (identity onto standard bones 0–22) |
+| first offset | | motion data |
+
+- **Channels (inferred):** the 23 animated channels are skeleton bones 0–22: root, pelvis, spine, arms,
+  legs and the head end. Fingers, face, helpers and extra bones are not driven by the bank. **Unknown**:
+  how the game drives them (procedurally, or from other data).
+- **Motion header:** each motion starts with a **u32 frame count** (rec 320: 15–255 frames; rec 18:
+  3–255).
+- **Payload (open):** the rest is a packed 16-bit stream. Its size grows with the frame count at 30–72
+  bytes per frame (median about 62) for 23 channels. **Inferred:** per-frame compressed values, not
+  sparse keys. **Unknown**: the codec.
+
+### 5.3 Moveset → motion references (verified, `char2.p2s`, scratch `build/sg/mot3.py`)
+
+On the disc, a motion reference in the moveset is the u32 **`bank << 14 | index`**:
+
+- bank 1 = the character's own bank;
+- bank 2 = the shared bank, rec 18.
+
+The loader replaces it with the motion's EE address. Check on the resident copies in `char2.p2s` (rec 319
+at EE 0x13a7440, rec 320 at 0x1739f80, rec 18's bank at 0x3c61a8 − its motion 0x22 offset 0x2ada8):
+
+- **1,049 of 1,049** motion-start pointers in the rec 319 copy come from a disc word equal to
+  `bank<<14 | index`: 272 own-bank and 777 shared-bank references.
+- The pointers sit in records of stride 0x34, with the pointer at record +0x10.
+- The word at pointer +0x1c holds the motion's frame count in 471 of them. The others hold other values
+  (**unknown**).
+
+### 5.4 Open (next)
+
+1. **The motion codec.** The way in is to locate the routine that reads a bank's channel-size table
+   (bank + 8 + 4n), then run it in the diffharness on one motion with a known frame count (rec 320
+   motion 1: 85 frames) and dump the decoded per-bone values.
+2. **Checking the decode.** Decoded values can be checked against live data: the live skinning matrices
+   (§3) give each bone's posed world rotation, so `R_local = R_world(bone) · R_world(parent)⁻¹` is
+   recoverable from `char2.p2s` for comparison.
+3. The meaning of the moveset record fields and sections, and of the two records after the 2-costume
+   model (**unknown**).
+4. blk6, 82,400 bytes in rec 321. Its header is {0, 0, f32 100.0, 0, 0x2b0, 1, 0x13f3, 8}, followed by
+   (x, y, z, 1.0) vec4 data and VIF UNPACK codes (`…6c` at +0x141a0): a second VIF mesh (a shadow or LOD
+   model, **inferred**). **Unknown**, and not part of the skeleton or motion.
+5. The extra bones' tag field, and how bones 23–110 and the extra bones are driven.

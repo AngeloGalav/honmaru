@@ -748,3 +748,44 @@ decodable texture — rec 321 shows the fire-effect pages) and open on a rotatin
 CHRTK4 character (4,662 tris) or MAPTK4 stage cloud (743 models / 37,535 tris on rec 998). Verified
 with headless `--shot` runs. J3's "every character and stage viewable in the browser" is met;
 skeleton/motion (blk0/blk6) remains.
+
+## 2026-12-03 — J3: character skeleton + skinning decoded; motion banks framed (codec open)
+
+Spec: [docs/formats/skeleton.md](formats/skeleton.md), with corrections in chrtk4.md §Node lists.
+
+**Verified:**
+
+- **The skeleton is the table at CHRTK4+0xe0** (the old "UV descriptor table"): 32 B per bone,
+  `{i32 parent, f32 t[3], f32 euler[3] (rad), u32 tag}`. Bone count = header +0x64 (111 standard) +
+  +0x68 (extras; 111–156 bones in total over all 110 containers).
+  - Bind pose: `R = Rx·Ry·Rz`, row vectors. Rec 321 gives a T-pose matching the mesh (wrists ±842, ankles
+    −1040, ground −1197 against a mesh minimum of −1199). This was the best of 12 conventions.
+  - The standard parent array is identical across characters.
+  - Parent < child, except some extra bones in 6 records. Those trees are still acyclic.
+- **blk0 is texture packets, not a skeleton.** Its "tags 0x50–0x53" are the GS registers
+  BITBLTBUF…TRXDIR.
+- **f2 = 1 nodes upload bone matrices.** VIF `UNPACK ×4 → VU1 0xe + 4k` (k = the node's position in its
+  group), source `matrix_buffer + 0x40·bone`. So local vertex bone *s* = `list[s−1]` (slot `4s+10`).
+  Every influence on all 110 records maps.
+- **The matrix buffer holds final skinning matrices** (inverse bind already folded in). With char2's live
+  buffer (EE 0xb14fc0), the bones agree within a median 21.7 units per vertex.
+  - Renders: the live pose is a coherent fighting stance, and bending bone 7 or 14 moves only that limb
+    (`build/sg/crender_pose.py`; images `build/sg/chr321_live.png`, `chr321_bend*.png`, not committed).
+- **Motion banks:**
+  - Per-character bank = block 0 of the character's 5-block record (rec 320 for rec 321; rec 416 for
+    fight4). The shared bank is rec 18.
+  - Bank layout: `{u16 1, u16 n, 23, 23}`, n offsets, 23 channel sizes, and a channel → bone map
+    0..22. Each motion starts with a u32 frame count.
+  - The moveset (d5 record, e.g. 319) refers to motions as `bank<<14 | index` (1 = own, 2 = rec 18). In
+    char2, all 1,049 resident pointers match.
+
+**Open:**
+- the motion payload codec, about 62 B/frame for 23 channels. Next: find its decoder via the
+  channel-size table reads and run it in the diffharness; check against local rotations recovered from
+  live matrices;
+- how bones 23+ are driven;
+- the extra-bone tag;
+- blk6 (a second VIF mesh, inferred);
+- the moveset record semantics.
+
+The engine owner can port skeleton + skinning now (§1–3). Rest-pose posing works without motion.
