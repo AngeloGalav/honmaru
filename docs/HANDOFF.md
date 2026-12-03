@@ -1102,3 +1102,34 @@ Recipe in `docs/dev/DIFF_HARNESS.md`. Scratch driver `build/fd/chain2.py` (not c
 **Next:** (1) read `0x1B5088` and the +0x0c consumer with the same replay (inject block = hold back on P1,
 crouch = hold down) to finish frame advantage; (2) a first diff test on a fight-update leaf (hit-condition
 walk `0x1A4298` or damage `0x1A4858`) once the engine owner has the moveset types in `src/fight/`.
+
+## 2026-12-03 — J4: six fight routines ported (moveset map → reactions)
+
+The engine side of the frame-data spec. New library `t4r_fight` (`src/fight/`), each routine ported
+operation-for-operation with a differential test that builds synthetic fighters/records in
+emulated RAM (no game data) and compares the **whole RAM image** after the call:
+
+- `moveset_record` / `moveset_indirect` (`fn @ 0x001A0250`/`0x1A0360`) — move id → record.
+- `move_attr_entry` (`fn @ 0x001A13A8`) — first hit-condition entry with an empty requirement list.
+- `move_hit_condition` (`fn @ 0x001A4298`) — the hit-condition walk; the unported requirement
+  evaluator `0x1B5088` is injected as a callback (the test HLE-stubs it on both sides).
+- `hit_apply_damage` (`fn @ 0x001A4858`) — slot flags 0x29/0x2a (zero/chip), 0x2d (d + d/2),
+  0x2c (counter term, divisor `max(record+0x30, frame)` — the spec said "attacker's frame",
+  it is the **defender's**), 0x2e (80/40 % scale, replay-mode branch), mode-7 combo global.
+  EE `div`/`div1` quirks modelled. Two bugs caught by the test: the 0x2c/0x2d gating and the
+  clamp direction.
+- `reaction_class` + `reaction_pick` (`fn @ 0x001A0B68`/`0x1A0B28`/`0x1A21D0`) — the full reaction
+  table of `frame_data.md`; the indirect helper `0x1B19B8` is a callback.
+
+Harness learnings: HLE stubs fire for nested `jal`s (checked every `call()` loop iteration);
+`--iters` is a scale factor (1000 × iters samples); a diff test's RAM window must cover every
+address the original touches (globals at 0x2a8bf8..0x357d38 for the damage path) and exclude the
+emulated stack at 0x1fff00. `bytes.h` gained `rd8/wr8/write_le/wr16/wr32`.
+
+Suite: selftest 34, diff tests 9 (motion_libm/axis/codec bit-exact, moveset_record,
+move_attr_entry, move_hit_condition, hit_apply_damage, reaction_class, reaction_pick), disc tests 65.
+
+**Next (engine):** hitbox/hurtbox build (`0x1B4340` from record+0x2c bones, `0x1B4538` → 14
+spheres at +0x39c) as RAM-image ports; then the move-setup clock step (`0x1A25A8`'s accumulator
+block — needs its freeze/slowdown counters `+0x148/+0x14a` understood first); `0x1C0C38`'s
+distance test is still unread (smart agent).
