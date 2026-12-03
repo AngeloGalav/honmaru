@@ -1217,3 +1217,25 @@ Suite: selftest 34, diff tests 21, disc tests 65.
 
 **Next (engine):** the hit consumer `fn @ 0x1A5A48` (gates, slot → reaction call) now has all its
 geometry ported; or the animation clock step in `fn @ 0x1A25A8`.
+
+## 2026-12-03 (latest) — J4: hit consumer + demo recorder ported
+
+`src/fight/hitconfirm.cpp` (`hit_confirm` = `fn @ 0x1A5A48`) and `src/fight/demo.cpp`
+(`demo_active`/`demo_bit`/`demo_record`/`demo_hit_event` = `fn @ 0x1A5A48`'s callee cluster
+`0x25C028/0x215E60/0x25CAA0/0x1B4040/0x263D20`), all bit-exact. Diff tests: `hit_confirm`
+(random fighters/globals, 185+ hit-path samples, the stale-`$a1` bit path ~20×),
+`hit_confirm_demo` (forced hit with the demo playing — the recorder call site) and
+`demo_recorder` (the recorder loop and hit event directly, 1000 samples). Full facts in
+frame_data.md "Hit and hurt boxes".
+
+Two Ghidra lies caught by the diff test, both delay-slot effects at `0x1A5AF0`/`0x1A5AE0`:
+the second `fn_215E60` call runs with `$a1 = 0` (the `addiu $a1, 1` is in that call's own delay
+slot), and on the demo-inactive path the first call's `$a1` is the stale slot-scan value (0 for
+slot 0, 2 for slot 1). Also `attacker+0x4c == 6` tails when `defender+0x4c == 0` and
+`defender+0x170 == attacker+0x170` — a check Ghidra dropped. Lesson: when Ghidra shows a constant
+argument for a gp-bit test, check the raw delay slots.
+
+Suite: selftest 34, diff tests 24, disc tests 65.
+
+**Next (engine):** the reaction trigger after a recorded hit (who reads defender+0x173/+0x254 →
+`reaction_pick`), or the animation clock step in `fn @ 0x1A25A8`.

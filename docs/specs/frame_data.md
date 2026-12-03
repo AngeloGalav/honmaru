@@ -250,10 +250,40 @@ Called with (fighter, other). Ten float constants live at `0x354D08..0x354D2C` (
     `min(u8 attacker+0x26b, 4)`. No test at all when `*(u16)(defender+0x2ac) ≠ 0`. On the first
     accepting pair the slot gets `{int Bx, By, Bz}` at +0x00, the shorts `B − A` at +0x10/+0x12/
     +0x14 and the sphere index (u16) at +0x1c, and the routine returns 1.
-- **Gating in `fn @ 0x001A5A48(attacker, defender)`:** skips when a free hit slot is missing, when the
-  defender already holds this attacker in its +0x104 list (`0x1A4C90`, one hit per attack), or when the
-  hit-level test fails; on success sets attacker+0x174/+0x258, defender+0x173/+0x254, the slot, and the
-  defender's +0x2e6 hit id.
+- **Hit consumer — ported:** `src/fight/hitconfirm.cpp` (`hit_confirm` = `fn @ 0x001A5A48`,
+  `src/fight/demo.cpp` for the recorder cluster `fn @ 0x25C028/0x215E60/0x25CAA0/0x1B4040/0x263D20`),
+  diff tests `hit_confirm`, `hit_confirm_demo`, `demo_recorder`. The defender has **two hit slots**
+  (+0x544, +0x574), free when the flag byte at +0x56c / +0x59c is 0; a recorded slot gets the
+  attacker pointer at +0x00, 1 at +0x28, and `hit_test`'s contact data from slot+4. Gate order (all verified): no free slot → tail; then with `bit(m, i)` =
+  `u32@0x3579E0 & (m << (i & 31))` (`fn @ 0x215E60`):
+  - `attacker+0x4c == 0`: demo inactive → needs `bit(0x40, s) && bit(0x40, 0)` where **s is the
+    stale slot-scan value** (0 for slot 0, 2 for slot 1 — the original jumps into the call's own
+    delay slot, so `$a1` survives from the scan); demo active → `bit(0x40, (s16)attacker+0x3c)`,
+    plus `bit(0x40, 0)` when `defender+0x4c == 0`. (The second test is `bit(0x40, 0)`, **not**
+    `bit(0x40, 1)`: the `addiu $a1, 1` sits in that call's delay slot. Ghidra reads both wrong.)
+  - `attacker+0x4c == 6` and demo active: tail when `defender+0x4c ≠ 0` and both `+0x170 == 10`, or
+    when `defender+0x4c == 0` and (`attacker+0x170 == 10` or `defender+0x170 == attacker+0x170`).
+  - demo active and `(s16)defender+0x14c ≠ 0` → tail; defender already in attacker's three-entry
+    `+0x104` list (`fn @ 0x1A4C90`) → tail.
+  - move id `(u16)attacker+0x154 == 0x10f` and `defender+0x171 == 0x13`: with `v = (s16)defender+0x94`
+    and `rec = *(u32)defender+0xc0`, tail when `v ≥ u8 rec+0x1d && v ≤ u8 rec+0x1e − 5`, or when
+    `defender+0x261 ≠ 0`.
+  - `(id | (defender+0x17f == 2 ? 1 : 0)) & (u16)defender+0xc8 & 7` and `hit_test(att, def, slot+4)`.
+  On a hit: push defender onto attacker's `+0x104` list (`fn @ 0x1A4C48`, dropped when full);
+  attacker+0x174/+0x258 = defender+0x173/+0x254 = 1; slot+0x28 = 1; slot+0 = attacker; if
+  `attacker+0x170 == 10`: `defender+0x195 = attacker+0x195 + 1`, a recorder event when the demo is
+  active, `defender+0x2e6 = attacker+0x2e6`; else `defender+0x2e6 = (u16)(u32@0x35601C % 0xFFFF)`;
+  and `defender+0x2ac = 4` when `(s16)attacker+0x152 ≠ 0` or `defender+0x261 ≠ 0`.
+- **Tail (always runs):** with `rec = *(u32)attacker+0xc0`: if `u8 rec+0x31 == (s16)attacker+0x94`
+  (signed compare) and `attacker+0x174 == 0` → `attacker+0x259 = 1`. Then when `defender+0x25d ≠ 0`
+  and the demo is active: `att2 = *(u32)defender+0x250`; if defender is not in att2's `+0x104` list
+  and defender has a free slot: push, `defender+0x255/+0x173/+0x254 = 1`, slot+0 = att2, slot+0x28 = 1.
+- **Demo globals:** active = `u32@0x2A8BF8 == 9 && u32@0x357D38 == 4`; recorder off when
+  `u32@0x2DDF20 ≠ 0`; recorder struct at `*(u32)0x357468` (+0x1780 score, +0x1DE0 last value,
+  +0x1DE2 event count, +0x1DE6 = 0x80). A hit event (`fn @ 0x1B4040`): `u32@0x357804 += 1`,
+  `u32@0x357808 = 0x80`, `u32@0x35780C = (x + 1) % 50` (signed, stored after the recorder call),
+  then record(total, 0x80): while `(s16)count < total`: `count++`, `score += total < 10 ?
+  total · 100 : 1000` (32-bit wrap); finally `+0x1DE0 = value`, `+0x1DE6 = 0x80`.
 
 ## Open
 
