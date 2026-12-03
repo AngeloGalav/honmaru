@@ -1066,3 +1066,39 @@ the pose updater (`fn @ 0x001833D0`) reading it and the move setup (`fn @ 0x001A
 the sub-tables to catch it, then spec frame data. First semantics already decoded: record+0x04/+0x08
 are move-flag bitfields copied at move start; record+0x18 is a per-bone attr table (scanned by
 `fn @ 0x001A13A8` for attr key 0x107); record+0x24 looks like an event script (0x80xx opcodes).
+
+## 2026-12-03 — J4: whole-frame replay with input; frame data spec; §5.4 item 7 closed
+
+**Correction first.** The previous two entries named `fn @ 0x001DF968` as the sub-13 fight tick. It is
+sub-mode table entry **12** (a round-start/outcome routine that resets the fighters); entry **13** is
+`fn @ 0x001DFE80`, which calls the real per-frame fight update **`fn @ 0x0019AA48`**. The "fighters go
+idle after the throw" observation was that reset. The mode-4 dispatcher runs the current sub, then the
+*pending* one (not the previous). `docs/specs/main_loop.md` corrected.
+
+**Harness (5bc4ad6):** one whole main-loop iteration now runs from a save state (EE RAM + scratchpad,
+`--call 1969F8 --stop 196EEC --syscall-nop` plus a documented stub list for GS/IOP-bound calls), ~118 M
+instructions in < 1 s, and chains frame by frame. New options `--stub addr=v0[,v1…]` (per-$a0, used for
+per-player pads), `--stop`, `--hits`, `--budget`, `--syscall-nop`; `--watch` prints the call stack.
+Recipe in `docs/dev/DIFF_HARNESS.md`. Scratch driver `build/fd/chain2.py` (not committed).
+
+**Verified:**
+- Input: raw pad word per port from `fn @ 0x00221540` (libpad bytes 2–3, buttons in the low byte),
+  mapped by `fn @ 0x00197590` to `0x356040/48`. Injecting □/△/× makes P0 start LP/RP/LK.
+- Pacing: each iteration waits for the VBLANK-start handler (`AddIntcHandler(2, 0x22A178)`); fighter clocks
+  step exactly one frame per iteration. **skeleton.md §5.4 item 7 closed.**
+- Frame data, on three attacks (LP/RP/LK from mid_fight2): the hit is detected when the attacker's frame
+  equals **record+0x30** (8/10/12), active through **+0x31**; hitbox bones in **+0x2c**; **record+0x18 is the
+  hit-condition list** `{requirements, damage, reaction}` (raw damage 5/10/18 = entry 0); applied damage
+  4/8/14 (×80/100 by a slot flag), health at fighter+0x6bc (16.16, 165 → 161/157/151); the reaction block
+  (0x50 bytes, 14 move ids by direction/crouch/counter/block) chosen by `0x1A21D0`, ids looked up in the
+  attacker's moveset. Hurtboxes: 14 spheres at fighter+0x39c. Spec:
+  **[docs/specs/frame_data.md](specs/frame_data.md)**. The old "+0x18 per-bone attr table" reading is
+  retracted (skeleton.md §5.3 updated).
+
+**Inferred / open** (listed in frame_data.md §Open): requirement ids (`0x1B5088`), the +0x0c cancel list
+(needed for recovery and "hitstun until actionable"), why the 80 % flag was set, the rest of the sphere test
+`0x1C0C38`, and a block/crouch test to confirm those reaction columns.
+
+**Next:** (1) read `0x1B5088` and the +0x0c consumer with the same replay (inject block = hold back on P1,
+crouch = hold down) to finish frame advantage; (2) a first diff test on a fight-update leaf (hit-condition
+walk `0x1A4298` or damage `0x1A4858`) once the engine owner has the moveset types in `src/fight/`.

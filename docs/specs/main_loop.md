@@ -64,13 +64,26 @@ phases that hand over to 4.
 ## Mode 4 = sub-mode dispatch (verified)
 
 `fn @ 0x001DEB40` (mode 4 handler): if the staging gate `fn @ 0x001DE0E8` returns 0 (no resource
-load staging — it polls `fn @ 0x00215E78(1)` and runs load-completion callbacks), it dispatches
+load staging — it polls `fn @ 0x00215E78(1)` and runs load-completion callbacks), it calls
 `table[sub](0x2a8bf8)` through the function-pointer table at `0x0030d320`, first for the **current**
-sub-mode, then (while the handler returns nonzero) the **previous** one.
+sub-mode (getter `0x197A28`), then, while the handler returns nonzero, for the **pending** one (getter
+`0x197A38`). (Corrected 2026-12-03: the earlier text said "previous".)
 
-The live-fight sub is **13**; its handler is `fn @ 0x001DF968` — the function with "no direct
-callers" (it is reached only through this table). It reads the two fighter object pointers from
-`0x002a9420`/`0x002a9424` and is the per-frame fight tick.
+Table entries read from the save (verified): 0 `0x1DECA0`, 1 `0x1DED90`, 2 `0x1DEFE8`, 3 `0x1DF1E8`,
+4 `0x1DF248`, 5 `0x1DF2B0`, 6 `0x1DF540`, 7 `0x1DF620`, 8 `0x1DF720`, 9 `0x1DF7B8`, 10 `0x1DF830`,
+11 `0x1DF920`, **12 `0x1DF968`**, **13 `0x1DFE80`**, 14 `0x1E00D8`, 15 `0x1E0128`, 16 `0x1E03E8`, 17
+`0x1E0430`, 18 `0x1E0220`, 19 `0x1E02B0`.
+
+- **The live-fight sub is 13, handler `fn @ 0x001DFE80`** (corrected 2026-12-03 — the previous entry
+  named `0x1DF968`, which is entry **12**). It calls **`fn @ 0x0019AA48`, the per-frame fight update**
+  (`0x19A3E8`, `0x19A460`, `0x19A790`, `0x19A7B0`; returns a game-flow state from `0x1BB590`), and once
+  that state exceeds 0x1c dispatches on `*(0x2a8bf8)` to the round-end handlers. Verified: in a whole-frame
+  replay both fighters' motion clocks step by one frame, and hits, damage and reactions happen inside
+  `0x19AA48` (`docs/specs/frame_data.md`).
+- Sub 12, `fn @ 0x001DF968`, picks a game-flow action through `fn @ 0x00198DD0` (round start / outcome
+  cases keyed on `0x2a8bf8`, `0x2a8c28` and the fighters' +0x19d/+0x42) and then requests sub 13
+  (`fn @ 0x00197A18(0xd)`). Called on the mid-fight state it **resets** the fighters (positions, clocks
+  to 1) and nothing advances afterwards — it is not the frame tick.
 
 ## Save-state captures (user's PCSX2 states, game data — never committed)
 
@@ -80,14 +93,39 @@ callers" (it is reached only through this table). It reads the two fighter objec
 | char2.p2s | 4 / 0xe / 0xb | 7 / 0x1f / 6 | mode 4, sub 7 |
 | fight4.p2s | 8 / 0xe / 5 | 0 / 0x1f / 4 | transition |
 
-## Harness: run the original fight tick against a real fight state (verified)
+## Harness: one whole game frame from a save state (verified)
 
-The diffharness now stubs the EE hardware register window `0x10000000..0x100FFFFF` as a black hole
-(reads see the last written value; reset fills ones so ready/wait loops fall through). With the
-mid-fight RAM (`--load mid_fight_mem.bin@0`), `--call 1DF968 i:0x2a8bf8` runs **1 127 582
-instructions to clean return** and dirties ~21 000 words — both fighter objects (0x2a94f0,
-0x2aa2d0), the stride-0x54 table at 0x2d5530, and more. This is the J4 differential: run the
-original's tick on real state, dump RAM, require the port to match word for word.
+The diffharness runs **one full main-loop iteration** from the save state's EE RAM plus scratchpad
+(recipe and stub list in `docs/dev/DIFF_HARNESS.md`): `--call 1969F8 --stop 196EEC --syscall-nop` with
+the pre-loop inits, the vblank wait and the GS/IOP-bound calls stubbed — ~118 M instructions, < 1 s.
+Chaining `--dump`/`--load` advances the fight frame by frame: the global frame counter `0x356018` and both
+fighters' clocks (fighter+0xac) step by exactly one per iteration (verified on mid_fight and mid_fight2,
+40–80 frames). Pad input is injected with `--stub 221540=<p0>,<p1>`. This is the J4 differential
+reference: the same frame run in the port must leave the same fighter state.
+
+(The 2026-12-03 entry that ran `--call 1DF968` alone ran the sub-12 round routine, not the tick; see above.)
+
+## Input path (verified)
+
+- `fn @ 0x00221540(player)` returns the **raw pad word** for that port (`u16` at `0x1cc9c90 + 0x14·port`,
+  filled by the pad-state machine `fn @ 0x002211C0`). Layout = libpad data bytes 2–3 with the button byte
+  low: high byte `0x1000` up, `0x2000` right, `0x4000` down, `0x8000` left (plus select/L3/R3/start below);
+  low byte `0x01` L2, `0x02` R2, `0x04` L1, `0x08` R1, `0x10` △, `0x20` ○, `0x40` ×, `0x80` □. Verified by
+  injection: □ starts LP, △ RP, × LK.
+- `fn @ 0x00197800` (main loop, after the RCNT0 wait) maps it per player with `fn @ 0x00197590`: each raw
+  bit `i` ORs the u16 at `table + 2i`, table `0x2a8f70 + 0x20·player` (config word `gp−0x6b64` = 0) or
+  `0x2a8fb0 + 0x20·player` (identity mapping in the save); up+down and left+right are cancelled; held bits
+  go to `0x356040 + 4·player`, newly pressed bits to `0x356048 + 4·player`.
+- `fn @ 0x00220B00` is the **rumble** output (actuator data to libpad), not input.
+
+## Frame pacing and vsync (verified)
+
+`fn @ 0x0022A250` installs `fn @ 0x0022A178` with `AddIntcHandler(2, …)` — INTC cause 2, **VBLANK start**.
+The handler resets RCNT0, flips the display buffer state and clears the byte `0x1ccafb7`. The loop sets
+that byte (`fn @ 0x0022A128`, at `0x196A40`) and spins on it (`fn @ 0x0022A140`, at `0x196A50`) at the
+top of every iteration, so **each iteration starts at a vblank and runs the fight update once**: one
+fighter update per displayed field when the frame fits in a field; a long frame waits for the next vblank
+(slowdown, no catch-up update). The later `RCNT0 < 0x724` spin is a minimum delay after vblank.
 
 ## Per-frame subsystem sequence (addresses verified, roles inferred)
 
@@ -128,16 +166,20 @@ In loop order (abridged to the recurring calls; each is a subsystem tick):
   (it already runs original routines) with a fixed initial state + input trace, dump RAM, and require
   the port to match byte-for-byte. This needs a fixed timestep (the RCNT0 pacing above) and an input
   trace; the frame counter is the tick index.
-- **Unblocked (2026-12-03)**: the user's mid-fight save states (mode 4, sub 13) plus the harness MMIO
-  stub make the frame-for-frame differential available **now** — see "Harness: run the original
-  fight tick" above. The remaining D5 question is what to replay (attract demo vs save-state ticks);
-  the save-state path already works.
+- **Unblocked (2026-12-03)**: the user's mid-fight save states (mode 4, sub 13) plus the whole-frame
+  harness make the frame-for-frame differential available **now** — see "Harness: one whole game frame"
+  above. The remaining D5 question is what to replay (attract demo vs save-state ticks with injected
+  input); the save-state path already works.
 - **Fighter state machine entry chain (verified structure, roles inferred):** `fn @ 0x00198DD0(action_id)`
-  is a switch over ~30 action states (0–0x20+), called from ~10 per-state handlers (`fn @ 0x0019C1B0`,
-  `fn @ 0x001AB240`, `fn @ 0x001BB6D0`, …) — the per-fighter action handler. `fn @ 0x001DF968` reads
+  is a switch over ~30 game-flow action states (0–0x20+), called from ~10 per-state handlers (`fn @ 0x0019C1B0`,
+  `fn @ 0x001AB240`, `fn @ 0x001BB6D0`, …) — a game-flow switch (round phases), not per-fighter
+  logic; the per-fighter update is `fn @ 0x0019AA48` (above). `fn @ 0x001DF968` reads
   the two player object pointers from the table at `0x002a9420`/`0x002a9424` and has no direct
-  callers (inferred: registered callback). The per-player main-loop calls `fn @ 0x00246DC8` /
+  callers (it is sub-mode table entry 12, verified). The per-player main-loop calls `fn @ 0x00246DC8` /
   `fn @ 0x00247F80` are visual/effect managers (stride-0x54 table at `0x002d5530`, stride-0xf20
   render state at `0x01ce3220`), not the fight logic.
-- First candidate routine to isolate once a reference exists: the action handler
-  `fn @ 0x00198DD0` (state switch) or the input/command path (`fn @ 0x00196940` / `fn @ 0x0020DB98`).
+- First candidate routines to isolate: the fight update's leaves in `docs/specs/frame_data.md` (hit-level
+  test, hit-condition walk `0x1A4298`, damage `0x1A4858`) and the input mapper `0x197590`.
+  `fn @ 0x00196940` is **not** input: it is the draw pass (display lists, `0x181EF0`, `0x182040`,
+  `0x1823E0`), gated by `0x215E50(8)` (inferred from its callees, which build GS packets in the scratchpad; the
+  whole-frame replay stubs them).

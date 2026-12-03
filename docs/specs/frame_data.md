@@ -1,0 +1,168 @@
+# Frame data: active frames, damage, reactions, hit and hurt boxes (J4)
+
+Status: **first pass, 2026-12-03.** Facts recorded from the program (Ghidra, read only — rule 1) and from
+whole-frame replays in the diffharness. Each fact is marked **verified** (with how), **inferred** or
+**unknown**. Addresses are the original's; offsets are into the moveset record (stride 0x34,
+`docs/formats/skeleton.md` §5.3) or into the fighter object (stride 0xf20, pointers at `0x002a9420/24`).
+
+## How it was measured
+
+Whole-frame replay (`docs/dev/DIFF_HARNESS.md`, "Running one whole game frame") from Angelo's
+`mid_fight2` state (both fighters in looping idle-type moves), one main-loop iteration per run, chained
+through `--dump`/`--load`, with P0's raw pad word injected through `--stub 221540=<p0>,<p1>` (scratch driver
+`build/fd/chain2.py`). P0 presses a button on frames 2–4; P1 has no input.
+
+| Button (raw pad) | P0 move record | len (+0x1c) | +0x30/+0x31 | P0 frame at hit detection | raw dmg | applied | P1 HP |
+|---|---|---|---|---|---|---|---|
+| Square 0x0080 (LP) | 0x135E438 | 37 | 8 / 8 | 8 | 5 | 4 | 165 → 161 |
+| Triangle 0x0010 (RP) | 0x135E8E4 | 40 | 10 / 10 | 10 | 10 | 8 | 165 → 157 |
+| Cross 0x0040 (LK) | 0x135EAB8 | 56 | 12 / 12 | 12 | 18 | 14 | 165 → 151 |
+
+Control: with no input P1 stays in its loop record (0x13DB774) for the whole run. **Verified**, 3/3 moves.
+
+The move starts the frame after the press (clock 1); the hit is **detected** in the frame where the
+attacker's frame counter (fighter+0x94) equals record+0x30, and the defender's reaction record becomes
+current one frame later (P1 enters 0x13D6870 at P0 frames 9 / 11 / 13).
+
+## Where in the frame (verified, call stacks from `--watch`)
+
+The per-frame fight update is **`fn @ 0x0019AA48`**, called by the mode-4 / sub-13 handler
+`fn @ 0x001DFE80` (see `main_loop.md`). It runs `0x19A3E8`, `0x19A460`, `0x19A790`, `0x19A7B0`, then
+returns `0x1BB590()`:
+
+- `0x19A460` (movement phase), in order: `0x269248`, `0x19C1B0`, `0x216928`, `0x2164F0` ×2, `0x2165A8`,
+  `0x1B4B40` (builds attacker hitboxes, `0x1B4340`), **`0x1A6990`** (applies queued moves: calls
+  `fn @ 0x001A25A8(fighter, opponent)` for each fighter — move switch + motion clock step), `0x1A5720`,
+  `0x1C2B08(0)`, `0x1A4CE8`, **`0x1B0C00`** (per-fighter frame bookkeeping, `0x1AF168`: active-hitbox count),
+  `0x1BFB28`, `0x197EE0`, `0x220D00`.
+- `0x19A7B0` (contact phase), in order: `0x1BA7A0`, `0x25B330(0)`, `0x1A4DE0`, `0x1C2B08(1)`, `0x1B0D68`,
+  **`0x1B4BC8`** (builds defender hurtboxes, `0x1B4538`), `0x1AEC50`, [`0x1A57E0`], `0x242040`, `0x1A6B90`,
+  **`0x1A6DC0`** (hitbox × hurtbox tests, `0x1A5A48` per attacker/defender pair), `0x1B0DF0`, `0x1A61F8`,
+  `0x1A6C18`, **`0x1A6CA0`** (damage and hit condition, `0x1A5DA8` per fighter), `0x197E18`,
+  **`0x1A67B0`** (per fighter `0x1A6348` → `0x1A21D0`: queue the reaction move), `0x226338`, `0x226370`.
+
+So a hit found in frame N is turned into a queued move (fighter+0x334) in frame N's contact phase and
+applied by `0x1A6990` in frame N+1's movement phase. **Verified** (writes to P1+0x334 and P1+0xbc caught
+with `--watch` in consecutive frames).
+
+## Record fields (moveset record, stride 0x34)
+
+| Offset | Size | Meaning | Status |
+|---|---|---|---|
+| +0x00 | u32 | motion pointer | verified (§5.3) |
+| +0x04 | u32 | move state flags, copied to fighter+0xC8 at move start; bits 0–2 = the levels this state can be hit at (tested against the attack mask below); bit 1 (2) selects the "crouch"-column reactions; bits 2, 9, 10 route reactions (see Reactions) | verified (copy and the `&7` test, code + values); meaning of individual bits inferred |
+| +0x08 | u32 | attack flags; low u16 → attacker+0x154; **bits 0–2 = hit-level mask**: a hit needs `(attacker+0x154 & defender+0xC8 & 7) != 0` (bit 0 is forced on when defender+0x17f == 2) | verified (code; LP: 0x412 & 0x842 & 7 = 2) |
+| +0x0c | ptr | list of stride-0x14 entries `{u32, ptr, u32 id, u32, u32}` — cancel/transition list (**inferred**: move ids such as 0x15f, byte windows like 01 07 07 00) | inferred |
+| +0x10, +0x14 | u32 | (unknown) | unknown |
+| +0x18 | ptr | **hit-condition list** (below) | verified |
+| +0x1c | u8 | motion length in frames | verified (§5.3) |
+| +0x1d, +0x1e | u8 | a frame window `[+0x1d, +0x1e]` that sets fighter+0x261 while the fighter's frame is inside it; it changes reaction routing (`0x1A21D0`) and some hit checks | verified (code); meaning unknown |
+| +0x20 | ptr | u16 list (values 0x6015, 0x700D, 0xFFFF…), zero on reaction moves | unknown |
+| +0x24 | ptr | u32 pairs `{0x80xxyyyy, value}` ended by `{0, 0}` (event/property list) | inferred |
+| +0x28 | u32 | flags (bit 0x40000 tested before multi-fighter hit checks) | unknown |
+| +0x2c | 2 × {u8 bone, u8 flag} | **hitbox bones**. Bone < 0x6f: skeleton node (world point at node+0x70 + bone·0x90); 0x70/0x71: two special points (fighter+0x610/+0x620). An entry is used only if its flag byte is 0. The first byte equal to `'s'` (0x73) switches to a separate hitbox source (`0x2405E8`) | verified (code; LP bone 0x0C, RP 0x08, LK 0x14) |
+| +0x30 | u8 | **first active frame** | verified (3/3 moves) |
+| +0x31 | u8 | **last active frame**; on that frame, if nothing was hit, attacker+0x259 is set (whiff) | verified (window: code; 3/3 values) |
+| +0x32, +0x33 | u8 | (LP: 0x00, 0x05) | unknown |
+
+Startup in the usual fighting-game sense is therefore **+0x30 frames after the move starts** (the move
+itself starts the frame after the input is read). Active frames are `+0x31 − +0x30 + 1`. Recovery is not a
+stored number: the move lasts **+0x1c** frames unless a transition from the +0x0c list fires earlier
+(**inferred**; the +0x0c consumer is not yet read).
+
+### Active hitbox count (verified, `0x1AF168`)
+
+Each frame: fighter+0x26b = 0 if `frame < +0x30` or `frame > +0x31`; otherwise 1, or 2 when the second
+bone pair (byte +0x2e) is non-zero. `0x1C0FB0` tests up to `min(fighter+0x26b, 4)` hitboxes.
+
+## Damage (verified)
+
+**Hit-condition list (record+0x18):** entries of 12 bytes `{ptr requirements, u32 damage, ptr reaction}`.
+`fn @ 0x001A4298(attacker, defender, record)` walks it and takes the **first entry whose requirement list
+passes**. A requirement list is a sequence of `{u16 id, u16 param}` ended by id **0x107**; each is evaluated
+by `fn @ 0x001B5088` (an empty list — just 0x107 — always passes). While walking, id 0x18 sets
+defender+0x32e and id 0xe9 sets defender+0x32c. The chosen entry's `damage & 0x3fff` goes to
+attacker+0x152; its reaction pointer to defender+0x338. (LP: first entry `{0x1334000 → [0x107], 5,
+0x133004C}`; the following entries carry 5, 8, 8, 10, … behind requirements 0x51, 0x62, 0x63, ….)
+
+**Hit slots:** each defender has two at fighter+0x544 (stride 0x30). Layout (verified on the LP hit):
++0x00 attacker pointer; +0x04..+0x0c contact point (int x, y, z); +0x10..+0x14 the hitbox segment's
+delta (3 × s16); +0x1c s16 hurtbox index; +0x24 s16 raw damage (copy of attacker+0x152); +0x26 s16 applied
+damage; +0x28 u8 in use; +0x29..+0x2e flags read by the damage formula.
+
+**Applied damage** (`fn @ 0x001A4858`, per slot): raw `d` = attacker+0x152, then
+
+- slot+0x29 set: 0, or `d/10 + 2` if slot+0x2a is set (special cases);
+- else `d` (slot+0x2d clear; `fn @ 0x001A4500` is the identity) or `d + d/2` (slot+0x2d set);
+- slot+0x2c set: add a term from the defender's own +0x152 and the attacker's frame position in its move
+  (counter-hit style, `(… + d·12/10)`; exact conditions **inferred**);
+- slot+0x2e set: multiply by 80/100 or 40/100 (40 when the defender's +0x15a is non-zero in one branch);
+  **in all three test hits slot+0x2e was set**: 5→4, 10→8, 18→14 (truncating). Why it is set there is
+  **unknown**.
+
+**Health:** fighter+0x6bc, s32 in 16.16 fixed point. `fn @ 0x001A5DA8` subtracts
+`(fn @ 0x001A46C0() + Σ slot damage) << 16`; fighter+0x298 accumulates the raw damage, +0x29a holds this
+frame's applied total. Starting value in the save: 165.0 for both fighters (verified: P1 165 → 161 → 157 /
+151 above). Whether 165 is the full bar is **unknown**.
+
+## Reactions — what decides hitstun and blockstun (verified structure)
+
+The reaction pointer (defender+0x338) points at a **0x50-byte block**: seven pointers (+0x00..+0x18), twelve
+u16 (+0x1c..+0x32, zero in the LP block), then **fourteen u16 move ids at +0x34..+0x4e**. LP block:
+
+| Offset | id | Chosen by `fn @ 0x001A21D0` when… (defender state) |
+|---|---|---|
+| +0x34 / +0x36 | 0x2DF / 0x2DF | hit from direction 0 (fighter+0x88 == 0), counter key 0x5b; +0x34 if fighter+0xC8 bit 1 set, else +0x36 |
+| +0x38 / +0x3a | 0x2C4 / 0x2C4 | direction 0 with fighter+0x25a set (key 0x1a) |
+| +0x3c / +0x3e | 0x2C5 / 0x2C5 | direction 1 (key 0x5d) |
+| +0x40 / +0x42 | 0x2C6 / 0x2C6 | direction 3 (key 0x5e) |
+| +0x44 / +0x46 | 0x2C3 / 0x2C3 | direction 2 (key 0x5c) |
+| +0x48 / +0x4a | 0x23C / 0x249 | fighter+0x256 set (key 0x17), checked first — **inferred: block** |
+| +0x4c | 0x32D | fighter+0xC8 bit 2 (key 0x19) |
+| +0x4e | 0x32F | fighter+0xC8 bit 0x200 (key 0x19) |
+
+The pair is picked by fighter+0xC8 bit 1 (crouch/stand column, **inferred**); the "key" goes through
+`fn @ 0x001A0B68` into fighter+0x324 (reaction class; `& 0x3c00 == 0x1800` marks throw-type reactions in
+`0x1A6990`). The id is stored at fighter+0x328 and mapped to a record with `fn @ 0x001A0250` **in the
+attacker's moveset**: on a hit `0x1A6348` points the defender's context header (+0xb8) at the attacker's
+(+0x5c). Some defender states bypass the table (verified, branch at `0x001A2230`): with fighter+0x261
+set (the +0x1d/+0x1e window) or fighter+0xC8 bit 0x400, the reaction class is `0x1A0B68(key 0x2318)` and,
+when defender+0x32c is 0, `fn @ 0x001B19B8(defender, attacker)` computes the id instead. In all three
+test hits P1 was in such a state (+0x261 = 1, frame 51 of record 0x13DB774 whose window is 1..255) and got
+indirect id **0x801A → record 0x13D6870** (50 frames), checked with
+`--call 1A0250 i:0x2aa4d0 i:0x801A` (verified).
+
+**Hitstun / blockstun are therefore not numbers in the attack record.** They are the length of the
+reaction record the defender is put into (its +0x1c, here 50) up to the point where that record lets the
+defender act again (its +0x0c list — **inferred**). Frame advantage = (defender's reaction length until
+actionable) − (attacker's remaining frames until actionable), both read from records. Pushback comes from
+the seven pointers at the start of the reaction block (**inferred**, not yet read).
+
+## Hit and hurt boxes (verified layout, geometry partly read)
+
+- **Hitboxes** (attacker): up to 4 entries at fighter+0x33c, stride 0x18, each two int points
+  `A = [0..2]`, `B = [3..5]` in world units. `fn @ 0x001B4340` writes A each frame from the record's bone
+  (node world point, adjusted by `fn @ 0x001B4210`, float → int). The contact point stored on a hit is B,
+  and B − A the stored delta, so an entry is a **segment** (inferred: the bone's path over the frame).
+- **Hurtboxes** (defender): **14 spheres** at fighter+0x39c, stride 0x14: `{int x, y, z, r², r}`, built
+  by `fn @ 0x001B4538` from skeleton nodes. Radii in the LP capture: 200, 200, 120, 120, 300, 300, 100,
+  100, 250, 300, 300, 200, 400, 400 (verified dump).
+- **Test:** `fn @ 0x001C0FB0(attacker, defender, slot)` returns on the first (hitbox, hurtbox) pair that
+  `fn @ 0x001C0C38(segment, sphere)` accepts, and fills the hit slot. `0x1C0C38` rejects on each axis
+  when `|centre − segment midpoint| > |segment extent|/2 + r`, then clips the segment to the sphere's y
+  slab in 12-bit fixed point (**verified** structure; the remaining distance test is **not yet read**).
+  No test runs when defender+0x2ac is non-zero.
+- **Gating in `fn @ 0x001A5A48(attacker, defender)`:** skips when a free hit slot is missing, when the
+  defender already holds this attacker in its +0x104 list (`0x1A4C90`, one hit per attack), or when the
+  hit-level test fails; on success sets attacker+0x174/+0x258, defender+0x173/+0x254, the slot, and the
+  defender's +0x2e6 hit id.
+
+## Open
+
+1. The requirement ids (`0x1B5088`) — which conditions select the non-first hit-condition entries
+   (counter hit, crouching, airborne…).
+2. The +0x0c list (cancels) and its consumer: needed for "recovery" and "hitstun until actionable".
+3. Why slot+0x2e (80 % damage) was set in all test hits; the meaning of fighter+0x261 / record +0x1d/+0x1e.
+4. The rest of `0x1C0C38` (exact intersection), `0x1B4210` (bone point offset), and who writes hitbox
+   point B.
+5. A block test (P1 holding back) to confirm the +0x48/+0x4a block columns; a crouch test for +0x34.

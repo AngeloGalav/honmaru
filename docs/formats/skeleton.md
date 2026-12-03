@@ -241,15 +241,15 @@ emulated RAM (no game data) and map random in-range, out-of-range and indirect i
 attr-table shapes, through both sides.
 
 **First field semantics (2026-12-03, from the move-setup consumer).** At move start `fn @ 0x001A25A8`
-copies **record+0x04** and **record+0x08** (move-flag bitfields: bits 0xb–0xf → fighter+0x171, bit
-0x100 tested, low short → fighter+0x154) into the fighter. **record+0x18** is a stride-12 table of
-`{attr-list ptr, flag/index word, data ptr}` entries — one per contributing bone (the flag word
-carries a bone index in its low 14 bits plus 2 flag bits above); `fn @ 0x001A13A8` scans it until
-the pointed attr-list's first u16 is `0x107` (or 0 = end) and the found entry's flags go to
-fighter+0x152/+0x180. **record+0x24** holds u32 pairs that look like an event script (opcodes
-0x80xx). The hit/damage frame-data consumer runs only on active attack frames; the harness can now
-**replay the fight forward** (repeat `--call 1DF968` chaining `--load`/`--dump` — verified: the
-fighters transition to their idle records after the throw resolves) to catch those paths.
+copies **record+0x04** and **record+0x08**
+(move-flag bitfields: bits 0xb–0xf → fighter+0x171, bit 0x100 tested, low short → fighter+0x154) into the
+fighter. **Correction (2026-12-03, later the same day):** record+0x18 is **not** a per-bone table — it is
+the **hit-condition list** `{requirement-list ptr, damage, reaction ptr}` (stride 12; the 0x107 that
+`fn @ 0x001A13A8` scans for is the requirement-list terminator), and record+0x2c/+0x30/+0x31 hold the hitbox
+bones and the first/last active frames. Full field table, verified on three attacks in whole-frame replays:
+**[docs/specs/frame_data.md](../specs/frame_data.md)**. (The earlier note that repeating
+`--call 1DF968` replays the fight was wrong: that is the sub-12 round routine; the replay recipe is in
+`docs/specs/main_loop.md`.)
 
 ### 5.4 Open (next)
 
@@ -261,17 +261,21 @@ fighters transition to their idle records after the throw resolves) to catch tho
    renderer (J5) and are **unknown**.
 3. **Channel 6's geometry:** what the solve of nodes 1 and 2 computes from ch6.x and the constants at
    EE 0x32A520 (§5.8). Port 0x182D28 with a differential test rather than re-deriving it.
-4. The meaning of the moveset record fields and sections (addressing and the frame-count byte are
-   now verified, §5.3; the sub-tables at record +0x0c/+0x18/+0x24 — hit/damage data — are the next
-   step), and of the two records after the 2-costume model (**unknown**).
+4. The moveset record fields: active frames, hitbox bones, hit conditions and reactions are now in
+   `docs/specs/frame_data.md`; +0x0c (cancels, inferred), +0x10/+0x14/+0x20/+0x24/+0x28 remain open, as do
+   the two records after the 2-costume model (**unknown**).
 5. blk6, 82,400 bytes in rec 321. Its header is {0, 0, f32 100.0, 0, 0x2b0, 1, 0x13f3, 8}, followed by
    (x, y, z, 1.0) vec4 data and VIF UNPACK codes (`…6c` at +0x141a0): a second VIF mesh (a shadow or LOD
    model, **inferred**). **Unknown**, and not part of the skeleton or motion.
 6. The extra bones' tag field, and how bones 23–110 and the extra bones are driven (the hands and face
    use other banks: 15 and 38 channels, §5.5).
-7. Playback rate: the motion clock steps by player+0xCC (0x1000 = one frame) per player update
-   (verified, §5.8). How many player updates run per vsync is **unknown**. It needs the main loop and
-   VSync handler, or two captures a known number of frames apart.
+7. Playback rate — **closed (2026-12-03, verified):** the motion clock steps by player+0xCC (0x1000 = one
+   frame) once per player update (§5.8), and the player update (`fn @ 0x001A25A8` via the fight update
+   `0x19AA48`) runs once per main-loop iteration — in whole-frame replays the clock (player+0xAC) of both
+   fighters advanced by exactly 0x1000 per iteration over 40–80 iterations, never twice. Each iteration
+   starts on the VBLANK-start interrupt (`AddIntcHandler(2, 0x22A178)` clears the flag the loop waits on),
+   so motions play at one frame per field (59.94 Hz NTSC) unless a frame overruns, which slows the game
+   rather than skipping updates (`docs/specs/main_loop.md`, "Frame pacing and vsync").
 
 ### 5.5 Decoded channels (verified by running the original decoder in the diffharness)
 
