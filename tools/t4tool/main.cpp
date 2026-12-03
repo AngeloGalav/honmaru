@@ -15,8 +15,10 @@
 
 #include "app/png.h"
 #include "disc/chrtk4.h"
+#include "disc/chrmesh.h"
 #include "disc/disc.h"
 #include "disc/lz.h"
+#include "disc/gs_vram.h"
 #include "disc/maptk4.h"
 #include "disc/texpkt.h"
 #include "disc/tim2.h"
@@ -229,6 +231,71 @@ int cmd_tex(const Disc& disc, int rec, int section, const std::string& outdir) {
     return 0;
 }
 
+// Write a glTF triangle list: POSITION, then NORMAL / COLOR_0 / TEXCOORD_0 for whichever vectors
+// are non-empty (in that order). pos needs min/max; the base64 payload is padded to whole groups.
+int gltf_write(const std::string& out, const std::vector<float>& pos, const std::vector<float>& nrm,
+               const std::vector<float>& col, const std::vector<float>& uv, const float pmin[3],
+               const float pmax[3]) {
+    struct Attr {
+        const char* name;
+        const std::vector<float>* v;
+        const char* type;
+        int comps;
+    };
+    std::vector<Attr> attrs = {{"POSITION", &pos, "VEC3", 3}};
+    if (!nrm.empty())
+        attrs.push_back({"NORMAL", &nrm, "VEC3", 3});
+    if (!col.empty())
+        attrs.push_back({"COLOR_0", &col, "VEC4", 4});
+    if (!uv.empty())
+        attrs.push_back({"TEXCOORD_0", &uv, "VEC2", 2});
+    std::string payload;
+    for (const Attr& a : attrs)
+        payload.append(reinterpret_cast<const char*>(a.v->data()), a.v->size() * 4);
+    payload.append((3 - payload.size() % 3) % 3, '\0');
+    std::string s = "{\"asset\":{\"generator\":\"t4tool model (T4R)\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],"
+                    "\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{";
+    for (size_t i = 0; i < attrs.size(); i++) {
+        s += "\"";
+        s += attrs[i].name;
+        s += "\":" + std::to_string(i) + (i + 1 < attrs.size() ? "," : "");
+    }
+    s += "}}]}],\"buffers\":[{\"uri\":\"data:application/octet-stream;base64,";
+    s += bytes_to_b64(payload.data(), payload.size());
+    s += "\",\"byteLength\":" + std::to_string(payload.size()) + "}],\"bufferViews\":[";
+    size_t off = 0;
+    for (size_t i = 0; i < attrs.size(); i++) {
+        size_t len = attrs[i].v->size() * 4;
+        s += "{\"buffer\":0,\"byteOffset\":" + std::to_string(off) + ",\"byteLength\":" + std::to_string(len) +
+             "}" + (i + 1 < attrs.size() ? "," : "");
+        off += len;
+    }
+    s += "],\"accessors\":[";
+    for (size_t i = 0; i < attrs.size(); i++) {
+        s += "{\"bufferView\":" + std::to_string(i) + ",\"componentType\":5126,\"count\":" +
+             std::to_string(attrs[i].v->size() / size_t(attrs[i].comps)) + ",\"type\":\"";
+        s += attrs[i].type;
+        s += "\"";
+        if (i == 0) {
+            char mm[128];
+            std::snprintf(mm, sizeof mm, ",\"min\":[%g,%g,%g],\"max\":[%g,%g,%g]}", pmin[0], pmin[1], pmin[2],
+                          pmax[0], pmax[1], pmax[2]);
+            s += mm;
+        } else
+            s += "}";
+        s += i + 1 < attrs.size() ? "," : "";
+    }
+    s += "]}";
+    std::FILE* f = std::fopen(out.c_str(), "wb");
+    if (!f) {
+        std::fprintf(stderr, "cannot write %s\n", out.c_str());
+        return 1;
+    }
+    std::fwrite(s.data(), 1, s.size(), f);
+    std::fclose(f);
+    return 0;
+}
+
 // MAPTK4 stage → glTF (docs/formats/stage_geometry.md). Each batch is one triangle strip, expanded
 // to consecutive triples; positions are model-local and transformed by the instance world matrix.
 // Colour and UV ride along (per-vertex RGBA8 and (s,t)).
@@ -268,43 +335,59 @@ int cmd_stage(ByteSpan container, int rec, const std::string& outdir, int idx) {
                 }
         }
     }
-    std::string payload(reinterpret_cast<const char*>(pos.data()), pos.size() * 4);
-    payload.append(reinterpret_cast<const char*>(col.data()), col.size() * 4);
-    payload.append(reinterpret_cast<const char*>(uv.data()), uv.size() * 4);
-    payload.append((3 - payload.size() % 3) % 3, '\0');
     std::string out = outdir + "/rec" + std::to_string(rec) + (idx ? "_" + std::to_string(idx) : "") + ".gltf";
-    std::FILE* f = std::fopen(out.c_str(), "wb");
-    if (!f) {
-        std::fprintf(stderr, "cannot write %s\n", out.c_str());
-        return 1;
-    }
-    size_t pb = pos.size() * 4, cb = col.size() * 4, ub = uv.size() * 4;
-    std::fprintf(f,
-                 "{\"asset\":{\"generator\":\"t4tool model (T4R)\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],"
-                 "\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,"
-                 "\"COLOR_0\":1,\"TEXCOORD_0\":2}}]}],"
-                 "\"buffers\":[{\"uri\":\"data:application/octet-stream;base64,%s\",\"byteLength\":%zu}],"
-                 "\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":%zu},"
-                 "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu},"
-                 "{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%zu}],"
-                 "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":%zu,\"type\":\"VEC3\","
-                 "\"min\":[%g,%g,%g],\"max\":[%g,%g,%g]},"
-                 "{\"bufferView\":1,\"componentType\":5126,\"count\":%zu,\"type\":\"VEC4\"},"
-                 "{\"bufferView\":2,\"componentType\":5126,\"count\":%zu,\"type\":\"VEC2\"}]}",
-                 bytes_to_b64(payload.data(), payload.size()).c_str(), payload.size(), pb, pb, cb, pb + cb, ub,
-                 pos.size() / 3, pmin[0], pmin[1], pmin[2], pmax[0], pmax[1], pmax[2], col.size() / 4,
-                 uv.size() / 2);
-    std::fclose(f);
-    std::printf("rec %d: %s — %zu models, %zu instances, %zu triangles\n", rec, out.c_str(), st.models.size(),
-                st.instances.size(), ntri);
-    return 0;
+    int r = gltf_write(out, pos, {}, col, uv, pmin, pmax);
+    if (!r)
+        std::printf("rec %d: %s — %zu models, %zu instances, %zu triangles\n", rec, out.c_str(), st.models.size(),
+                    st.instances.size(), ntri);
+    return r;
 }
 
-// CHRTK4 batches → glTF preview (docs/formats/chrtk4.md). Each 0x2c vertex entry is one triangle:
-// three xyz triples + two attribute floats. We emit the three triples as an indexed-free TRIANGLES
-// list (every three consecutive vertices = one triangle). Display-list UV records are counted but
-// not emitted: they index the vertex *entry*, not the triangle corner, so they are not a per-vertex
-// attribute (emitting them as TEXCOORD_0 would break the POSITION/TEXCOORD count rule).
+// CHRTK4 character → glTF (docs/formats/chrtk4.md §Batch VIF stream, §Texture binding). The batch
+// VIF streams give bind-pose triangles with per-corner UVs; each segment's TEX0 samples the
+// record's block-0 texture window (the packets before the container, uploaded through the GS
+// swizzle), so COLOR_0 carries the texture colour sampled at each vertex UV.
+int cmd_chr(ByteSpan record, ByteSpan container, int rec, const std::string& outdir, int blk) {
+    std::vector<ChrTriangle> tris;
+    size_t bad = 0;
+    size_t nb = chrmesh_parse(container, tris, &bad);
+    if (!nb) {
+        std::printf("rec %d: no CHRTK4 batches found\n", rec);
+        return 1;
+    }
+    GsVram vram;
+    gsvram_load_packets(vram, record, 0, size_t(container.data() - record.data()));
+    std::vector<float> pos, nrm, col, uv;
+    float pmin[3] = {1e30f, 1e30f, 1e30f}, pmax[3] = {-1e30f, -1e30f, -1e30f};
+    auto sane = [](float x) { return std::isfinite(x) && std::fabs(x) < 5000.f; };
+    for (const ChrTriangle& t : tris)
+        for (int j = 0; j < 3; j++) {
+            for (int c = 0; c < 3; c++) {
+                float x = t.pos[j][c];
+                if (!sane(x))
+                    x = 0;
+                if (x < pmin[c])
+                    pmin[c] = x;
+                if (x > pmax[c])
+                    pmax[c] = x;
+                pos.push_back(x);
+                nrm.push_back(std::isfinite(t.nrm[j][c]) ? t.nrm[j][c] : 0.f);
+            }
+            u32 px = vram.sample_uv(t.tex.tbp0, t.tex.tbw, t.tex.psm, t.tex.cbp, t.tex.tw, t.tex.th, t.tex.wms,
+                                    t.tex.wmt, t.tex.minu, t.tex.maxu, t.tex.minv, t.tex.maxv, t.uv[j][0],
+                                    t.uv[j][1]);
+            for (int sh = 0; sh < 4; sh++)
+                col.push_back(((px >> (sh * 8)) & 0xFF) / 255.f);
+            uv.insert(uv.end(), {t.uv[j][0], t.uv[j][1]});
+        }
+    std::string out = outdir + "/rec" + std::to_string(rec) + (blk >= 0 ? "_b" + std::to_string(blk) : "") + ".gltf";
+    int r = gltf_write(out, pos, nrm, col, uv, pmin, pmax);
+    if (!r)
+        std::printf("rec %d: %s — %zu batches, %zu triangles, %zu bad indices\n", rec, out.c_str(), nb,
+                    tris.size(), bad);
+    return r;
+}
+
 int cmd_model(const Disc& disc, int rec, const std::string& outdir) {
     if (rec < 0 || rec >= disc.index().count() || disc.index()[rec].empty()) {
         std::fprintf(stderr, "record %d is empty or out of range\n", rec);
@@ -323,74 +406,16 @@ int cmd_model(const Disc& disc, int rec, const std::string& outdir) {
     }
     ByteSpan container = data;
     int blk = -1;
-    if (auto blocks = block_dir_parse(data, disc.index()[rec].size); !blocks.empty()) {
+    if (auto blocks = block_dir_parse(data, disc.index()[rec].size); !blocks.empty())
         for (size_t b = 0; b < blocks.size(); b++) {
-            ByteSpan cand(data);
-            cand = cand.subspan(blocks[b].offset, blocks[b].size);
+            ByteSpan cand = ByteSpan(data).subspan(blocks[b].offset, blocks[b].size);
             if (cand.size() > 8 && std::memcmp(cand.data(), "CHRTK4 ", 8) == 0) {
                 container = cand;
                 blk = int(b);
                 break;
             }
         }
-    }
-    Chrtk4 chrtk;
-    if (!chrtk.parse(container)) {
-        std::printf("rec %d: no CHRTK4 container found\n", rec);
-        return 1;
-    }
-    std::string out = outdir + "/rec" + std::to_string(rec) + (blk >= 0 ? "_b" + std::to_string(blk) : "") + ".gltf";
-    std::FILE* f = std::fopen(out.c_str(), "wb");
-    if (!f) {
-        std::fprintf(stderr, "cannot write %s\n", out.c_str());
-        return 1;
-    }
-    // Positions: the three xyz triples of every entry (a triangle list). UV records are counted only.
-    std::vector<float> pos;
-    float pmin[3] = {1e30f, 1e30f, 1e30f}, pmax[3] = {-1e30f, -1e30f, -1e30f};
-    auto sane = [](float x) { return std::isfinite(x) && std::fabs(x) < 5000.f; };
-    size_t ntri = 0, nrec = 0;
-    for (const Chrtk4Batch& b : chrtk.batches()) {
-        for (u32 i = 0; i < b.count; i++)
-            for (int t = 0; t < 3; t++)
-                for (int c = 0; c < 3; c++) {
-                    float x = rdf(container, b.target + 0x24 + i * 0x2c + t * 12 + c * 4);
-                    if (!sane(x))
-                        x = 0;
-                    if (x < pmin[c]) pmin[c] = x;
-                    if (x > pmax[c]) pmax[c] = x;
-                    pos.push_back(x);
-                }
-        // Display-list records {f32 u, f32 v, u32 idx, u32 2} after the bone array (counted only).
-        for (u32 p = b.target + 0x24 + b.count * 0x34; p + 16 <= b.next; p += 8) {
-            float u = rdf(container, p), v = rdf(container, p + 4);
-            u32 idx = rd32(container, p + 8), k = rd32(container, p + 12);
-            if (k == 2 && idx < b.count && u >= 0.f && u <= 1.f && v >= 0.f && v <= 1.f)
-                nrec++;
-        }
-        ntri += b.count;
-    }
-    // glTF: VEC3 accessor needs whole vectors (12-byte view, already 4-aligned); the base64 payload
-    // also needs a 3-byte tail group.
-    while (pos.size() % 3)
-        pos.push_back(0);
-    // Pad the payload so its length is a multiple of 3 (clean base64, no padding chars).
-    std::string payload(reinterpret_cast<const char*>(pos.data()), pos.size() * 4);
-    payload.append((3 - payload.size() % 3) % 3, '\0');
-    std::string buf_b64 = bytes_to_b64(payload.data(), payload.size());
-    std::fprintf(f,
-                 "{\"asset\":{\"generator\":\"t4tool model (T4R)\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],"
-                 "\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}],"
-                 "\"buffers\":[{\"uri\":\"data:application/octet-stream;base64,%s\",\"byteLength\":%zu}],"
-                 "\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":%zu}],"
-                 "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":%zu,\"type\":\"VEC3\","
-                 "\"min\":[%g,%g,%g],\"max\":[%g,%g,%g]}]}",
-                 buf_b64.c_str(), payload.size(), pos.size() * 4, pos.size() / 3, pmin[0], pmin[1], pmin[2],
-                 pmax[0], pmax[1], pmax[2]);
-    std::fclose(f);
-    std::printf("rec %d: %s — %zu batches, %zu triangles, %zu uv records, %zu tex refs\n", rec, out.c_str(),
-                chrtk.batches().size(), ntri, nrec, chrtk.tex_indices().size());
-    return 0;
+    return cmd_chr(ByteSpan(data), container, rec, outdir, blk);
 }
 
 void usage() {

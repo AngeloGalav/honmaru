@@ -1,5 +1,6 @@
 #include "disc/chrtk4.h"
 
+#include <algorithm>
 #include <cstring>
 
 #include "base/bytes.h"
@@ -14,6 +15,7 @@ bool Chrtk4::parse(ByteSpan d) {
     tex_.clear();
     if (d.size() < 0x100 || std::memcmp(d.data(), "CHRTK4 ", 8) != 0 || std::memcmp(d.data() + 8, "  0.003", 7) != 0)
         return false;
+    std::vector<std::pair<u32, u32>> targets; // (target, count) across all node lists
     for (int g = 0; g < 2; g++)
         for (int row = 0; row < 2; row++)
             for (int col = 0; col < 5; col++) {
@@ -25,24 +27,23 @@ bool Chrtk4::parse(ByteSpan d) {
                 u32 nodes = entry + off;
                 if (nodes + count * 16 > d.size())
                     continue;
-                // Batch targets are relative to the group entry; collect them in node order, then tile.
-                std::vector<std::pair<u32, u32>> targets; // (target, count)
                 for (u32 i = 0; i < count; i++) {
                     size_t n = nodes + size_t(i) * 16;
                     Chrtk4Node node{rd32(d, n), rd32(d, n + 4), rd32(d, n + 8), rd32(d, n + 12)};
                     if (node.type() == 1)
                         tex_.push_back(node.f1);
-                    else if (node.type() == 2)
+                    else if (node.type() == 2 && entry + node.f1 < d.size())
                         targets.push_back({entry + node.f1, node.f3});
                 }
-                for (size_t i = 0; i < targets.size(); i++) {
-                    auto [target, count2] = targets[i];
-                    u32 next = i + 1 < targets.size() ? targets[i + 1].first : u32(d.size());
-                    if (target + 0x24 + count2 * 0x34 > d.size())
-                        continue;
-                    batches_.push_back({target, next, count2});
-                }
             }
+    // Batch regions tile globally: each stream runs to the next batch start (sorted, deduped).
+    std::sort(targets.begin(), targets.end());
+    targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
+    for (size_t i = 0; i < targets.size(); i++) {
+        auto [target, count2] = targets[i];
+        u32 next = i + 1 < targets.size() ? targets[i + 1].first : u32(d.size());
+        batches_.push_back({target, next, count2});
+    }
     return !batches_.empty() || !tex_.empty();
 }
 

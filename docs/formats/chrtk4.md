@@ -138,6 +138,14 @@ offsets in the same window.
   TBP0 = 0 that may draw a **streamed blk16 page** over the atlas origin at run time (rec 417: 89 segments
   64×64 at TBP0 0; rec 321: 25 segments at TBP0 0), and the 0x5c blended segments (**open**).
 
+**Engine export (2026-12-03):** `src/disc/gs_vram.{h,cpp}` (GS swizzle addressor + window, a port of
+`tools/pcsx2_state/vram.py` verified equal on 4000 random bp/bw/x/y cases across PSMT4/PSMT8/CT32) and
+`src/disc/chrmesh.{h,cpp}` (batch VIF walk → bind-pose triangles with per-corner UV + segment
+TEX0/CLAMP) implement this spec. `t4tool model <iso> 321` writes a glTF with POSITION/NORMAL/TEXCOORD_0
+and COLOR_0 (the texture colour sampled at each vertex UV) — reproducing exactly 4,662 triangles
+(rec 321) and 6,237 (rec 417), and the exported file rasterises to the same fully textured character.
+The browser preview uses the same path.
+
 **The f2 = 1 texture nodes and the "CLUT slot"** (reinterpreted, **inferred**): `f3 = 0x6c04xxxx` is a
 VIF code `UNPACK V4-32 ×4` to VU1 address `4·texidx + 0xa`, i.e. the node uploads the 64-byte TEX-buffer
 entry (`f1` → ctx+0x190 + 0x40·texidx; per-texture UV transform from the descriptor table at

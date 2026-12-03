@@ -1,0 +1,180 @@
+#include "disc/chrmesh.h"
+
+#include "disc/chrtk4.h"
+
+namespace t4r {
+
+ChrTexRef chr_tex_decode(u64 tex0, u64 clamp) {
+    ChrTexRef r;
+    r.tbp0 = u32(tex0 & 0x3fff);
+    r.tbw = u32((tex0 >> 14) & 63);
+    r.psm = u32((tex0 >> 20) & 63);
+    r.tw = 1u << ((tex0 >> 26) & 15);
+    r.th = 1u << ((tex0 >> 30) & 15);
+    r.cbp = u32((tex0 >> 37) & 0x3fff);
+    r.wms = u32(clamp & 3);
+    r.wmt = u32((clamp >> 2) & 3);
+    r.minu = u32((clamp >> 4) & 0x3ff);
+    r.maxu = u32((clamp >> 14) & 0x3ff);
+    r.minv = u32((clamp >> 24) & 0x3ff);
+    r.maxv = u32((clamp >> 34) & 0x3ff);
+    return r;
+}
+
+namespace {
+
+// VIF UNPACK formats: bytes per component, components per element.
+struct VifFmt {
+    u32 bytes, comps;
+};
+
+bool unpack_fmt(u32 code, VifFmt& f) {
+    switch (code) {
+    case 0x0: f = {4, 1}; return true; // S-32
+    case 0x1: f = {2, 1}; return true; // S-16
+    case 0x2: f = {1, 1}; return true; // S-8
+    case 0x4: f = {4, 2}; return true; // V2-32
+    case 0x5: f = {2, 2}; return true; // V2-16
+    case 0x6: f = {1, 2}; return true; // V2-8
+    case 0x8: f = {4, 3}; return true; // V3-32
+    case 0x9: f = {2, 3}; return true; // V3-16
+    case 0xa: f = {1, 3}; return true; // V3-8
+    case 0xc: f = {4, 4}; return true; // V4-32
+    case 0xd: f = {2, 4}; return true; // V4-16
+    case 0xe: f = {1, 4}; return true; // V4-8
+    case 0xf: f = {2, 1}; return true; // V4-5
+    default: return false;
+    }
+}
+
+bool is_strip_prim(u32 prim) {
+    return prim == 0x1c || prim == 0x5c || prim == 0x0c || prim == 0x4c || prim == 0x1b || prim == 0x5b;
+}
+
+// One strip record {f32 s, f32 t, u32 idx}.
+struct StripRec {
+    float s, t;
+    u32 idx;
+};
+
+// Walk one batch region [lo, hi) of VIF1 codes (chrtk4.md §Batch VIF stream). False if the
+// stream runs off the region or holds an unknown code (stop here, keep what was parsed).
+bool parse_batch(ByteSpan c, size_t lo, size_t hi, std::vector<ChrTriangle>& out, size_t* bad_index) {
+    std::vector<float> P, N; // 3n positions, 4n normals (w = 0)
+    ChrTexRef tex;
+    bool have_tex = false;
+    bool in_strip = false;
+    u32 cur_prim = 0;
+    size_t nl = 0;
+    std::vector<StripRec> pending;
+    size_t p = lo;
+    while (p + 4 <= hi) {
+        u32 w = rd32(c, p);
+        u32 cmd = (w >> 24) & 0x7F, num = (w >> 16) & 0xFF, imm = w & 0xFFFF;
+        size_t q = p + 4;
+        if (cmd >= 0x60) {
+            VifFmt f;
+            if (!unpack_fmt(cmd & 0xF, f) || q + ((size_t(num ? num : 256) * f.bytes * f.comps + 3) & ~size_t(3)) > hi)
+                return false;
+            u32 n = num ? num : 256;
+            size_t sz = (size_t(n) * f.bytes * f.comps + 3) & ~size_t(3);
+            u32 reg = imm & 0x3FF, code = cmd & 0xF;
+            if (code == 0x8 && reg == 0x5E) { // positions
+                P.resize(size_t(n) * 3);
+                for (size_t i = 0; i < size_t(n) * 3; i++)
+                    P[i] = rdf(c, q + (i / 3) * 12 + (i % 3) * 4);
+            } else if (reg == 0x5F) { // normals
+                N.resize(size_t(n) * 4);
+                for (size_t i = 0; i < size_t(n) * 4; i++)
+                    N[i] = rdf(c, q + (i / 4) * 16 + (i % 4) * 4);
+            } else if (reg == 0x60 || reg == 0x61) {
+                // skinning weights, bone indices: parsed past, not used yet (bind pose).
+            } else if (code == 0xC) {
+                if (reg == 0 && n == 5) { // segment GS state header (five 16-byte quadwords)
+                    tex = chr_tex_decode(rd64(c, q + 48), rd64(c, q + 32)); // q3 TEX0, q2 CLAMP
+                    have_tex = true;
+                    in_strip = false;
+                    pending.clear();
+                } else if (n == 1 && have_tex && is_strip_prim(u32((rd64(c, q) >> 47) & 0x7FF))) {
+                    // strip GIFtag (a num==1 V4-32 with a strip PRIM; others fall through to records)
+                    u64 tag = rd64(c, q);
+                    in_strip = true;
+                    cur_prim = u32((tag >> 47) & 0x7FF);
+                    nl = size_t(tag & 0x7FFF);
+                    pending.clear();
+                } else if (in_strip) { // strip records
+                    for (u32 i = 0; i < n; i++)
+                        pending.push_back({rdf(c, q + i * 16), rdf(c, q + i * 16 + 4), rd32(c, q + i * 16 + 8)});
+                    if (pending.size() >= nl) { // one strip = consecutive triples, no index buffer
+                        size_t np = P.size() / 3;
+                        for (size_t k = 0; k + 2 < pending.size(); k++) {
+                            bool bad = false;
+                            for (int j = 0; j < 3; j++)
+                                bad |= pending[k + j].idx >= np;
+                            if (bad) {
+                                if (bad_index)
+                                    (*bad_index)++;
+                                continue;
+                            }
+                            ChrTriangle t;
+                            for (int j = 0; j < 3; j++) {
+                                const StripRec& r = pending[k + j];
+                                t.pos[j] = {P[r.idx * 3], P[r.idx * 3 + 1], P[r.idx * 3 + 2]};
+                                t.nrm[j] = r.idx * 4 + 2 < N.size()
+                                               ? std::array<float, 3>{N[r.idx * 4], N[r.idx * 4 + 1], N[r.idx * 4 + 2]}
+                                               : std::array<float, 3>{0, 0, 0};
+                                t.uv[j] = {r.s, r.t};
+                            }
+                            t.tex = tex;
+                            t.prim = cur_prim;
+                            out.push_back(t);
+                        }
+                        in_strip = false;
+                        pending.clear();
+                    }
+                }
+            }
+            p = q + sz;
+        } else if (cmd == 0x50 || cmd == 0x51) { // DIRECT / DIRECTHL
+            size_t n = imm ? imm : 65536;
+            if (q + n * 16 > hi)
+                return false;
+            p = q + n * 16;
+        } else if (cmd == 0x30 || cmd == 0x31) { // STROW / STCOL
+            if (q + 16 > hi)
+                return false;
+            p = q + 16;
+        } else if (cmd == 0x20) { // STMASK
+            if (q + 4 > hi)
+                return false;
+            p = q + 4;
+        } else if (cmd == 0x4a) { // MPG
+            size_t n = num ? num : 256;
+            if (q + n * 8 > hi)
+                return false;
+            p = q + n * 8;
+        } else if (cmd <= 0x07 || cmd == 0x10 || cmd == 0x11 || cmd == 0x13 || cmd == 0x14 || cmd == 0x15 ||
+                   cmd == 0x17) {
+            p = q; // no payload: NOP STCYCL OFFSET BASE ITOP STMOD MSKPATH3 MARK FLUSHE FLUSH FLUSHA MSCAL MSCALF MSCNT
+        } else {
+            return false; // unknown code: the reference walk stops the region here
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+size_t chrmesh_parse(ByteSpan container, std::vector<ChrTriangle>& out, size_t* bad_index) {
+    Chrtk4 chrtk;
+    if (!chrtk.parse(container))
+        return 0;
+    size_t nb = 0;
+    for (const Chrtk4Batch& b : chrtk.batches()) {
+        parse_batch(container, b.target, b.next, out, bad_index);
+        nb++;
+    }
+    return nb;
+}
+
+} // namespace t4r

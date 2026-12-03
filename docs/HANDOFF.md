@@ -720,3 +720,25 @@ CLUT/page binding.
 
 **Next step:** port the batch decode into `t4tool model` / the browser. That is the engine owner's area,
 so it is not touched here. Then pose with the skeleton (blk0/blk6).
+
+## 2026-12-03 — J3: character mesh + textures ported to the engine (C++)
+
+- **`src/disc/gs_vram.{h,cpp}`**: GS VRAM swizzle addressor + 4 MB window (port of
+  `tools/pcsx2_state/vram.py`, itself byte-exact vs PCSX2 captures). `upload()` writes packet
+  payloads with the HOST→LOCAL swizzle; `sample()/sample_uv()` do PSMT4/PSMT8 + CT32 CLUT lookups
+  with the GS CLUT layouts (16-col: 8×2; 256-col: 8-wide pairs) and the four CLAMP wrap modes.
+  Verified: 4000 random (psm, bp, bw, x, y) cases identical to the Python addressor.
+- **`src/disc/chrmesh.{h,cpp}`**: CHRTK4 batch VIF walk per chrtk4.md — four vertex UNPACKs
+  (pos/norm/weights/bones), 5-quadword segment headers (q3 TEX0, q2 CLAMP — GIF quadwords are
+  16 B), strips of `{s,t,idx,2}` records → bind-pose triangles. `Chrtk4::parse` now tiles batch
+  regions globally (sorted node targets); the old per-entry tiling double-counted the last batch
+  of each node list (4,762 vs the correct 4,662 on rec 321).
+- **`t4tool model`** character path rewritten on these: glTF POSITION/NORMAL/TEXCOORD_0 + COLOR_0
+  (texture sampled at each vertex UV via `gsvram_load_packets` of block 0). Rec 321 → **4,662
+  triangles**, rec 417 → **6,237** — exact spec match (header +0x78); the exported file rasterises
+  to the same fully textured character as the reference render. The browser's CHRTK4 preview now
+  shows the same textured point cloud. `gltf_write` is shared with the stage path (fixed a JSON
+  bug it introduced: stray `]` before `"byteLength"` — both paths re-validated).
+
+**Next step:** skeleton/motions (blk0/blk6) for posing; the browser screens for browsing
+records/textures/stages; the open items in chrtk4.md (VU1 programs, TBP0 = 0 streamed pages).

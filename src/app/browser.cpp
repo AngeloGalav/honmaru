@@ -7,7 +7,8 @@
 #include <cstring>
 
 #include "app/engine.h"
-#include "disc/chrtk4.h"
+#include "disc/chrmesh.h"
+#include "disc/gs_vram.h"
 #include "disc/tim2.h"
 #include "input/pad.h"
 
@@ -109,33 +110,30 @@ void BrowserScreen::refresh_preview(Engine& eng) {
     preview_w_ = preview_h_ = 0;
     preview_label_.clear();
     if (items_.empty()) {
-        // No TIM2 image: a CHRTK4 container's batch vertices make a rotating point-cloud preview.
-        static const u32 kCols[6] = {rgba(240, 90, 90), rgba(90, 240, 120), rgba(120, 160, 255),
-                                     rgba(240, 220, 90), rgba(220, 120, 255), rgba(90, 230, 230)};
+        // No TIM2 image: a CHRTK4 container's batch triangles make a rotating point-cloud preview,
+        // each vertex coloured by sampling its segment's texture (docs/formats/chrtk4.md).
         for (size_t b = 0; b < blocks_.size(); b++) {
             ByteSpan blk = data_;
             if (blocks_[b].size && blocks_[b].size < data_.size())
                 blk = ByteSpan(data_).subspan(blocks_[b].offset, blocks_[b].size);
-            Chrtk4 ch;
-            if (!ch.parse(blk))
+            std::vector<ChrTriangle> tris;
+            if (!chrmesh_parse(blk, tris))
                 continue;
-            u32 ci = 0;
-            for (const Chrtk4Batch& bat : ch.batches()) {
-                for (u32 i = 0; i < bat.count; i++) {
-                    size_t o = ch.vertex_offset(bat, i);
-                    // The 0x2c entry holds three xyz triples (a triangle) + two attribute floats.
-                    for (int c = 0; c < 9; c++) {
-                        float v = rdf(blk, o + size_t(c) * 4);
+            GsVram vram;
+            gsvram_load_packets(vram, data_, 0, size_t(blk.data() - data_.data()));
+            for (const ChrTriangle& t : tris)
+                for (int j = 0; j < 3; j++) {
+                    for (int c = 0; c < 3; c++) {
+                        float v = t.pos[j][c];
                         mesh_.push_back(std::isfinite(v) && std::fabs(v) < 5000.f ? v : 0.f);
                     }
-                    for (int k = 0; k < 3; k++)
-                        mesh_col_.push_back(kCols[ci % 6]);
+                    mesh_col_.push_back(vram.sample_uv(t.tex.tbp0, t.tex.tbw, t.tex.psm, t.tex.cbp, t.tex.tw,
+                                                       t.tex.th, t.tex.wms, t.tex.wmt, t.tex.minu, t.tex.maxu,
+                                                       t.tex.minv, t.tex.maxv, t.uv[j][0], t.uv[j][1]));
                 }
-                ci++;
-            }
             char buf[96];
-            SDL_snprintf(buf, sizeof(buf), "CHRTK4 blk %u - %zu batches, %zu verts (rotating)",
-                         unsigned(b), ch.batches().size(), mesh_col_.size());
+            SDL_snprintf(buf, sizeof(buf), "CHRTK4 blk %u - %zu triangles, textured (rotating)", unsigned(b),
+                         tris.size());
             mesh_label_ = buf;
             break; // first CHRTK4 block only
         }
