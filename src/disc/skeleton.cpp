@@ -164,4 +164,36 @@ void chr_skin_point(const float* skin, const std::array<float, 4>& w, const std:
     }
 }
 
+void chr_skin_rot_matrices(const ChrSkeleton& sk, const std::vector<float>& bind,
+                           const std::vector<std::pair<int, std::array<float, 9>>>& rots,
+                           std::vector<float>& skin) {
+    std::vector<float> locals(sk.count() * 9);
+    for (size_t i = 0; i < sk.count(); i++)
+        local_rot(sk.bones[i], 0.f, locals.data() + i * 9);
+    for (auto& [bone, r] : rots)
+        if (bone >= 0 && size_t(bone) < sk.count())
+            std::memcpy(locals.data() + size_t(bone) * 9, r.data(), 9 * sizeof(float));
+    std::vector<float> pose;
+    world_chain(sk, locals, pose);
+    skin.assign(sk.count() * 16, 0.f);
+    for (size_t i = 0; i < sk.count(); i++) {
+        float inv[16];
+        mat4_inv_rigid(bind.data() + i * 16, inv);
+        mat4_mul(inv, pose.data() + i * 16, skin.data() + i * 16);
+    }
+}
+
+void quat_to_rot(const float* q, float* r9) {
+    float x = q[0], y = q[1], z = q[2], w = q[3];
+    r9[0] = 1 - 2 * (y * y + z * z);
+    r9[1] = 2 * (x * y - w * z);
+    r9[2] = 2 * (x * z + w * y);
+    r9[3] = 2 * (x * y + w * z);
+    r9[4] = 1 - 2 * (x * x + z * z);
+    r9[5] = 2 * (y * z - w * x);
+    r9[6] = 2 * (x * z - w * y);
+    r9[7] = 2 * (y * z + w * x);
+    r9[8] = 1 - 2 * (x * x + y * y);
+}
+
 } // namespace t4r

@@ -11,6 +11,7 @@
 #include "base/bytes.h"
 #include "disc/chrmesh.h"
 #include "disc/data_bin.h"
+#include "disc/motiondec.h"
 #include "disc/skeleton.h"
 
 namespace t4r {
@@ -63,6 +64,11 @@ private:
     void apply_pose();
     void frame_mesh();
     int pose_ = -1; // -1 until options are read; then 0..3
+    MotionBank mbank_; // the character's motion bank (record before the model, §5.1)
+    bool mbank_ready_ = false;
+    int motion_ = -1; // -1 = bind/bend poses (L2/R2), >= 0 = playing this motion entry
+    float mtime_ = 0.f; // motion clock in frames, advances 1/60 s per browser frame
+    bool frame_dirty_ = true; // reframe on next apply_pose (motion changed / mesh rebuilt)
     std::vector<ChrTriangle> chr_tris_;
     std::vector<u32> chr_col_; // per-vertex texture colours (pose independent)
     ChrSkeleton chr_sk_;

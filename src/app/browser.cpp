@@ -75,8 +75,16 @@ void BrowserScreen::on_pad(Engine& eng, uint32_t pressed) {
     }
     if (mesh_ready_ && mesh_kind_ == 1 && chr_sk_ready_ && item_ < items_.size() &&
         items_[item_].kind == 2 && (pressed & (kPadL2 | kPadR2))) {
-        pose_ = (pose_ + (pressed & kPadL2 ? 3 : 1)) & 3; // cycle bind / bend7 / bend14 / both
-        apply_pose();
+        if (mbank_ready_) { // cycle motions (L2/R2); the preview animates the chosen one
+            int n = int(mbank_.entries());
+            motion_ = ((motion_ + (pressed & kPadL2 ? n - 1 : 1)) % n + n) % n;
+            mtime_ = 0.f;
+            frame_dirty_ = true;
+            apply_pose();
+        } else {
+            pose_ = (pose_ + (pressed & kPadL2 ? 3 : 1)) & 3; // bind / bend7 / bend14 / both
+            apply_pose();
+        }
     }
     if (pressed & kPadStart) {
         int rec = recs_[sel_];
@@ -235,6 +243,23 @@ void BrowserScreen::build_mesh(Engine& eng, const Item& it) {
             chr_sk_ready_ = chr_sk_.parse(blk);
             if (chr_sk_ready_)
                 skeleton_bind_world(chr_sk_, chr_bind_);
+            // Motion bank: the record before the model (rec 320 for 321); costume pairs share one
+            // bank, so also try two back (rec 320 for 322). §5.1.
+            mbank_ready_ = false;
+            for (int br = preview_rec_ - 1; br >= preview_rec_ - 2 && !mbank_ready_; br--) {
+                if (br < 0 || br >= int(eng.vfs().index().count()))
+                    continue;
+                Bytes bd = eng.vfs().read_record(br);
+                ByteSpan span = bd;
+                if (auto bs = block_dir_parse(bd, eng.vfs().index()[br].size); !bs.empty())
+                    span = ByteSpan(bd).subspan(bs[0].offset, bs[0].size);
+                mbank_ready_ = mbank_.parse(span) && mbank_.is_body_bank();
+            }
+            motion_ = (mbank_ready_ && pose_ == 0)
+                          ? std::clamp(std::max(0, eng.options().motion), 0, int(mbank_.entries()) - 1)
+                          : -1; // --pose 1..3 keeps the bend tests
+            mtime_ = eng.options().mtime >= 0.f ? eng.options().mtime : 0.f; // --mtime freezes the clock
+            frame_dirty_ = true;
             SDL_snprintf(buf, sizeof(buf), "CHRTK4 blk %u - %zu triangles, textured (rotating)", it.blk,
                          chr_tris_.size());
             mesh_label0_ = buf;
@@ -314,17 +339,39 @@ void BrowserScreen::frame_mesh() {
     }
 }
 
-// Rebuild the character cloud with the current test pose (skeleton.md §2–3): 1 = bend bone 7
+// Rebuild the character cloud with the current pose. With a motion bank loaded and motion_ >= 0,
+// decode motion_ at mtime_ (skeleton.md §5.7) and drive the bones through the §5.8 channel table
+// (quaternion -> local rotation), plus root travel (ch 0, z negated) and pelvis height (ch 1 vs
+// the 1115 standing baseline). Without a bank, L2/R2 cycle the test bends: 1 = bend bone 7
 // (forearm) 1.2 rad, 2 = bend bone 14 (thigh) 0.8 rad, 3 = both.
 void BrowserScreen::apply_pose() {
     mesh_.clear();
     std::vector<std::pair<int, float>> bends;
-    if (pose_ & 1)
-        bends.push_back({7, 1.2f});
-    if (pose_ & 2)
-        bends.push_back({14, 0.8f});
+    bool playing = motion_ >= 0 && mbank_ready_ && chr_sk_ready_;
+    if (!playing) {
+        if (pose_ & 1)
+            bends.push_back({7, 1.2f});
+        if (pose_ & 2)
+            bends.push_back({14, 0.8f});
+    }
     std::vector<float> skin;
-    if (chr_sk_ready_ && !bends.empty())
+    std::array<float, 3> root_off = {0.f, 0.f, 0.f};
+    std::vector<float> chans;
+    if (playing) {
+        motion_decode_time(mbank_, u32(motion_), mtime_, chans);
+        std::vector<std::pair<int, std::array<float, 9>>> rots;
+        for (int c = 3; c < kMotionChannels; c++) {
+            int bone = motion_channel_bone(c);
+            if (bone < 0)
+                continue;
+            std::array<float, 9> r9;
+            quat_to_rot(chans.data() + 4 * c, r9.data());
+            rots.push_back({bone, r9});
+        }
+        chr_skin_rot_matrices(chr_sk_, chr_bind_, rots, skin);
+        // Channels 0/1 are root travel summed into the player's world position and never reach the
+        // skeleton (§5.8); channel 2 is a whole-body yaw the browser leaves at zero. Browse in place.
+    } else if (chr_sk_ready_ && !bends.empty())
         chr_skin_matrices(chr_sk_, chr_bind_, bends, skin);
     for (const ChrTriangle& t : chr_tris_)
         for (int j = 0; j < 3; j++) {
@@ -334,13 +381,24 @@ void BrowserScreen::apply_pose() {
                 chr_skin_point(skin.data(), t.w[j], t.bone[j], p, p2);
                 p = p2;
             }
+            p[0] += root_off[0];
+            p[1] += root_off[1];
+            p[2] += root_off[2];
             for (float v : p)
                 mesh_.push_back(std::isfinite(v) && std::fabs(v) < 5000.f ? v : 0.f);
         }
     mesh_col_ = chr_col_;
-    frame_mesh();
+    if (!playing || frame_dirty_) { // freeze framing during playback so root travel is visible
+        frame_mesh();
+        frame_dirty_ = false;
+    }
     static const char* pn[] = {"", " - bend7", " - bend14", " - bend7+14"};
-    mesh_label_ = mesh_label0_ + (chr_sk_ready_ ? pn[pose_ & 3] : "");
+    if (playing) {
+        char buf[48];
+        SDL_snprintf(buf, sizeof(buf), " - motion %d t=%.1f", motion_, double(mtime_));
+        mesh_label_ = mesh_label0_ + buf;
+    } else
+        mesh_label_ = mesh_label0_ + (chr_sk_ready_ ? pn[pose_ & 3] : "");
 }
 
 void BrowserScreen::draw(Engine& eng, Framebuffer& fb) {
@@ -414,6 +472,12 @@ void BrowserScreen::draw(Engine& eng, Framebuffer& fb) {
         }
         fb.text(px, 44, mesh_label_, rgba(160, 170, 200));
         tick_++;
+        if (motion_ >= 0 && mbank_ready_ && eng.options().mtime < 0.f) { // advance the motion clock
+            mtime_ += 1.f / 60.f;
+            if (mtime_ >= float(mbank_.frame_count(u32(motion_))))
+                mtime_ = 0.f;
+            apply_pose();
+        }
         return;
     }
     fb.text(px, 44, "decoded head", rgba(160, 170, 200));

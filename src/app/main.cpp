@@ -1,5 +1,6 @@
 // t4r: Tekken 4 Revisited (plan J2). The player brings their own disc; nothing ships with the game.
 //   t4r <iso> [--screen browser] [--shot out.png] [--mod dir] [--width N] [--height N] [--frames N]
+//         [--select rec[:tex]] [--pose 0..3] [--motion N]
 // Headless: set SDL_VIDEODRIVER=dummy (the --shot and --frames paths need no display).
 
 #include <cstdio>
@@ -35,6 +36,10 @@ int main(int argc, char** argv) {
         }
         else if (a == "--pose")
             opt.pose = std::stoi(next("0..3")) & 3;
+        else if (a == "--motion")
+            opt.motion = std::stoi(next("a number"));
+        else if (a == "--mtime")
+            opt.mtime = std::stof(next("a number"));
         else if (a == "--mod")
             opt.mod_dir = next("a directory");
         else if (a == "--width")

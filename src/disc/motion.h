@@ -20,6 +20,15 @@ inline u32 motion_ref_bank(u32 ref) { return ref >> 14; }
 inline u32 motion_ref_index(u32 ref) { return ref & 0x3FFF; }
 inline u32 make_motion_ref(u32 bank, u32 index) { return (bank << 14) | index; }
 
+// Body channel -> skeleton bone: the runtime table at EE 0x2DBA00 (skeleton.md §5.8, verified).
+// Channels 0, 1 (root travel, pelvis height) and 6 (constant) are translations, 2 is a whole-body
+// yaw of unknown use — all return -1 here; the rest give the bone the channel's quaternion drives.
+inline int motion_channel_bone(int c) {
+    static const s8 map[23] = {-1, -1, -1, 0,  1, 13, -1, 3,  4,  5,  6,
+                               7,  8,  9, 10, 11, 12, 14, 15, 16, 18, 19, 20};
+    return c >= 0 && c < 23 ? map[c] : -1;
+}
+
 struct MotionBank {
     // Header {u16 1, u16 n, u16 23, u16 23}, then n u32 motion offsets (from the bank start,
     // entries may alias), then 23 u16 channel type codes (12 = translation, 8 = quaternion) and

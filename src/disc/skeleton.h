@@ -46,4 +46,15 @@ void chr_skin_matrices(const ChrSkeleton& sk, const std::vector<float>& bind,
 void chr_skin_point(const float* skin, const std::array<float, 4>& w, const std::array<u32, 4>& bone,
                     const std::array<float, 3>& p, std::array<float, 3>& out);
 
+// Unit quaternion (x, y, z, w) -> row-vector rotation (9 floats) — matches the routine at 0x252C28
+// (skeleton.md §5.5): rows [1-2(y²+z²), 2(xy-wz), 2(xz+wy)], [2(xy+wz), 1-2(x²+z²), 2(yz-wx)],
+// [2(xz-wy), 2(yz+wx), 1-2(x²+y²)].
+void quat_to_rot(const float* q, float* r9);
+
+// Like chr_skin_matrices, but the listed bones get an explicit local rotation (row-vector 3x3)
+// instead of a y-Euler bend; translations stay bind (motion drives rotations, §5.6).
+void chr_skin_rot_matrices(const ChrSkeleton& sk, const std::vector<float>& bind,
+                           const std::vector<std::pair<int, std::array<float, 9>>>& rots,
+                           std::vector<float>& skin);
+
 } // namespace t4r

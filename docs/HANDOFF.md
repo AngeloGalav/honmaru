@@ -964,3 +964,33 @@ Spec: [docs/formats/skeleton.md](formats/skeleton.md) §5.8.
   - 0x183170 writes locals only; the world matrices are composed elsewhere.
 
 **Open:** player updates per vsync (main loop and VSync handler, or two captures N frames apart).
+
+## 2026-12-03 — J3: browser plays motions; pose pipeline verified bone-by-bone
+
+**Browser (engine):** the character preview now plays motions. The record before the model is parsed
+as a `MotionBank` (costume pairs: also tried two back); L2/R2 cycle entries, the clock advances
+1/60 s per frame, and `--motion N` / `--mtime T` select and freeze a frame for headless shots.
+`Engine::run_shot` now honors `--frames N` (it used to draw exactly one frame). Bones are driven
+through the §5.8 channel table: quaternion → local rotation (`quat_to_rot`), composed by the normal
+world chain, skinned with `chr_skin_rot_matrices` (new, `src/disc/skeleton.cpp`). Rec 321 motion 27
+frame 54 renders as a guard stance, matching the live capture that identified that motion.
+
+**Verified (harness marker experiments on char2 RAM, `build/sg/markmap.py`):**
+
+- Patching the body buffer 0x2DBA50 with distinct known quaternions and running 0x182D28 alone writes
+  `local[table[c]] = quatmat(record c)` **exactly** (18 of 19 driven bones at 0.00°; node 1 is
+  overwritten afterwards by the ch-6 spine solve, as §5.8 already said). The §5.8 channel→node table
+  at 0x2DBA00 is confirmed from the capture itself.
+- The game's euler→matrix routine 0x18D9E0 matches the port's `local_rot` (Rx·Ry·Rz, row-vector)
+  to 5 decimals on a test triple — the bind euler convention is right.
+- 0x183170 also copies 23 final local 4×4s from the anim struct's +0x1a8 array over the node locals
+  (stride 0x40) and keeps pose eulers at +0x1a0; the body variant 0x18B5E8 and 0x187808 both run
+  inside it. The node +0x40 "world" matrices are **stale** after this call: no composition convention
+  (8 orderings tried) relates them to any locals, and the render palette at 0xb14fc0 fits neither
+  them nor the rebuilt pose under any single view transform (5/48 entries) — it is the renderer's
+  palette from an unknown frame, as §5.8 concluded. It is not an animation oracle; stop chasing it.
+- The mesh's bone index space is the CHRTK4 bone order: each bone's max-weight vertex cloud sits at
+  that bone's bind joint (posecheck: arms at the arm joints, feet at the feet).
+
+**Open:** channel 6's spine solve (nodes 1–2) is still not ported — the browser leaves those two at
+bind; the +0x1a0/+0x1a8 arrays' full layout is not mapped. Neither blocks J3.

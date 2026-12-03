@@ -92,6 +92,9 @@ int Engine::run() {
 }
 
 int Engine::run_shot() {
+    for (int i = 1; i < opt_.frames; i++) // --frames N: let the screen tick N-1 times first, then shoot
+        if (!stack_.empty())
+            stack_.back()->draw(*this, fb_);
     if (!stack_.empty())
         stack_.back()->draw(*this, fb_);
     if (!write_png(opt_.shot_path, fb_.width(), fb_.height(), fb_.pixels())) {
