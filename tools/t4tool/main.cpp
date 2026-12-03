@@ -17,6 +17,7 @@
 #include "disc/chrtk4.h"
 #include "disc/disc.h"
 #include "disc/lz.h"
+#include "disc/texpkt.h"
 #include "disc/tim2.h"
 #include "sha256.h"
 
@@ -111,12 +112,57 @@ int cmd_blocks(const Disc& disc, int rec) {
     return 0;
 }
 
+// GIF texture packet container (docs/formats/texture_packets.md): each PSMT4/PSMT8 half is followed
+// by its own CT32 CLUT half. Decode image [section] of the container to PNG; a section beyond the
+// last decodable texture prints the inventory instead.
+int cmd_tex_packets(ByteSpan c, int rec, int blk, int section, const std::string& outdir) {
+    std::vector<Texpkt> pkts = texpkt_scan(c, 0, c.size());
+    std::vector<std::pair<size_t, std::vector<u32>>> decodable; // texture index + CLUT
+    int skipped = 0;
+    for (size_t k = 0; k < pkts.size(); k++) {
+        const Texpkt& t = pkts[k];
+        if (t.psm != 0x14 && t.psm != 0x13)
+            continue;
+        size_t want = size_t(t.psm == 0x14 ? 16 : 256);
+        std::vector<u32> clut;
+        if (k + 1 < pkts.size())
+            texpkt_clut(c, pkts[k + 1], clut); // the CLUT half follows the texture half in the walk
+        if (clut.size() != want) {
+            skipped++; // large PSMT8 atlases keep their CLUT elsewhere (open)
+            continue;
+        }
+        decodable.emplace_back(k, std::move(clut));
+    }
+    if (section >= int(decodable.size())) {
+        std::printf("rec %d: %zu packets, %zu decodable textures (%d skipped, CLUT not adjacent at matching depth)\n",
+                    rec, pkts.size(), decodable.size(), skipped);
+        return decodable.empty() ? 1 : 2;
+    }
+    const Texpkt& t = pkts[decodable[size_t(section)].first];
+    const std::vector<u32>& clut = decodable[size_t(section)].second;
+    Bytes rgba;
+    if (!texpkt_decode(c, t, clut.data(), clut.size(), rgba)) {
+        std::printf("rec %d: texture %d failed to decode\n", rec, section);
+        return 1;
+    }
+    std::string out = outdir + "/rec" + std::to_string(rec) + (blk >= 0 ? "_b" + std::to_string(blk) : "") +
+                      "_t" + std::to_string(section) + ".png";
+    if (!write_png(out, int(t.width), int(t.height), reinterpret_cast<const u32*>(rgba.data()))) {
+        std::fprintf(stderr, "cannot write %s\n", out.c_str());
+        return 1;
+    }
+    std::printf("rec %d: %s %ux%u psm=%#x (%zu decodable textures, %d skipped)\n", rec, out.c_str(), t.width,
+                t.height, t.psm, decodable.size(), skipped);
+    return 0;
+}
+
 int cmd_tex(const Disc& disc, int rec, int section, const std::string& outdir) {
     if (rec < 0 || rec >= disc.index().count() || disc.index()[rec].empty()) {
         std::fprintf(stderr, "record %d is empty or out of range\n", rec);
         return 1;
     }
     Bytes data = disc.read_record_decompressed(rec);
+    const int arg = section; // keep the CLI number: for packet containers it indexes textures
     // Block-directory records hold TIM2 containers in their blocks; plain records may be containers.
     ByteSpan container = data;
     int blk = -1;
@@ -128,8 +174,21 @@ int cmd_tex(const Disc& disc, int rec, int section, const std::string& outdir) {
     }
     auto images = tim2_parse(container);
     if (images.empty()) {
-        std::printf("rec %d: not a TIM2 container\n", rec);
-        return 1;
+        // GIF texture packet container: the block whose +0x04 == 0x20 (docs/formats/texture_packets.md).
+        if (container.size() < 8 || rd32(container, 4) != 0x20) {
+            ByteSpan whole(data);
+            auto blocks = block_dir_parse(data, disc.index()[rec].size);
+            for (size_t b = 0; b < blocks.size(); b++) {
+                ByteSpan cand = whole.subspan(blocks[b].offset, blocks[b].size);
+                if (cand.size() >= 8 && rd32(cand, 4) == 0x20) {
+                    container = cand;
+                    blk = int(b);
+                    section = arg; // the CLI number indexes textures in this container
+                    break;
+                }
+            }
+        }
+        return cmd_tex_packets(container, rec, blk, section, outdir);
     }
     if (section < 0 || section >= int(images.size())) {
         std::fprintf(stderr, "rec %d has %zu images\n", rec, images.size());
