@@ -874,3 +874,43 @@ word at 0x357d38 is **4 in char2.p2s and 8 in fight4.p2s** — no current captur
 (mode 6/7), and fight4.p2s holds no character bank header (only shared rec 18 + small banks at
 0x3189e8/0x318df0/0x318e10/0x319448/0x5cd970). **J4's frame-for-frame reference needs a capture
 taken mid-fight — feeds the open D5 decision.**
+
+## 2026-12-03 — J3: motion payload codec decoded (scratch decoder reproduces the original)
+
+Spec: [docs/formats/skeleton.md](formats/skeleton.md) §5.7. §5.2, §5.4 and §5.6 are corrected.
+
+**Verified:**
+
+- **The format.** After the u16 frame count N:
+  - a frame-0 block and a frame-N−1 block, each 3 × s16 per channel;
+  - a table of 16-frame segments;
+  - per segment, one word-aligned LSB-first sub-stream per value. Each starts with a 9-bit length
+    (in words), then a 4-bit code per frame: 0 = unchanged, 1–6 = biased deltas of 2, 4 or 6 bits,
+    7 = absolute 12-bit; codes ≥ 8 repeat the code for the next r + 1 frames. Deltas are shifted left
+    by 4 (quaternions) or 2 (translations).
+  - Frame f rebuilds from frame 0 through (f−1) & 15 + 1 steps of segment (f−1) >> 4.
+  - Quaternions come from 3 angles (s16 · π/32768): the axis is the z axis tipped by x then y, and z is
+    the angle.
+  - The game's own sin/cos is a VU0 polynomial, and it matters: it gives sin = 0 for tiny angles.
+  - The old "s16 after the frame count" is the first value of the frame-0 block, not a header field.
+- **Reproduction.** `build/sg/mcodec.py` matches the harness output of 0x1856B8 on rec 320 #1 and #5
+  and rec 18 #0x22, every frame and channel, worst difference 1.7e-5. Translations are bit-identical;
+  quaternions are within a few ulps (the helpers' float operation order is left to the C++ port's
+  differential test). Fractional times match too.
+- **Structure.** In all 875 motions of rec 320 and rec 18, the sub-stream lengths chain exactly to each
+  motion's end (0 or 2 bytes of alignment).
+- **Interpolation** is slerp along the shortest arc (0x252D38 probed with crafted pairs), and linear for
+  translations.
+
+**Inferred:**
+- channel 4 → pelvis (1) and 5 → hips (13);
+- 7 → a spine bone and 8 → neck (weak);
+- channel 2 is a whole-body yaw (only ±y, 93% identity) and channel 3 a whole-body tumble.
+
+**Open:**
+- locate the body pose builder (the routine that fills the skinning buffer from the channels) to pin
+  the trunk mapping and translation channel 6;
+- char2's live motion state (exact live match);
+- the playback rate.
+
+The engine owner can port the codec from §5.7 now. The differential test calls 0x1856B8.

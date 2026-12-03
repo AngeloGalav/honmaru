@@ -195,10 +195,10 @@ Records 279–318 are 20 {d5 moveset, 5-block record} pairs. From 319 on, each c
 - **Channels:** the 23 channels are **not** skeleton bones 0–22 one to one: 3 are translations and 20 are
   rotations (§5.5). Fingers, face, helpers and extra bones are not driven by this bank.
 - **Motion header:** each motion starts with a **u16 frame count** (rec 320: 15–255 frames; rec 18:
-  3–255), then an s16 whose meaning is **unknown** (0 in most motions; also 1, 2, 3, 10, 20, 80, −1,
-  −4, −14, −179 …). Reading the first word as a u32 gives nonsense for 55 of rec 320's 192 motions.
-- **Payload:** the rest is a packed 16-bit stream, 30–72 bytes per frame (median about 62). The codec's
-  internals are not documented; its output is (§5.5).
+  3–255). The s16 after it is the first value of the first-frame block (§5.7), not a header field.
+  Reading the first word as a u32 gives nonsense for 55 of rec 320's 192 motions.
+- **Payload:** first- and last-frame blocks, a segment table, then delta-coded bit streams, 30–72
+  bytes per frame (median about 62). Decoded in §5.7.
 
 ### 5.3 Moveset → motion references (verified, `char2.p2s`, scratch `build/sg/mot3.py`)
 
@@ -218,11 +218,14 @@ at EE 0x13a7440, rec 320 at 0x1739f80, rec 18's bank at 0x3c61a8 − its motion 
 
 ### 5.4 Open (next)
 
-1. **The codec internals** (§5.5): how the packed stream encodes the values. Needed to reimplement
-   the decoder; the harness output is the reference for a differential test.
+1. **Bit-exact quaternions** (§5.7): the scratch decoder is within 1.7e-5 of the original, but only the
+   translations are bit-identical. The order of float operations inside the rotation helpers (0x1D68C0,
+   0x1D5C60, 0x252B88) decides the last bits; the C++ port's differential test against 0x1856B8 settles it.
 2. **Exact live match** (§5.6): no decoded frame reproduces char2's pose exactly. Find the player's
    current-motion state (motion pointer, time, blend weight) and run the original pose builder on it.
-3. **Trunk channels 2, 3, 4, 5, 7, 8** → bones {1, 2, 3, 4, 13, 22}; the role of translation channel 6.
+3. **Trunk channels** (§5.6): 4 → 1 and 5 → 13 are clear; 7, 8, 2 and 3 are not. Needs the body pose
+   builder (the routine that fills the skinning buffer from the channels, not located yet), run in the
+   harness on a crafted motion. The role of translation channel 6 (−400, 0, 0) also needs it.
 4. The meaning of the moveset record fields and sections, and of the two records after the 2-costume
    model (**unknown**).
 5. blk6, 82,400 bytes in rec 321. Its header is {0, 0, f32 100.0, 0, 0x2b0, 1, 0x13f3, 8}, followed by
@@ -230,7 +233,7 @@ at EE 0x13a7440, rec 320 at 0x1739f80, rec 18's bank at 0x3c61a8 − its motion 
    model, **inferred**). **Unknown**, and not part of the skeleton or motion.
 6. The extra bones' tag field, and how bones 23–110 and the extra bones are driven (the hands and face
    use other banks: 15 and 38 channels, §5.5).
-7. Slerp or normalised lerp between frames (§5.5).
+7. Playback rate: how the caller advances the f32 time each game frame (30 or 60 fps data).
 
 ### 5.5 Decoded channels (verified by running the original decoder in the diffharness)
 
@@ -254,8 +257,8 @@ Scratch: `build/sg/mc12.py`, `decall.sh`, `mc13.py`–`mc19.py`.
   rows: `[1−2(y²+z²), 2(xy−wz), 2(xz+wy)]`, `[2(xy+wz), 1−2(x²+z²), 2(yz−wx)]`,
   `[2(xz−wy), 2(yz+wx), 1−2(x²+y²)]`. The harness output matched this formula to 4 decimals. The routine
   writes three rows and leaves row 3 alone; the caller writes the translation row and its w = 1.
-- **Time is in frames.** Fractional times interpolate between neighbouring frames (motion 1 at t = 10.5
-  equals the normalised mean of frames 10 and 11 to 4 decimals; slerp vs nlerp is not distinguished).
+- **Time is in frames.** Fractional times interpolate between neighbouring frames: **slerp** along the
+  shortest arc for quaternions, linear for translations (§5.7).
   t ≥ frame count − 1 returns the last frame. The 30 vs 60 fps playback rate is **unknown**.
 - **Exact payload consumption (verified, `build/sg/mc12.py`):** XOR-ing bytes and re-decoding every
   frame shows the last byte the output depends on, and that bytes past the motion change nothing.
@@ -287,11 +290,27 @@ channels 11, 15, 18 and 21 are pure-z quaternions. That fixes the limbs:
 | 13, 14, 15, 16 | left arm 9, 10, 11 (elbow), 12 |
 | 17, 18, 19 | right leg 14, 15 (knee), 16 |
 | 20, 21, 22 | left leg 18, 19 (knee), 20 |
-| 2, 3, 4, 5, 7, 8 | the trunk bones {1, 2, 3, 4, 13, 22} (order **open**; the best frame suggests 4 → 1 and 5 → 13) |
+| 4 | pelvis 1 (inferred, strong: 15.8° mean over the 20 best frames, the next bone over 38°) |
+| 5 | hips 13 (inferred, strong: 10.9°, the next over 100°) |
+| 7 | a spine bone, 2 or 3 (15.5° / 19.4°; **open**) |
+| 8 | neck 4 (weak: 38.5°, against 43.8° for the pelvis) |
+| 2, 3 | **root-level, inferred** (below): not matched to a bone |
 
 The local rotation is the quaternion's matrix as-is (`abs`). Composing it with the bind rotation on
-either side is worse. That makes 20 quaternion channels for the 20 skeleton bones that move: toes 17 and
-21 are never driven.
+either side is worse. Toes 17 and 21 are never driven.
+
+Channels 4, 5 and 8 never come near identity (20–180°), like the 120° bind rotations of bones 1, 13
+and 4. Over all 51,982 frames:
+
+- channel 2 is identity in 93% of frames, and otherwise rotates only about the vertical axis (±y, up
+  to 180°): a whole-body yaw;
+- channel 3 is identity in 54%, and otherwise rotates about x or y through large angles: a whole-body
+  tumble (falls, throws, **inferred**);
+- channel 7 stays under 84°.
+
+The mapping in the table above comes from scoring all 720 assignments of channels {2, 3, 4, 5, 7, 8}
+to bones {1, 2, 3, 4, 13, 22} over the 20 best limb-matched frames (`build/sg/mc25.py`). Channels 2 and 3
+tie there, because both are identity in those frames.
 
 **Evidence.** All 51,982 frames of rec 320 (192 motions) and rec 18 (683) were decoded in the harness and
 scored by the mean angle between the decoded and live locals of the 14 limb bones:
@@ -305,3 +324,90 @@ scored by the mean angle between the decoded and live locals of the 14 limb bone
 **Not exact:** no single frame reproduces the live pose. A 40/60 normalised blend of two candidate frames
 reaches 4.8°, consistent with a pose caught mid-transition, but that fit has free parameters and proves
 nothing. **Open:** the char2 player's current motion state; bar (b) of the codec brief is not met.
+
+### 5.7 The payload codec (verified: a scratch decoder reproduces the original's output)
+
+Scratch decoder: `build/sg/mcodec.py`, written from the facts below. Checks: `mc20.py`, `mc24.py` and
+`mc27.py`. The original routines were read for structure only.
+
+**Motion layout.** All offsets are from the motion start, with n = channels (23) and N = frame count.
+"Word" means u16.
+
+| Off | Size | Content |
+|---|---|---|
+| +0 | u16 | N |
+| +2 | 3n × s16 | **frame 0** values: x, y, z per channel, channel-major |
+| +2 + 6n | 3n × s16 | **frame N−1** values |
+| +2 + 12n | ⌈(N−2)/16⌉ × u16 | **segment table**: the start of each 16-frame segment, in words from the motion start |
+| then | | the segments, back to back; the first starts right after the table |
+
+**Choosing the data for frame f:**
+
+| Frame | Source |
+|---|---|
+| f + 1 ≥ N | the frame N−1 block |
+| f = 0 | the frame 0 block |
+| otherwise | k = f − 1, segment s = k >> 4. Start from the **frame 0 values**, then apply (k & 15) + 1 steps of segment s to each value. |
+
+A segment therefore rebuilds frame 16s + j from frame 0. Over every sub-stream of both banks, the first
+step is code 0 ("unchanged", 35%), code 7 ("absolute", 34%) or a delta (31%).
+
+**A segment holds one sub-stream per value** (3n of them, in value order). Each sub-stream is
+word-aligned, and bits are read **LSB first** across consecutive little-endian words:
+
+- Bits 0–8: the sub-stream's length in words, header word included. The next sub-stream starts that
+  many words after this one's header word.
+- Then one step per frame:
+  - Read a 4-bit **code** c.
+  - If c ≥ 8, read 4 more bits r. The step uses code c − 8, and the **next r + 1 steps reuse it**
+    without reading a code; each still reads its own operand bits. The repeat count is reset at the
+    start of every sub-stream.
+  - Codes, with operand bits read as an unsigned field u:
+
+    | Code | Effect on the value v |
+    |---|---|
+    | 0 | none |
+    | 1 | v += (u6 − 84) << S |
+    | 2 | v += (u4 − 20) << S |
+    | 3 | v += (u2 − 4) << S |
+    | 4 | v += (u2 + 1) << S |
+    | 5 | v += (u4 + 5) << S |
+    | 6 | v += (u6 + 21) << S |
+    | 7 | v = (12-bit signed) << S (absolute) |
+
+    S = 4 for quaternion channels (types 5–8) and 2 for the others. Results wrap to s16.
+
+**Values → records** (one 16-byte record per channel):
+
+- **Translation (type 12):** (float(x), float(y), float(z), 1.0). Bit-identical to the original.
+- **Quaternion (type 8):** angles a = s16 × π × 2⁻¹⁵ (so ±32768 = ±π). x and y set the rotation
+  **axis** and z the **angle**:
+  - axis = (cos aₓ · sin a_y, −sin aₓ, cos aₓ · cos a_y). This is row 2 of Rx(aₓ)·Ry(a_y) in the
+    skeleton's row-vector convention, i.e. the z axis tipped by x then y.
+  - q = (axis · sin(a_z/2), cos(a_z/2)).
+- **The game's sin/cos.** On VU0: y = π/2 − |a|; cos a = y + C3y³ + C5y⁵ + C7y⁷ + C9y⁹ with C3 =
+  −0.16666657, C5 = 0.0083330255, C7 = −1.9807414e-4 and C9 = 2.6018870e-6. The terms are added from
+  C3 upward, each product formed as ((C·y)·y²)·y²…; then sin a = ±√(1 − cos²a), with the sign of a.
+  Near 0 this loses precision: sin(±3 units) is exactly 0. With PS2 float rules (`src/base/ee_float`),
+  it reproduces the original's sin/cos to 9 digits on every probe.
+
+**Fractional time t:** f = ⌊t⌋ and fraction φ = t − f. If φ < 1e-5, frame f alone is used. Otherwise
+frames f and f + 1 are both decoded and blended:
+
+- translations: a(1 − φ) + bφ;
+- quaternions: **slerp along the shortest arc**. The routine at 0x252D38 negates b when a·b < 0. Probed
+  on 160° and 200° z-pairs and a 73.7° x-pair at φ = 0.25, it matched slerp to 4 decimals, while nlerp
+  is off by 0.05.
+
+**Verification:**
+
+| Motion | Frames × channels | Worst difference | Bit-identical records |
+|---|---|---|---|
+| rec 320 #1 | 85 × 23 | 8.4e-6 | 255 (all translations) |
+| rec 320 #5 | 20 × 23 | 2.8e-6 | 60 (all translations) |
+| rec 18 #0x22 | 250 × 23 | 1.7e-5 | 751 (all translations) |
+
+- Fractional times (rec 320 #1 at 10.25, 10.5 and 84.5; #5 at 0.5 and 3.5) are within 6e-5 relative.
+- Structure, with no harness: in all 875 distinct motions of rec 320 and rec 18, the segment table is
+  contiguous and the sub-stream lengths chain exactly to the motion's end. 453 end flush, and 422 have
+  2 bytes left over because the next motion starts 4-byte aligned.
