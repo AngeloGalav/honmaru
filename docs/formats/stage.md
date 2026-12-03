@@ -113,6 +113,12 @@ Data region (from +0x98):
 `w = 0` attribute meaning, UV/CLUT/material references, and how MAPTK4 instances bind to MHO meshes.
 Full stage-mesh decode remains milestone-level.
 
+**Verified negative**: extracting every `w = 1` vec4 across MHO (2361 hits, bbox ~60000×13000×60000)
+and plotting a global XZ scatter yields an **incoherent point cloud**, not a stage shape. So the
+vertices are framed **per-mesh in local space** (and the naive `w=1` filter also catches false
+positives such as transform-matrix 1.0s) — there is no single global vertex array. Coherent mesh
+extraction requires the per-mesh framing (group table + mesh headers), i.e. the loader.
+
 ## Tagged container (`01 00 00 00` family) — char blk0, stage blk7
 
 Header (verified on char blk0 and stage blk7):

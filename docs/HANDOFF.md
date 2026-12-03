@@ -555,3 +555,28 @@ system (submit API `fn_00281D98`, pool @0x1E39200, handler stubs `fn_00282060/21
 into a GIF-packet builder that emits the descriptor array above. Cracking it needs a focused
 multi-hour trace of that builder (find the DMA send on the GIF channel, walk back to the page
 transform). Parked as a deep-RE task; capture path is exhausted (payload cleared at save time).
+
+## 2026-12-03 — (b) MAPTK4/MHO stage geometry: structure mapped, full decode = milestone task
+
+Worked the MAPTK4 loader route. The request dispatcher `fn @ 0x00202D78` is a 3068-byte switch on
+request kind (0x1C/0x1D/0x1/0x79…) — too large to trace statically this session, so mapped the
+format empirically from rec 998 instead.
+
+**Verified this session** (all in docs/formats/stage.md):
+- MAPTK4 header fields; `+0x74` (0x336c00) resolves to the adjacent **MHO** container, not a trailer.
+- MAPTK4 data region opens with a **207-instance stage-object array, stride 0xa0** (position + radius
+  + 4×4 matrix + bbox/flags), matrix orthonormality 103/103.
+- rec 998 container inventory (exact version stamps): `LIGHT`@0x2a0, `POS`×3 @0x740/0x890/0x1f30,
+  `MAPTK4`@0x16d530, `MHO`@0x4a4140 (v0.005, 0x1c950 B), `UNDNEW`@0x4c0a90.
+- **MHO is the mesh container**: header (the block earlier mis-logged as the MAPTK4 trailer); data
+  opens with a **u16-pair group table** at +0x90 (pairs like (1,1),(1,21),(1,41)… step 20, then
+  restart — inferred per-primitive-group descriptors), then **vec4 (x,y,z,w) vertex arrays at stride
+  16** from ~+0x6090 (w=1.0 world-space positions, w=0 vec4s interleaved — inferred normals/attrs).
+
+**Verified negative**: global `w=1` vec4 extraction (2361 hits) plots an incoherent scatter → vertices
+are **per-mesh local**, no single global array; coherent extraction needs the per-mesh framing.
+
+**Blocker for full mesh decode**: the per-mesh framing (group table → vertex-block binding), `w=0`
+attribute meaning, UV/material refs, and MAPTK4-instance→MHO-mesh binding all need the MAPTK4/MHO
+loader. Next tool: trace `fn @ 0x00202D78`'s MAPTK4 branch, or run the loader in the diffharness on a
+loaded stage and dump the built mesh. Deferred as a milestone task (J3 stage geometry).
