@@ -469,3 +469,25 @@ residual says nothing about the codec.
 
 Scratch: `build/sg/mc28.py`–`mc32.py` and `memdiff.py`; harness dumps `build/sg/after_183170.bin` and
 `after_1833D0.bin`.
+
+**Correction to the sin/cos paragraph (same day, engine port verification).** The engine port
+(`src/disc/motiondec.cpp`) reproduced the harness output for **all 192 motions of rec 320** (1,377,884
+floats, worst difference 2.4e-7 ≈ 4 ulp, translations bit-identical) and all of rec 18 once the stale
+dumps are excluded — and that needed **two sin paths, not one**:
+
+- `cos(a) = P(pi/2 - |a|)` — as above, one path.
+- **Axis angles (x, y): `sin(a) = sign(a) * sqrt(1 - cos^2)`** — the paragraph above is right *for
+  these*: sin(±3 units) is exactly 0, and sin(±pi) is exactly 0 (P would give 3.3e-3 there).
+- **Half angle (z/2): `sin(a) = P(a)`** — the true sine: for pure-z triples the harness qz equals
+  `sin(z * pi/65536)` to 9 digits for every z in both banks (12,393 distinct values, worst 1 ulp),
+  including z = ±1 where the sqrt path flushes to 0. Recovered axis angles in (pi/2, pi) (from
+  (0, y, z) triples: `qx = sin(ay) * sin(az/2)`) match the sqrt path bit-for-bit (e.g. y = -30224:
+  recovered -0.24149223 = sqrt model exactly; range-reduced P is off by 10 ulp).
+
+So the original evaluates the axis sincos and the half-angle sincos through different code paths.
+`ee_sincos_axis` / `ee_sin_poly` / `ee_cos` in `src/disc/motiondec.h` implement the three functions.
+
+Also verified while porting: the all18 harness dumps contain stale frames for entries 0, 1 and 741
+(failed decall.sh runs left the dest buffer's previous content); live harness runs match the port.
+The frame-N−1 clamp (`t >= N-1` returns the frame N−1 block) is confirmed live on entry 741 (N=74,
+t=73 -> block B (0, 1042, 0)).
