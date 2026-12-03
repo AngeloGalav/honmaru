@@ -488,3 +488,43 @@ Runtime texture table found at EE `0x00124400` stride 0x150 (fields open).
 **Next step:** capture a gs dump + save state *during a character/fight load* so the character
 texture uploads land inside the dump window; match their payloads against EE RAM (blk16 pages,
 transformed?) to pin the loader's page transform and the CLT→page CLUT pairing. Then MAPTK4 and J4.
+
+## 2026-12-03 — blk16→VRAM upload: capture path exhausted (blocker), negative results logged
+
+Tried to pin the blk16-page → GS-VRAM upload transform by capturing live fights (the upload
+happens once at stage-load, not per frame). Captures: `fight3.p2s/.gs`, `fight4.p2s` (live two-
+wrestler fights, characters rendered), plus 150+ gs dumps across attract/title/select transitions.
+
+**What the dumps show (verified):**
+- Per-frame uploads during a fight are **UI only** (the 11-kind set at DBP 0x2360/0x3b60 + the 5
+  HUD CLUTs at 0x237a..0x23ca, which are all in rec 5). Character body textures are NOT re-uploaded.
+- The load-time character upload is a sub-frame burst; the gs-dump ring (~4 frames) at our ~0.4 s
+  dump cadence never caught it across ~250 dumps (attract reuses boot-loaded fighters).
+- gs dumps record only direct HOST transfers, not FIFO primitive paths, so the in-frame character
+  TEX0 values are not recoverable from the freeze (freeze TEX0 = last-drawn = UI font atlas).
+
+**Which records are loaded (fight4, whole-record middle probe):** recs 300–614 (many characters
+resident). The wrestlers are among the large records (416/422 0x33da2c, 472 0x182d20, 562 0x15a520…),
+NOT only 321–430. Rec 321 is loaded too.
+
+**Negative results (all against fight3/fight4 save-state VRAM, base 0x1A9, addressor = vram.py):**
+for every loaded record's blk16 pages, NONE of these appear in VRAM:
+- swizzled PSMT4 full page (DBW 1/2, both nibble orders) — and the **order/DBW-independent 256-byte
+  block search** (a PSMT4 block is 32×16 px = 256 B contiguous) finds no page block anywhere;
+- PSMT8 single-page nibble→byte expansion (both orders);
+- page-pair (2i,2i+1) combined to 8bpp (both orders, both pairings);
+- permutation-invariant 4bpp **nibble-histogram** sliding-window match;
+- CLT-container 16-colour CLUTs swizzled as 8×2 CT32;
+- body texture as CT32 RGBA32 (no framebuffer-colour cluster in VRAM beyond the framebuffer).
+The attract GIF template at EE 0x8a74f0 (BITBLTBUF D=PSMT4 DBP=0x3b60 DBW=2, TRXREG 128×128) sits
+right before a verbatim page copy at 0x8a75c0, yet that page's swizzle is absent from VRAM — so the
+loader **transforms the index data** (palette remap) between the RAM buffer and the GIF transfer, or
+the rendered body texture is not the blk16 pages at all.
+
+**Blocker:** the blk16→VRAM transform is not resolvable by capture. Next tool: disassemble the EE
+texture-upload routine (find the code that builds the BITBLTBUF/TRXREG GIF path — xref the reg-0x50
+qword template / the GIF path builder) to read the exact page transform, and/or dump VU0 microcode
+at a fight load. Deferred as a focused RE task.
+
+**Pivot:** to MAPTK4 stage-geometry decode (independent of the texture blocker) while the upload
+transform is parked.
