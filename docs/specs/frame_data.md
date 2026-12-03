@@ -178,6 +178,23 @@ Called with (fighter, other). Ten float constants live at `0x354D08..0x354D2C` (
   `A = [0..2]`, `B = [3..5]` in world units. `fn @ 0x001B4340` writes A each frame from the record's bone
   (node world point, adjusted by `fn @ 0x001B4210`, float → int). The contact point stored on a hit is B,
   and B − A the stored delta, so an entry is a **segment** (inferred: the bone's path over the frame).
+- **A-point builder `fn @ 0x001B4340(fighter)` — ported:** `src/fight/hitbox.cpp` (`hitbox_build`),
+  diff test `hitbox_build`. Verified facts:
+  - Gated on `fighter+0x4c`: **0** → move-record pass; **6** → node pass; anything else does nothing.
+  - Box list: `*(fighter+0xc0) + 0x2c`, `fighter+0x17d` (u8) entries of `{u8 id, u8 skip}`; `skip != 0`
+    leaves the entry untouched (its slot keeps last frame's point). The count is re-read after each
+    *processed* entry (not after a skipped one).
+  - Output: `fighter + 0x33c + i*0x18` = `{int x, y, z}` = truncated (cvt.w.s) world coords.
+  - **Move-record pass:** skeleton = `**(fighter+0xf08) + 0x18c`; bone world coords at
+    `skel + id*0x90 + 0x70` for `id < 0x6f`; `id 0x70` → `fighter+0x610`, `id 0x71` → `fighter+0x620`;
+    any other `id ≥ 0x6f` **reuses the previous bone** (initially `skel+0x70`). Then `fn @ 0x001B4210`
+    shifts x,z by the entry `e = 0x1CE6630 + kind*0x70 + (u16 fighter+0x3e)*0x310 + 0x50`, kind from id
+    (3→4, 4→5, 8→2, 0xc→3, 0x10→0, 0x14→1, any other id no shift): if `0.0 < e.y` then
+    `p.x −= trunc(e.x)`, `p.z −= trunc(e.z)`, else `+=` (y never shifted).
+  - **Node pass:** node array = `*(*(fighter+0xf0c) + 0x24)`; `id < 0x6f` → `nodes + (map[id] << 6) + 0x30`
+    with the u16 map at `0x2B0AC8` (`fn @ 0x001B4F08`, which answers 0xd for `id ≥ 0x6f` — unreachable
+    here); `id ≥ 0x6f` **reuses the previous source** (initially `fighter+0xE00`, the fighter's own
+    position). No shift is applied.
 - **Hurtboxes** (defender): **14 spheres** at fighter+0x39c, stride 0x14: `{int x, y, z, r², r}`, built
   by `fn @ 0x001B4538` from skeleton nodes. Radii in the LP capture: 200, 200, 120, 120, 300, 300, 100,
   100, 250, 300, 300, 200, 400, 400 (verified dump).

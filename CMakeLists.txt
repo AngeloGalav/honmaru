@@ -19,7 +19,7 @@ add_library(t4r_sdk STATIC src/sdk/atan2.cpp)
 target_link_libraries(t4r_sdk PUBLIC t4r_base)
 
 # Fight core: the exact game logic, ported routine by routine (docs/REVERSE_ENGINEERING.md). Joins t4r_engine as routines land.
-add_library(t4r_fight STATIC src/fight/moveset.cpp src/fight/damage.cpp src/fight/reaction.cpp src/fight/input.cpp src/fight/facing.cpp)
+add_library(t4r_fight STATIC src/fight/moveset.cpp src/fight/damage.cpp src/fight/reaction.cpp src/fight/input.cpp src/fight/facing.cpp src/fight/hitbox.cpp)
 target_link_libraries(t4r_fight PUBLIC t4r_base t4r_sdk)
 
 # Minimal PNG writer, shared by the engine (--shot) and t4tool (tex export).
