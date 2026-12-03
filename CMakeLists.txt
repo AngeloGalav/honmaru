@@ -15,7 +15,7 @@ add_library(t4r_disc STATIC src/disc/iso9660.cpp src/disc/elf.cpp src/disc/data_
 target_link_libraries(t4r_disc PUBLIC t4r_base)
 
 # Fight core: the exact game logic, ported routine by routine (docs/REVERSE_ENGINEERING.md). Joins t4r_engine as routines land.
-add_library(t4r_fight STATIC src/fight/moveset.cpp src/fight/damage.cpp src/fight/reaction.cpp)
+add_library(t4r_fight STATIC src/fight/moveset.cpp src/fight/damage.cpp src/fight/reaction.cpp src/fight/input.cpp)
 target_link_libraries(t4r_fight PUBLIC t4r_base)
 
 # Minimal PNG writer, shared by the engine (--shot) and t4tool (tex export).
