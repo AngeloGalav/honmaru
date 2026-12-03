@@ -218,8 +218,9 @@ int main(int argc, char** argv) {
         for (const std::string& a : call_args) {
             if (a.rfind("i:", 0) == 0) args.push_back(Arg::integer(std::strtoll(a.c_str() + 2, nullptr, 0)));
             else if (a.rfind("f:", 0) == 0) args.push_back(Arg::flt(std::strtof(a.c_str() + 2, nullptr)));
+            else if (a.rfind("b:", 0) == 0) args.push_back(Arg::fbits(u32(std::strtoul(a.c_str() + 2, nullptr, 16))));
             else if (a.rfind("s:", 0) == 0) args.push_back(Arg::ptr(ee->alloc_cstr(a.substr(2))));
-            else { std::fprintf(stderr, "bad argument %s (use i:N, f:X or s:TEXT)\n", a.c_str()); return 2; }
+            else { std::fprintf(stderr, "bad argument %s (use i:N, f:X, b:HEXBITS or s:TEXT)\n", a.c_str()); return 2; }
         }
         for (auto& [at, vals] : stubs)
             ee->hle(at, [vals = vals](Ee& e) { e.set_v0(vals[e.a(0) < vals.size() ? e.a(0) : 0]); }, "stub");
