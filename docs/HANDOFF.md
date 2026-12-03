@@ -1043,3 +1043,23 @@ capture a reference. Facts in [docs/specs/main_loop.md](specs/main_loop.md).
 
 **Next:** J4 order as agreed — main loop/tick research (in progress above), then moveset records
 (frame data), then the pose-builder spec → port.
+
+## 2026-12-03 — J4: moveset record addressing verified (toward frame data)
+
+From the mid-fight state, `--watch` on the fighter's current-record pointer (fighter+0xbc) showed
+the pose updater (`fn @ 0x001833D0`) reading it and the move setup (`fn @ 0x001A16F8` /
+`fn @ 0x001A25A8`) writing it. The id→record map is `fn @ 0x001A0250(fighter, id)`:
+
+- **record = header+0x11c + id × 0x34**, header at fighter+0xb8 (current) / +0x54 (own), count at
+  header+0x120; ids with bit 0x8000 go through the u32 indirection table at header+0x14
+  (`fn @ 0x001A0360`); out-of-range ids fall back to the opponent's tables (fighter+0x60).
+- **Record +0x00 = motion EE pointer, +0x1c = frame count byte** — equals the motion's u16 frame
+  count in **474/474** patched records of the mid-fight shared array (1415 records, 474 patched;
+  unpatched +0x00 hold raw references, unknown). This corrects §5.3's "+0x10/+0x1c/+0x2c": the old
+  scan base was 0x10 too low — same records, shifted view.
+- Fighter fields: +0xbc/+0xc0 current move record, +0x334 a second record (init uses indirection
+  entry 0 — the idle move), +0xa8 the animation time float the pose updater samples.
+- Harness `--watch` now reports **loads as well as stores** (direction `<`/`>` in the output).
+
+**Next:** the record sub-tables at +0x0c/+0x18/+0x24 (hit/damage/frame-data candidates) — read them
+through the move-setup consumer `fn @ 0x001A25A8` and the hit-resolution code, then spec frame data.

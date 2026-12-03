@@ -114,10 +114,10 @@ public:
         it->second = [first = std::move(it->second), fn = std::move(fn)](Ee& e) { first(e), fn(e); };
     }
     void clear_probes() { probes_.clear(); }
-    // Debugging aid: every store (the program's and the harness's own) into the word at `watch` is printed with the
-    // interpreted pc and $ra (0: off).
+    // Debugging aid: every access (load or store, the program's and the harness's own) touching the
+    // word at `watch` is printed with the interpreted pc and $ra (0: off).
     u32 watch = 0;
-    void note_watch(u32 a, u64 v);
+    void note_watch(u32 a, u64 v, bool store);
     // Restrict calls (jal/jalr) to the listed addresses plus HLE stubs. Empty
     // set (default) = allow everything inside .text.
     void allow_calls(std::initializer_list<u32> addrs) { allowed_calls_.insert(addrs.begin(), addrs.end()); }
@@ -215,12 +215,13 @@ template <typename T> T Ee::load(u32 a) {
     if (a & (sizeof(T) - 1)) trap(TrapKind::Unaligned, "unaligned load");
     T v;
     std::memcpy(&v, host_ptr(a, sizeof(T)), sizeof(T));
+    if (watch && (a & ~3u) == watch) note_watch(a, u64(v), false);
     return v;
 }
 
 template <typename T> void Ee::store(u32 a, T v) {
     if (a & (sizeof(T) - 1)) trap(TrapKind::Unaligned, "unaligned store");
-    if (watch && (a & ~3u) == watch) note_watch(a, u64(v));
+    if (watch && (a & ~3u) == watch) note_watch(a, u64(v), true);
     check_write(a);
     std::memcpy(host_ptr(a, sizeof(T)), &v, sizeof(T));
 }

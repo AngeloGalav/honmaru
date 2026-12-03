@@ -206,8 +206,9 @@ void Ee::trap(TrapKind k, const std::string& msg) {
     throw EeTrap(k, cur_pc, op, msg);
 }
 
-void Ee::note_watch(u32 a, u64 v) {
-    std::fprintf(stderr, "watch: %08X <- %llX at pc %08X ($ra %08X)\n", a, static_cast<unsigned long long>(v), cur_pc, u32(gpr[31].lo));
+void Ee::note_watch(u32 a, u64 v, bool store) {
+    std::fprintf(stderr, "watch: %08X %c- %llX at pc %08X ($ra %08X)\n", a, store ? '<' : '>',
+                 static_cast<unsigned long long>(v), cur_pc, u32(gpr[31].lo));
 }
 
 void Ee::unimplemented(u32 op, const char* group) {

@@ -200,7 +200,7 @@ Records 279–318 are 20 {d5 moveset, 5-block record} pairs. From 319 on, each c
 - **Payload:** first- and last-frame blocks, a segment table, then delta-coded bit streams, 30–72
   bytes per frame (median about 62). Decoded in §5.7.
 
-### 5.3 Moveset → motion references (verified, `char2.p2s`, scratch `build/sg/mot3.py`)
+### 5.3 Moveset → motion references (verified, `char2.p2s`, scratch `build/sg/mot3.py`; addressing re-verified from code 2026-12-03)
 
 On the disc, a motion reference in the moveset is the u32 **`bank << 14 | index`**:
 
@@ -212,9 +212,27 @@ at EE 0x13a7440, rec 320 at 0x1739f80, rec 18's bank at 0x3c61a8 − its motion 
 
 - **1,049 of 1,049** motion-start pointers in the rec 319 copy come from a disc word equal to
   `bank<<14 | index`: 272 own-bank and 777 shared-bank references.
-- The pointers sit in records of stride 0x34, with the pointer at record +0x10.
-- The word at pointer +0x1c holds the motion's frame count in 471 of them. The others hold other values
-  (**unknown**).
+- The pointers sit in records of stride 0x34. **Base correction (2026-12-03):** the record base is
+  0x10 higher than the scan assumed — the motion pointer is at **record +0x00** and the frame count
+  (byte) at **record +0x1c**, per the code below; the old "+0x10/+0x1c/+0x2c" described the same
+  records from a base 0x10 too low.
+
+**Record addressing (verified from code, mid-fight save states).** `fn @ 0x001A0250(fighter, id)`
+maps a move id to its stride-0x34 record:
+
+- header = fighter+0xb8 (current context) or fighter+0x54 (own character);
+  **record = header+0x11c + id × 0x34**, valid for `id < header+0x120` (record count);
+- ids with bit 0x8000 are indirect: `fn @ 0x001A0360` reads `header+0x14 + (id & ~0x8000) × 4`
+  (a u32 indirection table) and looks that id up instead;
+- out-of-range ids fall back to the other fighter's tables (fighter+0x60 → opponent).
+
+**Record fields (verified):** +0x00 motion EE pointer (474 of 1415 patched in the mid-fight shared
+array; the rest hold raw references — **unknown**); **+0x1c frame count byte — equals the motion's
+u16 frame count in 474/474 patched records**; +0x0c, +0x18, +0x24 hold sub-table pointers, +0x04,
++0x08, +0x10, +0x14, +0x28 flag/parameter words (roles open — the frame-data hunt continues with
+the hit/damage sub-tables). The fighter's **current record** sits at fighter+0xbc/+0xc0 (set by
+`fn @ 0x001A16F8` init and `fn @ 0x001A25A8` move setup) and the per-frame animation update
+`fn @ 0x001833D0` samples its motion at the fighter's time float (+0xa8) through the §5.7 decoder.
 
 ### 5.4 Open (next)
 
@@ -226,8 +244,9 @@ at EE 0x13a7440, rec 320 at 0x1739f80, rec 18's bank at 0x3c61a8 − its motion 
    renderer (J5) and are **unknown**.
 3. **Channel 6's geometry:** what the solve of nodes 1 and 2 computes from ch6.x and the constants at
    EE 0x32A520 (§5.8). Port 0x182D28 with a differential test rather than re-deriving it.
-4. The meaning of the moveset record fields and sections, and of the two records after the 2-costume
-   model (**unknown**).
+4. The meaning of the moveset record fields and sections (addressing and the frame-count byte are
+   now verified, §5.3; the sub-tables at record +0x0c/+0x18/+0x24 — hit/damage data — are the next
+   step), and of the two records after the 2-costume model (**unknown**).
 5. blk6, 82,400 bytes in rec 321. Its header is {0, 0, f32 100.0, 0, 0x2b0, 1, 0x13f3, 8}, followed by
    (x, y, z, 1.0) vec4 data and VIF UNPACK codes (`…6c` at +0x141a0): a second VIF mesh (a shadow or LOD
    model, **inferred**). **Unknown**, and not part of the skeleton or motion.
