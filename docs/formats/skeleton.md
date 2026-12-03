@@ -234,6 +234,17 @@ the hit/damage sub-tables). The fighter's **current record** sits at fighter+0xb
 `fn @ 0x001A16F8` init and `fn @ 0x001A25A8` move setup) and the per-frame animation update
 `fn @ 0x001833D0` samples its motion at the fighter's time float (+0xa8) through the §5.7 decoder.
 
+**First field semantics (2026-12-03, from the move-setup consumer).** At move start `fn @ 0x001A25A8`
+copies **record+0x04** and **record+0x08** (move-flag bitfields: bits 0xb–0xf → fighter+0x171, bit
+0x100 tested, low short → fighter+0x154) into the fighter. **record+0x18** is a stride-12 table of
+`{attr-list ptr, flag/index word, data ptr}` entries — one per contributing bone (the flag word
+carries a bone index in its low 14 bits plus 2 flag bits above); `fn @ 0x001A13A8` scans it until
+the pointed attr-list's first u16 is `0x107` (or 0 = end) and the found entry's flags go to
+fighter+0x152/+0x180. **record+0x24** holds u32 pairs that look like an event script (opcodes
+0x80xx). The hit/damage frame-data consumer runs only on active attack frames; the harness can now
+**replay the fight forward** (repeat `--call 1DF968` chaining `--load`/`--dump` — verified: the
+fighters transition to their idle records after the throw resolves) to catch those paths.
+
 ### 5.4 Open (next)
 
 1. **Bit-exact quaternions** (§5.7): the scratch decoder is within 1.7e-5 of the original, but only the

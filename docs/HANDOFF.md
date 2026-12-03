@@ -1061,5 +1061,8 @@ the pose updater (`fn @ 0x001833D0`) reading it and the move setup (`fn @ 0x001A
   entry 0 — the idle move), +0xa8 the animation time float the pose updater samples.
 - Harness `--watch` now reports **loads as well as stores** (direction `<`/`>` in the output).
 
-**Next:** the record sub-tables at +0x0c/+0x18/+0x24 (hit/damage/frame-data candidates) — read them
-through the move-setup consumer `fn @ 0x001A25A8` and the hit-resolution code, then spec frame data.
+**Next:** the hit/damage consumer only runs on active attack frames — use the multi-tick replay
+(`--call 1DF968` with `--load`/`--dump` chaining, verified to advance the fight) plus `--watch` on
+the sub-tables to catch it, then spec frame data. First semantics already decoded: record+0x04/+0x08
+are move-flag bitfields copied at move start; record+0x18 is a per-bone attr table (scanned by
+`fn @ 0x001A13A8` for attr key 0x107); record+0x24 looks like an event script (0x80xx opcodes).
