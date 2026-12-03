@@ -233,11 +233,23 @@ Called with (fighter, other). Ten float constants live at `0x354D08..0x354D2C` (
     so aliasing `out == m2` is safe). Only row 3 of each product is stored (`sq` to +0x610/+0x620).
     The multiply's **operand order matters**: the VU0 multiplies (m1 element, m2 element) and the
     shared float model's multiply is operand-order sensitive.
-- **Test:** `fn @ 0x001C0FB0(attacker, defender, slot)` returns on the first (hitbox, hurtbox) pair that
-  `fn @ 0x001C0C38(segment, sphere)` accepts, and fills the hit slot. `0x1C0C38` rejects on each axis
-  when `|centre − segment midpoint| > |segment extent|/2 + r`, then clips the segment to the sphere's y
-  slab in 12-bit fixed point (**verified** structure; the remaining distance test is **not yet read**).
-  No test runs when defender+0x2ac is non-zero.
+- **Hit test — ported:** `src/fight/hittest.cpp` (`seg_sphere` = `fn @ 0x001C0C38`, `hit_test` =
+  `fn @ 0x001C0FB0`), diff tests `seg_sphere`/`hit_test`. Verified facts (all int32, wrapping):
+  - `seg_sphere(seg, sph)` with `seg` = box entry (A xyz, B xyz) and `sph` = sphere (centre xyz,
+    r², r): rejects on **x, then z, then y** when `|extent|/2 + r < |centre − midpoint|` (midpoint
+    and halves truncate toward zero); if `A.y ≠ B.y`, clips each endpoint outside the slab
+    `[cy − r, cy + r]` to the slab boundary via `t = ((y − A.y) << 12) / dy` and
+    `A.xz + trunc(t · dxz / 4096)`; then compares the squared **x-z** distance from the centre to
+    the (clipped) segment against `r²`: closest point is A when the segment is degenerate or the
+    projection parameter `tnum = dot(s, c − A)` is negative, B when `tnum > |s|²`, else the
+    projection `A + s · tnum / |s|²` (truncating division). (Here A, B, s refer to the clipped
+    endpoints and their difference.)
+  - `hit_test(attacker, defender, slot)`: boxes come from the authored per-character table
+    (**0x1CDF6B8** count, **0x1CDF6C0** boxes, row `*(u16)(attacker+0x3c) * 0x188`) when the first
+    byte of the box list is `'s'` (0x73), else from `attacker+0x33c` with count
+    `min(u8 attacker+0x26b, 4)`. No test at all when `*(u16)(defender+0x2ac) ≠ 0`. On the first
+    accepting pair the slot gets `{int Bx, By, Bz}` at +0x00, the shorts `B − A` at +0x10/+0x12/
+    +0x14 and the sphere index (u16) at +0x1c, and the routine returns 1.
 - **Gating in `fn @ 0x001A5A48(attacker, defender)`:** skips when a free hit slot is missing, when the
   defender already holds this attacker in its +0x104 list (`0x1A4C90`, one hit per attack), or when the
   hit-level test fails; on success sets attacker+0x174/+0x258, defender+0x173/+0x254, the slot, and the
@@ -249,6 +261,4 @@ Called with (fighter, other). Ten float constants live at `0x354D08..0x354D2C` (
    (counter hit, crouching, airborne…).
 2. The +0x0c list (cancels) and its consumer: needed for "recovery" and "hitstun until actionable".
 3. Why slot+0x2e (80 % damage) was set in all test hits; the meaning of fighter+0x261 / record +0x1d/+0x1e.
-4. The rest of `0x1C0C38` (exact intersection). (`0x1B4210` and hitbox point B are since read: see
-   "Hit and hurt boxes".)
-5. A block test (P1 holding back) to confirm the +0x48/+0x4a block columns; a crouch test for +0x34.
+4. A block test (P1 holding back) to confirm the +0x48/+0x4a block columns; a crouch test for +0x34.

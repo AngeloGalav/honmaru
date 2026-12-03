@@ -1201,3 +1201,19 @@ Suite: selftest 34, diff tests 19, disc tests 65.
 **Next (engine):** remaining hit-test pieces — `fn @ 0x1C0C38` segment/sphere test (its last
 distance test unread, smart agent has the geometry), `fn @ 0x1C0FB0` hit loop; or the animation
 clock step in `fn @ 0x1A25A8`.
+
+## 2026-12-03 (latest) — J4: hit detection ported (segment/sphere test + hit loop)
+
+`src/fight/hittest.cpp`: `seg_sphere` (`fn @ 0x1C0C38`) and `hit_test` (`fn @ 0x1C0FB0`), both
+bit-exact (diff tests `seg_sphere` 2000 samples full-range ints, `hit_test` with synthetic
+boxes/spheres plus the authored `'s'` table branch; 60/300 loop samples produced real hits, so
+the slot fill is covered). The last unread piece of `0x1C0C38` is now read: after the axis
+rejects and the y-slab clip it is an x-z point-to-segment squared-distance test against `r²`,
+all int32 with truncating divisions (details in frame_data.md). The authored box table is
+`0x1CDF6B8`/`0x1CDF6C0`, row = `(u16)attacker+0x3c × 0x188`. Port note: `INT_MIN / -1` is UB in
+C++ but INT_MIN on the EE — guarded in the slab clip.
+
+Suite: selftest 34, diff tests 21, disc tests 65.
+
+**Next (engine):** the hit consumer `fn @ 0x1A5A48` (gates, slot → reaction call) now has all its
+geometry ported; or the animation clock step in `fn @ 0x1A25A8`.
