@@ -70,6 +70,10 @@ public:
     static constexpr u32 kRamSize = 32u << 20;
     static constexpr u32 kScratchBase = 0x70000000, kScratchSize = 0x4000;
     static constexpr u32 kVu0MemBase = 0x11004000, kVu0MemSize = 0x1000;
+    // EE hardware registers (GIF/DMAC/timers/SIF). Stubbed as a black hole: reads see the last
+    // written value, and reset() fills it with ones so "done/ready" bits read set and wait loops
+    // terminate. Enough to run stateful game code that pokes hardware on its way through.
+    static constexpr u32 kMmioBase = 0x10000000, kMmioSize = 0x100000;
     static constexpr u32 kReturnAddr = 0x01FFFFF0; // sentinel $ra; never executed
     static constexpr u32 kHeapBase = 0x01000000, kHeapEnd = 0x01F00000;
     static constexpr u32 kStackTop = 0x01FFFF00;
@@ -198,6 +202,7 @@ private:
     Bytes ram_, pristine_;
     std::array<u8, kScratchSize> scratch_{};
     std::array<u8, kVu0MemSize> vu0mem_{};
+    std::array<u8, kMmioSize> mmio_{};
     u32 heap_ = kHeapBase;
     u32 gp_ = 0;
     struct Hle { std::function<void(Ee&)> fn; std::string name; };

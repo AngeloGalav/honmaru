@@ -58,6 +58,7 @@ void Ee::reset() {
     if (!pristine_.empty()) ram_ = pristine_;
     scratch_.fill(0);
     vu0mem_.fill(0);
+    mmio_.fill(0xFF); // hardware registers read all-ones: ready bits set, wait loops fall through
     gpr = {};
     hi = lo = {};
     sa = 0;
@@ -81,6 +82,10 @@ u8* Ee::host_ptr(u32 addr, u32 size) {
     if (addr >= kVu0MemBase && addr < kVu0MemBase + kVu0MemSize) {
         if (addr + size > kVu0MemBase + kVu0MemSize) trap(TrapKind::BadAddress, "VU0 memory overrun " + hex32(addr));
         return vu0mem_.data() + (addr - kVu0MemBase);
+    }
+    if (addr >= kMmioBase && addr < kMmioBase + kMmioSize) {
+        if (addr + size > kMmioBase + kMmioSize) trap(TrapKind::BadAddress, "MMIO overrun " + hex32(addr));
+        return mmio_.data() + (addr - kMmioBase);
     }
     u32 p = addr & 0x1FFFFFFF; // kseg0/kseg1 mirrors
     if (addr >= 0x20000000 && addr < 0x30000000) p = addr - 0x20000000; // uncached mirror

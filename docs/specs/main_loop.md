@@ -25,24 +25,69 @@ Function roles are **inferred** unless marked verified. This is the top-level ma
 
 `fn @ 0x001978A0()` returns the global mode word at `0x00357d38`. The loop `switch`es on it:
 
-| Mode | Handler | Inferred role |
+| Mode | Handler | Role |
 |---|---|---|
-| 0 | `fn @ 0x00229C38` | boot / initial screen |
+| 0 | `fn @ 0x00229C38` | boot / initial screen (requests 5) |
 | 1 | `fn @ 0x001E0728` | title / attract |
-| 2 | `fn @ 0x001E0AA0` | menu |
+| 2 | `fn @ 0x001E0AA0` | menu (requests 0xd) |
 | 3 | `fn @ 0x001E1A20` | (menu sub-mode) |
-| 4 | `fn @ 0x001DEB40` + `fn @ 0x0026BD88` | (setup / character select) |
+| 4 | `fn @ 0x001DEB40` + `fn @ 0x0026BD88` | **fight / gameplay** (verified, see below) |
 | 5 | `fn @ 0x001E1208` | (mode) |
-| 6 | `fn @ 0x001E4A68` | **fight** (allocator active in modes 4,6,7,9,0xb,0xd) |
-| 7 | `fn @ 0x001E6BA0` | **fight** variant / practice |
-| 8 | (no case; `fn @ 0x00227BD8(0)` after switch) | (transition) |
+| 6 | `fn @ 0x001E4A68` | pre-fight / stage intro — **requests mode 4** (verified: `fn @ 0x00197888(4)` at `0x001E4D18`) |
+| 7 | `fn @ 0x001E6BA0` | fight variant / practice — **requests mode 4** (verified: `0x001E6DC8`) |
+| 8 | (no case; `fn @ 0x00227BD8(0)` after switch) | transition |
 | 9 | `fn @ 0x001EB908` | (mode) |
-| 0xb | `fn @ 0x001FD6F0` | (mode) |
+| 0xb | `fn @ 0x001FD6F0` | (mode; char2.p2s transitioned 0xb → 4) |
 | 0xc | `fn @ 0x0026C178` | (mode) |
 | 0xd | `fn @ 0x00213518` | (mode; allocator active) |
 
 The mode word also gates the bump allocator (`fn @ 0x00213E70` only allocates in modes
 4,6,7,9,0xb,0xd — verified earlier), so the fight modes are exactly the "game running" set.
+
+## The mode word mechanism (verified)
+
+Three words at `0x357d38/3c/40` and a parallel **sub-mode** triple at `0x357d44/48/4c`:
+
+- `fn @ 0x00197888(mode, sub)` (callers: menu, mode 6/7 handlers, fighter handlers, …) writes
+  pending mode `0x357d3c = mode` and pending sub `0x357d48 = sub`.
+- `fn @ 0x001978D0` runs in the loop tail: if pending mode ≠ `0xe` (sentinel = no request), it
+  swaps: `prev := current; current := pending; pending := 0xe`, then `fn @ 0x00205B48(new, old)`
+  (transition notification). Same swap for the sub triple with sentinel `0x1f`.
+- Getters: `fn @ 0x001978A0` current mode, `0x001978B0` pending mode, `0x001978C0` previous mode,
+  `0x00197A28` current sub, `0x00197A38` pending sub.
+
+**Mode 4 is the fight itself** (verified from the user's mid-fight save states, see below): the
+screenshot shows live gameplay (throw in progress, round timer) and the state reads current = 4,
+previous = 6. The earlier guess "4 = setup/select, 6/7 = fight" is wrong — 6/7 are the pre-fight
+phases that hand over to 4.
+
+## Mode 4 = sub-mode dispatch (verified)
+
+`fn @ 0x001DEB40` (mode 4 handler): if the staging gate `fn @ 0x001DE0E8` returns 0 (no resource
+load staging — it polls `fn @ 0x00215E78(1)` and runs load-completion callbacks), it dispatches
+`table[sub](0x2a8bf8)` through the function-pointer table at `0x0030d320`, first for the **current**
+sub-mode, then (while the handler returns nonzero) the **previous** one.
+
+The live-fight sub is **13**; its handler is `fn @ 0x001DF968` — the function with "no direct
+callers" (it is reached only through this table). It reads the two fighter object pointers from
+`0x002a9420`/`0x002a9424` and is the per-frame fight tick.
+
+## Save-state captures (user's PCSX2 states, game data — never committed)
+
+| Capture | mode cur/pend/prev | sub cur/pend/prev | situation |
+|---|---|---|---|
+| mid_fight, mid_fight2 | 4 / 0xe / 6 | 13 / 0x1f / 9 | live fight (screenshot verified) |
+| char2.p2s | 4 / 0xe / 0xb | 7 / 0x1f / 6 | mode 4, sub 7 |
+| fight4.p2s | 8 / 0xe / 5 | 0 / 0x1f / 4 | transition |
+
+## Harness: run the original fight tick against a real fight state (verified)
+
+The diffharness now stubs the EE hardware register window `0x10000000..0x100FFFFF` as a black hole
+(reads see the last written value; reset fills ones so ready/wait loops fall through). With the
+mid-fight RAM (`--load mid_fight_mem.bin@0`), `--call 1DF968 i:0x2a8bf8` runs **1 127 582
+instructions to clean return** and dirties ~21 000 words — both fighter objects (0x2a94f0,
+0x2aa2d0), the stride-0x54 table at 0x2d5530, and more. This is the J4 differential: run the
+original's tick on real state, dump RAM, require the port to match word for word.
 
 ## Per-frame subsystem sequence (addresses verified, roles inferred)
 
@@ -83,12 +128,10 @@ In loop order (abridged to the recurring calls; each is a subsystem tick):
   (it already runs original routines) with a fixed initial state + input trace, dump RAM, and require
   the port to match byte-for-byte. This needs a fixed timestep (the RCNT0 pacing above) and an input
   trace; the frame counter is the tick index.
-- **Blocked on verification tooling**: a frame-for-frame reference (D5: a replay/attract demo) and/or
-  PCSX2 (D4, agreed) to capture the original's per-frame memory. Writing the port before that exists
-  would be unverifiable ("looks right" is not verification — REVERSE_ENGINEERING.md), so the port
-  starts once a reference capture is available.
-- Name the mode word values by watching `0x00357d38` across a boot→fight transition (harness or
-  PCSX2).
+- **Unblocked (2026-12-03)**: the user's mid-fight save states (mode 4, sub 13) plus the harness MMIO
+  stub make the frame-for-frame differential available **now** — see "Harness: run the original
+  fight tick" above. The remaining D5 question is what to replay (attract demo vs save-state ticks);
+  the save-state path already works.
 - **Fighter state machine entry chain (verified structure, roles inferred):** `fn @ 0x00198DD0(action_id)`
   is a switch over ~30 action states (0–0x20+), called from ~10 per-state handlers (`fn @ 0x0019C1B0`,
   `fn @ 0x001AB240`, `fn @ 0x001BB6D0`, …) — the per-fighter action handler. `fn @ 0x001DF968` reads

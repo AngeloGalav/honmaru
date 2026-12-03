@@ -1005,3 +1005,41 @@ bind; the +0x1a0/+0x1a8 arrays' full layout is not mapped. Neither blocks J3.
 
 **Asked of Angelo:** a mid-fight save state (mode 6/7) for D5, ideally with a second one a known
 number of frames later, which would measure the tick rate directly.
+
+## 2026-12-03 — J3: codec bit-exact; J4: mode mechanism and the fight tick verified on real state
+
+**Motion codec is bit-exact (bbdb6fb).** The last residuals were all in the quaternion construction
+and blend: the SDK cosf (0x297988) and the sin(hi+lo) correction ported; `sdk_acos` fixed (divide by
+the rational Q, add order `f1 + ((P/Q)·s + (z−f1²)/(s+f1))`); the axis products take the original's
+operand order (the EE multiplier quirk is not commutative — sin/cos-ay on the left); negations the
+original does as `0 − x` keep +0. Diff tests: `motion_codec` (rec 320 bank, integer and fractional
+times) 27 600 samples **0 mismatches** with bit comparison; a full-bank sweep (192 motions,
+1 377 884 floats) is 100 % bit-identical; `motion_libm`/`motion_axis` sweep the SDK and VU0 trig.
+skeleton.md §5.7 rewritten with the verified facts. **J3 is fully closed.**
+
+**Angelo's mid-fight save states received** (`saves/mid_fight`, `saves/mid_fight2` → 32 MB EE RAM in
+`build/`, never committed). The screenshot is a live fight (throw in progress, round timer) — and
+the mode word reads **4**, not 6/7. The old guess was wrong; the mechanism is now verified:
+
+- `fn @ 0x00197888(mode, sub)` requests a transition (pending mode `0x357d3c`, pending sub
+  `0x357d48`); the loop tail `fn @ 0x001978D0` applies it: prev/current swap, sentinels `0xe`
+  (mode) and `0x1f` (sub) mean "no request". Getters `fn @ 0x001978A0/B0/C0/197A28/197A38`.
+- **Mode 4 is the fight** (states read cur=4, prev=6; the mode 6 and 7 handlers request 4 at
+  `0x001E4D18`/`0x001E6DC8` — they are the pre-fight phases). Mode 4's handler `fn @ 0x001DEB40`
+  runs the staging gate `fn @ 0x001DE0E8` (polls the loader), then dispatches the **sub-mode**
+  table at `0x0030d320`: `table[sub](0x2a8bf8)` for the current sub, then the previous. Live fight
+  is **sub 13 → `fn @ 0x001DF968`** — the "no direct callers" function, reached only via the
+  table: the per-frame fight tick.
+- Capture values: mid_fight/mid_fight2 cur=4 pend=0xe prev=6, sub 13/0x1f/9; char2 cur=4 prev=0xb
+  sub 7; fight4 cur=8 prev=5 sub 0.
+
+**Harness MMIO stub (tools/diffharness):** the EE register window `0x10000000..0x100FFFFF` is now a
+black hole (reset fills ones, so ready/wait loops fall through). With the mid-fight RAM loaded
+whole, `--call 1DF968 i:0x2a8bf8` runs **1 127 582 instructions to a clean return** and dirties
+~21 000 words — both fighter objects (0x2a94f0, 0x2aa2d0) and the effect tables. **J4's
+frame-for-frame differential works today**: run the original's tick on the real state, dump RAM,
+require the port to match word for word. D5 is now about what to replay, not about whether we can
+capture a reference. Facts in [docs/specs/main_loop.md](specs/main_loop.md).
+
+**Next:** J4 order as agreed — main loop/tick research (in progress above), then moveset records
+(frame data), then the pose-builder spec → port.
