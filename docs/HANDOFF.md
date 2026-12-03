@@ -994,3 +994,14 @@ frame 54 renders as a guard stance, matching the live capture that identified th
 
 **Open:** channel 6's spine solve (nodes 1–2) is still not ported — the browser leaves those two at
 bind; the +0x1a0/+0x1a8 arrays' full layout is not mapped. Neither blocks J3.
+
+**Next step (agreed with Angelo 2026-12-03):** J4 research, in this order:
+1. The main loop and game tick: the order of the per-frame update and how many player updates run
+   per vsync. This also closes skeleton.md §5.4 item 7.
+2. The moveset record fields (stride 0x34; +0x10 = motion pointer, +0x2c = frame count), toward
+   frame data.
+3. A spec for porting the pose builder (0x182D28 plus world composition) with a differential test;
+   the port itself is the engine owner's.
+
+**Asked of Angelo:** a mid-fight save state (mode 6/7) for D5, ideally with a second one a known
+number of frames later, which would measure the tick rate directly.
