@@ -85,4 +85,20 @@ void input_frame(std::span<u8> ram, u32 raw0, u32 raw1) {
     input_merge(ram);
 }
 
+u32 pad_active(std::span<u8> ram, u32 port) { return rd32(ram, 0x357D84 + 4 * port); }
+
+u32 pad_active_p2(std::span<u8> ram) { return rd32(ram, 0x357D8C); }
+
+void global_357D58_set(std::span<u8> ram, u32 v) { wr32(ram, 0x357D58, v); }
+
+u32 pad_present_scan(std::span<u8> ram, s32 stop) {
+    for (s32 i = 1; i >= 0; --i) {
+        if (i == stop)
+            continue;
+        if (rd32(ram, 0x357D84 + 4 * u32(i)) != 0)
+            return 1;
+    }
+    return 0;
+}
+
 } // namespace t4r::fight

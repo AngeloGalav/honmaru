@@ -26,4 +26,14 @@ void input_merge(std::span<u8> ram);
 // handlers it also runs: decrement the countdown, both ports (remap then buttons), merge.
 void input_frame(std::span<u8> ram, u32 raw0, u32 raw1);
 
+// Pad state accessors (the originals' 0x197BF0/0x197A48/0x197A68/0x197C08). The block at
+// 0x357D84..0x357D94 holds one word per port, written by the pad read (fn @ 0x221540, not
+// ported); callers treat nonzero as "pad present" (**inferred**).
+u32 pad_active(std::span<u8> ram, u32 port);
+u32 pad_active_p2(std::span<u8> ram); // the original's 0x197A48: rd32(0x357D8C)
+void global_357D58_set(std::span<u8> ram, u32 v);
+// 1 if word 1 or word 0 (checked in that order, skipping the one whose index equals `stop`) is
+// nonzero — i.e. a pad is present in one of the other slots; 0 otherwise.
+u32 pad_present_scan(std::span<u8> ram, s32 stop);
+
 } // namespace t4r::fight

@@ -129,4 +129,30 @@ DIFF_TEST(input_frame, "fn_00197800 vs t4r::fight::input_frame") {
     ctx.ee.unhle(0x001DE2C8);
 }
 
+DIFF_TEST(input_pad_accessors, "fn_00197A48/197A68/197BF0/197C08 vs the pad accessors") {
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        for (u32 p = 0; p < 4; p++)
+            ee.w32(0x357D84 + 4 * p, ctx.rng.chance(0.4) ? 0 : u32(ctx.rng.range(1, 0xffff)));
+        s32 stop = s32(ctx.rng.range(-1, 3));
+        u32 val = u32(ctx.rng.range(0, 0xffffffff));
+        std::vector<u8> base(kWin);
+        ee.read_bytes(0, base.data(), kWin);
+        u32 a = u32(ee.call(0x00197A48).v0.lo);
+        u32 b = u32(ee.call(0x00197BF0, {Arg::integer(2)}).v0.lo);
+        u32 c = u32(ee.call(0x00197C08, {Arg::integer(stop)}).v0.lo);
+        ee.call(0x00197A68, {Arg::integer(val)});
+        std::vector<u8> orig(kWin);
+        ee.read_bytes(0, orig.data(), kWin);
+        ctx.expect_eq(a, fight::pad_active_p2(base), [] { return "pad_active_p2"; });
+        ctx.expect_eq(b, fight::pad_active(base, 2), [] { return "pad_active"; });
+        ctx.expect_eq(c, fight::pad_present_scan(base, stop),
+                      [&] { return "pad_present_scan stop=" + std::to_string(stop); });
+        std::vector<u8> port_img = base;
+        fight::global_357D58_set(port_img, val);
+        compare_ram(ctx, orig, port_img);
+    }
+}
+
 } // namespace t4r::diff
