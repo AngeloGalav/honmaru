@@ -798,3 +798,11 @@ the most-used TEX0 regions decode to recognizable stage art (framed door, stone 
 marble) in grayscale matching the fight4 frame. Nominal TW/TH often exceeds the uploaded page (atlas
 + CLAMP sub-rect, spec §1.5); 975 batches use CLAMP mask mode (open corner). A runtime-VRAM byte
 comparison is impossible in fight4.p2s — per-frame UI uploads overwrite DBP 0x2360 (see above).
+
+**Skeleton ported to the engine (same day, 46d817e):** `src/disc/skeleton.{h,cpp}` (bone table, bind
+chain, M = inverse(bind)·pose, weighted skinning), chrtk4 now maps each batch to its run's f2=1 bone
+list (an f2=0 header starts a run; the earlier per-entry lumping was wrong — rec 321 g0 has 9 runs),
+chrmesh carries per-vertex weights + skeleton bone ids, and `t4tool model --bend 7:1.2,14:0.8` poses
+the export. Verified: bind joints match the spec table to <1 unit, identity skin = identity (2e-4),
+bend7 moves 1,218 verts all descending from bone 7, and the raster shows exactly one forearm raised
+and one leg lifted. Disc tests now 54.
