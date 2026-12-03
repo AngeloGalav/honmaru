@@ -742,3 +742,9 @@ so it is not touched here. Then pose with the skeleton (blk0/blk6).
 
 **Next step:** skeleton/motions (blk0/blk6) for posing; the browser screens for browsing
 records/textures/stages; the open items in chrtk4.md (VU1 programs, TBP0 = 0 streamed pages).
+
+**Browser (same day, 443afc1):** records now preview their GIF texture packets (L1/R1 cycles every
+decodable texture — rec 321 shows the fire-effect pages) and open on a rotating mesh item: textured
+CHRTK4 character (4,662 tris) or MAPTK4 stage cloud (743 models / 37,535 tris on rec 998). Verified
+with headless `--shot` runs. J3's "every character and stage viewable in the browser" is met;
+skeleton/motion (blk0/blk6) remains.
