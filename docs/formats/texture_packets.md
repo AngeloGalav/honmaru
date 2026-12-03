@@ -125,6 +125,15 @@ vram.py`, a port of PCSX2's `GSOffset`). An engine that renders natively only ne
 (linear raster, PSMT4 low-nibble-first) and the CLUT. Packet layout, relocation and slot matter only for
 reproducing GS memory exactly.
 
+**CLUT bytes** are CT32 stored little-endian `R,G,B,0` (verified: decoded pages render with correct
+colours). A PSMT4 page pairs with a 16-colour CLUT (TRXREG 8×2), a PSMT8 texture with a 256-colour CLUT
+(16×16); the CLUT colour count must match the texture depth. Large PSMT8 atlases (e.g. rec 321's
+256×512) do **not** keep their CLUT in the adjacent half — the association is open.
+
+`tools/pcsx2_state/texpkt.py png <rec.bin> <prefix>` decodes every texture packet in a record whose
+adjacent CLUT matches its depth to a PNG (verified on recs 321/472: PSMT4 fire/effect pages, PSMT8
+256×256 stone-wall textures). It skips textures whose CLUT is not adjacent at the matching depth.
+
 ## Verification
 
 Records decompressed with `t4tool extract` into `build/u16/recs/` (all 1,121 records, in Docker), then:

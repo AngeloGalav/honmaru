@@ -25,6 +25,7 @@ import os
 import pickle
 import struct
 import sys
+import zlib
 from collections import Counter, defaultdict
 
 sys.dont_write_bytecode = True
@@ -224,6 +225,69 @@ def cmd_replay(index, dump, state):
           f"{sum(1 for w in perw if writers[w] is not None)}")
 
 
+PSMT4, PSMT8, CT32 = 0x14, 0x13, 0x00
+
+
+def clut_of(d, c):
+    """The CLUT half at c: TRXREG w*h colours (16 or 256), CT32, stored R,G,B,0 in memory."""
+    r = regs(d, c)
+    if r["psm"] != CT32 or r["w"] * r["h"] not in (16, 256):
+        return None
+    off = c + 0x60
+    return [tuple(d[off + 4 * k:off + 4 * k + 3]) for k in range(r["w"] * r["h"])]
+
+
+def decode_texture(d, j, clut):
+    """PSMT4/PSMT8 texture packet at j with its CLUT -> (w, h, rgb bytes). Even pixel = low nibble."""
+    r = regs(d, j)
+    w, h, psm = r["w"], r["h"], r["psm"]
+    if psm not in (PSMT4, PSMT8) or w * h == 0:
+        return None
+    pay = d[j + 0x60:j + 0x60 + payload_len(d, j)]
+    rgb = bytearray(w * h * 3)
+    for i in range(w * h):
+        idx = (pay[i >> 1] & 0xF) if psm == PSMT4 and i % 2 == 0 else \
+              (pay[i >> 1] >> 4) if psm == PSMT4 else \
+              pay[i] if psm == PSMT8 and i < len(pay) else 0
+        col = clut[idx] if idx < len(clut) else (0, 0, 0)
+        rgb[i * 3:i * 3 + 3] = bytes(col)
+    return w, h, bytes(rgb)
+
+
+def write_png(path, w, h, rgb):
+    raw = b"".join(b"\x00" + rgb[y * w * 3:(y + 1) * w * 3] for y in range(h))
+    def chunk(t, dd):
+        return struct.pack(">I", len(dd)) + t + dd + struct.pack(">I", zlib.crc32(t + dd) & 0xFFFFFFFF)
+    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+           + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
+    open(path, "wb").write(png)
+
+
+def cmd_png(recbin, outprefix):
+    d = open(recbin, "rb").read()
+    pkts = list(packets(d))
+    n = skipped = 0
+    for k, j in enumerate(pkts):
+        psm = regs(d, j)["psm"]
+        if psm not in (PSMT4, PSMT8):
+            continue
+        want = 16 if psm == PSMT4 else 256  # CLUT colour count must match the texture depth
+        c = j + 0x60 + payload_len(d, j)
+        clut = clut_of(d, c) if is_packet(d, c) else None
+        if (clut is None or len(clut) != want) and k + 1 < len(pkts):
+            clut = clut_of(d, pkts[k + 1])
+        if clut is None or len(clut) != want:
+            skipped += 1  # CLUT not adjacent at the matching depth (PSMT8 atlases store CLUTs elsewhere)
+            continue
+        dec = decode_texture(d, j, clut)
+        if dec:
+            w, h, rgb = dec
+            write_png(f"{outprefix}_{n:03d}_{w}x{h}.png", w, h, rgb)
+            n += 1
+    print(f"{recbin}: wrote {n} texture PNGs (skipped {skipped} without a matching-depth adjacent CLUT) "
+          f"with prefix {outprefix}_*.png")
+
+
 def main():
     a = sys.argv[1:]
     if len(a) == 3 and a[0] == "index":
@@ -234,6 +298,8 @@ def main():
         cmd_gs(a[1], a[2], a[3:])
     elif len(a) == 4 and a[0] == "replay":
         cmd_replay(a[1], a[2], a[3])
+    elif len(a) == 3 and a[0] == "png":
+        cmd_png(a[1], a[2])
     else:
         sys.exit(__doc__)
 
