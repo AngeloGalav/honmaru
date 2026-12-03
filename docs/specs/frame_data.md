@@ -91,12 +91,13 @@ attacker+0x152; its reaction pointer to defender+0x338. (LP: first entry `{0x133
 delta (3 × s16); +0x1c s16 hurtbox index; +0x24 s16 raw damage (copy of attacker+0x152); +0x26 s16 applied
 damage; +0x28 u8 in use; +0x29..+0x2e flags read by the damage formula.
 
-**Applied damage** (`fn @ 0x001A4858`, per slot): raw `d` = attacker+0x152, then
+**Applied damage** (`fn @ 0x001A4858`, per slot; ported: `src/fight/damage.cpp`
+`hit_apply_damage`, diff test `hit_apply_damage`): raw `d` = attacker+0x152, then
 
 - slot+0x29 set: 0, or `d/10 + 2` if slot+0x2a is set (special cases);
 - else `d` (slot+0x2d clear; `fn @ 0x001A4500` is the identity) or `d + d/2` (slot+0x2d set);
-- slot+0x2c set: add a term from the defender's own +0x152 and the attacker's frame position in its move
-  (counter-hit style, `(… + d·12/10)`; exact conditions **inferred**);
+- slot+0x2c set: add a term from the defender's own +0x152 and the defender's frame position in its
+  own move (counter-hit style, `(… + d·12/10)`; exact conditions **inferred**);
 - slot+0x2e set: multiply by 80/100 or 40/100 (40 when the defender's +0x15a is non-zero in one branch);
   **in all three test hits slot+0x2e was set**: 5→4, 10→8, 18→14 (truncating). Why it is set there is
   **unknown**.

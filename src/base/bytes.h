@@ -38,6 +38,7 @@ inline T read_le(ByteSpan data, size_t offset) {
     return v; // host is little endian on every supported platform
 }
 
+inline u8 rd8(ByteSpan d, size_t o) { return read_le<u8>(d, o); }
 inline u16 rd16(ByteSpan d, size_t o) { return read_le<u16>(d, o); }
 inline u32 rd32(ByteSpan d, size_t o) { return read_le<u32>(d, o); }
 inline u64 rd64(ByteSpan d, size_t o) { return read_le<u64>(d, o); }
@@ -50,6 +51,7 @@ inline void write_le(std::span<u8> data, size_t offset, T v) {
         throw FormatError("write past end of buffer");
     std::memcpy(data.data() + offset, &v, sizeof(T));
 }
+inline void wr8(std::span<u8> d, size_t o, u8 v) { write_le<u8>(d, o, v); }
 inline void wr16(std::span<u8> d, size_t o, u16 v) { write_le<u16>(d, o, v); }
 inline void wr32(std::span<u8> d, size_t o, u32 v) { write_le<u32>(d, o, v); }
 
