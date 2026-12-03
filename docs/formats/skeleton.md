@@ -221,10 +221,11 @@ at EE 0x13a7440, rec 320 at 0x1739f80, rec 18's bank at 0x3c61a8 − its motion 
 1. **Bit-exact quaternions** (§5.7): the scratch decoder is within 1.7e-5 of the original, but only the
    translations are bit-identical. The order of float operations inside the rotation helpers (0x1D68C0,
    0x1D5C60, 0x252B88) decides the last bits; the C++ port's differential test against 0x1856B8 settles it.
-2. **The skinning buffer** (§5.8): the matrices at EE 0xb14fc0 in char2.p2s do not fit the pose
-   built from the same capture's channel buffer, and their writer is not located. The earlier "live
-   locals" (§5.6 evidence) came from this buffer, so treat them as approximate.
-3. **Channel 2 and translation channel 6:** what the pose builder does with them (§5.8).
+2. **The skinning buffer** (§5.8): closed for J3. It is a render-time VU1 matrix palette indexed by
+   draw-batch slot, not an animation reference. Its writer and its slot→bone table belong to the
+   renderer (J5) and are **unknown**.
+3. **Channel 6's geometry:** what the solve of nodes 1 and 2 computes from ch6.x and the constants at
+   EE 0x32A520 (§5.8). Port 0x182D28 with a differential test rather than re-deriving it.
 4. The meaning of the moveset record fields and sections, and of the two records after the 2-costume
    model (**unknown**).
 5. blk6, 82,400 bytes in rec 321. Its header is {0, 0, f32 100.0, 0, 0x2b0, 1, 0x13f3, 8}, followed by
@@ -232,8 +233,9 @@ at EE 0x13a7440, rec 320 at 0x1739f80, rec 18's bank at 0x3c61a8 − its motion 
    model, **inferred**). **Unknown**, and not part of the skeleton or motion.
 6. The extra bones' tag field, and how bones 23–110 and the extra bones are driven (the hands and face
    use other banks: 15 and 38 channels, §5.5).
-7. Playback rate: the motion clock advances in whole frames (§5.8). Whether a game tick is 1/60 s
-   is not measured.
+7. Playback rate: the motion clock steps by player+0xCC (0x1000 = one frame) per player update
+   (verified, §5.8). How many player updates run per vsync is **unknown**. It needs the main loop and
+   VSync handler, or two captures a known number of frames apart.
 
 ### 5.5 Decoded channels (verified by running the original decoder in the diffharness)
 
@@ -459,15 +461,68 @@ float noise.
 - The moveset record for move 0x176 (EE 0x13d7ea4, stride 0x34) holds motion 27's EE address at +0x10
   and its frame count (60) at +0x2c.
 
-**Playback (inferred):** the counters and the time are whole frames, so motion data is played one
-frame per game update. A 60 Hz update would make it 60 fps data. Not measured.
+**Motion clock (verified, code; values from char2):** player+0xAC is the clock in 20.12 fixed-point
+frames (0x37000 = 55.0).
+- The clock routine 0x1A25A8 adds the step at player+0xCC once per call. In char2 the step is 0x1000,
+  one motion frame. In one branch, taken when player+0x14A > 0, the step is forced to ±1 (1/4096
+  frame).
+- It then sets f32 player+0xA4 = clock × 2⁻¹² (constant 0x39800000) and u16 player+0x94 =
+  ⌈clock / 4096⌉ (at least 1).
+- player+0xA4 is clamped to the byte at +0x1C of the record in player+0xC0.
+- The player update decodes the body at **t = player+0xA4 − 1** (0x1833D0: `sub.s` of 1.0 before
+  0x1847D0 / 0x1852E0). In char2 that is 55 − 1 = 54, the frame the buffer matched.
+- So motion data advances one frame per player update at step 0x1000. Other step values give slow or
+  fast motion. Updates per vsync: **unknown** (§5.4 item 7).
 
-**Not consistent:** the skinning buffer at 0xb14fc0 does not match the nodes rebuilt from this
-capture. Bind·S·Wᵀ is not one view matrix across bones, even though its bones do follow rec 321's
-skeleton. Its writer is not located (not 0x182430). That buffer gave §5.6's 8.7° "best frame", so that
-residual says nothing about the codec.
+**Channels 0 and 1, root motion (verified, code):** the player update decodes channels 0 and 1 at
+t − 1 into a separate 2-record buffer at EE 0x2DBA30.
+- It copies them to player+0x24…0x2C and +0x30…0x38, and their sum to player+0x6C…0x74. In char2,
+  +0x70 = 1026 and +0x74 = −279.
+- A second decode (when player+0x198 is set) at time player+0xA8 − (player+0xCC)·2⁻¹² − 1, into the
+  stack, gives the root displacement over the step.
+- Patching channels 0 or 1 in 0x2DBA50 changes no node in 0x183170 (harness, `build/sg/mc33.py`).
+  They drive the character's position, not the skeleton.
 
-Scratch: `build/sg/mc28.py`–`mc32.py` and `memdiff.py`; harness dumps `build/sg/after_183170.bin` and
+**Channel 2, body yaw (verified, harness):**
+- 0x1844D8 (argument: pointer to record 2) returns −yaw of the quaternion. Patched to y-rotations of
+  30°, −45° and 90°, it returned −0.5235987, +0.7853981 and −1.5707963. Pure x or z rotations return
+  0 (`build/sg/mc34.py`).
+- The player update stores **player+0x20 = wrap(s16 player+0x7E · 2π/65536 + that value)**. The
+  constant at EE 0x355DB8 is 9.5873802e-5 = 2π/65536. 0x251940 wraps to (−π, π]: 4.0 → −2.2831855.
+- In char2, +0x7E = 8175 and ch2 = identity, so +0x20 = 0.7837683 after the update. The capture holds
+  −0.2178253 from before it.
+- So channel 2 turns the whole body relative to the player's facing. It does not touch the skeleton
+  (patching it changes no node in 0x183170).
+
+**Channel 6, spine solve (verified behaviour, geometry not derived):** in 0x182D28, after the node
+loop, only **ch6.x** is read. Patching y, z or w changes nothing.
+- Changing x re-solves the rotations of **nodes 1 and 2**: bone 2 is the spine bone that the
+  channel→bone table skips. Node 3 and the rest of the locals are unchanged (`build/sg/mc35.py`).
+  - Example: x = −400 → −200 → 0 turns node 2's first row from (0.978, −0.058, 0.200) to
+    (0.979, −0.107, 0.175) to (0.970, −0.205, 0.128).
+- The solve uses four constant vectors at EE 0x32A520: (−130, 400, 0), (130, −400, 0), (400, 0, 0) and
+  (130, 0, 0), with cross products and normalisation (0x1D4D38, 0x1D4E90, 0x1D4F78).
+- Over every decoded frame, ch6.x is −400 in 94% of rec 320 frames and 96% of rec 18 frames. The rest
+  are 0, around −270, or −396 to −403.
+- **Inferred:** a scalar that bends the lower spine between bones 1 and 2.
+
+**The skinning buffer at 0xb14fc0 is not an animation reference (verified structure, inferred
+contents).**
+- It is read through a DMA chain at EE 0x9fc070, which the pointer at 0x9a6004 → 0x9fc050 leads to.
+- The chain is qwc-4 tags, one 4×4 matrix each, each followed by a VIF UNPACK to VU1 addresses 14, 18,
+  22… The body batch uploads entries 1–6, 9, 10, 29–37 and 41–43.
+- The entries are orthonormal with camera-space translations (z ≈ 3780). **Inferred:** bone world ×
+  view, indexed by **draw-batch matrix slot, not by bone**. Their joint distances from entry 1 do not
+  follow bone indices: entry 2 is 47 from entry 1, while bone 2 is 136.5 from bone 1.
+- No single view matrix fits them against worlds composed from the rebuilt locals
+  (`build/sg/mc36.py`–`mc39.py`). The capture's own node data is half-written (row 0 zero).
+- So it is the renderer's palette, possibly from the previous frame. Its writer and slot table belong
+  to J5. §5.6's "live locals" and 8.7° residual came from it and are superseded by the 0x2DBA50 match.
+
+**The world matrices (verified):** 0x183170 writes locals only. After it runs, 87 of 110 nodes fail
+W = L·W_parent, so the hierarchy is composed later, outside this call.
+
+Scratch: `build/sg/mc28.py`–`mc39.py` and `memdiff.py`; harness dumps `build/sg/after_183170.bin` and
 `after_1833D0.bin`.
 
 **Correction to the sin/cos paragraph (same day, engine port verification).** The engine port

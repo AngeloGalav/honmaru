@@ -939,3 +939,28 @@ Spec: [docs/formats/skeleton.md](formats/skeleton.md) §5.6 and §5.8.
   located; §5.6's 8.7° residual came from it, not from the codec;
 - the use of channel 2 and translation channel 6;
 - whether a game tick is 1/60 s.
+
+## 2026-12-03 — J3: motion clock, root/yaw/spine channels, skinning buffer closed
+
+Spec: [docs/formats/skeleton.md](formats/skeleton.md) §5.8.
+
+**Verified (harness on char2 RAM; code reading):**
+
+- **Motion clock:** player+0xAC is in 20.12 fixed-point frames, and 0x1A25A8 adds player+0xCC per
+  call (0x1000 = 1 frame).
+  - It sets player+0xA4 = clock·2⁻¹² and player+0x94 = ⌈clock/4096⌉.
+  - The body is decoded at t = player+0xA4 − 1, which is 54 in char2 and matches the frame found.
+- **Channels 0 and 1** are root motion. They are decoded into 0x2DBA30, summed into player+0x6C…0x74,
+  and never reach the skeleton.
+- **Channel 2** is body yaw. 0x1844D8 returns −yaw (checked at 30°, −45° and 90°), and player+0x20 =
+  wrap(s16 player+0x7E·2π/65536 + that value).
+- **Channel 6:** only x is read. It re-solves nodes 1 and 2 (the spine bone the table skips) from
+  constants at 0x32A520. It is −400 in about 95% of frames. The exact geometry is left to the port's
+  differential test.
+- **Skinning buffer 0xb14fc0:**
+  - It is a VU1 matrix palette uploaded via the DMA chain at 0x9fc070, indexed by draw-batch slot and
+    holding camera-space matrices.
+  - It is not an animation reference. Its writer and slot table move to J5.
+  - 0x183170 writes locals only; the world matrices are composed elsewhere.
+
+**Open:** player updates per vsync (main loop and VSync handler, or two captures N frames apart).
