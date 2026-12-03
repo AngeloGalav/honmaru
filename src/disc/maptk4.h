@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "base/bytes.h"
+#include "disc/gs_vram.h"
 
 namespace t4r {
 
@@ -21,6 +22,9 @@ struct StageVertex {
 
 struct StageStrip { // one batch = one triangle strip (consecutive triples)
     std::vector<StageVertex> verts;
+    GsTex tex;          // the batch's TEX0/CLAMP (stage_geometry.md §1.5): sample in the record's
+                        // packet window at the disc DBPs (no +0x2360 on the disc)
+    bool textured = false; // false if the batch carried no TEX0 header
 };
 
 struct StageModel {

@@ -4,23 +4,6 @@
 
 namespace t4r {
 
-ChrTexRef chr_tex_decode(u64 tex0, u64 clamp) {
-    ChrTexRef r;
-    r.tbp0 = u32(tex0 & 0x3fff);
-    r.tbw = u32((tex0 >> 14) & 63);
-    r.psm = u32((tex0 >> 20) & 63);
-    r.tw = 1u << ((tex0 >> 26) & 15);
-    r.th = 1u << ((tex0 >> 30) & 15);
-    r.cbp = u32((tex0 >> 37) & 0x3fff);
-    r.wms = u32(clamp & 3);
-    r.wmt = u32((clamp >> 2) & 3);
-    r.minu = u32((clamp >> 4) & 0x3ff);
-    r.maxu = u32((clamp >> 14) & 0x3ff);
-    r.minv = u32((clamp >> 24) & 0x3ff);
-    r.maxv = u32((clamp >> 34) & 0x3ff);
-    return r;
-}
-
 namespace {
 
 // VIF UNPACK formats: bytes per component, components per element.
@@ -91,7 +74,7 @@ bool parse_batch(ByteSpan c, size_t lo, size_t hi, std::vector<ChrTriangle>& out
                 // skinning weights, bone indices: parsed past, not used yet (bind pose).
             } else if (code == 0xC) {
                 if (reg == 0 && n == 5) { // segment GS state header (five 16-byte quadwords)
-                    tex = chr_tex_decode(rd64(c, q + 48), rd64(c, q + 32)); // q3 TEX0, q2 CLAMP
+                    tex = gs_tex_decode(rd64(c, q + 48), rd64(c, q + 32)); // q3 TEX0, q2 CLAMP
                     have_tex = true;
                     in_strip = false;
                     pending.clear();

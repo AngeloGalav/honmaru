@@ -43,6 +43,8 @@ bool parse_model(ByteSpan c, size_t m, StageModel& out) {
     size_t end = m + tag_off;
     std::vector<u8> col;
     std::vector<float> vec;
+    GsTex cur;
+    bool have_tex = false;
     size_t p = m + 0x20;
     while (p + 4 <= end) {
         u32 w = rd32(c, p);
@@ -59,7 +61,10 @@ bool parse_model(ByteSpan c, size_t m, StageModel& out) {
                 return false;
             u32 reg = imm & 0x3FF;
             if ((cmd & 0xF) == 0xC && reg == 0) {
-                // GS state header (6 qwords) — not needed for the mesh.
+                if (sz >= 56) { // 6-quadword GS state header: q2 CLAMP, q3 TEX0
+                    cur = gs_tex_decode(rd64(c, q + 48), rd64(c, q + 32));
+                    have_tex = true;
+                }
             } else if ((cmd & 0xF) == 0xE && reg == 6) {
                 col.assign(c.begin() + q, c.begin() + q + sz); // n × RGBA8
             } else if ((cmd & 0xF) == 0x8 && reg == 7) {
@@ -72,6 +77,8 @@ bool parse_model(ByteSpan c, size_t m, StageModel& out) {
             size_t nv = vec.size() / 9;
             if (nv > 0 && col.size() >= nv * 4) {
                 StageStrip s;
+                s.tex = cur;
+                s.textured = have_tex;
                 for (size_t i = 0; i < nv; i++) {
                     StageVertex v;
                     v.uv = {vec[i * 9], vec[i * 9 + 1]};

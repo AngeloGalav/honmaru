@@ -299,8 +299,9 @@ int gltf_write(const std::string& out, const std::vector<float>& pos, const std:
 
 // MAPTK4 stage → glTF (docs/formats/stage_geometry.md). Each batch is one triangle strip, expanded
 // to consecutive triples; positions are model-local and transformed by the instance world matrix.
-// Colour and UV ride along (per-vertex RGBA8 and (s,t)).
-int cmd_stage(ByteSpan container, int rec, const std::string& outdir, int idx) {
+// Colour is the per-vertex RGBA8 (0x80 = 1.0) modulated by the batch's texture (§1.5) when vram
+// holds the record's packet window; UVs ride along.
+int cmd_stage(ByteSpan container, int rec, const std::string& outdir, int idx, const GsVram* vram) {
     Stage st;
     if (!maptk4_parse(container, st)) {
         std::printf("rec %d: MAPTK4 container failed to parse\n", rec);
@@ -330,8 +331,16 @@ int cmd_stage(ByteSpan container, int rec, const std::string& outdir, int idx) {
                             pmax[c] = w[c];
                         pos.push_back(w[c]);
                     }
-                    for (u8 x : v.rgba)
-                        col.push_back(x / 255.f);
+                    u32 px = 0xFFFFFFFFu;
+                    if (vram && s.textured)
+                        px = vram->sample_uv(s.tex.tbp0, s.tex.tbw, s.tex.psm, s.tex.cbp, s.tex.tw, s.tex.th,
+                                             s.tex.wms, s.tex.wmt, s.tex.minu, s.tex.maxu, s.tex.minv, s.tex.maxv,
+                                             v.uv[0], v.uv[1]);
+                    for (int c = 0; c < 3; c++) {
+                        u32 tl = (px >> (c * 8)) & 0xFF; // sample() returns R,G,B,A little-endian
+                        col.push_back(std::min(255u, tl * v.rgba[c] / 128) / 255.f);
+                    }
+                    col.push_back(std::min(255u, u32(v.rgba[3]) * 2) / 255.f);
                     uv.insert(uv.end(), {v.uv[0], v.uv[1]});
                 }
         }
@@ -398,12 +407,27 @@ int cmd_model(const Disc& disc, int rec, const std::string& outdir) {
     // Stage records carry one or more MAPTK4 containers (docs/formats/stage.md); character records
     // carry CHRTK4. Export every MAPTK4 found (records 1002/1006/… hold 2–3).
     {
-        int n = 0;
+        std::vector<size_t> maps;
         for (size_t p = 0; p + 8 <= data.size(); p++)
             if (std::memcmp(data.data() + p, "MAPTK4 \x00", 8) == 0)
-                cmd_stage(ByteSpan(data).subspan(p), rec, outdir, n++);
-        if (n)
+                maps.push_back(p);
+        if (!maps.empty()) {
+            // The stage texture window: the block with +0x04 == 0x20 (texture_packets.md §1).
+            GsVram vram;
+            const GsVram* pv = nullptr;
+            if (auto blocks = block_dir_parse(data, disc.index()[rec].size); !blocks.empty())
+                for (const BlockDirEntry& b : blocks) {
+                    ByteSpan cand = ByteSpan(data).subspan(b.offset, b.size);
+                    if (cand.size() >= 8 && rd32(cand, 4) == 0x20) {
+                        gsvram_load_packets(vram, cand, 0, cand.size());
+                        pv = &vram;
+                        break;
+                    }
+                }
+            for (size_t i = 0; i < maps.size(); i++)
+                cmd_stage(ByteSpan(data).subspan(maps[i]), rec, outdir, int(i), pv);
             return 0;
+        }
     }
     ByteSpan container = data;
     int blk = -1;

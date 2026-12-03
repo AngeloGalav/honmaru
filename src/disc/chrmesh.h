@@ -10,16 +10,12 @@
 #include <vector>
 
 #include "base/bytes.h"
+#include "disc/gs_vram.h"
 
 namespace t4r {
 
 // A segment's TEX0 + CLAMP_1 qwords decoded (disc values: window-relative DBP space).
-struct ChrTexRef {
-    u32 tbp0 = 0, tbw = 0, psm = 0, cbp = 0; // texture + CLUT location in the window
-    u32 tw = 1, th = 1;                      // wrap size (log2 fields expanded)
-    u32 wms = 0, wmt = 0;                    // wrap modes: 0 repeat, 1 clamp, 2 clamp region, 3 mask
-    u32 minu = 0, maxu = 0, minv = 0, maxv = 0;
-};
+using ChrTexRef = GsTex;
 
 struct ChrTriangle {
     std::array<float, 3> pos[3]; // bind pose, model space (y up)
@@ -28,9 +24,6 @@ struct ChrTriangle {
     ChrTexRef tex;
     u32 prim = 0; // GIFtag PRIM: 0x1c textured, 0x5c alpha-blended
 };
-
-// Decode a segment's TEX0 and CLAMP_1 qwords (chrtk4.md §Texture binding).
-ChrTexRef chr_tex_decode(u64 tex0, u64 clamp);
 
 // Walk the VIF stream of every batch of a CHRTK4 container (batch targets from the node list)
 // and expand each strip to consecutive triples. Returns the number of batches walked; triangles

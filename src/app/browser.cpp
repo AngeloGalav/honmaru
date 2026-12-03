@@ -217,6 +217,19 @@ void BrowserScreen::build_mesh() {
             Stage st;
             if (!maptk4_parse(ByteSpan(data_).subspan(p), st))
                 continue;
+            // Texture window: the block with +0x04 == 0x20 (texture_packets.md §1).
+            GsVram vram;
+            const GsVram* pv = nullptr;
+            for (size_t b = 0; b < blocks_.size(); b++) {
+                ByteSpan cand = data_;
+                if (blocks_[b].size && blocks_[b].size < data_.size())
+                    cand = ByteSpan(data_).subspan(blocks_[b].offset, blocks_[b].size);
+                if (cand.size() >= 8 && rd32(cand, 4) == 0x20) {
+                    gsvram_load_packets(vram, cand, 0, cand.size());
+                    pv = &vram;
+                    break;
+                }
+            }
             size_t ntri = 0;
             for (const StageInstance& inst : st.instances) {
                 if (inst.model < 0)
@@ -228,7 +241,14 @@ void BrowserScreen::build_mesh() {
                         stage_xform(inst.world.data(), v.pos.data(), w);
                         for (float x : w)
                             mesh_.push_back(std::isfinite(x) ? x : 0.f);
-                        mesh_col_.push_back(rgba(v.rgba[0], v.rgba[1], v.rgba[2]));
+                        u32 px = 0xFFFFFFFFu;
+                        if (pv && s.textured)
+                            px = pv->sample_uv(s.tex.tbp0, s.tex.tbw, s.tex.psm, s.tex.cbp, s.tex.tw, s.tex.th,
+                                               s.tex.wms, s.tex.wmt, s.tex.minu, s.tex.maxu, s.tex.minv,
+                                               s.tex.maxv, v.uv[0], v.uv[1]);
+                        mesh_col_.push_back(rgba(u8(std::min(255u, (px & 0xFF) * v.rgba[0] / 128)),
+                                                u8(std::min(255u, ((px >> 8) & 0xFF) * v.rgba[1] / 128)),
+                                                u8(std::min(255u, ((px >> 16) & 0xFF) * v.rgba[2] / 128))));
                     }
                 }
             }
@@ -238,13 +258,30 @@ void BrowserScreen::build_mesh() {
             break; // first MAPTK4 container only
         }
     }
-    for (int c = 0; c < 3; c++)
-        mesh_lo_[c] = 1e30f, mesh_hi_[c] = -1e30f;
-    for (size_t i = 0; i < mesh_.size(); i += 3)
-        for (int c = 0; c < 3; c++) {
-            mesh_lo_[c] = std::min(mesh_lo_[c], mesh_[i + size_t(c)]);
-            mesh_hi_[c] = std::max(mesh_hi_[c], mesh_[i + size_t(c)]);
+    // Framing: characters use the plain box (no outliers); a stage's sky dome spans far beyond
+    // the playable area, so frame on the 1%/99% percentile box there.
+    bool percentile = mesh_kind_ == 2;
+    for (int c = 0; c < 3; c++) {
+        std::vector<float> xs;
+        for (size_t i = c; i < mesh_.size(); i += 3)
+            xs.push_back(mesh_[i]);
+        std::sort(xs.begin(), xs.end());
+        size_t n = xs.size();
+        if (!n) {
+            mesh_lo_[c] = 0.f, mesh_hi_[c] = 1.f;
+            continue;
         }
+        if (!percentile) {
+            mesh_lo_[c] = xs.front(), mesh_hi_[c] = xs.back();
+        } else {
+            float lo = xs[n / 100], hi = xs[n - 1 - n / 100];
+            if (hi - lo < 1e-3f)
+                lo = xs.front(), hi = xs.back() + 1.f;
+            mesh_lo_[c] = lo, mesh_hi_[c] = hi;
+        }
+        if (mesh_hi_[c] - mesh_lo_[c] < 1e-3f)
+            mesh_hi_[c] = mesh_lo_[c] + 1.f;
+    }
 }
 
 void BrowserScreen::draw(Engine& eng, Framebuffer& fb) {

@@ -34,9 +34,20 @@ struct GsVram {
     size_t pa32(u32 bp, u32 bw, u32 x, u32 y) const;             // byte address
 };
 
+// A segment/batch's TEX0 + CLAMP_1 qwords decoded (disc values: window-relative DBP space).
+struct GsTex {
+    u32 tbp0 = 0, tbw = 0, psm = 0, cbp = 0; // texture + CLUT location in the window
+    u32 tw = 1, th = 1;                      // wrap size (log2 fields expanded)
+    u32 wms = 0, wmt = 0;                    // wrap modes: 0 repeat, 1 clamp, 2 clamp region, 3 mask
+    u32 minu = 0, maxu = 0, minv = 0, maxv = 0;
+};
+
+// Decode a GS state header's TEX0 and CLAMP_1 quadwords (chrtk4.md §Texture binding).
+GsTex gs_tex_decode(u64 tex0, u64 clamp);
+
 // Upload every texture packet in [lo, hi) of d (texpkt_scan) into the window at its disc DBP.
 // This builds the per-record texture memory the segments' TEX0/CBP point into
-// (docs/formats/chrtk4.md §Texture binding).
+// (docs/formats/chrtk4.md §Texture binding, stage_geometry.md §1.5).
 void gsvram_load_packets(GsVram& v, ByteSpan d, size_t lo, size_t hi);
 
 } // namespace t4r

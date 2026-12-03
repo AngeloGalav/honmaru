@@ -146,6 +146,23 @@ const Offset& off32() {
 
 } // namespace
 
+GsTex gs_tex_decode(u64 tex0, u64 clamp) {
+    GsTex r;
+    r.tbp0 = u32(tex0 & 0x3fff);
+    r.tbw = u32((tex0 >> 14) & 63);
+    r.psm = u32((tex0 >> 20) & 63);
+    r.tw = 1u << ((tex0 >> 26) & 15);
+    r.th = 1u << ((tex0 >> 30) & 15);
+    r.cbp = u32((tex0 >> 37) & 0x3fff);
+    r.wms = u32(clamp & 3);
+    r.wmt = u32((clamp >> 2) & 3);
+    r.minu = u32((clamp >> 4) & 0x3ff);
+    r.maxu = u32((clamp >> 14) & 0x3ff);
+    r.minv = u32((clamp >> 24) & 0x3ff);
+    r.maxv = u32((clamp >> 34) & 0x3ff);
+    return r;
+}
+
 GsVram::GsVram() : mem(4u << 20, 0) {}
 
 size_t GsVram::pa4(u32 bp, u32 bw, u32 x, u32 y, int* nibble) const {
