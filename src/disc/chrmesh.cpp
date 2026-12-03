@@ -42,8 +42,11 @@ struct StripRec {
 
 // Walk one batch region [lo, hi) of VIF1 codes (chrtk4.md §Batch VIF stream). False if the
 // stream runs off the region or holds an unknown code (stop here, keep what was parsed).
-bool parse_batch(ByteSpan c, size_t lo, size_t hi, std::vector<ChrTriangle>& out, size_t* bad_index) {
-    std::vector<float> P, N; // 3n positions, 4n normals (w = 0)
+// blist maps local bone s to a skeleton bone (list[s-1], s >= 1); null keeps s.
+bool parse_batch(ByteSpan c, size_t lo, size_t hi, const std::vector<u32>* blist,
+                 std::vector<ChrTriangle>& out, size_t* bad_index) {
+    std::vector<float> P, N, W; // 3n positions, 4n normals (w = 0), 4n skinning weights
+    std::vector<u32> B;         // 4n bone slots (s16 on the disc, mapped through blist)
     ChrTexRef tex;
     bool have_tex = false;
     bool in_strip = false;
@@ -70,8 +73,19 @@ bool parse_batch(ByteSpan c, size_t lo, size_t hi, std::vector<ChrTriangle>& out
                 N.resize(size_t(n) * 4);
                 for (size_t i = 0; i < size_t(n) * 4; i++)
                     N[i] = rdf(c, q + (i / 4) * 16 + (i % 4) * 4);
-            } else if (reg == 0x60 || reg == 0x61) {
-                // skinning weights, bone indices: parsed past, not used yet (bind pose).
+            } else if (reg == 0x60 && code == 0xC) { // 4 skinning weights per vertex
+                W.resize(size_t(n) * 4);
+                for (size_t i = 0; i < size_t(n) * 4; i++)
+                    W[i] = rdf(c, q + (i / 4) * 16 + (i % 4) * 4);
+            } else if (reg == 0x61 && code == 0xD) { // 4 bone slots per vertex: local s → list[s-1]
+                B.resize(size_t(n) * 4);
+                for (size_t i = 0; i < size_t(n) * 4; i++) {
+                    s16 s = s16(rd16(c, q + (i / 4) * 8 + (i % 4) * 2));
+                    u32 mapped = u32(s);
+                    if (s >= 1 && blist && size_t(s) - 1 < blist->size())
+                        mapped = (*blist)[size_t(s) - 1];
+                    B[i] = mapped;
+                }
             } else if (code == 0xC) {
                 if (reg == 0 && n == 5) { // segment GS state header (five 16-byte quadwords)
                     tex = gs_tex_decode(rd64(c, q + 48), rd64(c, q + 32)); // q3 TEX0, q2 CLAMP
@@ -107,6 +121,14 @@ bool parse_batch(ByteSpan c, size_t lo, size_t hi, std::vector<ChrTriangle>& out
                                                ? std::array<float, 3>{N[r.idx * 4], N[r.idx * 4 + 1], N[r.idx * 4 + 2]}
                                                : std::array<float, 3>{0, 0, 0};
                                 t.uv[j] = {r.s, r.t};
+                                if (r.idx * 4 + 3 < W.size())
+                                    t.w[j] = {W[r.idx * 4], W[r.idx * 4 + 1], W[r.idx * 4 + 2], W[r.idx * 4 + 3]};
+                                else
+                                    t.w[j] = {1, 0, 0, 0}; // rigid: follows bone 0
+                                if (r.idx * 4 + 3 < B.size())
+                                    t.bone[j] = {B[r.idx * 4], B[r.idx * 4 + 1], B[r.idx * 4 + 2], B[r.idx * 4 + 3]};
+                                else
+                                    t.bone[j] = {0, 0, 0, 0};
                             }
                             t.tex = tex;
                             t.prim = cur_prim;
@@ -154,7 +176,9 @@ size_t chrmesh_parse(ByteSpan container, std::vector<ChrTriangle>& out, size_t* 
         return 0;
     size_t nb = 0;
     for (const Chrtk4Batch& b : chrtk.batches()) {
-        parse_batch(container, b.target, b.next, out, bad_index);
+        const std::vector<u32>* blist =
+            b.bone_list >= 0 ? &chrtk.bone_lists()[size_t(b.bone_list)] : nullptr;
+        parse_batch(container, b.target, b.next, blist, out, bad_index);
         nb++;
     }
     return nb;

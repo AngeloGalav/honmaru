@@ -18,6 +18,7 @@ struct Chrtk4Batch {
     u32 target = 0; // container offset of the stream start
     u32 next = 0;   // container offset one past the region
     u32 count = 0;  // vertex entries (f3 from the node list)
+    int bone_list = -1; // index into Chrtk4::bone_lists(): the group's f2=1 bone list
 };
 
 class Chrtk4 {
@@ -26,12 +27,13 @@ public:
     bool parse(ByteSpan data);
 
     const std::vector<Chrtk4Batch>& batches() const { return batches_; }
-    // Texture indices (f2=1 nodes) in node order.
-    const std::vector<u32>& tex_indices() const { return tex_; }
+    // Bone lists: the f2=1 nodes' bone ids (f1) in node order, one list per node group that has
+    // them. A batch's local bone s (s >= 1) is skeleton bone list[s - 1] (skeleton.md §3).
+    const std::vector<std::vector<u32>>& bone_lists() const { return bone_lists_; }
 
 private:
     std::vector<Chrtk4Batch> batches_;
-    std::vector<u32> tex_;
+    std::vector<std::vector<u32>> bone_lists_;
 };
 
 } // namespace t4r

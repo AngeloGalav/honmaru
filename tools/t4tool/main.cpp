@@ -20,6 +20,7 @@
 #include "disc/lz.h"
 #include "disc/gs_vram.h"
 #include "disc/maptk4.h"
+#include "disc/skeleton.h"
 #include "disc/texpkt.h"
 #include "disc/tim2.h"
 #include "sha256.h"
@@ -357,13 +358,40 @@ int cmd_stage(ByteSpan container, int rec, const std::string& outdir, int idx, c
 // VIF streams give bind-pose triangles with per-corner UVs; each segment's TEX0 samples the
 // record's block-0 texture window (the packets before the container, uploaded through the GS
 // swizzle), so COLOR_0 carries the texture colour sampled at each vertex UV.
-int cmd_chr(ByteSpan record, ByteSpan container, int rec, const std::string& outdir, int blk) {
+int cmd_chr(ByteSpan record, ByteSpan container, int rec, const std::string& outdir, int blk,
+            const std::vector<std::pair<int, float>>& bends = {}) {
     std::vector<ChrTriangle> tris;
     size_t bad = 0;
     size_t nb = chrmesh_parse(container, tris, &bad);
     if (!nb) {
         std::printf("rec %d: no CHRTK4 batches found\n", rec);
         return 1;
+    }
+    if (!bends.empty()) {
+        // Pose: skin every vertex with M = inverse(bind)·pose (skeleton.md §2–3).
+        ChrSkeleton sk;
+        std::vector<float> bind, skin;
+        if (!sk.parse(container)) {
+            std::fprintf(stderr, "rec %d: no skeleton\n", rec);
+            return 1;
+        }
+        skeleton_bind_world(sk, bind);
+        chr_skin_matrices(sk, bind, bends, skin);
+        for (auto& t : tris)
+            for (int j = 0; j < 3; j++) {
+                std::array<float, 3> p2;
+                chr_skin_point(skin.data(), t.w[j], t.bone[j], t.pos[j], p2);
+                t.pos[j] = p2;
+                std::array<float, 3> n2{0, 0, 0};
+                for (int k = 0; k < 4 && t.w[j][k] > 0.f; k++) {
+                    const float* m = skin.data() + size_t(t.bone[j][k]) * 16;
+                    const float* n = t.nrm[j].data();
+                    n2[0] += t.w[j][k] * (n[0] * m[0] + n[1] * m[4] + n[2] * m[8]);
+                    n2[1] += t.w[j][k] * (n[0] * m[1] + n[1] * m[5] + n[2] * m[9]);
+                    n2[2] += t.w[j][k] * (n[0] * m[2] + n[1] * m[6] + n[2] * m[10]);
+                }
+                t.nrm[j] = n2;
+            }
     }
     GsVram vram;
     gsvram_load_packets(vram, record, 0, size_t(container.data() - record.data()));
@@ -398,7 +426,8 @@ int cmd_chr(ByteSpan record, ByteSpan container, int rec, const std::string& out
     return r;
 }
 
-int cmd_model(const Disc& disc, int rec, const std::string& outdir) {
+int cmd_model(const Disc& disc, int rec, const std::string& outdir,
+              const std::vector<std::pair<int, float>>& bends = {}) {
     if (rec < 0 || rec >= disc.index().count() || disc.index()[rec].empty()) {
         std::fprintf(stderr, "record %d is empty or out of range\n", rec);
         return 1;
@@ -440,7 +469,7 @@ int cmd_model(const Disc& disc, int rec, const std::string& outdir) {
                 break;
             }
         }
-    return cmd_chr(ByteSpan(data), container, rec, outdir, blk);
+    return cmd_chr(ByteSpan(data), container, rec, outdir, blk, bends);
 }
 
 void usage() {
@@ -449,7 +478,7 @@ void usage() {
                  "       t4tool ls <iso> [--all]\n"
                  "       t4tool blocks <iso> <record>\n"
                  "       t4tool tex <iso> <record> [image] [-o outdir]\n"
-                 "       t4tool model <iso> <record> [-o outdir]  (CHRTK4 character or MAPTK4 stage)\n"
+                 "       t4tool model <iso> <record> [-o outdir] [--bend bone:rad[,...]]  (CHRTK4 character or MAPTK4 stage)\n"
                  "       t4tool extract <iso> <record> [--raw] [-o outdir]\n");
 }
 
@@ -496,10 +525,26 @@ int main(int argc, char** argv) {
             return 2;
         }
         std::string outdir = "build/extract";
-        for (int i = 4; i + 1 < argc; i++)
-            if (std::strcmp(argv[i], "-o") == 0)
-                outdir = argv[i + 1];
-        return cmd_model(disc, std::stoi(argv[3]), outdir);
+        std::vector<std::pair<int, float>> bends;
+        for (int i = 4; i < argc; i++) {
+            if (std::strcmp(argv[i], "-o") == 0 && i + 1 < argc)
+                outdir = argv[++i];
+            else if (std::strcmp(argv[i], "--bend") == 0 && i + 1 < argc) {
+                // --bend 7:1.2,14:0.8 — bone:yaw-bend-radians, comma separated
+                std::string s = argv[++i];
+                for (size_t p = 0; p < s.size();) {
+                    size_t c = s.find(',', p);
+                    std::string one = s.substr(p, c == std::string::npos ? std::string::npos : c - p);
+                    size_t col = one.find(':');
+                    if (col != std::string::npos)
+                        bends.push_back({std::stoi(one.substr(0, col)), std::stof(one.substr(col + 1))});
+                    if (c == std::string::npos)
+                        break;
+                    p = c + 1;
+                }
+            }
+        }
+        return cmd_model(disc, std::stoi(argv[3]), outdir, bends);
     }
     if (cmd == "extract") {
         if (argc < 4) {

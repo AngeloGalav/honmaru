@@ -1,13 +1,17 @@
 // Unit tests for src/disc (plan J1). Disc-dependent tests read the user's image from $T4R_DISC and skip
 // without it (docs/REVERSE_ENGINEERING.md rule 4). Run: build/dev/t4r_disc_tests
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
 
+#include "disc/chrmesh.h"
 #include "disc/chrtk4.h"
 #include "disc/disc.h"
 #include "disc/lz.h"
+#include "disc/skeleton.h"
 #include "disc/tim2.h"
 
 using namespace t4r;
@@ -259,13 +263,81 @@ int main() {
         for (const Chrtk4Batch& b : c.batches())
             if (b.target + 0x24 + b.count * 0x34 > b.next)
                 ok = false;
-        if (i == 321)
-            ok = ok && c.batches().size() == 28 && c.batches()[1].count == 144 && c.tex_indices().size() == 181;
+        if (i == 321) {
+            size_t nbones = 0;
+            for (const auto& l : c.bone_lists())
+                nbones += l.size();
+            ok = ok && c.batches().size() == 28 && c.batches()[1].count == 144 && nbones == 181;
+        }
         ok ? chrtk_ok++ : chrtk_bad++;
     }
     CHECK(chrtk_bad == 0);
     CHECK(chrtk_ok >= 100);
     std::printf("chrtk4: %d containers parsed, %d bad\n", chrtk_ok, chrtk_bad);
+
+    // Skeleton + skinning on rec 321 (docs/formats/skeleton.md §2–3): 128 bones, the bind-pose
+    // joints match the spec table, the identity pose skins to the identity, and bending bone 7
+    // moves only vertices whose influences descend from it.
+    {
+        Bytes d = disc.read_record_decoded(321);
+        ByteSpan cont;
+        for (const auto& b : block_dir_parse(d, idx[321].size)) {
+            ByteSpan cand(d);
+            cand = cand.subspan(b.offset, b.size);
+            if (cand.size() > 0x100 && has_magic(cand, "CHRTK4 "))
+                cont = cand;
+        }
+        ChrSkeleton sk;
+        CHECK(sk.parse(cont));
+        CHECK(sk.count() == 128);
+        std::vector<float> bind;
+        skeleton_bind_world(sk, bind);
+        auto y = [&](int b) { return bind[size_t(b) * 16 + 13]; };
+        auto x = [&](int b) { return bind[size_t(b) * 16 + 12]; };
+        CHECK(std::fabs(y(2) - 156.f) < 1.f && std::fabs(y(22) - 791.f) < 1.f);
+        CHECK(std::fabs(std::fabs(x(8)) - 842.3f) < 1.f && std::fabs(y(16) + 1040.f) < 1.f);
+        std::vector<float> skin;
+        chr_skin_matrices(sk, bind, {}, skin);
+        float err = 0.f;
+        for (size_t i = 0; i < sk.count(); i++)
+            for (int r = 0; r < 3; r++)
+                for (int c = 0; c < 3; c++)
+                    err = std::max(err, std::fabs(skin[i * 16 + r * 4 + c] - (r == c ? 1.f : 0.f)));
+        CHECK(err < 1e-3f);
+        chr_skin_matrices(sk, bind, {{7, 1.2f}}, skin);
+        std::vector<ChrTriangle> tris;
+        chrmesh_parse(cont, tris);
+        CHECK(tris.size() == 4662);
+        auto desc = [&](u32 bone) {
+            for (int g = 0; g < 64 && bone < sk.count(); g++) {
+                if (bone == 7)
+                    return true;
+                s32 p = sk.bones[bone].parent;
+                if (p < 0)
+                    return false;
+                bone = u32(p);
+            }
+            return false;
+        };
+        long moved = 0, wrong = 0;
+        for (const ChrTriangle& t : tris)
+            for (int j = 0; j < 3; j++) {
+                std::array<float, 3> p2;
+                chr_skin_point(skin.data(), t.w[j], t.bone[j], t.pos[j], p2);
+                float dx = p2[0] - t.pos[j][0], dy = p2[1] - t.pos[j][1], dz = p2[2] - t.pos[j][2];
+                if (dx * dx + dy * dy + dz * dz <= 1.f)
+                    continue;
+                moved++;
+                bool ok = false;
+                for (int k = 0; k < 4 && t.w[j][k] > 0.f; k++)
+                    ok |= desc(t.bone[j][k]);
+                if (!ok)
+                    wrong++;
+            }
+        CHECK(moved > 0);
+        CHECK(wrong == 0);
+        std::printf("skeleton: 128 bones, bend7 moved %ld verts, %ld wrong\n", moved, wrong);
+    }
 
     // TIM2 sweep (J3): every TIM2 container block in every record parses and every image decodes
     // to width*height*4 RGBA bytes — the decoder covers the whole disc, not just the FF archives.

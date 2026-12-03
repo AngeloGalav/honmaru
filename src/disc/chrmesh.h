@@ -21,6 +21,8 @@ struct ChrTriangle {
     std::array<float, 3> pos[3]; // bind pose, model space (y up)
     std::array<float, 3> nrm[3];
     std::array<float, 2> uv[3]; // normalised; ×(tw, th) then wrapped by the CLAMP modes
+    std::array<float, 4> w[3];     // skinning weights (sum 1)
+    std::array<u32, 4> bone[3];    // skeleton bone ids (local slot mapped through the group list)
     ChrTexRef tex;
     u32 prim = 0; // GIFtag PRIM: 0x1c textured, 0x5c alpha-blended
 };
