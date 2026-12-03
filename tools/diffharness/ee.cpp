@@ -59,6 +59,7 @@ void Ee::reset() {
     scratch_.fill(0);
     vu0mem_.fill(0);
     mmio_.fill(0xFF); // hardware registers read all-ones: ready bits set, wait loops fall through
+    for (u32 c = 0x8000; c < 0xF000; c += 0x400) mmio_[c + 1] &= u8(~1u); // DMA CHCR.STR clear: channels idle
     gpr = {};
     hi = lo = {};
     sa = 0;
@@ -209,6 +210,11 @@ void Ee::trap(TrapKind k, const std::string& msg) {
 void Ee::note_watch(u32 a, u64 v, bool store) {
     std::fprintf(stderr, "watch: %08X %c- %llX at pc %08X ($ra %08X)\n", a, store ? '<' : '>',
                  static_cast<unsigned long long>(v), cur_pc, u32(gpr[31].lo));
+    if (!call_stack.empty()) {
+        std::fprintf(stderr, "       in:");
+        for (u32 f : call_stack) std::fprintf(stderr, " %08X", f);
+        std::fprintf(stderr, "\n");
+    }
 }
 
 void Ee::unimplemented(u32 op, const char* group) {
@@ -218,7 +224,8 @@ void Ee::unimplemented(u32 op, const char* group) {
 }
 
 void Ee::check_call(u32 target) {
-    if (hle_.count(target)) return;
+    if (call_stack.size() < 4096) call_stack.push_back(target);
+    if (hle_.count(target)) { call_stack.pop_back(); return; }
     if (target == kReturnAddr) return;
     if (!allowed_calls_.empty() && !allowed_calls_.count(target))
         trap(TrapKind::CallNotAllowed, "call to " + hex32(target));
@@ -335,6 +342,9 @@ void Ee::exec(u32 op) {
             set32(rt, rd == 9 ? u32(icount) : rd == 15 ? 0x2E20 : rd == 1 ? cop0_random : 0);
         } else if (rs == 0x04) { // mtc0: ignored
         } else if (rs == 0x10 && ((op & 63) == 0x38 || (op & 63) == 0x39)) { // ei / di
+        } else if (rs == 0x08) { // bc0f/bc0t/bc0fl/bc0tl: CPCOND0 (DMA idle) always reads true
+            u32 kind = rt & 3;
+            branch((kind & 1) != 0, s16(op & 0xFFFF), (kind & 2) != 0);
         } else {
             unimplemented(op, "COP0");
         }
@@ -465,7 +475,10 @@ void Ee::exec_special(u32 op) {
     case 0x04: set32(rd, g32(rt) << (g32(rs) & 31)); break;
     case 0x06: set32(rd, g32(rt) >> (g32(rs) & 31)); break;
     case 0x07: set32(rd, u32(s32(g32(rt)) >> (g32(rs) & 31))); break;
-    case 0x08: npc = g32(rs); break; // jr
+    case 0x08: // jr
+        npc = g32(rs);
+        if (rs == 31 && !call_stack.empty()) call_stack.pop_back();
+        break;
     case 0x09: {                     // jalr
         u32 t = g32(rs);
         check_call(t);
@@ -475,7 +488,10 @@ void Ee::exec_special(u32 op) {
     }
     case 0x0A: if (g64(rt) == 0) set64(rd, g64(rs)); break; // movz
     case 0x0B: if (g64(rt) != 0) set64(rd, g64(rs)); break; // movn
-    case 0x0C: trap(TrapKind::Syscall, "syscall " + std::to_string(g32(3)));
+    case 0x0C:
+        if (!syscall_nop) trap(TrapKind::Syscall, "syscall " + std::to_string(g32(3)));
+        set64(2, 0); // --syscall-nop: every kernel call returns 0
+        break;
     case 0x0D: trap(TrapKind::Break, "break " + std::to_string((op >> 6) & 0xFFFFF));
     case 0x0F: break; // sync
     case 0x10: set64(rd, hi.lo); break;

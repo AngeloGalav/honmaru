@@ -123,6 +123,8 @@ public:
     void allow_calls(std::initializer_list<u32> addrs) { allowed_calls_.insert(addrs.begin(), addrs.end()); }
     void clear_allowed_calls() { allowed_calls_.clear(); }
     bool trace = false;       // print every instruction to stderr
+    bool syscall_nop = false;
+    std::vector<u32> call_stack; // callees entered by jal/jalr and not yet returned (debugging aid) // syscalls return 0 instead of trapping (whole-frame replays)
     bool protect_text = true; // trap on stores into .text (catches runaway pointers)
     u32 cop0_random = 0;      // what mfc0 of COP0 Random (register 1) reads
 
@@ -224,6 +226,9 @@ template <typename T> void Ee::store(u32 a, T v) {
     if (watch && (a & ~3u) == watch) note_watch(a, u64(v), true);
     check_write(a);
     std::memcpy(host_ptr(a, sizeof(T)), &v, sizeof(T));
+    // DMA channel CHCR (0x1000_8000..0x1000_EFFF, register offset 0 in each 0x400 block):
+    // a transfer started here completes at once, so STR (bit 8) reads clear and waits fall through.
+    if (a >= 0x10008000u && a < 0x1000F000u && (a & 0x3FF) == 0) host_ptr(a, 4)[1] &= u8(~1u);
 }
 
 std::string hex32(u32 v);

@@ -24,6 +24,29 @@ docker/dev.sh ./build/dev/t4r_diffharness "/game/SLUS-20328 (1.00).iso" --probe 
 
 `--call` arguments are `i:N` (integer), `f:X` (float) and `s:TEXT` (a string allocated in guest memory).
 
+Options for running stateful code from a save state (all with `--call`):
+
+| Option | Effect |
+| --- | --- |
+| `--load file@addr` / `--dump addr:len[@file]` | Load RAM (or scratchpad at `70000000`) before; dump after (also after a trap). |
+| `--watch addr` | Print every load (`>`) and store (`<`) of that word, with pc, `$ra` and the call stack. |
+| `--stub addr[=v0[,v1,…]]` | The function at `addr` returns `v0` without running; a list picks the value by `$a0` (per-player pads). |
+| `--stop addr` | End the call cleanly when execution reaches `addr` (e.g. the main loop's back-edge). |
+| `--hits addr` | Print pc, `$ra`, `$a0`, `$a1` each time execution reaches `addr`. |
+| `--budget N` | Instruction limit (default 10 000 000). |
+| `--syscall-nop` | Kernel syscalls return 0 instead of trapping. |
+
+Interpreter behaviour for whole-frame runs: EE registers `0x10000000..0x100FFFFF` read back the last value
+written (reset: all ones), except DMA channel `CHCR.STR`, which reads clear (transfers complete at once);
+`BC0F`/`BC0T` see CPCOND0 true. On a trap the shadow call stack (jal/jalr not yet returned) is printed.
+
+**Running one whole game frame** from a PCSX2 save (`tools/pcsx2_state/p2s.py raw <state> eeMemory.bin|
+Scratchpad.bin <out>`): call the main loop `1969F8` with `--syscall-nop`, stop at its back-edge `196EEC`, and
+stub its two pre-loop inits (`29A660`, `229B60`), the vblank-flag wait `22A140`, and the GS/IOP-bound calls
+`22A578 181EF0 182040 1823E0 220B00 232A60 287C00 1FF888` (display lists, rumble, GS kick, host printf,
+CD streaming; none of them touches fighter state). Pad input: `--stub 221540=<p0>,<p1>` (raw pad words, see
+`docs/specs/main_loop.md`). One frame is ~118 M interpreted instructions, under a second.
+
 ## State on 2026-12-02 (verified)
 
 - `--selftest`: **34 passed, 0 failed** (integer core, COP1 with PS2 float semantics, MMI, VU0 macro mode).

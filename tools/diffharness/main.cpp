@@ -77,6 +77,11 @@ void usage() {
                  "usage: t4r_diffharness <disc.iso | SLUS_203.28> [filter] [--iters N] [--seed S] [--verbose]\n"
                  "       t4r_diffharness <disc> --call <hexaddr> [i:N | f:X | s:TEXT]... [--trace]\n"
                  "             [--load <file>@<hexaddr>]... [--dump <hexaddr>:<len>[@<file>]]... [--watch <hexaddr>]\n"
+                 "             [--stub <hexaddr>[=<v0>]]... [--stop <hexaddr>]... [--hits <hexaddr>]... [--budget N]\n"
+                 "         --stub: the function at hexaddr returns v0 (default 0) without running; v0,v1,... picks by $a0;\n"
+                 "         --stop: the call ends cleanly when execution reaches hexaddr;\n"
+                 "         --hits: print each time execution reaches hexaddr (pc, $ra, a0, a1);\n"
+                 "         --budget: instruction limit (default 10000000); --syscall-nop: syscalls return 0\n"
                  "       t4r_diffharness <disc> --probe <functions.tsv>   (tools/re output)\n"
                  "       t4r_diffharness --selftest [filter]\n"
                  "       t4r_diffharness --list\n");
@@ -106,6 +111,10 @@ int main(int argc, char** argv) {
     std::vector<LoadSpec> loads;
     std::vector<DumpSpec> dumps;
     u32 watch_addr = 0;
+    std::vector<std::pair<u32, std::vector<u64>>> stubs;
+    std::vector<u32> stops, hits;
+    u64 budget = 10'000'000;
+    bool syscall_nop = false;
     double iter_scale = 1.0;
     u64 seed = 12345;
     bool selftest = false, list = false, verbose = false, trace = false;
@@ -134,7 +143,19 @@ int main(int argc, char** argv) {
             d.len = u32(std::strtoul(spec.c_str() + colon + 1, nullptr, 16));
             if (at != std::string::npos && at > colon) d.path = spec.substr(at + 1);
             dumps.push_back(d);
-        } else if (a == "--watch" && i + 1 < argc) watch_addr = u32(std::strtoul(argv[++i], nullptr, 16));
+        } else if (a == "--stub" && i + 1 < argc) {
+            std::string spec = argv[++i];
+            size_t eq = spec.find('=');
+            std::vector<u64> vals;
+            for (size_t at = eq; at != std::string::npos; at = spec.find(',', at + 1))
+                vals.push_back(u64(std::strtoll(spec.c_str() + at + 1, nullptr, 0)));
+            if (vals.empty()) vals.push_back(0);
+            stubs.push_back({u32(std::strtoul(spec.c_str(), nullptr, 16)), vals});
+        } else if (a == "--stop" && i + 1 < argc) stops.push_back(u32(std::strtoul(argv[++i], nullptr, 16)));
+        else if (a == "--hits" && i + 1 < argc) hits.push_back(u32(std::strtoul(argv[++i], nullptr, 16)));
+        else if (a == "--syscall-nop") syscall_nop = true;
+        else if (a == "--budget" && i + 1 < argc) budget = std::strtoull(argv[++i], nullptr, 0);
+        else if (a == "--watch" && i + 1 < argc) watch_addr = u32(std::strtoul(argv[++i], nullptr, 16));
         else if (!call_addr.empty()) call_args.push_back(a);
         else if (a == "-h" || a == "--help") { usage(); return 0; }
         else if (disc.empty() && !selftest) disc = a;
@@ -172,6 +193,7 @@ int main(int argc, char** argv) {
         load();
         ee->trace = trace;
         ee->watch = watch_addr;
+        ee->syscall_nop = syscall_nop;
         for (const LoadSpec& l : loads) {
             std::FILE* f = std::fopen(l.path.c_str(), "rb");
             if (!f) {
@@ -199,13 +221,28 @@ int main(int argc, char** argv) {
             else if (a.rfind("s:", 0) == 0) args.push_back(Arg::ptr(ee->alloc_cstr(a.substr(2))));
             else { std::fprintf(stderr, "bad argument %s (use i:N, f:X or s:TEXT)\n", a.c_str()); return 2; }
         }
+        for (auto& [at, vals] : stubs)
+            ee->hle(at, [vals = vals](Ee& e) { e.set_v0(vals[e.a(0) < vals.size() ? e.a(0) : 0]); }, "stub");
+        for (u32 at : stops)
+            ee->hle(at, [](Ee& e) {
+                std::printf("stop at %08X ($ra %08X)\n", e.cur_pc, e.g32(31));
+                e.gpr[31].lo = Ee::kReturnAddr; // the HLE return lands on the call's sentinel
+            }, "stop");
+        for (u32 at : hits)
+            ee->add_probe(at, [](Ee& e) {
+                std::printf("hit %08X ($ra %08X) a0=%08X a1=%08X icount=%llu\n", e.cur_pc, e.g32(31), e.g32(4),
+                            e.g32(5), (unsigned long long)e.icount);
+            });
         bool call_ok = true;
         try {
-            CallResult r = ee->call(u32(std::strtoul(call_addr.c_str(), nullptr, 16)), args);
+            CallResult r = ee->call(u32(std::strtoul(call_addr.c_str(), nullptr, 16)), args, budget);
             std::printf("v0=%s v1=%s f0=%s (%llu instructions)\n", hex128(r.v0).c_str(), hex128(r.v1).c_str(),
                         hexf(r.f0).c_str(), (unsigned long long)r.instructions);
         } catch (const std::exception& e) {
             std::printf("%s\n", e.what());
+            std::printf("call stack:");
+            for (u32 f : ee->call_stack) std::printf(" %08X", f);
+            std::printf("\n");
             call_ok = false; // dump what we got anyway
         }
         for (const DumpSpec& d : dumps) {
