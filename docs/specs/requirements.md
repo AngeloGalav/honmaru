@@ -345,6 +345,20 @@ plain `0x000A` would need both pressed on the same frame.
    If `(v & 0x3f) == 0x10`, `e` is not the end and `(s16)self+0x2d0 ≠ 0`: continue at `e + 0x14` (step 2).
    Else return `e` (the fired entry, or the `0x8000` end entry when nothing fired).
 
+Raw-code details the port reproduces (verified by the diff tests `fight_transition_walk`,
+`fight_command_match`, 2026-12-04):
+
+- The `0x3fff` skip in step 6 looks for a `0x8000` entry, not a `0x8004`. A fired entry inside a sub-list
+  therefore skips past the sub-list's return into whatever follows it in memory.
+- A `0x8004` with no pending `0x8003` resumes at address `0x14` (`ret` starts at 0). The data never does this.
+- In mode 7 the "has input" test of step 4 reads the entry's first **word** (`dir | btn << 16`), so an entry with
+  only a button condition also clears `0x3577DC`.
+- `0x1A0448` passes `(req, self, phase)`: the effect routine never receives `other` (it reads `self+0x68`).
+- `0x19DD08` returns the raw value for buttons `0x4002`/`0x4003` (`K & 0xf`, `K & 0xf0`), not 1. The caller only
+  tests for non-zero. Dashes and sequences return 0 or 1.
+- With the bypass (`+0x6d0 == 1`), a sequence whose last step has buttons fails at once. History steps still
+  check their direction, then pass only when `btn == 0`.
+
 `0x3577D8 == 1` afterwards means no entry's window was still open; `0x1A1BF8` then runs the pose evaluator
 `fn @ 0x1B2438(self, 0)`. `0x3577DC == 0` sets `self+0x278 = 1`.
 

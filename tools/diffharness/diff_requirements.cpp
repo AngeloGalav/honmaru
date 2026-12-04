@@ -1,0 +1,396 @@
+// Differential tests for the command matcher, the requirement-list helpers and the transition
+// list walk (src/fight/requirements.cpp, src/fight/transitions.cpp) against the originals at
+// 0x19DD08, 0x1B4FC8, 0x1B4F38, 0x1B5058, 0x1A4460, 0x1A0448 and 0x1A04C0. Synthetic fighters,
+// input histories and lists — no game data. Facts only (docs/specs/requirements.md).
+
+#include "harness.h"
+
+#include <vector>
+
+#include "fight/requirements.h"
+#include "fight/transitions.h"
+
+namespace t4r::diff {
+
+namespace {
+
+constexpr u32 kWin = 0x20000;
+constexpr u32 kFighter = 0x11000, kOther = 0x13000, kHeader = 0x14000;
+constexpr u32 kEntries = 0x15000, kSubLists = 0x16000, kReqs = 0x18000, kSeqRows = 0x19000,
+              kSeqSteps = 0x19400, kEffectLog = 0x10000;
+
+// A direction word: mostly numpad one-hot bits (plus the "freshly entered" bit and the L1/R1
+// bits 0x800..0x4000), sometimes anything below 0x8000.
+u16 gen_dir(Rng& r) {
+    if (r.chance(0.15))
+        return 0;
+    if (r.chance(0.15))
+        return u16(r.range(0, 0x7FFF));
+    u16 d = u16(1u << r.range(1, 9));
+    if (r.chance(0.3))
+        d |= u16(1u << r.range(1, 9));
+    if (r.chance(0.3))
+        d |= 0x400;
+    if (r.chance(0.3))
+        d |= u16(0x800u << r.range(0, 3));
+    return d;
+}
+
+u16 gen_btn(Rng& r) {
+    switch (r.range(0, 9)) {
+    case 0: return 0;
+    case 1: return u16(0x4000 + r.range(0, 4));
+    case 2: return u16(r.range(0, 0xFFFF));
+    default: {
+        u16 b = u16(r.range(1, 0xF));
+        if (r.chance(0.4)) b |= u16(r.range(0, 0xF) << 4);
+        if (r.chance(0.2)) b |= u16(r.range(0, 0xF) << 8);
+        if (r.chance(0.5)) b |= r.chance(0.5) ? 0x1000 : 0x2000;
+        return b;
+    }
+    }
+}
+
+// One frame of fighter input: K (+0x6CA), D (+0x6CC), P (+0x6CE).
+struct Frame {
+    u16 k, d, p;
+};
+
+Frame gen_frame(Rng& r) {
+    Frame f;
+    f.k = r.chance(0.1) ? 0x4004 : u16(r.range(0, 0xFFF));
+    if (r.chance(0.5)) {
+        // Consistent buttons: pressed implies held, released = not held.
+        u16 held = u16(r.range(0, 0xF)), pressed = u16(held & r.range(0, 0xF));
+        f.k = u16(pressed | held << 4 | (~held & 0xF) << 8);
+    }
+    const u16 dirs[] = {0x20, 0x40, 0x10, 0x02, 0x04, 0x08, 0x80, 0x100, 0x200};
+    f.d = dirs[r.range(0, 8)];
+    if (r.chance(0.3)) f.d |= u16(0x800u << r.range(0, 3));
+    if (r.chance(0.1)) f.d = u16(r.range(0, 0xFFFF));
+    f.p = r.chance(0.5) ? 1 : f.d;
+    if (r.chance(0.1)) f.p = u16(r.range(0, 0xFFFF));
+    return f;
+}
+
+// Fighter input words and 256-frame history rings. History values favour neutral (0x20) and the
+// dash directions so the dash counters are reached.
+void gen_input(Ee& ee, Rng& r, u32 f) {
+    Frame now = gen_frame(r);
+    ee.w16(f + 0x6CA, now.k);
+    ee.w16(f + 0x6CC, now.d);
+    ee.w16(f + 0x6CE, now.p);
+    ee.w32(f + 0x6D0, r.chance(0.2) ? 1u : u32(r.range(0, 3)));
+    s32 idx = r.chance(0.1) ? s32(r.range(-3, 300)) : s32(r.range(0, 255));
+    ee.w32(f + 0x6DC, u32(idx));
+    const bool runs = r.chance(0.6);
+    u16 run_val = 0x20;
+    int run_left = 0;
+    for (u32 i = 0; i < 256; i++) {
+        Frame h = gen_frame(r);
+        if (runs) {
+            if (run_left-- <= 0) {
+                const u16 v[] = {0x20, 0x40, 0x10, 0x20, 0x08};
+                run_val = v[r.range(0, 4)];
+                run_left = int(r.range(0, 12));
+            }
+            h.d = run_val;
+            if (r.chance(0.05)) h.d |= 0x8000;
+        }
+        ee.w16(f + 0x6EA + 2 * i, h.k);
+        ee.w16(f + 0x8EA + 2 * i, h.d);
+        ee.w16(f + 0xAEA + 2 * i, h.p);
+    }
+}
+
+// Command-sequence table at header+0x12C: rows {u16 W, u16 N, ptr steps}.
+void gen_sequences(Ee& ee, Rng& r, u32 header, int rows) {
+    ee.w32(header + 0x12C, kSeqRows);
+    u32 steps = kSeqSteps;
+    for (int i = 0; i < rows; i++) {
+        const u32 n = u32(r.chance(0.05) ? 0 : r.range(1, 5));
+        ee.w16(kSeqRows + 8 * i + 0, u16(r.chance(0.1) ? r.range(0, 2) : r.range(2, 30)));
+        ee.w16(kSeqRows + 8 * i + 2, u16(n));
+        ee.w32(kSeqRows + 8 * i + 4, steps + 4); // a step before the first is readable (n == 0)
+        for (u32 s = 0; s <= n; s++) {
+            ee.w16(steps + 4 * s, r.chance(0.15) ? u16(0) : r.chance(0.5) ? u16(0x20 << r.range(0, 1) >> r.range(0, 1)) : gen_dir(r));
+            ee.w16(steps + 4 * s + 2, r.chance(0.4) ? 0 : gen_btn(r));
+        }
+        steps += 4 * (n + 1);
+    }
+}
+
+void gen_entry(Ee& ee, Rng& r, u32 e, u16 dir_override = 0) {
+    u16 dir = gen_dir(r);
+    if (dir_override)
+        dir = dir_override;
+    else if (r.chance(0.2))
+        dir = r.chance(0.5) ? u16(0x8001 + r.range(0, 1)) : u16(0x8005 + r.range(0, 5));
+    ee.w16(e + 0, dir);
+    ee.w16(e + 2, gen_btn(r));
+    u32 flags = u32(r.range(0, 0xFFFFFFFF));
+    if (r.chance(0.5)) flags &= 0x7FFFF;
+    ee.w32(e + 0x0C, flags);
+    ee.w8(e + 0x13, r.chance(0.15) ? u8(r.range(1, 255)) : 0);
+}
+
+bool req_pred(u16 id, u16 param) {
+    if (id & 0x8000)
+        return true;
+    return (u32(id) * 31u + param) % 5u != 0;
+}
+
+// A requirement list: ids mixed from the latch ids, positional ids, effects and the rest.
+void gen_reqs(Ee& ee, Rng& r, u32 at, int max_len) {
+    const int n = int(r.range(0, max_len));
+    for (int j = 0; j < n; j++) {
+        u16 id;
+        switch (r.range(0, 5)) {
+        case 0: id = u16(0x5A + r.range(0, 2)); break;
+        case 1: id = u16(0xEB + r.range(0, 0x1B)); break;
+        case 2: id = u16(0x8000 | r.range(0, 0x7FFF)); break;
+        case 3: id = u16(r.range(0x108, 0x7FFF)); break;
+        default: id = u16(r.range(0, 0xEA)); break;
+        }
+        if (id == 0x107) id = 0x106;
+        ee.w16(at + 4 * j, id);
+        ee.w16(at + 4 * j + 2, u16(r.range(0, 0xFFFF)));
+    }
+    ee.w16(at + 4 * n, 0x107);
+    ee.w16(at + 4 * n + 2, u16(r.range(0, 0xFFFF)));
+}
+
+// Stand-ins installed on both sides for the routines not ported yet.
+bool req_cb(std::span<u8> ram, u32 req, u32, u32) { return req_pred(rd16(ram, req), rd16(ram, req + 2)); }
+
+void effect_log(std::span<u8> ram, u32 req, u32 fighter, u32 phase) {
+    const u32 n = rd32(ram, kEffectLog);
+    if (n < 200)
+        wr32(ram, kEffectLog + 4 + 4 * n, req ^ (phase << 31) ^ (fighter << 8));
+    wr32(ram, kEffectLog, n + 1);
+}
+
+void install_stubs(Ee& ee) {
+    ee.hle(
+        0x001B5088,
+        [](Ee& e) {
+            const u32 r = u32(e.a(0));
+            e.set_v0(req_pred(e.r16(r), e.r16(r + 2)) ? 1 : 0);
+        },
+        "req_eval");
+    ee.hle(
+        0x001C1240,
+        [](Ee& e) {
+            const u32 n = e.r32(kEffectLog);
+            const u32 v = u32(e.a(0)) ^ (u32(e.a(2)) << 31) ^ (u32(e.a(1)) << 8);
+            if (n < 200)
+                e.w32(kEffectLog + 4 + 4 * n, v);
+            e.w32(kEffectLog, n + 1);
+        },
+        "effect");
+}
+
+void remove_stubs(Ee& ee) {
+    ee.unhle(0x001B5088);
+    ee.unhle(0x001C1240);
+}
+
+std::vector<u8> snapshot(Ee& ee) {
+    std::vector<u8> v(kWin);
+    ee.read_bytes(0, v.data(), kWin);
+    return v;
+}
+
+bool compare(DiffContext& ctx, const std::vector<u8>& orig, const std::vector<u8>& port) {
+    for (u32 b = 0; b < kWin; b++)
+        if (orig[b] != port[b]) {
+            ctx.expect_eq(u64(orig[b]), u64(port[b]), [&] { return "ram byte @" + std::to_string(b); });
+            return false;
+        }
+    return true;
+}
+
+} // namespace
+
+DIFF_TEST(fight_command_match, "fn_0019DD08 vs t4r::fight::command_match") {
+    ctx.iterations = std::max(ctx.iterations, 4000);
+    int matched = 0, kinds[4] = {0, 0, 0, 0}, hits[4] = {0, 0, 0, 0};
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        gen_input(ee, ctx.rng, kFighter);
+        ee.w32(kFighter + 0x58, kHeader);
+        gen_sequences(ee, ctx.rng, kHeader, 6);
+        const u32 e = kEntries;
+        u16 dir = 0;
+        const int kind = int(ctx.rng.range(0, 3));
+        if (kind == 1) dir = u16(0x8001 + ctx.rng.range(0, 1));
+        if (kind == 2) dir = u16(0x8005 + ctx.rng.range(0, 5));
+        if (kind == 3) dir = u16(0x8000 + ctx.rng.range(0, 4));
+        gen_entry(ee, ctx.rng, e, dir);
+        if (kind == 0 && ctx.rng.chance(0.5)) {
+            // Build an entry that the current frame can match.
+            ee.w16(e, ctx.rng.chance(0.5) ? 0 : u16(ee.r16(kFighter + 0x6CC) & 0x3FF));
+            ee.w8(e + 0x13, 0);
+        }
+        if (kind == 1 || kind == 2)
+            ee.w8(e + 0x13, 0);
+        if (kind == 1 && ctx.rng.chance(0.6)) {
+            // A dash-shaped history: back from the previous frame, n neutral frames, then f
+            // frames of the dash direction, then something else (counts around the limit).
+            const u16 want = ee.r16(e) == 0x8001 ? 0x40 : 0x10;
+            ee.w16(kFighter + 0x6CE, want);
+            s32 i = s32(ctx.rng.range(0, 255));
+            ee.w32(kFighter + 0x6DC, u32(i));
+            auto back = [](s32 x) { return x < 1 ? 255 : x - 1; };
+            i = back(back(i));
+            const int n = int(ctx.rng.range(1, 14)), f = int(ctx.rng.range(1, 14));
+            for (int j = 0; j < n; j++, i = back(i))
+                ee.w16(kFighter + 0x8EA + 2 * u32(i), 0x20);
+            for (int j = 0; j < f; j++, i = back(i))
+                ee.w16(kFighter + 0x8EA + 2 * u32(i), want);
+            ee.w16(kFighter + 0x8EA + 2 * u32(i), ctx.rng.chance(0.5) ? 0x20 : 0x08);
+        }
+        kinds[kind]++;
+        const auto base = snapshot(ee);
+        const u64 orig = ee.call(0x0019DD08, {Arg::integer(kFighter), Arg::integer(e)}).v0.lo;
+        const auto orig_img = snapshot(ee);
+        std::vector<u8> port = base;
+        const u32 ours = fight::command_match(port, kFighter, e);
+        matched += orig != 0;
+        hits[kind] += orig != 0;
+        ctx.expect_eq(orig, ours, [&] {
+            return "dir=" + std::to_string(ee.r16(e)) + " btn=" + std::to_string(ee.r16(e + 2));
+        });
+        compare(ctx, orig_img, port);
+    }
+    ctx.note("matched " + std::to_string(matched) + " of " + std::to_string(ctx.iterations) +
+             " (single/dash/sequence/sentinel " + std::to_string(kinds[0]) + "/" +
+             std::to_string(kinds[1]) + "/" + std::to_string(kinds[2]) + "/" +
+             std::to_string(kinds[3]) + "), hits " + std::to_string(hits[0]) + "/" +
+             std::to_string(hits[1]) + "/" + std::to_string(hits[2]) + "/" + std::to_string(hits[3]));
+}
+
+DIFF_TEST(fight_req_list_helpers, "fn_001B4FC8/1B4F38/1B5058/1A4460 vs t4r::fight::req_list_*") {
+    install_stubs(ctx.ee);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const u32 e = kEntries;
+        gen_reqs(ee, ctx.rng, kReqs, 8);
+        ee.w32(e + 4, kReqs);
+        for (u32 i = 0; i < 17; i++)
+            ee.w16(kFighter + 0x1A2 + 2 * i, u16(ctx.rng.range(0, 0xFFFF)));
+        const u16 id = ctx.rng.chance(0.7) ? ee.r16(kReqs + 4 * u32(ctx.rng.range(0, 3)))
+                                           : u16(ctx.rng.range(0, 0xFFFF));
+        const auto base = snapshot(ee);
+        std::vector<u8> port = base;
+        ctx.expect_eq(ee.call(0x001B4FC8, {Arg::integer(e), Arg::integer(id)}).v0.lo,
+                      fight::req_list_has(port, e, id), [&] { return "has"; });
+        ctx.expect_eq(ee.call(0x001B4F38, {Arg::integer(0), Arg::integer(0), Arg::integer(e)}).v0.lo,
+                      fight::req_list_positional(port, e), [&] { return "positional"; });
+        ctx.expect_eq(
+            ee.call(0x001A4460, {Arg::integer(e), Arg::integer(kFighter), Arg::integer(kOther)}).v0.lo,
+            fight::req_list_all(port, e, kFighter, kOther, req_cb), [&] { return "all"; });
+        ee.call(0x001B5058, {Arg::integer(kFighter)});
+        fight::req_class_cache_clear(port, kFighter);
+        compare(ctx, snapshot(ee), port);
+    }
+    remove_stubs(ctx.ee);
+}
+
+DIFF_TEST(fight_transition_walk, "fn_001A04C0 vs t4r::fight::transition_walk") {
+    install_stubs(ctx.ee);
+    const fight::TransitionHooks hooks{req_cb, effect_log};
+    int fired = 0, ends = 0, effects = 0;
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        Rng& r = ctx.rng;
+        gen_input(ee, r, kFighter);
+        ee.w32(kFighter + 0x58, kHeader);
+        ee.w16(kFighter + 0x2D0, r.chance(0.5) ? 0 : u16(r.range(1, 0xFFFF)));
+        gen_sequences(ee, r, kHeader, 6);
+        ee.w32(0x2A8BF8, r.chance(0.4) ? 7u : u32(r.range(0, 12)));
+        ee.w32(0x3577D8, u32(r.range(0, 0xFFFFFFFF)));
+        ee.w32(0x3577DC, u32(r.range(0, 0xFFFFFFFF)));
+        const s32 frame = s32(r.chance(0.1) ? r.range(-5, 300) : r.range(1, 40));
+        u32 req_at = kReqs;
+        auto entry = [&](u32 e) {
+            gen_entry(ee, r, e);
+            if (r.chance(0.3)) ee.w16(e + 2, 0);
+            if (r.chance(0.3)) ee.w8(e + 0x13, 1);
+            s32 a = s32(r.range(0, 45)), b = s32(r.range(0, 45));
+            if (r.chance(0.5)) a = std::max(0, frame - s32(r.range(0, 3))), b = frame + s32(r.range(0, 3));
+            ee.w8(e + 0x10, u8(std::min(a, b)));
+            ee.w8(e + 0x11, r.chance(0.2) ? 255 : u8(std::max(a, b)));
+            ee.w8(e + 0x12, u8(r.range(0, 255)));
+            ee.w16(e + 8, u16(r.range(0, 0xFFFF)));
+            gen_reqs(ee, r, req_at, 4);
+            ee.w32(e + 4, req_at);
+            req_at += 0x40;
+            u32 fl = ee.r32(e + 0x0C);
+            switch (r.range(0, 5)) {
+            case 0: fl = (fl & ~0x3C00u) | 0x2400; break;
+            case 1: fl = (fl & ~0x3Fu) | 0x10; break;
+            case 2: fl = 0x3FFF; break;
+            default: break;
+            }
+            ee.w32(e + 0x0C, fl);
+        };
+        // Sub-lists: contiguous, each ended by 0x8004; a 0x8000 entry closes the region so a
+        // 0x3FFF skip that starts inside a sub-list stops.
+        const u32 nsub = u32(r.range(1, 4));
+        ee.w32(kHeader + 0x10C, kSubLists);
+        u32 s = kSubLists;
+        std::vector<u32> sub_start;
+        for (u32 i = 0; i < nsub; i++) {
+            sub_start.push_back(s);
+            const u32 n = u32(r.range(0, 4));
+            for (u32 j = 0; j < n; j++, s += 0x14)
+                entry(s);
+            ee.w16(s, 0x8004);
+            s += 0x14;
+        }
+        ee.w16(s, 0x8000);
+        ee.w32(s + 0x0C, u32(r.range(0, 0xFFFFFFFF)));
+        // Main list.
+        const u32 n = u32(r.range(0, 7));
+        u32 e = kEntries;
+        for (u32 j = 0; j < n; j++, e += 0x14) {
+            if (r.chance(0.25)) {
+                ee.w16(e, 0x8003);
+                const u32 k = u32(r.range(0, nsub - 1));
+                ee.w16(e + 8, u16((sub_start[k] - kSubLists) / 0x14));
+            } else {
+                entry(e);
+            }
+        }
+        ee.w16(e, 0x8000);
+        ee.w32(e + 0x0C, r.chance(0.3) ? 0x3FFFu : u32(r.range(0, 0xFFFFFFFF)));
+        const auto base = snapshot(ee);
+        // The port also needs the globals and the game mode: give it a full-size image.
+        std::vector<u8> full(0x358000);
+        ee.read_bytes(0, full.data(), 0x358000);
+        const u64 orig = ee.call(0x001A04C0, {Arg::integer(kEntries), Arg::integer(u64(s64(frame))),
+                                              Arg::integer(kFighter), Arg::integer(kOther)})
+                             .v0.lo;
+        const auto orig_img = snapshot(ee);
+        const u32 g8 = ee.r32(0x3577D8), gc = ee.r32(0x3577DC);
+        std::vector<u8> port = base;
+        const u32 ours = fight::transition_walk(full, kEntries, frame, kFighter, kOther, hooks);
+        std::copy(full.begin(), full.begin() + kWin, port.begin());
+        fired += ee.r16(u32(orig)) != 0x8000;
+        ends += ee.r16(u32(orig)) == 0x8000;
+        effects += ee.r32(kEffectLog) != 0;
+        ctx.expect_eq(orig, ours, [&] { return "returned entry"; });
+        ctx.expect_eq(g8, rd32(full, 0x3577D8), [&] { return "0x3577D8"; });
+        ctx.expect_eq(gc, rd32(full, 0x3577DC), [&] { return "0x3577DC"; });
+        compare(ctx, orig_img, port);
+    }
+    remove_stubs(ctx.ee);
+    ctx.note("fired " + std::to_string(fired) + ", end " + std::to_string(ends) + ", with effects " +
+             std::to_string(effects));
+}
+
+} // namespace t4r::diff
