@@ -1497,3 +1497,36 @@ Next (this agent): the yaw chain per `docs/specs/yaw_chain.md`'s port plan (`sdk
 helpers -> `fight/yaw.cpp`), then `0x189D18` (wall query) + `0x1B1550` (launch arc), then
 `0x1B9E50` (ground probe). The transition chain `0x1A04C0 -> 0x1A1BF8 -> 0x1A6348` is the
 other agent's (started 2026-12-04).
+
+## 2026-12-04 (evening) - J4: move-transition chain ported (`0x1A04C0 -> 0x1A1BF8 -> 0x1A6348` + drivers)
+
+`src/fight/requirements.{h,cpp}` and `src/fight/transitions.{h,cpp}` (commits `39ae0e0`,
+`8ebff62`, `b8f6e9d`, `8475655`; `requirements.*` first landed inside `f2636f5`):
+- `command_match` (`0x19DD08`: single steps, dashes `0x8001/0x8002`, command sequences
+  `>= 0x8005`), `req_list_has/positional/all`, `req_class_cache_clear` (`0x1B4FC8`,
+  `0x1B4F38`, `0x1A4460`, `0x1B5058`);
+- `transition_walk` (`0x1A04C0`) + `transition_effects` (`0x1A0448`);
+- `transition_queue` (`0x1A1BF8`: kinds 2/3/4, the look-ahead turn and wraps) +
+  `pose_ring_reset` (`0x1B2378`);
+- `transition_step` (`0x1A6348`: hit taken, opponent choice, the demo pad/CPU walk paths,
+  KO whiff, throw link);
+- `transition_phase` / `transition_phase_roster` (`0x1A67B0` / `0x1A6918`).
+
+The requirement evaluator `0x1B5088` and the effect table `0x1C1240` are **callbacks**
+(`TransitionHooks`); the diff tests install the same stand-ins as HLE stubs on the original
+side. Everything else runs the real ported callees (facing, pose_eval, moveset records,
+reaction class/pick/whiff, demo link). Diff tests in `tools/diffharness/diff_requirements.cpp`:
+`fight_command_match`, `fight_req_list_helpers`, `fight_transition_walk`,
+`fight_transition_queue`, `fight_transition_step`, `fight_transition_phase`. All compare the
+whole RAM image below `0x358000` (or the test window) and are green. Full suite: diff 62
+passed. Every spec statement used was re-read against `build/re/disasm.s`. The spec held,
+with small additions in `requirements.md` §5 (the 0x3fff skip looks for `0x8000` even inside a
+sub-list, the mode-7 test reads the whole first word, the raw return values of `0x19DD08`, and
+the bypass in sequences).
+
+**Claimed by this agent (Angelo's assignment, 2026-12-04):** `0x189D18` (wall query) +
+`0x1B1550` (launch arc), then `0x1B9E50` (ground probe), then the `0x1A25A8` dispatcher once its
+callees are green. The yaw chain stays with the other agent.
+
+**Next (engine), open:** port `0x1B5088` (263 condition ids, `requirements.md` §3) and
+`0x1C1240` (effects, §5.1) to replace the two callbacks; both are large and independent.
