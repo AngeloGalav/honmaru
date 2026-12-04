@@ -1,7 +1,9 @@
 #include "fight/transitions.h"
 
 #include "base/ee_float.h"
+#include "fight/demo.h"
 #include "fight/facing.h"
+#include "fight/fighters.h"
 #include "fight/moveset.h"
 #include "fight/pose.h"
 #include "fight/reaction.h"
@@ -221,6 +223,141 @@ void transition_queue(std::span<u8> ram, u32 f, u32 o, const TransitionHooks& ho
     wr8(ram, f + 0x178, 4);
     wr8(ram, f + 0x199, bit(rd32(ram, rd32(ram, f + 0xC0) + 0x28), 30));
     wr16(ram, f + 0x32A, u16(rd16(ram, e + 8) >> 15));
+}
+
+namespace {
+constexpr u32 kP0 = 0x2A9420, kP1 = 0x2A9424;
+bool queued_throw(ByteSpan ram, u32 f) {
+    return rd32(ram, f + 0x334) != 0 && (rd16(ram, f + 0x324) & 0x3C00) == 0x1800;
+}
+} // namespace
+
+void transition_step(std::span<u8> ram, u32 f, const TransitionHooks& hooks) {
+    const u32 hdr0 = rd32(ram, f + 0xB8);
+    wr8(ram, f + 0x26D, rd8(ram, f + 0x26C));
+    wr8(ram, f + 0x26C, 0);
+
+    // A hit registered on f this frame.
+    if (rd8(ram, f + 0x254) != 0) {
+        const u32 a = rd32(ram, rd32(ram, f + 0x5A4));
+        facing_update(ram, f, a);
+        u32 head;
+        if (rd8(ram, f + 0x255) != 0) {
+            u32 p = rd32(ram, kP0);
+            if (rd8(ram, p + 0x19D) != 0)
+                p = rd32(ram, kP1);
+            head = rd32(ram, p + 0x54);
+        } else {
+            head = rd32(ram, a + 0x5C);
+        }
+        wr32(ram, f + 0xB8, head);
+        const u8 how = rd8(ram, a + 0x180);
+        if (how == 1) {
+            wr32(ram, f + 0xB8, hdr0);
+        } else if (how == 0 ||
+                   (how == 2 && rd8(ram, f + 0x261) == 0 && (rd32(ram, f + 0xC8) & 4) == 0)) {
+            reaction_pick(ram, f, a);
+            wr32(ram, f + 0x140, rd32(ram, a + 0x140));
+            wr8(ram, f + 0x178, 1);
+            if (s16(rd16(ram, f + 0x14C)) > 0)
+                wr8(ram, f + 0x180, 1);
+        }
+    }
+
+    u32 o = demo_active(ram) ? rd32(ram, f + 0x68) : rd32(ram, f + 0x60);
+    facing_update(ram, f, o);
+
+    if (rd32(ram, f + 0x334) == 0) {
+        auto gate = [&](u8 source) {
+            return rd32(ram, f + 0x4C) == 0 && rd8(ram, f + 0x19D) == source &&
+                   rd8(ram, f + 0x180) == 1 && s16(rd16(ram, f + 0x14C)) == 0;
+        };
+        // The gates call 0x25C028 again; they are evaluated in the original's order.
+        if (demo_active(ram) && gate(0)) {
+            // Pad-driven fighter in a demo: try the other player, then the roster.
+            const u32 count = fighter_count(ram);
+            u32 r = fighter_at(ram, 0);
+            const u32 g = rd32(ram, kP0 + 4 * (u32(rd16(ram, f + 0x3E)) + 1));
+            wr32(ram, f + 0xB8, hdr0);
+            bool done = false;
+            if (rd8(ram, g + 0x19B) != 0) {
+                const u32 saved = rd32(ram, f + 0x68);
+                wr32(ram, f + 0x68, g);
+                facing_update(ram, f, g);
+                transition_queue(ram, f, g, hooks);
+                if (rd32(ram, f + 0x334) == 0) {
+                    wr32(ram, f + 0x68, saved);
+                } else if ((rd16(ram, f + 0x324) & 0x3C00) == 0x1800) {
+                    o = g;
+                    wr32(ram, f + 0x68, g);
+                    demo_throw_link(ram, f, g);
+                }
+                done = rd32(ram, f + 0x334) != 0;
+            }
+            if (!done) {
+                const u32 saved = rd32(ram, f + 0x68);
+                bool linked = false;
+                for (s32 i = 0; i < s32(count); i++, r += 0xF20) {
+                    if (rd32(ram, r + 0x4C) != 6)
+                        continue;
+                    wr32(ram, f + 0x68, r);
+                    facing_update(ram, f, r);
+                    if (s32(rd32(ram, r + 0x6BC)) <= 0)
+                        continue;
+                    transition_queue(ram, f, r, hooks);
+                    if (rd32(ram, f + 0x334) == 0)
+                        continue;
+                    if ((rd16(ram, f + 0x324) & 0x3C00) == 0x1800) {
+                        o = r;
+                        linked = true;
+                        wr32(ram, f + 0x68, o);
+                    }
+                    break;
+                }
+                if (linked) {
+                    demo_throw_link(ram, f, rd32(ram, f + 0x68));
+                } else {
+                    wr32(ram, f + 0x68, saved);
+                    facing_update(ram, f, saved);
+                }
+                if (rd32(ram, f + 0x334) == 0)
+                    transition_queue(ram, f, o, hooks);
+            }
+        } else if (demo_active(ram) && gate(1)) {
+            // CPU-driven fighter in a demo: the reaction header is kept.
+            if (s32(rd32(ram, f + 0x6BC)) > 0) {
+                transition_queue(ram, f, o, hooks);
+                if (queued_throw(ram, f)) {
+                    wr32(ram, o + 0x68, f);
+                    demo_throw_link(ram, o, f);
+                }
+            }
+            if (rd32(ram, f + 0x334) == 0)
+                transition_queue(ram, f, o, hooks);
+        } else {
+            wr32(ram, f + 0xB8, hdr0);
+            transition_queue(ram, f, o, hooks);
+        }
+    }
+
+    // KO: a move that cannot be finished turns into the whiff.
+    if (rd32(ram, f + 0x6BC) == 0 && rd8(ram, f + 0x257) != 0) {
+        const u32 r = moveset_record(ram, f, rd16(ram, f + 0x328));
+        if ((rd32(ram, r + 0x28) & 0x800) == 0) {
+            const u16 next = rd16(ram, r + 0x10);
+            if (next == 0x8001 || next == 0x8002 ||
+                ((rd32(ram, r + 0x04) & 4) == 0 && rd8(ram, r + 0x1D) == 0)) {
+                reaction_whiff(ram, f);
+                wr8(ram, f + 0x180, 1);
+            }
+        }
+    }
+    if ((rd16(ram, f + 0x324) & 0x3C00) == 0x1800) {
+        wr32(ram, f + 0x64, o);
+        wr8(ram, o + 0x19C, 1);
+        wr32(ram, o + 0x64, f);
+        wr8(ram, f + 0x19C, 1);
+    }
 }
 
 } // namespace t4r::fight

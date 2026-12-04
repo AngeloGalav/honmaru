@@ -39,4 +39,10 @@ void pose_ring_reset(std::span<u8> ram, u32 fighter);
 // = end of move. Nothing happens when a move is already queued (f+0x334) or f+0x2D0 >= 0x1A.
 void transition_queue(std::span<u8> ram, u32 fighter, u32 other, const TransitionHooks& hooks);
 
+// The original's 0x1A6348(f): one fighter's transition step in the contact phase
+// (transitions.md §3): latch +0x26C, take a registered hit (header, reaction pick), choose the
+// opponent and walk the transitions (with the demo target scans), then the KO whiff and the
+// throw link of a 0x1800-type queue.
+void transition_step(std::span<u8> ram, u32 fighter, const TransitionHooks& hooks);
+
 } // namespace t4r::fight

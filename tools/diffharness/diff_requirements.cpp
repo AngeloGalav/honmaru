@@ -393,124 +393,132 @@ DIFF_TEST(fight_transition_walk, "fn_001A04C0 vs t4r::fight::transition_walk") {
              std::to_string(effects));
 }
 
+// The world of the queue tests: fighter f = kFighter with input, own/context headers, records and
+// two transition lists (current record, follow-up), the opponent kOther with its header.
+constexpr u32 kHeadA = 0x14000, kHeadB = 0x14400, kHeadO = 0x14800;
+constexpr u32 kRecA = 0x1C000, kRecB = 0x1C800, kRecO = 0x1D000, kList2 = 0x15800;
+
+void build_world(Ee& ee, Rng& r) {
+    auto flt = [&] { return u32(r.range(0, 0xFFFFFFFF)); };
+    const u32 f = kFighter, o = kOther;
+    gen_input(ee, r, f);
+    ee.w32(0x2A8BF8, r.chance(0.3) ? 7u : r.chance(0.3) ? 9u : u32(r.range(0, 12)));
+    ee.w32(0x357D38, u32(r.chance(0.3) ? 4 : r.range(0, 20)));
+    // Moveset headers: own (A), context (A or B), the opponent's (O).
+    const bool same = r.chance(0.5);
+    const u32 heads[3] = {kHeadA, kHeadB, kHeadO}, recs[3] = {kRecA, kRecB, kRecO};
+    for (int h = 0; h < 3; h++) {
+        ee.w32(heads[h] + 0x10C, kSubLists);
+        ee.w32(heads[h] + 0x12C, kSeqRows);
+        ee.w32(heads[h] + 0x11C, recs[h]);
+        ee.w32(heads[h] + 0x120, u32(r.range(8, 24)));
+        ee.w32(heads[h] + 0x168, 0); // the pose evaluator returns at once
+        for (u32 i = 0; i < 16; i++)
+            ee.w32(heads[h] + 0x14 + 4 * i, u32(r.range(0, 23)));
+        for (u32 b = 0x98; b < 0xD8; b += 2)
+            ee.w16(heads[h] + b, u16(r.range(0, 0xFFFF)));
+        // Records: random fields, transition lists pointing at the two generated lists.
+        for (u32 i = 0; i < 24; i++) {
+            const u32 rec = recs[h] + 0x34 * i;
+            for (u32 b = 0; b < 0x34; b += 4)
+                ee.w32(rec + b, flt());
+            ee.w32(rec + 0x0C, r.chance(0.5) ? kList2 : kEntries);
+            ee.w16(rec + 0x12, u16(r.chance(0.3) ? 0 : r.range(-0x8000, 0x7FFF)));
+            ee.w8(rec + 0x1C, u8(r.range(1, 45)));
+        }
+    }
+    gen_sequences(ee, r, kHeadA, 6);
+    ee.w32(f + 0x54, kHeadA);
+    ee.w32(f + 0xB8, same ? kHeadA : kHeadB);
+    ee.w32(o + 0x54, kHeadO);
+    ee.w32(o + 0xB8, kHeadO);
+    ee.w32(f + 0x60, o);
+    ee.w32(f + 0x68, o);
+    const u32 cur = kRecA + 0x34 * u32(r.range(0, 7));
+    ee.w32(f + 0xC0, cur);
+    ee.w32(cur + 0x0C, kEntries);
+    // Fighter state.
+    ee.w32(f + 0x4C, r.chance(0.7) ? 0u : u32(r.range(1, 9)));
+    ee.w32(f + 0x334, r.chance(0.1) ? flt() : 0u);
+    ee.w32(f + 0x334, 0);
+    ee.w16(f + 0x2D0, u16(r.chance(0.1) ? r.range(0x1A, 0x40) : r.chance(0.5) ? 0 : r.range(1, 0x19)));
+    const s32 frame = s32(r.range(1, 45));
+    ee.w16(f + 0x94, u16(frame));
+    const s16 hs[] = {1, 1, -1, 0, 2};
+    ee.w16(f + 0x14A, u16(r.chance(0.9) ? hs[r.range(0, 4)] : s16(r.range(-0x8000, 0x7FFF))));
+    ee.w16(f + 0x7E, u16(r.range(0, 0xFFFF)));
+    ee.wf(f + 0x20, r.uniform(-3.3f, 3.3f));
+    ee.w8(f + 0x18C, u8(r.range(0, 7)));
+    ee.w8(f + 0x19D, u8(r.range(0, 2)));
+    ee.w32(f + 0x20C, flt());
+    for (u32 x : {f, o})
+        for (u32 off : {0xE00u, 0xE08u})
+            ee.wf(x + off, r.uniform(-3000.0f, 3000.0f));
+    // Lists: the current record's list and the follow-up list (sub-lists shared).
+    const u32 nsub = u32(r.range(1, 3));
+    u32 req_at = kReqs;
+    auto entry = [&](u32 e) {
+        gen_entry(ee, r, e);
+        if (r.chance(0.3)) ee.w16(e + 2, 0);
+        if (r.chance(0.3)) ee.w8(e + 0x13, 1);
+        s32 a = s32(r.range(0, 45)), b = s32(r.range(0, 45));
+        if (r.chance(0.5)) a = std::max(0, frame - s32(r.range(0, 3))), b = frame + s32(r.range(0, 3));
+        ee.w8(e + 0x10, u8(std::min(a, b)));
+        ee.w8(e + 0x11, r.chance(0.2) ? 255 : u8(std::max(a, b)));
+        ee.w8(e + 0x12, u8(r.chance(0.2) ? 255 : r.range(0, 60)));
+        ee.w16(e + 8, u16(r.chance(0.3) ? 0x8000 | r.range(0, 15) : r.range(0, 23)));
+        gen_reqs(ee, r, req_at, 3);
+        ee.w32(e + 4, req_at);
+        req_at += 0x40;
+    };
+    ee.w32(kHeadA + 0x10C, kSubLists);
+    u32 s = kSubLists;
+    std::vector<u32> sub_start;
+    for (u32 i = 0; i < nsub; i++) {
+        sub_start.push_back(s);
+        for (u32 j = u32(r.range(0, 3)); j > 0; j--, s += 0x14)
+            entry(s);
+        ee.w16(s, 0x8004);
+        s += 0x14;
+    }
+    ee.w16(s, 0x8000);
+    for (u32 head : {kHeadB, kHeadO})
+        ee.w32(head + 0x10C, kSubLists);
+    for (u32 list : {kEntries, kList2}) {
+        u32 e = list;
+        for (u32 j = u32(r.range(0, 3)); j > 0; j--, e += 0x14) {
+            if (r.chance(0.2)) {
+                ee.w16(e, 0x8003);
+                ee.w16(e + 8, u16((sub_start[r.range(0, nsub - 1)] - kSubLists) / 0x14));
+            } else {
+                entry(e);
+                if (list == kList2 && r.chance(0.7))
+                    ee.w8(e + 0x10, u8(r.range(0, 1))), ee.w8(e + 0x11, u8(r.range(1, 255)));
+            }
+        }
+        // The end entry: a window near the current frame, a target in reach.
+        entry(e);
+        ee.w16(e, 0x8000);
+        const s32 st = frame + s32(r.range(-7, 3));
+        ee.w8(e + 0x10, u8(std::max(0, st)));
+        ee.w8(e + 0x11, u8(r.chance(0.3) ? 255 : std::max(0, st + s32(r.range(0, 6)))));
+        u32 fl = ee.r32(e + 0x0C);
+        if (r.chance(0.4)) fl = (fl & ~0x3C00u) | (r.chance(0.5) ? 0x800u : 0x400u);
+        ee.w32(e + 0x0C, fl & ~0x3FFFu ? fl : fl | 0x4000); // not 0x3FFF exactly
+    }
+}
+
 DIFF_TEST(fight_transition_queue, "fn_001A1BF8 vs t4r::fight::transition_queue") {
     install_stubs(ctx.ee);
     const fight::TransitionHooks hooks{req_cb, effect_log};
     constexpr u32 kFull = 0x358000;
-    constexpr u32 kHeadA = 0x14000, kHeadB = 0x14400, kHeadO = 0x14800;
-    constexpr u32 kRecA = 0x1C000, kRecB = 0x1C800, kRecO = 0x1D000, kList2 = 0x15800;
     int kinds[5] = {0, 0, 0, 0, 0}, looks = 0;
     for (int it = 0; it < ctx.iterations; ++it) {
         ctx.ee.reset();
         Ee& ee = ctx.ee;
         Rng& r = ctx.rng;
-        auto flt = [&] { return u32(r.range(0, 0xFFFFFFFF)); };
+        build_world(ee, r);
         const u32 f = kFighter, o = kOther;
-        gen_input(ee, r, f);
-        ee.w32(0x2A8BF8, r.chance(0.3) ? 7u : r.chance(0.3) ? 9u : u32(r.range(0, 12)));
-        ee.w32(0x357D38, u32(r.chance(0.3) ? 4 : r.range(0, 20)));
-        // Moveset headers: own (A), context (A or B), the opponent's (O).
-        const bool same = r.chance(0.5);
-        const u32 heads[3] = {kHeadA, kHeadB, kHeadO}, recs[3] = {kRecA, kRecB, kRecO};
-        for (int h = 0; h < 3; h++) {
-            ee.w32(heads[h] + 0x10C, kSubLists);
-            ee.w32(heads[h] + 0x12C, kSeqRows);
-            ee.w32(heads[h] + 0x11C, recs[h]);
-            ee.w32(heads[h] + 0x120, u32(r.range(8, 24)));
-            ee.w32(heads[h] + 0x168, 0); // the pose evaluator returns at once
-            for (u32 i = 0; i < 16; i++)
-                ee.w32(heads[h] + 0x14 + 4 * i, u32(r.range(0, 23)));
-            for (u32 b = 0x98; b < 0xD8; b += 2)
-                ee.w16(heads[h] + b, u16(r.range(0, 0xFFFF)));
-            // Records: random fields, transition lists pointing at the two generated lists.
-            for (u32 i = 0; i < 24; i++) {
-                const u32 rec = recs[h] + 0x34 * i;
-                for (u32 b = 0; b < 0x34; b += 4)
-                    ee.w32(rec + b, flt());
-                ee.w32(rec + 0x0C, r.chance(0.5) ? kList2 : kEntries);
-                ee.w16(rec + 0x12, u16(r.chance(0.3) ? 0 : r.range(-0x8000, 0x7FFF)));
-                ee.w8(rec + 0x1C, u8(r.range(1, 45)));
-            }
-        }
-        gen_sequences(ee, r, kHeadA, 6);
-        ee.w32(f + 0x54, kHeadA);
-        ee.w32(f + 0xB8, same ? kHeadA : kHeadB);
-        ee.w32(o + 0x54, kHeadO);
-        ee.w32(o + 0xB8, kHeadO);
-        ee.w32(f + 0x60, o);
-        ee.w32(f + 0x68, o);
-        const u32 cur = kRecA + 0x34 * u32(r.range(0, 7));
-        ee.w32(f + 0xC0, cur);
-        ee.w32(cur + 0x0C, kEntries);
-        // Fighter state.
-        ee.w32(f + 0x4C, r.chance(0.7) ? 0u : u32(r.range(1, 9)));
-        ee.w32(f + 0x334, r.chance(0.1) ? flt() : 0u);
-        ee.w32(f + 0x334, 0);
-        ee.w16(f + 0x2D0, u16(r.chance(0.1) ? r.range(0x1A, 0x40) : r.chance(0.5) ? 0 : r.range(1, 0x19)));
-        const s32 frame = s32(r.range(1, 45));
-        ee.w16(f + 0x94, u16(frame));
-        const s16 hs[] = {1, 1, -1, 0, 2};
-        ee.w16(f + 0x14A, u16(r.chance(0.9) ? hs[r.range(0, 4)] : s16(r.range(-0x8000, 0x7FFF))));
-        ee.w16(f + 0x7E, u16(r.range(0, 0xFFFF)));
-        ee.wf(f + 0x20, r.uniform(-3.3f, 3.3f));
-        ee.w8(f + 0x18C, u8(r.range(0, 7)));
-        ee.w8(f + 0x19D, u8(r.range(0, 2)));
-        ee.w32(f + 0x20C, flt());
-        for (u32 x : {f, o})
-            for (u32 off : {0xE00u, 0xE08u})
-                ee.wf(x + off, r.uniform(-3000.0f, 3000.0f));
-        // Lists: the current record's list and the follow-up list (sub-lists shared).
-        const u32 nsub = u32(r.range(1, 3));
-        u32 req_at = kReqs;
-        auto entry = [&](u32 e) {
-            gen_entry(ee, r, e);
-            if (r.chance(0.3)) ee.w16(e + 2, 0);
-            if (r.chance(0.3)) ee.w8(e + 0x13, 1);
-            s32 a = s32(r.range(0, 45)), b = s32(r.range(0, 45));
-            if (r.chance(0.5)) a = std::max(0, frame - s32(r.range(0, 3))), b = frame + s32(r.range(0, 3));
-            ee.w8(e + 0x10, u8(std::min(a, b)));
-            ee.w8(e + 0x11, r.chance(0.2) ? 255 : u8(std::max(a, b)));
-            ee.w8(e + 0x12, u8(r.chance(0.2) ? 255 : r.range(0, 60)));
-            ee.w16(e + 8, u16(r.chance(0.3) ? 0x8000 | r.range(0, 15) : r.range(0, 23)));
-            gen_reqs(ee, r, req_at, 3);
-            ee.w32(e + 4, req_at);
-            req_at += 0x40;
-        };
-        ee.w32(kHeadA + 0x10C, kSubLists);
-        u32 s = kSubLists;
-        std::vector<u32> sub_start;
-        for (u32 i = 0; i < nsub; i++) {
-            sub_start.push_back(s);
-            for (u32 j = u32(r.range(0, 3)); j > 0; j--, s += 0x14)
-                entry(s);
-            ee.w16(s, 0x8004);
-            s += 0x14;
-        }
-        ee.w16(s, 0x8000);
-        for (u32 head : {kHeadB, kHeadO})
-            ee.w32(head + 0x10C, kSubLists);
-        for (u32 list : {kEntries, kList2}) {
-            u32 e = list;
-            for (u32 j = u32(r.range(0, 3)); j > 0; j--, e += 0x14) {
-                if (r.chance(0.2)) {
-                    ee.w16(e, 0x8003);
-                    ee.w16(e + 8, u16((sub_start[r.range(0, nsub - 1)] - kSubLists) / 0x14));
-                } else {
-                    entry(e);
-                    if (list == kList2 && r.chance(0.7))
-                        ee.w8(e + 0x10, u8(r.range(0, 1))), ee.w8(e + 0x11, u8(r.range(1, 255)));
-                }
-            }
-            // The end entry: a window near the current frame, a target in reach.
-            entry(e);
-            ee.w16(e, 0x8000);
-            const s32 st = frame + s32(r.range(-7, 3));
-            ee.w8(e + 0x10, u8(std::max(0, st)));
-            ee.w8(e + 0x11, u8(r.chance(0.3) ? 255 : std::max(0, st + s32(r.range(0, 6)))));
-            u32 fl = ee.r32(e + 0x0C);
-            if (r.chance(0.4)) fl = (fl & ~0x3C00u) | (r.chance(0.5) ? 0x800u : 0x400u);
-            ee.w32(e + 0x0C, fl & ~0x3FFFu ? fl : fl | 0x4000); // not 0x3FFF exactly
-        }
         std::vector<u8> base(kFull);
         ee.read_bytes(0, base.data(), kFull);
         ee.call(0x001A1BF8, {Arg::integer(f), Arg::integer(o)});
@@ -531,6 +539,106 @@ DIFF_TEST(fight_transition_queue, "fn_001A1BF8 vs t4r::fight::transition_queue")
     ctx.note("queued kind 0/1/2/3/4: " + std::to_string(kinds[0]) + "/" + std::to_string(kinds[1]) + "/" +
              std::to_string(kinds[2]) + "/" + std::to_string(kinds[3]) + "/" + std::to_string(kinds[4]) +
              ", look-aheads " + std::to_string(looks));
+}
+
+DIFF_TEST(fight_transition_step, "fn_001A6348 vs t4r::fight::transition_step") {
+    install_stubs(ctx.ee);
+    const fight::TransitionHooks hooks{req_cb, effect_log};
+    constexpr u32 kFull = 0x358000, kRoster = 0x30000, kAttackerSlot = 0x1E000, kBlock = 0x1E200;
+    int hits = 0, demo = 0, queued = 0, throws = 0, whiffs = 0;
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        Rng& r = ctx.rng;
+        build_world(ee, r);
+        const u32 f = kFighter, o = kOther;
+        auto flt = [&] { return u32(r.range(0, 0xFFFFFFFF)); };
+        const bool in_demo = r.chance(0.5);
+        if (in_demo) {
+            ee.w32(0x2A8BF8, 9);
+            ee.w32(0x357D38, 4);
+        }
+        // P0 / P1 and the roster (contiguous fighters from fighter_at(0)).
+        const bool swap = r.chance(0.3);
+        ee.w32(0x2A9420, swap ? o : f);
+        ee.w32(0x2A9424, swap ? f : o);
+        ee.w32(0x2A9428, kRoster);
+        const u32 count = u32(r.range(0, 3));
+        ee.w32(0x3560E0, count);
+        auto fighter_like = [&](u32 x) {
+            ee.w32(x + 0x54, kHeadO);
+            ee.w32(x + 0xB8, kHeadO);
+            ee.w32(x + 0x5C, r.chance(0.5) ? kHeadO : kHeadA);
+            ee.w32(x + 0x60, f);
+            ee.w32(x + 0x4C, r.chance(0.6) ? 6u : u32(r.range(0, 9)));
+            ee.w32(x + 0x6BC, r.chance(0.2) ? 0u : u32(r.range(-5, 165)));
+            ee.w8(x + 0x19B, u8(r.chance(0.5) ? 0 : 1));
+            ee.w8(x + 0x19D, u8(r.range(0, 1)));
+            ee.w8(x + 0x180, u8(r.range(0, 3)));
+            ee.w32(x + 0x140, flt());
+            for (u32 off : {0xE00u, 0xE08u})
+                ee.wf(x + off, r.uniform(-3000.0f, 3000.0f));
+        };
+        for (u32 k = 0; k < 3; k++)
+            fighter_like(kRoster + 0xF20 * k);
+        fighter_like(o);
+        ee.w32(o + 0x60, f);
+        // The fighter.
+        ee.w8(f + 0x26C, u8(r.range(0, 3)));
+        ee.w8(f + 0x254, u8(r.chance(0.5) ? 1 : 0));
+        ee.w8(f + 0x255, u8(r.chance(0.3) ? 1 : 0));
+        const u32 attacker = r.chance(0.7) ? o : kRoster + 0xF20 * u32(r.range(0, 2));
+        ee.w32(f + 0x5A4, kAttackerSlot);
+        ee.w32(kAttackerSlot, attacker);
+        ee.w8(f + 0x261, u8(r.chance(0.7) ? 0 : 1));
+        ee.w32(f + 0xC8, flt());
+        ee.w16(f + 0x14C, u16(r.chance(0.5) ? 0 : r.range(-3, 3)));
+        ee.w8(f + 0x180, u8(r.chance(0.6) ? 1 : r.range(0, 2)));
+        ee.w8(f + 0x19D, u8(r.range(0, 2)));
+        ee.w16(f + 0x3E, u16(r.range(0, 1)));
+        ee.w32(f + 0x68, r.chance(0.5) ? o : kRoster);
+        ee.w32(f + 0x6BC, r.chance(0.4) ? 0u : u32(r.range(-5, 165)));
+        ee.w8(f + 0x257, u8(r.chance(0.5) ? 1 : 0));
+        ee.w16(f + 0x328, u16(r.chance(0.3) ? 0x8000 | r.range(0, 15) : r.range(0, 23)));
+        ee.w16(f + 0x324, u16(r.chance(0.2) ? 0x1800 | r.range(0, 0x3FF) : r.range(0, 0xFFFF)));
+        // Records the KO tail can turn into the whiff.
+        for (u32 rb : {kRecA, kRecB, kRecO})
+            for (u32 i = 0; i < 24; i++) {
+                const u32 rec = rb + 0x34 * i;
+                if (r.chance(0.5)) ee.w32(rec + 0x28, ee.r32(rec + 0x28) & ~0x800u);
+                if (r.chance(0.3)) ee.w16(rec + 0x10, u16(0x8001 + r.range(0, 1)));
+                if (r.chance(0.3)) ee.w32(rec + 0x04, ee.r32(rec + 0x04) & ~4u), ee.w8(rec + 0x1D, 0);
+            }
+        // The reaction block of the picker: move ids in reach.
+        ee.w32(f + 0x338, kBlock);
+        for (u32 b = 0; b < 0x50; b += 4)
+            ee.w32(kBlock + b, flt());
+        for (u32 b = 0x34; b < 0x50; b += 2)
+            ee.w16(kBlock + b, u16(r.chance(0.3) ? 0x8000 | r.range(0, 15) : r.range(0, 23)));
+
+        std::vector<u8> base(kFull);
+        ee.read_bytes(0, base.data(), kFull);
+        ee.call(0x001A6348, {Arg::integer(f)});
+        std::vector<u8> orig(kFull);
+        ee.read_bytes(0, orig.data(), kFull);
+        std::vector<u8> port = base;
+        fight::transition_step(port, f, hooks);
+        hits += ee.r8(f + 0x254) != 0;
+        demo += in_demo;
+        queued += ee.r32(f + 0x334) != 0;
+        throws += (ee.r16(f + 0x324) & 0x3C00) == 0x1800;
+        whiffs += ee.r16(f + 0x328) == 0x8019;
+        ctx.sample();
+        for (u32 b = 0; b < kFull; b++)
+            if (orig[b] != port[b]) {
+                ctx.expect_eq(u64(orig[b]), u64(port[b]), [&] { return "ram byte @" + std::to_string(b); });
+                break;
+            }
+    }
+    remove_stubs(ctx.ee);
+    ctx.note("hit " + std::to_string(hits) + ", demo " + std::to_string(demo) + ", queued " +
+             std::to_string(queued) + ", throw-linked " + std::to_string(throws) + ", whiff " +
+             std::to_string(whiffs));
 }
 
 } // namespace t4r::diff
