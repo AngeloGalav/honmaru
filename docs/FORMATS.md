@@ -33,3 +33,6 @@ return). Requirement lists are `{u16 id, u16 param}` pairs ended by id `0x107`; 
 Command sequences (ids ≥ `0x8005`) index an 8-byte `{u16 frames, u16 steps, ptr}` table behind the moveset
 header. Layouts, every condition id and the walk order: [specs/requirements.md](specs/requirements.md);
 the record itself: [specs/frame_data.md](specs/frame_data.md).
+An entry's `+0x12` is the frame of the *current* move at which the fired target takes over (not the target's
+start frame). The end entry's own `+0x10..+0x11` window is the look-ahead window. How a fired entry is queued
+and picked up the next frame: [specs/transitions.md](specs/transitions.md).

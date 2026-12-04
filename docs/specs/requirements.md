@@ -26,7 +26,7 @@ whose move list it is and B = the opponent; in the hit-condition walk A = the at
 | +0x0c | u32 | flags: bits 0–13 = reaction-class key for `fn @ 0x1A0B68`; `& 0x3c00` = class type (`0x2400` = keep scanning after a match); `& 0x3f == 0x10` together with `fighter+0x2d0 ≠ 0` = keep scanning; bit 14 → `fighter+0x330`, bit 15 → `+0x331`, bit 16 → `+0x332`, bit 17 → `+0x333`; bit 18 (`0x40000`) exempts the entry from the `+0x6d0 == 1` input bypass (§4) |
 | +0x10 | u8 | first frame of the window in which the entry is live |
 | +0x11 | u8 | last frame of the window (255 = to the end) |
-| +0x12 | u8 | frame the target move starts at when `fighter+0x14a ≥ 0` (else +0x11 is used); `0xff` = the current record's +0x1c (**read**, `0x1A1BF8`) |
+| +0x12 | u8 | **switch frame**: the frame of the *current* move at which the fired target takes over (`fighter+0x322`; +0x11 is used instead while `fighter+0x14a < 0`); `0xff` = the current record's +0x1c. Not the new move's start frame (verified + replay, `transitions.md` §4/§6) |
 | +0x13 | u8 | non-zero: the entry needs no input (`0x19DD08` returns 1 at once) |
 
 Sub-lists: `0x8003` jumps to `u32(fighter+0x58) + 0x10c → array + index·0x14` (index = entry+0x08);
@@ -356,15 +356,10 @@ end. `fn @ 0x001A0840` walks only entries whose list contains id **0x76** (const
 `fn @ 0x001A1A90` → `0x1A0840`; `0x1A1BF8` is called from `fn @ 0x001A16F8` and five times from
 `fn @ 0x001A6348`.
 
-**Applying the result — `fn @ 0x001A1BF8(self, other)` (read, not raw-checked):** returns at once when
-`self+0x334 ≠ 0` (a reaction is queued) or `(s16)self+0x2d0 > 0x19`. Walks `rec+0x0c` at `self+0x94`. For a fired
-entry: `+0x328 = e+0x08`, `+0x334 = record(e+0x08)` (`0x1A0250`), `+0x322` = start frame (§1, +0x12/+0x11),
-`+0x324 = 0x1A0B68(e+0x0c & 0x3fff)`, `+0x330..+0x333` from the flag bits, `+0x178 = 2`, `+0x32a = e+0x08 >> 15`.
-For the end entry: when the frame is inside the end entry's window it runs a **look-ahead**: temporarily turns
-the fighter by the record's `+0x12` angle, calls `0x1B4C50(1, e)`, walks the target move's list at frame 1,
-`0x1B4C50(0, e)`, restores, and on a hit applies both entries' effects (`+0x178 = 3`); otherwise, past the end
-of the motion (`rec+0x1c < frame + (s16)+0x14a`), it chains to the end entry's `+0x08` (`+0x178 = 4`). Exact
-branch conditions are left to the port's diff test.
+**Applying the result — `fn @ 0x001A1BF8(self, other)`:** now documented from the raw code, with replays, in
+`transitions.md` §4: the three queue kinds (fired entry, look-ahead, end of move), their field writes and order,
+and the pickup gate. Correction to the earlier reading: `+0x322` is a frame of the move being **left**, not the
+new move's start frame.
 
 ### 5.1 Effects — `fn @ 0x001C1240(req, F, phase)`
 
@@ -452,7 +447,8 @@ spawn an effect through `fn @ 0x23C178(kind, 0x361040)` (kind 0/1, 7/8, 9, 5, or
 ## 7. Open
 
 1. Raw-code check of the `0x1C1240` table (§5.1 is read from Ghidra) and the callees it names.
-2. `0x1A1BF8`'s look-ahead and chain branches in raw detail (left to the port's diff test).
+2. ~~`0x1A1BF8`'s look-ahead and chain branches~~ — done, `transitions.md` §4 (open items of the chain are
+   in `transitions.md` §11).
 3. Names of many fighter fields used above (`+0x154/+0x156` values 0x412/0x217/0x10f, `+0x261`, `+0x267`,
    `+0x189`, `+0x2c2..+0x2c5`, `+0x280..+0x285`, `+0x2d6..+0x2e2`, `+0x6d0`, `+0x8e`, `+0x90`).
 4. The game-struct words `0x2A8BF8` (7 = a mode with the `0x3577DC` rule, 9 = demo), `0x2A8C15/16/28`.
