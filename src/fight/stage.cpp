@@ -1,0 +1,96 @@
+#include "fight/stage.h"
+
+#include "base/ee_float.h"
+
+namespace t4r::fight {
+
+namespace {
+
+constexpr u32 kCollisionOff = 0x356C08; // u32: non-zero = no floor queries (height 0.0)
+constexpr u32 kScene = 0x1B3D710;       // the stage collision object (the original's 0x213F88)
+constexpr u32 kNoFloor = 0xFF7FFFFF;    // -max float, the starting height
+constexpr u32 kInsideTolerance = 0x3A83126F; // 0.001
+constexpr u32 kOne = 0x3F800000;
+
+// x-z squared distance from the point to a circle centre, against its squared radius at +0x0C.
+bool in_circle(ByteSpan ram, u32 point, u32 circle) {
+    const u32 dx = ee::sub(rd32(ram, point + 0), rd32(ram, circle + 0));
+    const u32 dz = ee::sub(rd32(ram, point + 8), rd32(ram, circle + 8));
+    const u32 d2 = ee::madd(ee::mul(dx, dx), dz, dz);
+    return ee::compare(d2, rd32(ram, circle + 0x0C)) <= 0;
+}
+
+// |(b - a) x (c - a)| in x-z, accumulated as the original does: (bx - ax)(cz - az) first, then the
+// other product subtracted with the multiply-add.
+u32 cross_abs(u32 ax, u32 az, u32 bx, u32 bz, u32 cx, u32 cz) {
+    const u32 acc = ee::mul(ee::sub(bx, ax), ee::sub(cz, az));
+    return ee::abs(ee::msub(acc, ee::sub(bz, az), ee::sub(cx, ax)));
+}
+
+// One polygon {+0x10 normal (x, y, z), +0x1C vertex count, +0x20 vertices (16-byte stride)}: the
+// plane height at the point when its x-z outline contains it (the triangle fan areas from the
+// point equal the polygon's own fan area within 0.1 %).
+bool polygon_height(ByteSpan ram, u32 point, u32 raw_point, u32 poly, u32& height) {
+    const u32 v = poly + 0x20;
+    const s32 n = s32(rd32(ram, poly + 0x1C));
+    auto vx = [&](s32 i) { return rd32(ram, v + 16 * u32(i) + 0); };
+    auto vz = [&](s32 i) { return rd32(ram, v + 16 * u32(i) + 8); };
+    const u32 px = rd32(ram, point + 0), pz = rd32(ram, point + 8);
+    // The polygon's area: the fan from its last vertex.
+    u32 area = 0;
+    for (s32 i = 0; i < n - 2; i++)
+        area = ee::add(area, cross_abs(vx(i), vz(i), vx(i + 1), vz(i + 1), vx(n - 1), vz(n - 1)));
+    // The fan from the point over every edge, the closing edge last.
+    u32 fan = 0;
+    s32 i = 0;
+    for (; i < n - 1; i++)
+        fan = ee::add(fan, cross_abs(vx(i), vz(i), vx(i + 1), vz(i + 1), px, pz));
+    fan = ee::add(fan, cross_abs(vx(i), vz(i), vx(0), vz(0), px, pz));
+    if (ee::compare(ee::abs(ee::sub(area, fan)), ee::abs(ee::mul(area, kInsideTolerance))) > 0)
+        return false;
+    // y = (n . v0 - nx px - nz pz) / ny, with the reciprocal of ny.
+    const u32 nx = rd32(ram, poly + 0x10), ny = rd32(ram, poly + 0x14), nz = rd32(ram, poly + 0x18);
+    u32 acc = ee::mul(nx, vx(0));
+    acc = ee::madd(acc, ny, rd32(ram, v + 4));
+    u32 d = ee::madd(acc, nz, vz(0));
+    const u32 inv = ee::div(kOne, ny);
+    // (The plane step reads the point through the unaligned pointer.)
+    d = ee::sub(d, ee::mul(nx, rd32(ram, raw_point + 0)));
+    d = ee::sub(d, ee::mul(nz, rd32(ram, raw_point + 8)));
+    height = ee::mul(d, inv);
+    return true;
+}
+
+} // namespace
+
+u32 stage_floor_height(ByteSpan ram, u32 point) {
+    if (rd32(ram, kCollisionOff) != 0)
+        return 0;
+    const u32 raw = point;
+    point &= ~15u; // the gates load the point as a quadword
+    u32 best = kNoFloor;
+    // Cells: {+0x00 centre and squared radius, +0x14 polygon count, +0x1C next, +0x20 polygons}.
+    for (u32 cell = rd32(ram, kScene + 0x1C); cell != 0; cell = rd32(ram, cell + 0x1C)) {
+        if (!in_circle(ram, point, cell))
+            continue;
+        const s32 count = s32(rd32(ram, cell + 0x14));
+        u32 h;
+        if (count == 1) {
+            // A single polygon: the cell's circle is its only gate.
+            if (polygon_height(ram, point, raw, cell + 0x20, h) && ee::compare(best, h) < 0)
+                best = h;
+            continue;
+        }
+        // Several polygons, each with its own circle; the next one follows the vertices.
+        u32 poly = cell + 0x20;
+        for (s32 left = count; left > 0; left--) {
+            if (in_circle(ram, point, poly) && polygon_height(ram, point, raw, poly, h) &&
+                ee::compare(best, h) < 0)
+                best = h;
+            poly += 0x20 + rd32(ram, poly + 0x1C) * 16;
+        }
+    }
+    return best;
+}
+
+} // namespace t4r::fight

@@ -129,7 +129,8 @@ Two static u16[6] tables (file data, verified): `table1 @ 0x30A690 = {440, 550, 
 2. `f21 = clamp( (B + 10) + (A−1)·10, 0, 100 )` (`0x1B1644..0x1B1678`).
 3. `s2 = table2[idx]` when that u16 > 0 (`bgtz` at `0x1B16C0`), else `u8 record(+0x334)+0x1C`
    (reaction total frames). With the shipped table `s2 = 37`.
-4. `wall = (int) fn @ 0x189D18(fighter+0xE00)` (stage wall distance of the anchor point).
+4. `wall = (int) fn @ 0x189D18(fighter+0xE00)`: the stage **floor height** under the anchor point
+   (`stage_floor.md`; the name `wall` is kept for the formulas below).
    `s4 = table1[idx] + wall`; `s5 = (int) float(+0xE04)`; `s3 = s4 − s5`.
 5. `r = (int) sqrtf(s1² + |s3|·12)` — inline R5900 `SQRT.W` at `0x1B173C` (word `460C0004`,
    rabbitizer shows `c1`; decode inferred), with the SDK `sqrtf` error wrapper `fn @ 0x298110`
@@ -260,9 +261,9 @@ at `0x1CC96B0`), used as a 4×4 matrix. The 16-byte stack point is
 - `fn @ 0x297B30(f)` (0x297B30..0x297C20) — SDK `sinf`. Inject as libm.
 - `fn @ 0x2A2538()` (0x2A2538..0x2A2568) — LCG random: `state = *(0x304B94)+0x58` (initial state
   block pointer `0x3048A8`); `state = state·0x41C64E6D + 0x3039`; returns `state & 0x7FFFFFFF`.
-- `fn @ 0x189D18(point)` (0x189D18..0x18A224) — stage wall query: distance from the world point to
-  the scene collision list (`fn @ 0x213F88`+0x1C, 16-byte stride `{x, y, r², …}`), returned as the
-  max over entries starting from the global float `0x356BE8` (init `−3.4e38`). Vector-FPU heavy.
+- `fn @ 0x189D18(point)` (0x189D18..0x18A224) — stage **floor** query (not a wall query): the highest
+  plane height among the collision polygons whose x–z outline contains the point, from −max float.
+  Specified and ported: `stage_floor.md`, `t4r::fight::stage_floor_height`.
 - `fn @ 0x298110(f)` (0x298110..0x298224) — SDK `sqrtf` with domain-error reporting (string
   `"sqrtf"` at `0x3537E8`, error-mode global `0x353D2C` = 1). Inject as libm.
 - `fn @ 0x1B3108(fighter)` (0x1B3108..0x1B33C8) — nearest-opponent pick: candidates are the

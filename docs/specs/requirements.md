@@ -98,7 +98,7 @@ the save, equal to the position difference):
 | 0x37 / 0x38 / 0x39 / 0x3a | `(s16)A+0x88` == 0 / 1 / 3 / 2 |
 | 0x3b / 0x3c / 0x3d / 0x3e | `(s16)B+0x88` == 0 / 1 / 3 / 2 |
 | 0x40 | `B+0x154 == 0x412`, `(s16)B+0x94 ≤ u8 B.rec+0x31`, and `A+0x20c < 1792.0` (raw-checked `0x1B5F1C`) |
-| 0xe5 / 0xe6 | `A+0xe04 − floor(A+0xe00) < p` / `≥ p` (`floor` = `fn @ 0x189D18`, a stage floor-height query at a point — **inferred**) |
+| 0xe5 / 0xe6 | `A+0xe04 − floor(A+0xe00) < p` / `≥ p` (`floor` = `fn @ 0x189D18`, the stage floor height at a point, `stage_floor.md`) |
 | 0xe7 | `A+0xe04 ≤ p` |
 
 ### 3.3 Hit, block and opponent-state flags
@@ -229,7 +229,7 @@ then the bone group of `B.rec+0x2c` with p, §3.7):
 ### 3.6 Bone heights — ids 0xd7..0xde (read; raw-checked `0x1B6950..0x1B6A64`)
 
 Point and height for bone `k`, with `g = fn @ 0x1AF0F8(A)` (a height correction from `A+0x270/+0x2ec/+0x2f0/
-+0x2fc/+0x300/+0x304/+0x308`) and `floor()` = `fn @ 0x189D18` (**inferred** stage floor query):
++0x2fc/+0x300/+0x304/+0x308`) and `floor()` = `fn @ 0x189D18` (stage floor height, `stage_floor.md`):
 
 - `A+0x4c == 0`: node `n = u32(u32(A+0xf08)+0x18c) + k·0x90`; `top = n+0x74 + g`, `fl = floor(n+0x70)`.
 - `A+0x4c` 1..7 and the demo active: `k' = k < 0x6f ? u16@(0x2B0AC8 + 2k) : 0xd`;
