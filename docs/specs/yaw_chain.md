@@ -1,28 +1,28 @@
-# Yaw chain: 0x1A0D40 via 0x184A98 / 0x1844D8 (verified 2026-12-04, not yet ported)
+# Yaw chain: 0x1A0D40 via 0x184A98 / 0x1844D8 (verified 2026-12-04, ported in src/sdk/vu0.* and src/fight/yaw.*)
 
 The reaction yaw step of `fn @ 0x1A25A8`. All facts transcribed from the raw disassembly and
-probed in the interpreter (VU0 included). Porting needs `acosf` (`fn @ 0x297CA8`, unported)
+probed in the interpreter (VU0 included). It uses the ported `acosf` (`fn @ 0x297CA8`)
 and a scalar model of the VU0 ops below - every op used here is plain `ee_float` arithmetic
 (`madd`/`msub`/`sqrt` included), no VU0 pipeline subtleties beyond the lane masks.
 
 ## fn @ 0x1A0D40(fighter, source, float t) -> float (0x1A0D40..0x1A0DDC)
 
-`mode = lw fighter+0x4C`; mode not in {0, 6} -> return 0.0f. Else `fn @ 0x182820(fighter)`;
+`mode = lw fighter+0x4C`; mode not in {0, 6} -> return 0.0f. Else `fn @ 0x182820(fighter)`
+(result unused; it is a pure query - `fn @ 0x1BB590` only reads the global at `0x357830`);
 `b = (t <= 0.0f) ? 0.0f : t - 1.0f` (`c.le.s` at `0x1A0D84`, the `<= 0` path sets f20 = 1.0
 and the `jal` delay slot at `0x1A0DB0` subtracts 1.0); `fn @ 0x184A98(source, &frame[0],
-fighter, b)`; return `fn @ 0x1844D8(&frame[0x20])`. The quaternion block lands at frame+0x20;
-frame+0x30..0x4B is **not written** by `0x184A98` - the original reads them (see `0x252C28`),
-so the port must read the same caller-owned bytes.
+fighter, b)`; return `fn @ 0x1844D8(&frame[0x20])`. The quaternion (4 words) lands at
+frame+0x20; `0x184A98` writes nothing else in the caller's frame - its matrix block and
+intermediate quaternions live on its own stack.
 
 ## fn @ 0x184A98(src, out, fighter, float t) (0x184A98..0x184D2C)
 
 1. `modff(t)` -> `f22 = frac`, int at frame+0x60.
-2. Gate (`0x184AD8..0x184B30`): with `mode = lw fighter+0x4C`:
-   - mode == 0 or mode >= 8, or mode in 1..7 with `lw 0x2DFBBC` not in {0x2DFC44, 0x2DFC84}:
-     the frac gate applies for mode 0 / >= 8 (`frac < [0x355AF0]` -> single row, else two
-     rows); mode in 1..7 with a dead `0x2DFBBC` always takes the single-row path.
-   - mode in 1..7 with live `0x2DFBBC`: frac gate applies (`frac < [0x355AF0]` -> single).
-   (`[0x355AF0]` = 1e-5.)
+2. Gate (`0x184AD8..0x184B30`): with `mode = lw fighter+0x4C` and "live" meaning
+   `lw 0x2DFBBC` in {0x2DFC44, 0x2DFC84}: mode == 0 and mode >= 8 (the branch at `0x184AE4`
+   skips the `sltu` at `0x184AEC`, the delay slot leaves `a0 = 0`) take the frac gate directly
+   (`frac < [0x355AF0]` -> single row, else two rows); modes 1..7 go through the live check -
+   dead -> single row, live -> frac gate. (`[0x355AF0]` = 1e-5.)
 3. Single row (`0x184B38..0x184BC8`): `n = trunc(t)` (cvt.w.s of the original t);
    `keyframe_row_decode(src, 0x2D96A0, n, 9)`; with `k = [0x355AF4]` (= pi) and 2^-15
    (`0x38000000`):
@@ -31,8 +31,10 @@ so the port must read the same caller-owned bytes.
    - `fn @ 0x252B88(out+0x20, &frame[0x40], float(s16 0x2D96B0) * k * 2^-15)`
    (`frame+0x40` is the third quad of the matrix block: `0x1D68C0`/`0x1D5C60` write 64 bytes
    at frame+0x20, so `&frame[0x40]` = matrix row 2.)
-4. Two rows (`0x184BCC..0x184D04`): `n = trunc(t)`; rows `n` and `n+1` decoded to
-   `0x2D96A0`/`0x2D9CA0`; with `k = [0x355AF8]` (= pi) each row `r` contributes:
+4. Two rows (`0x184BCC..0x184D04`): `n = trunc(t)` - the `bc1f` delay slot at `0x184B34`
+   reloads `f0` with `modff`'s integer part (from `frame+0x60`), which `0x184BD8` then
+   converts; rows `n` and `n+1` decoded to `0x2D96A0`/`0x2D9CA0`; with `k = [0x355AF8]`
+   (= pi) each row `r` contributes:
    `fn @ 0x1D68C0(&frame[0x20], r[1]*k*2^-15)`, `fn @ 0x1D5C60(&frame[0x20], &frame[0x20],
    r[2]*k*2^-15)`, `fn @ 0x252B88(qdst, &frame[0x40], r[3]*k*2^-15)` with `qdst = &frame[0]`
    for row n and `&frame[0x10]` for row n+1 (`frame+0x40` = row 2 of the matrix just built);
@@ -75,29 +77,27 @@ sinf result, wb/f21 = the second, negated on the negative path.)
 ## fn @ 0x1844D8(m) -> float and fn @ 0x252C28(out, m) (0x252C28..0x252D34)
 
 `0x1844D8`: `fn @ 0x252C28(&local[0], m)` then `return atan2f(-local[8], local[0])`
-(`neg.s` in the `jal` delay slot at `0x1844F8`). `0x252C28` reads `m[0..11]` (12 floats -
-more than the 16-byte quaternion `0x184A98` writes; `m[4]`/`m[8]` come from the caller's
-neighbouring bytes - the original reads them unconditionally, so the port must read the same
-addresses), builds scratch `scr[0..3] = m[0..3]*m[0]`, `scr[0x10..0x13] = m[0..3]*m[4]`,
-`scr[0x20..0x23] = m[0..3]*m[8]` (the three `1D4DB8` calls), then writes (verified word by
-word against `0x252C6C..0x252D24`, `m = m[0..3] = q`):
+(`neg.s` in the `jal` delay slot at `0x1844F8`). `0x252C28` reads `m[0..3]` only (the scalars
+`m[0]`, `m[1]`, `m[2]` plus three `1D4DB8` quad reads of `m[0..3]`), builds scratch
+`scr0[0..3] = m[0..3]*m[0]`, `scr1[0..3] = m[0..3]*m[1]`, `scr2[0..3] = m[0..3]*m[2]`,
+then writes (verified word by word against `0x252C6C..0x252D24`, `q = m[0..3]`):
 
 ```
-out[0x00] = 1 - 2*(m1*m4 + m2*m8)      out[0x0C] = 0
-out[0x04] = 2*(m1*m0 - m3*m8)          out[0x1C] = 0
-out[0x08] = 2*(m2*m0 + m3*m4)          out[0x2C] = 0
-out[0x10] = 2*(m1*m0 + m3*m8)          out[0x3C] = 1.0f
-out[0x14] = 1 - 2*(m0*m0 + m2*m8)
-out[0x18] = 2*(m2*m4 - m3*m0)
-out[0x20] = 2*(m2*m0 - m3*m4)
-out[0x24] = 2*(m2*m4 + m3*m0)
-out[0x28] = 1 - 2*(m0*m0 + m1*m4)
+out[0x00] = 1 - 2*(q1*q1 + q2*q2)      out[0x0C] = 0
+out[0x04] = 2*(q1*q0 - q3*q2)          out[0x1C] = 0
+out[0x08] = 2*(q2*q0 + q3*q1)          out[0x2C] = 0
+out[0x10] = 2*(q1*q0 + q3*q2)          out[0x3C] = 1.0f
+out[0x14] = 1 - 2*(q0*q0 + q2*q2)
+out[0x18] = 2*(q2*q1 - q3*q0)
+out[0x20] = 2*(q2*q0 - q3*q1)
+out[0x24] = 2*(q2*q1 + q3*q0)
+out[0x28] = 1 - 2*(q0*q0 + q1*q1)
 ```
 
 Each `1 - 2*x` is `(1.0f - x) - x` with `x` the summed product pair (one `add`, then two
 `sub`s, per the disassembly); each `2*x` is `x + x`. After `0x252C28` returns, `0x1844D8`'s
-`local[0]` = `out[0]` and `local[8]` = `out[8]`, so the yaw = `atan2f(-(2*(m2*m0 + m3*m4)),
-1 - 2*(m1*m4 + m2*m8))`.
+`local[0]` = `out[0]` and `local[8]` = `out[8]`, so the yaw = `atan2f(-(2*(q2*q0 + q3*q1)),
+1 - 2*(q1*q1 + q2*q2))`.
 
 ## Port plan
 

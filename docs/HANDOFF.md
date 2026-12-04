@@ -1565,3 +1565,32 @@ callees are green. The yaw chain stays with the other agent.
 (`yaw_chain.md` port plan). Once `fight/yaw.cpp` lands, this agent ports the dispatcher (7376 bytes;
 spec `move_setup.md` + `transitions.md` §6/§7, open item `transitions.md` §11.1). Then it diff-tests it
 end to end against the interpreter, with `0x1B5088`/`0x1C1240` still callbacks if they are not ported.
+
+## 2026-12-04 (night) - J4: yaw chain ported (`0x1A0D40` via `0x184A98`/`0x1844D8`)
+
+- `src/sdk/vu0.{h,cpp}`: `vu0_sincos` (`0x1D4C60`), `rot_y_write` (`0x1D68C0`), `rot_y_compose`
+  (`0x1D5C60`), `quad_scale`/`quad_scale3` (`0x1D4DB8`/`0x1D4DD8`). The VU0 sin polynomial needs one
+  more `a2` multiply per successive term: `a + (c3·a)·a2 + (c2·a)·a2² + (c1·a)·a2³ + (c0·a)·a2⁴`;
+  `rot_y_compose`'s `sqc2` stores whole quads, so y/w ride through unchanged. Diff tests
+  `sdk_rot_y_write`, `sdk_rot_y_compose`, `sdk_quad_scale` green.
+- `src/fight/yaw.{h,cpp}`: `quat_axis` (`0x252B88`), `quat_slerp` (`0x252D38`), `quat_matrix` +
+  `quat_yaw` (`0x252C28`/`0x1844D8`), `yaw_params` (`0x184A98`), `reaction_yaw` (`0x1A0D40`). Diff
+  tests `fight_quat_axis`, `fight_quat_slerp`, `fight_quat_matrix`, `fight_yaw_params`,
+  `fight_reaction_yaw` green (f0, the quaternion at frame+0x20 and the row scratch compared).
+- Corrections to `yaw_chain.md`, all re-read against the raw disassembly:
+  - the two-row path decodes rows `trunc(t)` and `trunc(t)+1` - the `bc1f` delay slot at `0x184B34`
+    reloads `f0` with `modff`'s integer part (an earlier note claiming "always rows 0/1" was wrong);
+  - the live-pointer check applies to modes 1..7 only: with mode >= 8 the branch at `0x184AE4` skips
+    the `sltu` at `0x184AEC` and the delay slot leaves `a0 = 0`, so mode >= 8 takes the fraction
+    gate directly like mode 0;
+  - `0x184A98` writes only the 4-word quaternion at `a1+0x20` (the caller's frame); the matrix block
+    and intermediate quaternions live on its own stack. `0x252C28` reads `m[0..3]` only (the earlier
+    "reads m[0..11]" note was wrong, and the diff test proves it with 12 random words at `m`);
+  - verified ROM floats: pi `0x40490FDB` (`0x355AF4/AF8`), pi/2 `0x3FC90FDB` (`0x35515C`), 1e-5
+    `0x3727C5AC` (`0x355AF0`/`0x355C00`), VU0 sin table `0x2B6330 = {0x362E9C14, 0xB94FB21F,
+    0x3C08873E, 0xBE2AAAA4}` (the public Sony coefficients).
+- `0x182820` (called by `0x1A0D40`, result discarded) is a pure query (`0x1BB590` reads one global)
+  and is omitted in the port.
+
+**Job 4 unblocked:** every callee of `0x1A25A8` is now in `src/`; the dispatcher itself is the other
+agent's per the split (Angelo, 2026-12-04).
