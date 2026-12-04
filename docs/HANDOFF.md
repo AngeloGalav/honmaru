@@ -1338,3 +1338,21 @@ the blend result decide the `a0 ≥ u19` pass (only `a0 == 0` passes uncondition
 **Next (engine):** the transition chain `0x1A04C0 → 0x1A1BF8 → 0x1A6348` waits on the requirement-system
 analysis (with the smart agent); meanwhile independent J4 routines remain, e.g. the caller of `pose_eval`
 in the animation update and the character-table gate inputs (`fighter+0x42/+0x48` producers).
+
+## 2026-12-04 — J4: move-transition chain documented (`0x1A6348 → 0x1A1BF8 → 0x1A04C0`)
+
+New `docs/specs/transitions.md` (raw code, every branch target computed; checked with whole-frame replays):
+the drivers `0x1A67B0`/`0x1A6918` (snapshots `+0x96 = +0x94`, `+0x5c = +0xb8` for every fighter first, P0/P1
+order alternating with the frame counter), the per-fighter step `0x1A6348` (reaction header, opponent
+choice, the five `0x1A1BF8` call sites, throw link), `0x1A1BF8`'s three queue kinds with exact field writes
+and order — **2** fired entry, **3** look-ahead (temporary turn by record `+0x12`, follow-up list walked at
+frame 1, input buffered up to 5 frames before the end entry's window), **4** end of move — the pickup gate
+and start-frame rules by class type in `0x1A25A8`, the clock counters `+0x14a` (direction) / `+0x148`
+(hold on record `+0x1f`), the fighter setup `0x1A16F8`, and the four `pose_eval` call sites with arguments.
+
+Correction: a transition entry's `+0x12` (→ `fighter+0x322`) is the frame of the **current** move at which the
+queued move takes over, not the new move's start frame (`requirements.md` §1 fixed). Replays: LP buffered at
+frame 22 waits until frame 26; a press at frame 20 is ignored; class type 0x400 continues at old frame + 1.
+
+**Next (engine):** port `0x1A04C0` (+ `0x1B5088`, `0x19DD08`, `0x1C1240`) → `0x1A1BF8` → `0x1A6348`; the
+chain's diff tests can reuse the replay stubs in `transitions.md` §10. Open items: `transitions.md` §11.
