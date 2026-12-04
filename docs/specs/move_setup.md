@@ -160,15 +160,22 @@ Two static u16[6] tables (file data, verified): `table1 @ 0x30A690 = {440, 550, 
 
 ## fn @ 0x1B3D18(fighter) — pending opponent swap (verified, 0x1B3D18..0x1B3DE0)
 
+- `rec = lw fighter+0x334`; `a3 = 0` (delay slot, always runs); when `rec != 0`,
+  `a3 = (rec+0x28) & 0x7FFFFFFF & 0x00080000` — **bit 19**, the `lui 0x8` loads `0x00080000`
+  (corrected 2026-12-04 by diff test: an earlier read called these tests dead, a second read
+  mis-scaled the `lui` as bit 27). `rec == 0` → the `beqz` at `0x1B3D2C` lands on the global
+  load at `0x1B3D4C` — normal flow with `a3 = 0`.
+- `a3 != 0` (reaction record bit 19) → return without clearing (`bnel` at `0x1B3D78`).
 - `g = lw global @ 0x3577FC` (gp−0x5374); `g == 0` → return (`0x1B3D50`).
-- Dead code: the bit-31 tests of `reaction record+0x28` and `move record+0x28` mask with
-  `0x7FFFFFFF` first and then test `& 0x80000000` (`0x1B3D38..0x1B3D70`) — always false, the
-  branches to the epilogue are never taken. The `lbu g+0x19B` test at `0x1B3DA0` also merges both
-  paths onto the same code — no effect.
-- If `(fighter+0x324 & 0x3C00) ∈ {0x1C00, 0x1800}` → return (`0x1B3D8C/0x1B3D94`; `0x1800` is the
-  throw-reaction class per `frame_data.md`).
-- If `u16(g+0x27E) < 60` → `fighter+0x68 = g` (the stored-opponent pointer of the facing spec);
-  else `fighter+0x68 = fn @ 0x1B3108(fighter)` (nearest-opponent pick). Then `global 0x3577FC = 0`.
+- Move record flag word `(fighter+0xC0)+0x28 & 0x00080000` set → return without clearing
+  (`bnez` at `0x1B3D70`).
+- If `(fighter+0x324 & 0x3C00) ∈ {0x1C00, 0x1800}` → return **without clearing the global**
+  (`0x1B3D8C/0x1B3D94`; `0x1800` is the throw-reaction class per `frame_data.md`).
+- **Keep rule (corrected 2026-12-04 by raw re-read):** keep `g` iff `lbu g+0x19B != 0` **and**
+  `u16 g+0x27E < 60` → `fighter+0x68 = g`. When `g+0x19B == 0` the `beqz` at `0x1B3DA0` jumps
+  to `0x1B3DB0` with `v1 = 0` in its delay slot, forcing the re-pick. Else
+  `fighter+0x68 = fn @ 0x1B3108(fighter)` (nearest-opponent pick). Both paths then
+  `global 0x3577FC = 0`.
 - No return value used.
 
 ## fn @ 0x1B9E50(fighter) → int — ground probe and +0xF0C state object update (verified, 0x1B9E50..0x1BA050)
@@ -237,11 +244,23 @@ at `0x1CC96B0`), used as a 4×4 matrix. The 16-byte stack point is
   max over entries starting from the global float `0x356BE8` (init `−3.4e38`). Vector-FPU heavy.
 - `fn @ 0x298110(f)` (0x298110..0x298224) — SDK `sqrtf` with domain-error reporting (string
   `"sqrtf"` at `0x3537E8`, error-mode global `0x353D2C` = 1). Inject as libm.
-- `fn @ 0x1B3108(fighter)` (0x1B3108..0x1B33C8) — nearest-opponent pick: scans the fighter list
-  (`fn @ 0x1B9E08`, count `fn @ 0x1B9DF8`), keeps candidates with mode ∈ {0,6}, `u8 +0x19B == 0`,
-  `s32 +0x6BC ≥ 1`, `float +0x20C ≤ 2000`, `|Δ float +0xE04| ≥ 1000`, `u16 +0x2E4 < 60`,
-  `≠ fighter+0x68`; picks the smallest facing-angle difference (atan2 × 10430.378 = `65536/2π`,
-  float `0x354F80/0x354F88`); falls back to `fn @ 0x1B2F60` when none.
+- `fn @ 0x1B3108(fighter)` (0x1B3108..0x1B33C8) — nearest-opponent pick: candidates are the
+  list entry `(u16 fighter+0x3E + 1) & 1` of `0x2A9420`, then `fn @ 0x1B9E08(0) + k·0xF20` for
+  `k = 0..count-1` (`fn @ 0x1B9DF8()`); the loop runs `count+1` times whenever `count >= 0`
+  (so `count = 0` still tests the head entry). Gates: `u8 +0x19B
+  != 0`, `s32 +0x6BC >= 1`, mode `+0x4C ∈ {0,6}`, `float +0x20C ≤ 2000`, `≠ fighter+0x68`, and
+  not (`u16 +0x2E4 < 60` and
+  `float +0xE04 − fighter+0xE04 ≥ 1000.0` and `float +0x20C < 1500.0` (float `0x354F84`)) —
+  the `1500.0` test at `0x1B32D0` is live: its `addiu v1 = 1` is the `bc1tl` delay slot,
+  nullified when the test fails (branch-likely). The reference angle is
+  `s16(atan2(int dx, int dz) · 65536/2π)` (float `0x354F80`) from
+  the fighter's anchor to `fighter+0x68`'s; each candidate's angle the same way (scale
+  `0x354F88`); with `δ = s16(angle − ref)` the winner minimises `u16(δ < 0 ? ~δ : δ)` under
+  `0x3FFF` — the absolute difference, negative deltas counted as `|δ| − 1` (the `~` sits in
+  the `bltzl` delay slot, nullified when `δ ≥ 0`). Falls back to
+  `fn @ 0x1B2F60` (same list and gates, no `2000` gate, rise-limit float `0x354F7C`, no angle: smallest `float +0x20C` below
+  the global float `0x3560C8` = FLT_MAX, initial pointer `fn @ 0x25C0C0()`; its `count ≤ 0`
+  path loops on the caller's `a1` — unspecified, the port returns the initial pointer). Port.
 - `fn @ 0x197A98(a0, a1)` (0x197A98..0x197AA4) — 3-instruction stub: returns global int
   `0x357D5C` (a ground/physics state code; callers test `== 8`), ignoring its arguments.
 - `fn @ 0x197DB8()` (0x197DB8..0x197DC0) — stub: returns global int `0x357784`.
@@ -258,8 +277,9 @@ at `0x1CC96B0`), used as a 4×4 matrix. The 16-byte stack point is
 
 - `fighter+0x148` is written **only** by `fn @ 0x1B1550`, unconditionally with 255 (s16), in the
   launch-arc store block; none of the seven routines touches `+0x14A`.
-- `fn @ 0x1B3D18` contains two provably-dead bit-31 tests (mask `& 0x7FFFFFFF` then test
-  `& 0x80000000`) and a no-effect `lbu g+0x19B` branch — compiler artifacts to reproduce or skip.
+- `fn @ 0x1B3D18`'s record flag-word tests mask with `0x7FFFFFFF` then test `& 0x00080000`
+  (`lui 0x8` = bit 19), live early-outs (see its section; an earlier read misread the `lui` as
+  bit 31 and called them dead).
 - `fn @ 0x1B9E50` reads a stale `a0` (the stack point) on the `fn @ 0x201130`-non-zero paths, so its
   return value there is the LSB of the fighter's x float; the state stores are the meaningful part.
 - `cosf`/`sinf` are called 6–8 times with the same argument per frame in `fn @ 0x1A0DE0`/`0x1A1188`

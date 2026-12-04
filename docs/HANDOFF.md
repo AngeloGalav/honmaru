@@ -1382,3 +1382,29 @@ frame 22 waits until frame 26; a press at frame 20 is ignored; class type 0x400 
 
 **Next (engine):** port `0x1A04C0` (+ `0x1B5088`, `0x19DD08`, `0x1C1240`) → `0x1A1BF8` → `0x1A6348`; the
 chain's diff tests can reuse the replay stubs in `transitions.md` §10. Open items: `transitions.md` §11.
+
+## 2026-12-04 — J4: opponent choice ported (`0x1B3D18` + pickers)
+
+`src/fight/opponent.{h,cpp}`: `opponent_pending_swap` (the pending-opponent swap of the move-setup
+step), `opponent_pick` (nearest-angle pick), `opponent_fallback_pick` (nearest `+0x20C` pick) and
+`fighter_list_base` (`0x25C0C0`). Diff tests `opponent_pending_swap` / `opponent_pick` /
+`opponent_fallback_pick` / `fighter_list_base` (synthetic fighter list, records and state object;
+`+0x20C`/`+0xE04` biased into the gate bands so the 1000/1500/2000 boundaries are hit): green;
+full suite selftest 34, diff 41, disc 65.
+
+Three spec corrections in `move_setup.md`, all caught by the diff test against raw disasm (the
+subagent spec was wrong on each): `0x1B3D18`'s record flag-word tests are **bit 19** live early-outs
+(`lui 0x8` = `0x00080000`, not the "dead bit-31" read); the pickers' rise gate keeps a candidate
+`u16 +0x2E4 < 60` with rise `≥ 1000.0` only when `float +0x20C ≥ 1500.0` (the `bc1tl` delay slot is
+nullified when the test fails — branch-likely); and the angle metric minimises the **absolute**
+s16 difference (`~` only for negative deltas, again `bltzl` nullification — negative counted
+`|δ|−1`), not "angles below the reference". Also: the pick loop runs `count+1` times for `count ≥ 0`
+(`count = 0` still tests the list head); the fallback's `count ≤ 0` path loops on the caller's `a1`
+(unspecified — port returns the initial pointer). **Rule of thumb: a delay slot of a `*l`/`bc*tl`
+branch runs only when taken.**
+
+**Next (engine):** position-follow family `0x1A0DE0`/`0x1A1188` (+ shared `0x182820` speed
+smoothing, `0x182CC8`, `0x1847D0`), yaw `0x1A0D40` (+ `0x184A98`/`0x1844D8`), then `0x1B1550`
+(launch arc, needs the wall query `0x189D18`) and `0x1B9E50` (ground probe), then `0x1A25A8`
+itself. The transition chain `0x1A04C0 → 0x1A1BF8 → 0x1A6348` is specced in `transitions.md` and
+goes next.
