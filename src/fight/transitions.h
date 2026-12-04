@@ -29,4 +29,14 @@ void transition_effects(std::span<u8> ram, u32 entry, u32 fighter, const Transit
 u32 transition_walk(std::span<u8> ram, u32 list, s32 frame, u32 self, u32 other,
                     const TransitionHooks& hooks);
 
+// The original's 0x1B2378: reset the fighter's pose ring (fighter+0xD84 = 0, the sixteen u16 at
+// fighter+0xD88 zeroed).
+void pose_ring_reset(std::span<u8> ram, u32 fighter);
+
+// The original's 0x1A1BF8(f, o): walk the current move's transition list and queue what comes next
+// (transitions.md §4). Kind 2 = an entry fired, kind 3 = look-ahead (the end entry's follow-up
+// already reacts, walked at frame 1 with the fighter turned by the current record's +0x12), kind 4
+// = end of move. Nothing happens when a move is already queued (f+0x334) or f+0x2D0 >= 0x1A.
+void transition_queue(std::span<u8> ram, u32 fighter, u32 other, const TransitionHooks& hooks);
+
 } // namespace t4r::fight
