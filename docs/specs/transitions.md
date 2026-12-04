@@ -254,7 +254,7 @@ and the return value are in `requirements.md` §1–§5. `0x1A04C0` reaches requ
 4. For every fighter in the array (from index 0) other than T and P: `0x1A25A8(fighter, fighter+0x60)`.
 
 The pickup gate at the head of `0x1A25A8`:
-- When mode `F+0x4c` is 1..7 and `fn @ 0x1B9E50(F) ≠ 0`, return.
+- When mode `F+0x4c` is 1..7 and `fn @ 0x1B9E50(F) ≠ 0` (the fighter is out of the camera view, `view_probe.md`), return.
 - Otherwise, with `H = (s16)F+0x14a` and `f = (s16)F+0x94`, the queued move is **taken** when
   `F+0x334 ≠ 0` and:
   - `H > 0`: `f ≥ (s16)F+0x322` or `f ≥ u8 (F+0xc0)+0x1c` (the current move ended);

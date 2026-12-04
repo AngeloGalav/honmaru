@@ -187,7 +187,11 @@ assumes 0..5, the tables' range; the writers of `+0x158` were not checked for it
   `global 0x3577FC = 0`.
 - No return value used.
 
-## fn @ 0x1B9E50(fighter) → int — ground probe and +0xF0C state object update (verified, 0x1B9E50..0x1BA050)
+## fn @ 0x1B9E50(fighter) → int — view probe (superseded)
+
+**Superseded by `view_probe.md` (2026-12-04):** this routine is a camera view test, not a ground probe, and
+the description below has four errors (listed there). Kept for history.
+
 
 `fighter+0xF0C` points at a state object whose `+0x00` is an int state (0/2/3 seen here), `+0x14` a
 u16 and `+0x58` a float. `s2 = fn @ 0x216640(1) = 0x1CC9800` (slot 1 of the static 0x150-byte array
