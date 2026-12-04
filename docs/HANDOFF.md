@@ -1408,3 +1408,28 @@ smoothing, `0x182CC8`, `0x1847D0`), yaw `0x1A0D40` (+ `0x184A98`/`0x1844D8`), th
 (launch arc, needs the wall query `0x189D18`) and `0x1B9E50` (ground probe), then `0x1A25A8`
 itself. The transition chain `0x1A04C0 → 0x1A1BF8 → 0x1A6348` is specced in `transitions.md` and
 goes next.
+
+## 2026-12-04 — J4: speed smoothing + the keyframe family ported
+
+`speed_smooth` (`0x182820`): per-frame `+0xDB8` smoothing — game-state gate
+(`0x357830` ∈ {4,5,6,8,9,0xE..0x10,0x12..0x14}), context blend `*(0x2A9420)` when
+`s16 fighter+0x3C != 0` else `*(0x2A9424)` (the `movn` at `0x182808` — the spec line had it
+inverted), move-id 0x562C/0x562E special case, 10-step lerp. Diff test green.
+
+`src/fight/keyframe.{h,cpp}` + `src/sdk/modf.{h,cpp}`: `keyframe_scale` (`0x182CC8`),
+`keyframe_row_decode` (`0x184508` — the compressed keyframe codec: linked 16-bit control words
+(low 9 bits = next-word offset), 4-bit delta codes with second-nibble repeats, 12-bit absolute
+code 7, per-element s1 scaling; diff-tested on random garbage bitstreams, green first run),
+`keyframe_sample` (`0x1847D0`) and `sdk::modff` (`0x297A90` — **modff, not frexp** as the
+subagent spec claimed). Two spec corrections: the sampler's gate blends rows int/int+1 whenever
+`frac >= 1e-5` unless mode ∈ [1,7] with `0x2DFBBC` outside {0x2DFC44, 0x2DFC84} (which forces a
+direct row); and the parameter vector has a hole at +0xC (elements at 0,4,8,0x10,0x14,0x18 —
+the same offsets `0x182CC8` scales). Diff tests `speed_smooth`, `keyframe_scale`,
+`keyframe_row_decode`, `keyframe_sample`, `sdk_modff`; full suite selftest 34, diff 46, disc 65.
+
+**Next (engine):** SDK `cosf` (`0x297988`) + `sinf` (`0x297B30`) with their range reduction
+(`0x298F30`) and polynomial kernels (`0x299448`/`0x299EF0`) — the critical path for the
+position-follow family `0x1A0DE0`/`0x1A1188` (specs ready in `move_setup.md`). Then yaw
+`0x1A0D40` (+ `0x184A98`/`0x1844D8`), `0x1B1550` (launch arc, needs wall query `0x189D18`),
+`0x1B9E50` (ground probe), then `0x1A25A8` itself. The transition chain `0x1A04C0 → 0x1A1BF8 →
+0x1A6348` is specced in `transitions.md` and goes next on the other agent's side.
