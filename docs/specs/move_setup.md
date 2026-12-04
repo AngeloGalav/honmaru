@@ -221,6 +221,21 @@ at `0x1CC96B0`), used as a 4×4 matrix. The 16-byte stack point is
 - `fn @ 0x182CC8(buf, fighter)` (0x182CC8..0x182D24) — scales the 6-float parameter vector in
   place: elements 0,8,0x10,0x18 by `float(+0xDB4) + float(+0x100)`, elements 4,0x14 by
   `float(+0xDB8)`.
+- `fn @ 0x184508(source, dst, row, count)` (0x184508..0x1847CC) — compressed keyframe row fetch
+  (verified): writes `count` s16 values to `dst`. If `row + 1 >= u16[source]` it copies the raw
+  block at `source+0x8C` verbatim. Else it copies the base row (`count` s16 at `source+2`), and
+  for `row != 0` applies `((row-1) & 0xF) + 1` chained delta ops per element from a bitstream:
+  group `g = (row-1) >> 4` (or `(row+14) >> 4` when `row < 1`, the `movn` at `0x1845C0`), stream
+  start `source + 2*u16[source+0x116+2g]`. Per element a 16-bit control word gives the next
+  element's control word as `+2*(word & 0x1FF)` (linked; the read pointer after the element
+  jumps there) and 7 payload bits (`word >> 9`); more 16-bit words are appended to a 32-bit bit
+  accumulator whenever fewer than 16 bits remain. Each op reads a 4-bit code: 0 = none; 1/2/3 =
+  add `(-84/-20/-4 + (6/4/2-bit value)) << s1`; 4/5/6 = add `(1/5/21 + (2/4/6-bit value)) << s1`;
+  7 = set to `sext12(value) << s1` (absolute, loads a word first if < 12 bits remain). A code
+  >= 8 carries a second nibble `n` meaning "repeat this code n+1 times". `s1 = 4` when bit
+  `element/3` of `0xFF00FFBC` is set, else 2; for count 6 that is always 2, for count 9 elements
+  6..8 use 4. Added deltas truncate to s16. Diff test `keyframe_row_decode` (random garbage
+  bitstreams, rows 0..32, counts 6/9).
 - `fn @ 0x1844D8(vec)` (0x1844D8..0x184508) — builds a rotation matrix from the parameter vector
   (`fn @ 0x252C28`, Euler→matrix via `fn @ 0x1D4DB8`) and returns `atan2(−m[8], m[0])` through the
   SDK atan2 `fn @ 0x297EA8` — a yaw angle.
