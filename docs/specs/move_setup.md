@@ -223,6 +223,13 @@ at `0x1CC96B0`), used as a 4×4 matrix. The 16-byte stack point is
 
 ## Shared callees — classification (one line each; verified at the ranges given)
 
+Small leaves of `0x1A25A8`, ported in `src/fight/setup.cpp` (diff test `setup_clears`, 2026-12-04):
+
+- `fn @ 0x1A4C18(F)`: zero the three words at `F+0x104`.
+- `fn @ 0x1B94B0(F)`: zero the first word of each of the four 12-byte rows at `F+0x118`.
+- `fn @ 0x189798(F)`: zero `+0x04` of row `s16 F+0x3C` (stride 0x14) of the table at `0x1CE6C50`.
+- `fn @ 0x1BB590()` returns `u32@0x357830` (game-flow state); `fn @ 0x197DC8()` returns `u32@0x35778C`.
+
 - `fn @ 0x182820(fighter)` (0x182820..0x182A28) — per-frame speed smoothing: keeps
   `+0xDB0 → +0xDB8` blended over a 10-step ramp (`int +0xDC0`, saved float `+0xDBC`, prev float
   `+0xDB4`); plain lerp when `s16 +0x14C == 0` or the game-state global `0x357830`

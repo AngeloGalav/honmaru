@@ -111,4 +111,18 @@ void reaction_block_apply(std::span<u8> ram, u32 fighter, u32 anim) {
     }
 }
 
+void setup_clear_104(std::span<u8> ram, u32 fighter) {
+    for (u32 i = 0; i < 3; i++)
+        wr32(ram, fighter + 0x104 + 4 * i, 0);
+}
+
+void setup_clear_118(std::span<u8> ram, u32 fighter) {
+    for (u32 i = 0; i < 4; i++)
+        wr32(ram, fighter + 0x118 + 12 * i, 0);
+}
+
+void setup_clear_pad_row(std::span<u8> ram, u32 fighter) {
+    wr32(ram, u32(0x1CE6C50 + s32(s16(rd16(ram, fighter + 0x3C))) * 0x14) + 4, 0);
+}
+
 } // namespace t4r::fight

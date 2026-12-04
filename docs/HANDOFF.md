@@ -1544,3 +1544,24 @@ callees are green. The yaw chain stays with the other agent.
   the SDK `sqrtf` cannot trigger on the PS2 FPU.
 
 **Next (this agent):** `0x1B9E50` (ground probe), then the `0x1A25A8` dispatcher.
+
+## 2026-12-04 (late) - J4: fighter view probe ported (`0x1B9E50`); dispatcher prep
+
+- `fighter_view_probe` (`0x1B9E50`) with `view_point_test` (`0x201130`) and `view_sphere_test`
+  (`0x200F40`), `src/fight/view.cpp`, commit `5e646d9`. The "ground probe" of the earlier notes is a
+  **camera view test**: a sphere around the fighter's body, transformed by the view matrix at
+  `0x1CC9800` and tested against the mirrored view volume at `0x2C66A0`. A fighter in mode 1..7 that
+  is out of view skips the move-setup step. New spec `docs/specs/view_probe.md`. The old
+  `move_setup.md` section is marked superseded. It had four errors: the mode-6 early returns give 0,
+  the `+0x19B` test is inverted, the radius is 1000 not 1008, and there is no stale-register path.
+  Diff tests `fight_view_sphere_test` and `fight_view_probe` are green (4000 samples each).
+- Dispatcher prep: the remaining small callees of `0x1A25A8` are ported in `setup.cpp`
+  (`0x1A4C18`, `0x1B94B0`, `0x189798`, diff test `setup_clears`). `0x1BB590`/`0x197DC8` are global
+  getters (`move_setup.md`).
+- Note: the full diff suite now takes over 10 minutes. Run it in the background, or filter by prefix.
+
+**Job 4 status (`0x1A25A8` itself): waiting on the yaw chain.** Every callee of `0x1A25A8` is in
+`src/` now **except `0x1A0D40` (yaw, via `0x184A98`/`0x1844D8`)**, which is the other agent's
+(`yaw_chain.md` port plan). Once `fight/yaw.cpp` lands, this agent ports the dispatcher (7376 bytes;
+spec `move_setup.md` + `transitions.md` §6/§7, open item `transitions.md` §11.1). Then it diff-tests it
+end to end against the interpreter, with `0x1B5088`/`0x1C1240` still callbacks if they are not ported.

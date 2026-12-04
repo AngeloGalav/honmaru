@@ -173,4 +173,36 @@ DIFF_TEST(reaction_block_apply, "fn_001A13D0 vs t4r::fight::reaction_block_apply
     }
 }
 
+DIFF_TEST(setup_clears, "fn_001A4C18/1B94B0/189798 vs t4r::fight::setup_clear_*") {
+    constexpr u32 f = 0x11000, kRow = 0x1CE6C50;
+    std::vector<u8> port(0x2000000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        for (u32 b = 0; b < 0x200; b += 4)
+            ee.w32(f + b, u32(ctx.rng.range(0, 0xFFFFFFFF)));
+        const s16 slot = s16(ctx.rng.range(-2, 5));
+        ee.w16(f + 0x3C, u16(slot));
+        for (u32 b = 0; b < 0x100; b += 4)
+            ee.w32(kRow - 0x40 + b, u32(ctx.rng.range(0, 0xFFFFFFFF)));
+        std::fill(port.begin(), port.end(), u8(0));
+        ee.read_bytes(f, port.data() + f, 0x200);
+        ee.read_bytes(kRow - 0x40, port.data() + kRow - 0x40, 0x100);
+        const int which = int(ctx.rng.range(0, 2));
+        const u32 addr = which == 0 ? 0x001A4C18 : which == 1 ? 0x001B94B0 : 0x00189798;
+        ee.call(addr, {Arg::integer(f)});
+        if (which == 0) fight::setup_clear_104(port, f);
+        if (which == 1) fight::setup_clear_118(port, f);
+        if (which == 2) fight::setup_clear_pad_row(port, f);
+        ctx.sample();
+        for (u32 base : {f, kRow - 0x40})
+            for (u32 b = 0; b < (base == f ? 0x200u : 0x100u); b++)
+                if (ee.r8(base + b) != port[base + b]) {
+                    ctx.expect_eq(ee.r8(base + b), port[base + b],
+                                  [&] { return "byte @" + std::to_string(base + b); });
+                    return;
+                }
+    }
+}
+
 } // namespace t4r::diff

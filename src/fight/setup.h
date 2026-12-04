@@ -46,4 +46,14 @@ void pos_from_source(std::span<u8> ram, u32 fighter);
 // s16 at +0x28/+0x2A/+0x2C/+0x2E.
 void reaction_block_apply(std::span<u8> ram, u32 fighter, u32 anim);
 
+// The original's 0x1A4C18: zero the three words at fighter+0x104.
+void setup_clear_104(std::span<u8> ram, u32 fighter);
+
+// The original's 0x1B94B0: zero the first word of the four 12-byte rows at fighter+0x118.
+void setup_clear_118(std::span<u8> ram, u32 fighter);
+
+// The original's 0x189798: zero +0x04 of the fighter's 0x14-byte row in the table at 0x1CE6C50,
+// indexed by s16 fighter+0x3C.
+void setup_clear_pad_row(std::span<u8> ram, u32 fighter);
+
 } // namespace t4r::fight
