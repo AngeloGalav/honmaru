@@ -1433,3 +1433,41 @@ position-follow family `0x1A0DE0`/`0x1A1188` (specs ready in `move_setup.md`). T
 `0x1A0D40` (+ `0x184A98`/`0x1844D8`), `0x1B1550` (launch arc, needs wall query `0x189D18`),
 `0x1B9E50` (ground probe), then `0x1A25A8` itself. The transition chain `0x1A04C0 → 0x1A1BF8 →
 0x1A6348` is specced in `transitions.md` and goes next on the other agent's side.
+
+## 2026-12-04 (later) - J4: trig family, position follow and opponent snap ported
+
+SDK trig family (`src/sdk/trig.{h,cpp}`, commit `a17d3ac`): `cosf`/`sinf` (`0x297988`/
+`0x297B30`), range reducer `rem_pio2f` (`0x298F30`) with the pi/2 word split, correction
+levels and the ipio2 table (computed from pi, verified word-by-word against the ROM at
+`0x353BB0`), both polynomial kernels (`0x299448`/`0x299EF0`). Bit-exact for `|x| <= 201.06`;
+the Payne-Hanek band (`0x2995A0`) is documented unported (no fight-core caller reaches it).
+Diff tests `sdk_cosf/sdk_sinf/sdk_kernel_cos/sdk_kernel_sin/sdk_rem_pio2f`, reducer green
+at 6000 samples. Spec appended to `docs/specs/sdk_libm.md`.
+
+`src/fight/follow.{h,cpp}`: `reaction_follow` (`0x1A0DE0`, commit `328965c`) - keyframe
+position deltas at blends t and t-1 rotated by the fighter facing, blended onto the anchor;
+mode-not-in-{0,6} fallback (mode < 8 copies +0xE00/+0xE08). `reaction_snap` (`0x1A1188`,
+commit `42e6e72`) - frame-0 keyframe pair rotated by the other fighter facing placed at
++0x14/+0x1C, +0x30C/+0x310 seeded with 1/16 of the remaining offset, +0x2BC = 16. Both
+green first run; ports take a caller-provided frame address (the original keeps its frame on
+its stack). Suite: selftest 34, diff 53.
+
+**Next (engine): the yaw family `0x1A0D40` via `0x184A98`/`0x1844D8` - this needs VU0.**
+Transcribed `fn_00184A98` (170 instrs): modff(t); gate (mode in 1..7 with `0x2DFBBC` live
+skips the frac gate, else `frac < [0x355AF0]` picks a single `keyframe_row_decode(src,
+0x2D96A0, trunc(t), 9)`, else rows trunc(t)/trunc(t)+1 into `0x2D96A0`/`0x2D9CA0`); each
+row feeds s16[+0xC..0x10] through `fn_1D68C0`/`fn_1D5C60`/`fn_252B88` (angles scaled by
+s16 * `[0x355AF4 or AF8]` * 2^-15) and the two-row case blends via `fn_252D38(out+0x20,
+sp+0x00, sp+0x10, frac)`. `fn_1844D8(m)` = `fn_252C28` (rows scaled by their first element
+via `fn_1D4DB8`, then Euler-style float math) then `atan2f(-sp[8], sp[0])` - atan2f is
+already ported. The VU0 pieces: `fn_1D4DB8`/`fn_1D4DD8` are trivial scalar quad multiplies
+(dst[i] = src[i] * f12); `fn_1D68C0` (quaternion from angle) and `fn_1D5C60` (quaternion
+compose, `vmulaz.xz`/`vmaddx.xz`) both call `fn_1D4C60` - the VU0 cos macro: transforms the
+angle (x < 0: x + pi/2, else pi/2 - x, pi/2 float at `0x35515C`), evaluates the 4-term
+polynomial with the **public Sony VU0 sinf coefficients** at `0x2B6330` (verified: 1/6,
+1/120, 1/5040 Taylor values - no game-specific constants needed) plus a `vsqrt`/`vsubq`
+sqrt(1-x^2) tail. `fn_252D38` (128 lines) still to transcribe. Research task: probe
+`fn_1D4C60` in the interpreter (it models VU0) to pin the `qmtc2.ni`/`vmr32.w` semantics
+before writing the scalar port. Then `0x1B1550` (launch arc, needs wall query `0x189D18`),
+`0x1B9E50` (ground probe), then `0x1A25A8` itself. The transition chain `0x1A04C0 ->
+0x1A1BF8 -> 0x1A6348` is specced in `transitions.md` and goes next on the other agent's side.
