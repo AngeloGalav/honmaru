@@ -35,4 +35,19 @@ s32 ai_update_buttons(std::span<u8> ram, u32 ai);
 // round, so a callback that moves 0x356178 is out of scope here.
 s32 ai_queue_scan(std::span<u8> ram, u32 ai, const std::function<s32(u32 entry, u32 ai)>& cb);
 
+// The original's 0x1CB650(p): the index of the (p+1)-th queue entry (of AI+0xA4) whose fired
+// halfword is above zero (signed), scanning up from 0 when `(lhu AI+4 & 1) == lw AI+0` and down
+// from AI+0xA4-1 otherwise; -1 when fewer entries qualify. Reads only.
+s32 ai_queue_nth_fired(ByteSpan ram, u32 ai, s32 p);
+
+// The original's 0x1C46D0: advance the scripted direction sequence at AI+0xC (a struct: u16
+// entry limit at +2, entry base word at +4; entries are halfword pairs: direction bits, flags).
+// Increments the u16 step at AI+0x10 first, clears AI+0xC once the new step (sign-extended
+// halfword) reaches the limit, then maps the entry at base + 4*old_step: the highest set bit
+// among bits 1..9 of the direction halfword picks the d-pad word from the table at 0x30C4D0
+// (index = bit number), and flags bit 0 -> 0x80, bit 1 -> | 0x10, bit 2 -> | 0x40, bit 3 ->
+// | 0x20 are OR-ed on top. The result lands at AI+0x6.
+// Returns 0 (touching nothing) when AI+0xC is null, else 1.
+s32 ai_step_direction(std::span<u8> ram, u32 ai);
+
 } // namespace t4r::fight
