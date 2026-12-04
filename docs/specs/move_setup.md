@@ -100,8 +100,9 @@ u16 `+0xEB8`, s16 `+0xEBA`.
 
 - `flags & 0x20` (`beql` at `0x1B1070` not taken): unless `+0xEB8 == 0` **and** `+0xEB4 == 3.0f`,
   set `+0xEBA = 4`, `+0xEB4 = 3.0f`, `+0xEB8 = 0`. Return.
-- `flags & 0x04` set and `flags & 0x20000000` clear (`0x1B10B0..0x1B10C0`): unless `+0xEB8 == 0`
-  and `+0xEB4 == 4.0f`, set `+0xEBA = 4`, `+0xEB4 = 4.0f`, `+0xEB8 = 0`. Return.
+- move record word `+0x4 & 0x04` set (the `lw 4(rec)` runs in the `beql` delay slot at
+  `0x1B1074` — **not** the flags word) and `flags & 0x20000000` clear (`0x1B10B0..0x1B10C0`):
+  unless `+0xEB8 == 0` and `+0xEB4 == 4.0f`, set `+0xEBA = 4`, `+0xEB4 = 4.0f`, `+0xEB8 = 0`. Return.
 - otherwise (`+0x20000000` forces this branch even with bit 4 set): if `+0xEB8 != 0` or
   `+0xEB4 ∉ {1.0f, 2.0f}` → set `+0xEB8 = 0`, `+0xEB4 = 1.0f`, `+0xEBA = 4`, then call
   `fn @ 0x2A2538()` (LCG random) and store `fighter+0x2D2 = s16(ret % 60)` (signed `div`, `mfhi`,
