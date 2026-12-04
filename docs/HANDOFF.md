@@ -1473,8 +1473,11 @@ then `vf28.x = +/-vsqrt(1 - y*y)` (sign of x; ACC.y = 1 via `vaddaw`, `vmsuby`, 
 `vaddq`/`vsubq` on the x<0 flag). Interpreter facts: `qmtc2.ni` writes the GPR's 4 words
 (x = value, yzw = 0); `vmr32.w` copies lane x to lane w. `fn_1D68C0(dst, A)` writes the 4x4
 Y-rotation matrix rows +00 (1,0,0,0), +10 (0,c,s,0), +20 (0,-s,c,0), +30 (0,0,0,1);
-`fn_1D5C60(dst, src, A)` composes a Y rotation onto src (matrix product). Port needs a
-bit-exact VU0 `vsqrt` Q model and the `vmadd`/`vmsub` rounding semantics (check
-`ee_vu0.cpp`/`ps2float`). `fn_252D38` (128 lines) still to transcribe. Then `0x1B1550` (launch arc, needs wall query `0x189D18`),
+`fn_1D5C60(dst, src, A)` composes a Y rotation onto src (per row
+`(x,z) <- (c*x + s*z, c*z - s*x)` via ACC). The whole chain is now transcribed and specced:
+**docs/specs/yaw_chain.md** (fn_1A0D40/184A98/1844D8/252C28/252B88/252D38 slerp + the VU0
+helpers, with the port plan). `vsqrt` = single rounded `ee::sqrt` in the interpreter and
+`ps2float` is an alias of `t4r::ee`, so the port needs no new float model - only `acosf`
+(`0x297CA8`) as one more sdk routine. Then `0x1B1550` (launch arc, needs wall query `0x189D18`),
 `0x1B9E50` (ground probe), then `0x1A25A8` itself. The transition chain `0x1A04C0 ->
 0x1A1BF8 -> 0x1A6348` is specced in `transitions.md` and goes next on the other agent's side.
