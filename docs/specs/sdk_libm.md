@@ -80,3 +80,62 @@ With `ax = |x|`:
 All thresholds are integer `slt` against `lui/ori` immediates (the `…FFFF` values are exact;
 Ghidra rounds them to the next round float). Every float step (add/sub/mul/div, the `x + x`
 NaN results) goes through the PS2 FPU model, so the port and the interpreter agree bit for bit.
+
+## SDK libm: sinf/cosf (verified, 2026-12-04)
+
+| Routine | Address | Role |
+| --- | --- | --- |
+| cosf wrapper | `fn @ 0x297988` | `f12` = x -> `f0`; direct kernel or reduce + quadrant |
+| sinf wrapper | `fn @ 0x297B30` | same shape, sin/cos swapped per quadrant |
+| range reducer | `fn @ 0x298F30` | `__ieee754_rem_pio2f`: `f12` = x, `a0` = out ptr; returns n, stores r at `[a0]`, c at `[a0+4]` |
+| Payne-Hanek | `fn @ 0x2995A0` | used only for finite `|x| > 0x43490F80` (201.060546875) - **not ported** |
+| cos kernel | `fn @ 0x299448` | `__kernel_cosf(x, y)`; its 3rd arg is ignored (re-derived from `|x|`) |
+| sin kernel | `fn @ 0x299EF0` | `__kernel_sinf(x, y, flag)`; flag = 1 after reduction, 0 for the direct call |
+| fabsf | `fn @ 0x297A70` | integer AND of the sign bit |
+
+Wrappers (`0x297988`/`0x297B30`): with `ax = bits & 0x7FFFFFFF`, `ax <= 0x3F490FD8` calls the
+kernel directly (`y = 0`, sin with flag 0); `ax > 0x7F7FFFFF` (inf/NaN) returns `x - x`; else
+reduce and dispatch on `n & 3`: cos = `+cos(r,c) / -sin(r,c) / -cos(r,c) / +sin(r,c)` for
+quadrants 0..3 (`0x2979EC..0x297A64`), sin = `+sin / +cos / -sin / -cos` (`0x297B94..0x297C10`).
+
+Reducer bands (`0x298F60..0x2992F4`), all thresholds integer `slt` on the `|x|` bits:
+
+1. `ax <= 0x3F490FD8`: n = 0, r = x, c = 0.
+2. `ax <= 0x4016CBE3`: n = +1 (x > 0) or -1. For x > 0 subtract pi/2 words, for x < 0 add them:
+   normally `r = (x - pio2_1) - pio2_1t`; when `(ax & 0xFFFFFFF0) == 0x3FC90FD0` (x within
+   16 ulps of pi/2) the three-word split `(x - pio2_1) - pio2_2t - pio2_3t` is used instead.
+   c is the exact residual: `c = (f12 - r) + c_word` with f12 the running subtraction.
+3. finite `ax <= 0x43490F80`: `n = trunc(ax * 0x3F22F984 + 0.5f)` (cvt.w.s truncates);
+   `f4 = ax - n*pio2_1`, `f3 = n*pio2_1t`, `r = f4 - f3`. If `n < 32` and `(ax & 0xFFFFFF00)`
+   differs from the table word at `0x353BB0 + 4*(n-1)` the pair (r, `c = (f4 - r) - f3`) is
+   final. A table **match** (or any `n >= 32`) means cancellation and runs the correction
+   levels: when `exp(ax) - exp(r) >= 9` fold in `n*pio2_2t`/`n*pio2_3t` (level 2,
+   `0x29914C..0x299188`), then when `exp(ax) - exp(r) >= 26` fold in `n*pio2_3t'`/`n*pio2_4t`
+   (level 3, `0x2991A4..0x2991DC`); each level recomputes `c = (f4 - r) - f3` from the updated
+   f4/f3. Negative x: negate r and c and return -n.
+4. `ax > 0x7F7FFFFF` (inf/NaN): r = c = `x - x`, n = 0.
+5. finite `ax > 0x43490F80`: Payne-Hanek (`0x2995A0`, table `dp32` at `0x353898`, ipio2-style
+   word at `0x353C88`) - unported; the port runs band 3's chain there instead. No fight-core
+   caller reaches it (angles stay within +-pi).
+
+The table at `0x353BB0` (31 words) is `float(n * pi/2)` with the low byte cleared, n = 1..31
+(verified word by word against the ROM); the port computes it from pi. Constants (inline
+`lui/ori` immediates): `pio2_1 = 0x3FC90F80`, `pio2_1t = 0x37354443`, `pio2_2t = 0x37354400`,
+`pio2_3t = 0x2E85A308`, `pio2_3t' = 0x2E85A300`, `pio2_4t = 0x248D3132` (they sum to pi/2 to
+~46 bits), `2/pi = 0x3F22F984`.
+
+Cos kernel (`0x299448`): `|x| <= 0x31FFFFFF` with `(int)x == 0` returns 1.0f. Else
+`P = (((((z*C0)+C1)*z+C2)*z+C3)*z+C4)*z+C5` with z = x*x, C0..C5 =
+`AD47D74E 310F74F6 B493F27C 37D00D01 BAB60B61 3D2AAAAB`; for `|x| <= 0x3E999999` (0.3) the
+result is `1 - (z/2 - (z*(z*P) - x*y))`; above it the same value is split around a pivot f4
+(`0x3E900000` = 0.28125 for `|x| > 0x3F480000`, else the bits of `|x|/2`, i.e. `ax - 0x01000000`):
+`(1 - f4) - (z/2 - f4 - (z*(z*P) - x*y))`.
+
+Sin kernel (`0x299EF0`): `|x| <= 0x31FFFFFF` with `(int)x == 0` returns x. Else
+`P = ((((z*D0)+D1)*z+D2)*z+D3)*z+D4` with D0..D4 = `2F2EC9D3 B2D72F34 3638EF1B B9500D01
+3C088889`; direct (flag 0): `x + x^3*(z*P - 1/6)`; reduced (flag 1):
+`x - (z*(y/2 - x^3*P) - y - x^3*(-1/6))`.
+
+Ported as `t4r::sdk::cosf/sinf/kernel_cosf/kernel_sinf/rem_pio2f` (`src/sdk/trig.cpp`); diff
+tests `sdk_cosf`, `sdk_sinf`, `sdk_kernel_cos`, `sdk_kernel_sin`, `sdk_rem_pio2f` (random
+inputs per band, table-match and near-pi/2 cases, thresholds and their neighbours, inf/NaN).
