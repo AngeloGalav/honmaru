@@ -343,6 +343,59 @@ Called with (fighter, other). Ten float constants live at `0x354D08..0x354D2C` (
   then record(total, 0x80): while `(s16)count < total`: `count++`, `score += total < 10 ?
   total · 100 : 1000` (32-bit wrap); finally `+0x1DE0 = value`, `+0x1DE6 = 0x80`.
 
+## Poses — the blend-pose evaluator (`fn @ 0x1B2438`, verified, ported)
+
+**Ported:** `src/fight/pose.cpp` (`pose_eval` = `fn @ 0x1B2438`, `pose_slot_apply` = `fn @ 0x1AAA60`,
+with gates `fn @ 0x1B7308/0x1B7390/0x1B23B0/0x19BE58/0x1AC2D8/0x1AC448/0x1E2F80`), diff tests
+`pose_eval`, `pose_slot_apply` (1000 synthetic samples each, green; pose_eval also run clean at 3000).
+
+- **Layout.** Fighter: `+0x4c` gate (return when ≠ 0), `+0x54` animation record, `+0x19d` input source
+  (gates the counters), `+0x2d4` applied pose index (u16), `+0x140` applied pose pointer, `+0xd84` ring
+  index (u32), `+0xd88` ring of 16 u16 move ids. Record: `+0xda` base frame u19, `+0x13c` **tbl13c**
+  (u16 list, 0-terminated), `+0x154` pose array (stride 0x38), `+0x158` pose count (re-read per pose),
+  `+0x15c` **tbl15c** ({u16 start, u16 flag}), `+0x164` **tbl164** ({u16 count, u16 start} per frame),
+  `+0x168` gate, `+0x19c` i32 counters (−1 = disabled). Pose entry: `+0x2e` i16 start frame (−1 skip),
+  `+0x30` i16 frame count, `+0x32` type, `+0x36` counter index.
+- **Ring push.** id = `src ? u16(src+0x14) : 0`. When the current ring slot is non-zero the index
+  advances first (mod 16); the id is then written to the (possibly new) slot. `old` = the slot value
+  before the push; old == 0 and id == 0 ends the call.
+- **Per-pose gates.** Types 5, 6, 8, 9, 10 and `+0x2e == −1` skip; frame count ≤ 0 skips. Type 1 passes
+  when `fighter+0x42 == 0xF` and the character-table i16 (`0x30E100 + char·0x1C + 2`, char =
+  `fighter+0x48`) is 2 or 3, or `fighter+0x42 == 0x12`; type 2 passes when `+0x42 == 0xF` and the
+  character i16 is 0 or 1.
+- **Per-frame walk** (`f0` from `pose+0x2e`, `pose+0x30` iterations): `t0 = u16(tbl164[f0].count)`,
+  `s3 = tbl164[f0].start` into tbl13c; `s1` starts at id, `s2` walks the ring backwards. Entry
+  `v1 = tbl13c[s3]`:
+  - `0` → **apply**; `t0` exhausted → apply when the list ended, else next frame.
+  - `0xFFFF` blend entry: `a0 = tbl13c[s3+1]`; pass when `a0 < u19 ? a0 == s1 : blend_check(s1, a0−u19)`;
+    on failure step back one ring slot (`s2 = wrap(s2−1)`, `s1 = ring[s2]`) and undo `s3` unless the
+    retry against the new id passes.
+  - `v1 < u19`: requires `v1 == s1` (else next frame); success steps the ring back.
+  - `v1 ≥ u19`, `e = tbl15c[v1−u19]`: flag 0 → scan the tbl13c list at `e.start` for `s1`: found → ring
+    step back, not found → next frame. Flag ≠ 0 → on the frame's first entry `old == 0` ends the frame;
+    a hit of `s1` in the list at `e.start` ends the frame; else pass when `a0 == 0` or
+    `a0 < u19 ? a0 == s1 : blend_check(s1, a0−u19)`. Failure steps back with a per-frame failure count:
+    the first two failures step back; the third ends the frame when `s3` is back at its start or `a0 == 0`,
+    otherwise it rescans from the xor'd index (`a0 ^ ring[r]` when `a0 < u19`, else `s3 − 1`) and steps
+    back again (that path advances `s3` twice).
+  - Tail: `s3++`, `t0--`.
+- **blend_check** (`fn @ 0x1B23B0(id, rec, delta)`): nonzero when the tbl15c entry at `delta` has its
+  flag set or the id appears in the tbl13c list from the entry's start.
+- **Apply.** Counters: when `fighter+0x19d == 0` and (`mode != 2` or (`mode == 2` and `+0x19d == 0` and
+  `u32@0x2A8BF8 == 7` and `u32@0x2AF1F8 == 2`)) and type ∉ {4, 7} and `counters[i] != −1`:
+  `counters[pose+0x36]++`. Then `fighter+0x2d4 = i`, `fighter+0x140 = pose`, and slot registration runs
+  unless type == 7. Multiple poses may apply in one call (each applies and moves to the next pose).
+- **Slot registration** (`fn @ 0x1AAA60`): gate — mode 7 requires `u32@0x2AF20C == 1` and **skips** the
+  other gate; other modes require `u32@0x2AE63C != 0`. Table `0x2AE944`: 2 banks × 8 slots ×
+  {u32 timer, u32 pose}, bank = `(fighter+0x3e & 1) << 6`. First slot in the bank with timer 0; none →
+  return. Then for every bank slot with timer ≥ 0x55 (`t1 = timer − 0x54`): every **non-empty** slot of
+  the bank gets `timer − t1`, floored at 0. The found slot gets timer `0x78` and the pose pointer.
+- **Raw-code traps (Ghidra reads these wrong):** the `movn` at `0x1B2788` is the delay slot of the type
+  test at `0x1B2784`, so it zeroes the pass flag on the blend path too — the blend result does decide
+  `a0 ≥ u19`; only `a0 == 0` passes unconditionally. The compares at `0x1B2724/0x1B2768` test the
+  countdown against `u16(tbl164[f0].count)` reloaded through `$t1` (the "first entry of this frame"
+  test). The mode-7 path of `0x1AAA60` branches past the `0x2AE63C` gate (`0x1AAAA4`).
+
 ## Open
 
 1. ~~The requirement ids~~ — done: [requirements.md](requirements.md) §3. The LP hit conditions' ids 0x51,
