@@ -45,4 +45,13 @@ void transition_queue(std::span<u8> ram, u32 fighter, u32 other, const Transitio
 // throw link of a 0x1800-type queue.
 void transition_step(std::span<u8> ram, u32 fighter, const TransitionHooks& hooks);
 
+// The original's 0x1A67B0: the contact phase's transition group (transitions.md §2). Snapshot +0x96 =
+// +0x94 and then +0x5C = +0xB8 for P0, P1 and the roster, run transition_step for P0 and P1 (P0
+// first on odd frames of 0x35601C), then for the roster. In the special mode of u32@0x2DFBBC only
+// the roster steps run, without snapshots.
+void transition_phase(std::span<u8> ram, const TransitionHooks& hooks);
+
+// The original's 0x1A6918: the roster only, each fighter's snapshots taken just before its step.
+void transition_phase_roster(std::span<u8> ram, const TransitionHooks& hooks);
+
 } // namespace t4r::fight

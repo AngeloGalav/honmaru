@@ -360,4 +360,43 @@ void transition_step(std::span<u8> ram, u32 f, const TransitionHooks& hooks) {
     }
 }
 
+void transition_phase(std::span<u8> ram, const TransitionHooks& hooks) {
+    const s32 count = s32(fighter_count(ram));
+    const u32 p0 = rd32(ram, kP0), p1 = rd32(ram, kP1);
+    const u32 roster = fighter_at(ram, 0);
+    const u32 special = rd32(ram, 0x2DFBBC);
+    if (special != 0x2DFC44 && special != 0x2DFC84) {
+        wr16(ram, p0 + 0x96, rd16(ram, p0 + 0x94));
+        wr16(ram, p1 + 0x96, rd16(ram, p1 + 0x94));
+        u32 r = roster;
+        for (s32 i = 0; i < count; i++, r += 0xF20)
+            wr16(ram, r + 0x96, rd16(ram, r + 0x94));
+        wr32(ram, p0 + 0x5C, rd32(ram, p0 + 0xB8));
+        wr32(ram, p1 + 0x5C, rd32(ram, p1 + 0xB8));
+        r = roster;
+        for (s32 i = 0; i < count; i++, r += 0xF20)
+            wr32(ram, r + 0x5C, rd32(ram, r + 0xB8));
+        if (rd32(ram, 0x35601C) & 1) {
+            transition_step(ram, p0, hooks);
+            transition_step(ram, p1, hooks);
+        } else {
+            transition_step(ram, p1, hooks);
+            transition_step(ram, p0, hooks);
+        }
+    }
+    u32 r = roster;
+    for (s32 i = 0; i < count; i++, r += 0xF20)
+        transition_step(ram, r, hooks);
+}
+
+void transition_phase_roster(std::span<u8> ram, const TransitionHooks& hooks) {
+    const s32 count = s32(fighter_count(ram));
+    u32 r = fighter_at(ram, 0);
+    for (s32 i = 0; i < count; i++, r += 0xF20) {
+        wr16(ram, r + 0x96, rd16(ram, r + 0x94));
+        wr32(ram, r + 0x5C, rd32(ram, r + 0xB8));
+        transition_step(ram, r, hooks);
+    }
+}
+
 } // namespace t4r::fight

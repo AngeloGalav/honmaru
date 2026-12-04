@@ -641,4 +641,68 @@ DIFF_TEST(fight_transition_step, "fn_001A6348 vs t4r::fight::transition_step") {
              std::to_string(whiffs));
 }
 
+DIFF_TEST(fight_transition_phase, "fn_001A67B0/1A6918 vs t4r::fight::transition_phase(_roster)") {
+    install_stubs(ctx.ee);
+    const fight::TransitionHooks hooks{req_cb, effect_log};
+    constexpr u32 kFull = 0x358000, kRoster = 0x30000;
+    int special = 0, queued = 0;
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        Rng& r = ctx.rng;
+        build_world(ee, r);
+        const u32 f = kFighter, o = kOther;
+        ee.w32(0x2A9420, f);
+        ee.w32(0x2A9424, o);
+        ee.w32(0x2A9428, kRoster);
+        const u32 count = u32(r.range(0, 3));
+        ee.w32(0x3560E0, count);
+        ee.w32(0x35601C, u32(r.range(0, 0xFFFF)));
+        const bool sp = r.chance(0.2);
+        special += sp;
+        ee.w32(0x2DFBBC, sp ? (r.chance(0.5) ? 0x2DFC44u : 0x2DFC84u) : u32(r.range(0, 0xFFFFFFFF)));
+        // The other fighters: headers, a current record, a frame, the opponent link.
+        auto fighter_like = [&](u32 x, u32 opp) {
+            ee.w32(x + 0x54, kHeadO);
+            ee.w32(x + 0xB8, r.chance(0.5) ? kHeadO : kHeadA);
+            ee.w32(x + 0x5C, u32(r.range(0, 0xFFFFFFFF)));
+            ee.w32(x + 0x60, opp);
+            ee.w32(x + 0x68, opp);
+            ee.w32(x + 0xC0, kRecO + 0x34 * u32(r.range(0, 7)));
+            ee.w16(x + 0x94, u16(r.range(1, 45)));
+            ee.w16(x + 0x96, u16(r.range(0, 0xFFFF)));
+            ee.w16(x + 0x14A, u16(r.chance(0.8) ? 1 : r.range(-1, 0)));
+            ee.w32(x + 0x6BC, u32(r.range(0, 165)));
+            for (u32 off : {0xE00u, 0xE08u})
+                ee.wf(x + off, r.uniform(-3000.0f, 3000.0f));
+        };
+        fighter_like(o, f);
+        for (u32 k = 0; k < 3; k++)
+            fighter_like(kRoster + 0xF20 * k, r.chance(0.5) ? f : o);
+        ee.w32(f + 0x5C, u32(r.range(0, 0xFFFFFFFF)));
+        ee.w32(f + 0x6BC, u32(r.range(0, 165)));
+        const bool roster_only = r.chance(0.3);
+        std::vector<u8> base(kFull);
+        ee.read_bytes(0, base.data(), kFull);
+        ee.call(roster_only ? 0x001A6918 : 0x001A67B0, {});
+        std::vector<u8> orig(kFull);
+        ee.read_bytes(0, orig.data(), kFull);
+        std::vector<u8> port = base;
+        if (roster_only)
+            fight::transition_phase_roster(port, hooks);
+        else
+            fight::transition_phase(port, hooks);
+        for (u32 x : {f, o, kRoster, kRoster + 0xF20, kRoster + 0x1E40})
+            queued += ee.r32(x + 0x334) != 0;
+        ctx.sample();
+        for (u32 b = 0; b < kFull; b++)
+            if (orig[b] != port[b]) {
+                ctx.expect_eq(u64(orig[b]), u64(port[b]), [&] { return "ram byte @" + std::to_string(b); });
+                break;
+            }
+    }
+    remove_stubs(ctx.ee);
+    ctx.note("special mode " + std::to_string(special) + ", fighters queued " + std::to_string(queued));
+}
+
 } // namespace t4r::diff
