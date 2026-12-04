@@ -214,7 +214,8 @@ at `0x1CC96B0`), used as a 4×4 matrix. The 16-byte stack point is
   `+0xDB0 → +0xDB8` blended over a 10-step ramp (`int +0xDC0`, saved float `+0xDBC`, prev float
   `+0xDB4`); plain lerp when `s16 +0x14C == 0` or the game-state global `0x357830`
   (`fn @ 0x1BB590`) ∉ {4,5,6,8,9,0xE,0xF,0x10,0x12,0x13,0x14}; otherwise blends with the context
-  pointer `fn @ 0x1827F8` (globals `0x2A9420[fighter+0x3C != 0]`) using 0.8/0.2 weights
+  pointer `fn @ 0x1827F8` — `*(0x2A9420)` when `s16 fighter+0x3C != 0`, `*(0x2A9424)` when it is zero
+  (the `movn` at `0x182808` clears the index) — using 0.8/0.2 weights
   (floats `0x355DA4..0x355DB0`, plus 1.15 at `0x355DB4`) and the `fn @ 0x1A03B0` move-id test
   (ids 0x562C/0x562E). Port (game logic), not inject.
 - `fn @ 0x182CC8(buf, fighter)` (0x182CC8..0x182D24) — scales the 6-float parameter vector in
