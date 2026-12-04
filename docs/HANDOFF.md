@@ -1530,3 +1530,17 @@ callees are green. The yaw chain stays with the other agent.
 
 **Next (engine), open:** port `0x1B5088` (263 condition ids, `requirements.md` §3) and
 `0x1C1240` (effects, §5.1) to replace the two callbacks; both are large and independent.
+
+## 2026-12-04 (evening) - J4: stage floor query and launch arc ported (`0x189D18`, `0x1B1550`)
+
+- `stage_floor_height` (`0x189D18`, `src/fight/stage.cpp`, commit `88eb273`). It is a **floor** query,
+  not the "wall query" of the earlier notes. It returns the highest plane height among the collision
+  polygons whose x-z outline contains the point. New spec `docs/specs/stage_floor.md` (cell and polygon
+  layouts, the fan-area inside test at 0.1 %, the plane height through `1/ny`). Diff test
+  `fight_stage_floor_height` green (3000 synthetic scenes).
+- `launch_arc` (`0x1B1550`, `src/fight/launch.cpp`, commit `e67f652`). Diff test `fight_launch_arc`
+  green (3000 samples). Two corrections to `move_setup.md`, read on the raw code and confirmed by the
+  test: the `(A−1)` factor is **7.0**, not 10; the word `460C0004` is `sqrt.s`, and its NaN fallback to
+  the SDK `sqrtf` cannot trigger on the PS2 FPU.
+
+**Next (this agent):** `0x1B9E50` (ground probe), then the `0x1A25A8` dispatcher.
