@@ -1261,3 +1261,34 @@ Suite: selftest 34, diff tests 28, disc tests 65.
 
 **Next (engine):** the requirement evaluators (`fn @ 0x19DD08` first — it gates the frame walk),
 then `fn @ 0x1A04C0`, then `fn @ 0x1A1BF8`/`fn @ 0x1A6348`.
+
+## 2026-12-04 — J4: requirement system, command matcher and transition list documented
+
+New spec [docs/specs/requirements.md](specs/requirements.md) (facts only), linked from `FORMATS.md` and
+`frame_data.md`:
+
+- **Move record +0x0c is the transition list** (verified): 0x14-byte entries `{u16 dir, u16 btn, ptr reqs,
+  u16 target id, u32 flags, u8 first, u8 last, u8 start, u8 no-input}`; sentinels `0x8000` end, `0x8003` call
+  a shared sub-list (`u32(fighter+0x58)+0x10c`), `0x8004` return. Harness check on `mid_fight2`: P0's list
+  walked by the original `fn @ 0x1A04C0` returns the end entry idle and the LP entry (`id 0x10A` → record
+  `0x135E438`) with an LP press patched into the input words.
+- **`fn @ 0x1B5088`, all 263 condition ids** (jump table `0x30B270`), the hit-direction class cache
+  (ids 2..0x17), the bone groups of `fn @ 0x1B4C60`, the move-group lists of `fn @ 0x1B4EC0`, and the list
+  helpers `0x1A4298/0x1A43A0/0x1A4460/0x1B4F38/0x1B4FC8/0x1B5058/0x1B4C50`. Ids with bit 15 are **effects**,
+  executed by `fn @ 0x1C1240` when an entry fires.
+- **`fn @ 0x19DD08`, the command matcher**, with the per-fighter input words it reads (`+0x6ca` buttons,
+  `+0x6cc/+0x6ce` numpad one-hot direction held/new, 256-frame history rings `+0x6ea/+0x8ea/+0xaea`, writer
+  `fn @ 0x19DA48`, history `fn @ 0x19D8D8`), dashes `0x8001/0x8002` and command sequences `≥ 0x8005`.
+- **`fn @ 0x1A04C0`** walk order, globals `0x3577D8/0x3577DC`, and the siblings `0x1A06F0`/`0x1A0840`.
+
+Raw-code checks that differ from Ghidra: ids `0xbd/0xbf/0xc0/0xc1` use **unsigned** `%` (`divu`); id `0xbb`
+advances the runtime RNG (`fn @ 0x2A2538`); ids `0x5a..0x5c` write `A+0x179 = 1`; id `0x68` with p ≥ 2 reads
+roster entry `count − 2` regardless of p. Correction: `fighter+0x20c` is the x–z **distance to the opponent**
+(1332.6 in the save = position difference), not a height — `frame_data.md` facing note fixed.
+
+**Claimed (analysis, docs only — I don't touch `src/`/`tools/`):** `fn @ 0x1C1240` (effect table) and the
+remaining `frame_data.md` §Open items (80 % flag / `+0x261`, block and crouch replays).
+
+**Next (engine):** port `0x1B5088` + helpers (pure reads except the RNG and `+0x179`), then `0x19DD08`
+(needs the input words of `0x19DA48/0x19D8D8`), then `0x1A04C0` with `0x1A0448` stubbed to the effect
+applier once it is specified.

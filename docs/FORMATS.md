@@ -24,3 +24,12 @@ Character and UI textures are stored as complete GIF packets (A+D upload registe
 the CLUT). The game sends them to the GS unchanged except for a VRAM base added to BITBLTBUF.DBP;
 character pages are streamed through one VRAM slot. Layout, relocation rule and verification:
 [formats/texture_packets.md](formats/texture_packets.md).
+
+## Movesets: transition lists and requirement lists
+
+A move record's `+0x0c` points at 0x14-byte transition entries (direction/button command, requirement list,
+target move id, flags, frame window; sentinels `0x8000` end, `0x8003` call a shared sub-list, `0x8004`
+return). Requirement lists are `{u16 id, u16 param}` pairs ended by id `0x107`; bit 15 marks an effect.
+Command sequences (ids ≥ `0x8005`) index an 8-byte `{u16 frames, u16 steps, ptr}` table behind the moveset
+header. Layouts, every condition id and the walk order: [specs/requirements.md](specs/requirements.md);
+the record itself: [specs/frame_data.md](specs/frame_data.md).

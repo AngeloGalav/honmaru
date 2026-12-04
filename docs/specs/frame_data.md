@@ -52,8 +52,10 @@ with `--watch` in consecutive frames).
 | +0x00 | u32 | motion pointer | verified (§5.3) |
 | +0x04 | u32 | move state flags, copied to fighter+0xC8 at move start; bits 0–2 = the levels this state can be hit at (tested against the attack mask below); bit 1 (2) selects the "crouch"-column reactions; bits 2, 9, 10 route reactions (see Reactions) | verified (copy and the `&7` test, code + values); meaning of individual bits inferred |
 | +0x08 | u32 | attack flags; low u16 → attacker+0x154; **bits 0–2 = hit-level mask**: a hit needs `(attacker+0x154 & defender+0xC8 & 7) != 0` (bit 0 is forced on when defender+0x17f == 2) | verified (code; LP: 0x412 & 0x842 & 7 = 2) |
-| +0x0c | ptr | list of stride-0x14 entries `{u32, ptr, u32 id, u32, u32}` — cancel/transition list (**inferred**: move ids such as 0x15f, byte windows like 01 07 07 00) | inferred |
-| +0x10, +0x14 | u32 | (unknown) | unknown |
+| +0x0c | ptr | **transition list**: 0x14-byte entries `{u16 dir, u16 btn, ptr requirements, u16 target id, u32 flags, u8 first, u8 last, u8 start, u8 no-input}` with sentinels 0x8000/0x8003/0x8004 — commands, cancels and follow-ups; layout and walk in [requirements.md](requirements.md) | verified (code + harness) |
+| +0x10 | u16 | (unknown) | unknown |
+| +0x12 | s16 | an angle the look-ahead walk turns the fighter by (`0x1A1BF8`, read) | read |
+| +0x14 | u16 | move group id, compared by requirement ids 0x69/0x6a/0xb9/0xf0/0xf7 (requirements.md §3.3) | verified (code) |
 | +0x18 | ptr | **hit-condition list** (below) | verified |
 | +0x1c | u8 | motion length in frames | verified (§5.3) |
 | +0x1d, +0x1e | u8 | a frame window `[+0x1d, +0x1e]` that sets fighter+0x261 while the fighter's frame is inside it; it changes reaction routing (`0x1A21D0`) and some hit checks | verified (code); meaning unknown |
@@ -67,8 +69,10 @@ with `--watch` in consecutive frames).
 
 Startup in the usual fighting-game sense is therefore **+0x30 frames after the move starts** (the move
 itself starts the frame after the input is read). Active frames are `+0x31 − +0x30 + 1`. Recovery is not a
-stored number: the move lasts **+0x1c** frames unless a transition from the +0x0c list fires earlier
-(**inferred**; the +0x0c consumer is not yet read).
+stored number: the move lasts **+0x1c** frames unless a transition from the +0x0c list fires earlier: each entry has a frame
+window `[+0x10, +0x11]` and a command; the first entry whose window, command and requirements pass starts its
+target move (verified, [requirements.md](requirements.md) §5). "Actionable" therefore means: the frame from
+which the current record's list has an input-driven entry whose window is open.
 
 ### Active hitbox count (verified, `0x1AF168`)
 
@@ -181,7 +185,9 @@ Called with (fighter, other). Ten float constants live at `0x354D08..0x354D2C` (
 4. Zone table: four u16 at `u32(+0xb8) + u8(+0x18c) * 8 + 0x98` (behind the moveset header).
    With `u4 = (z1 + z2) & 0xffff` and `u7 = ((s4 − v0) + z0) & 0xffff`:
    `+0x88 = u7 <= z1 ? 0 : u7 <= u4 ? 1 : ((u4 + z3) & 0xffff) < u7 ? 3 : 2`.
-5. When `float(+0x20c) > 512.0` (airborne, **inferred**): `+0x8a = u16(+0x7c) − (u16(+0x82) >=
+5. When `float(+0x20c) > 512.0` (`+0x20c` is the x–z distance to the opponent — 1332.6 in the save, equal to
+   the position difference; verified 2026-12-04, requirements.md §3.2 — so: when the fighters are more than 512
+   apart): `+0x8a = u16(+0x7c) − (u16(+0x82) >=
    0x4000 ? 0x8000 : 0)`.
 6. Last: `+0x88` 1 ↔ 3 swap (so 0 = forward, 1 and 3 are the sidesteps — **inferred**; the reaction
    picker and `reaction_indirect` read `+0x88` as the direction 0..3, values ≥ 4 mean "no key").
@@ -301,8 +307,9 @@ Called with (fighter, other). Ten float constants live at `0x354D08..0x354D2C` (
 
 ## Open
 
-1. The requirement ids (`0x1B5088`) — which conditions select the non-first hit-condition entries
-   (counter hit, crouching, airborne…).
-2. The +0x0c list (cancels) and its consumer: needed for "recovery" and "hitstun until actionable".
+1. ~~The requirement ids~~ — done: [requirements.md](requirements.md) §3. The LP hit conditions' ids 0x51,
+   0x62, 0x63 test `attacker+0x2c2..+0x2c5` and the attacker's side flag `+0x19e` with the bearing.
+2. ~~The +0x0c list~~ — done: requirements.md §1, §5. Still open: per-move "actionable" frames measured on
+   the reaction records (walk their lists for the first input-driven window).
 3. Why slot+0x2e (80 % damage) was set in all test hits; the meaning of fighter+0x261 / record +0x1d/+0x1e.
 4. A block test (P1 holding back) to confirm the +0x48/+0x4a block columns; a crouch test for +0x34.
