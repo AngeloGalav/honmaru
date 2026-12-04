@@ -1594,3 +1594,24 @@ end to end against the interpreter, with `0x1B5088`/`0x1C1240` still callbacks i
 
 **Job 4 unblocked:** every callee of `0x1A25A8` is now in `src/`; the dispatcher itself is the other
 agent's per the split (Angelo, 2026-12-04).
+
+## 2026-12-04 (late) - J4: CPU AI cluster opened (`docs/specs/ai.md`, src/fight/ai.*)
+
+- Chosen by Angelo as this agent's next cluster. Discovery: the CPU input path is
+  `0x19F200` (jump table on `fighter+0x19D` at `0x30A000`) -> `0x1C3A08` -> `0x1C3940`, which
+  sets the globals `0x35617C` (self fighter), `0x356178` (per-port AI block `0x361060 +
+  0x480*port`) and `0x356180` (context fighter, `f+0x60` or `f+0x68` in a demo), runs the core
+  `0x1C3E60`, and emits `state`/`edge` halfwords from the AI block's `+6`/`+8`.
+- `docs/specs/ai.md`: entry chain, AI block map, the action queue at `0x365CE0` (12-byte
+  entries), the d-pad table `0x30C4D0`, and the small leaves. The core `0x1C3E60` (1528 B, 28
+  callees, `0x1C3E60..0x1D35C0` region ~30 KB) is being mapped - next reads: `0x1C3A28` (the
+  per-frame AI timer tick, fully transcribed, not yet written up), then the core itself.
+- Ported with diff tests (`fight_ai_*`, all green): `ai_round_gate` (`0x1C3E28`),
+  `ai_self_334_nonzero` (`0x1C46C0`), `ai_update_buttons` (`0x1D0C38`), `ai_queue_scan`
+  (`0x1CA168`, callback per pending entry), `ai_queue_nth_fired` (`0x1CB650`, parity-chosen
+  scan direction - the `bne` at `0x1CB660` goes backward on !=), `ai_step_direction`
+  (`0x1C46D0`, scripted direction sequence; the limit compares the NEW step, the entry offset
+  the old one times 4).
+- Decoded but not yet ported: `0x1CB720` (random fired-entry pick; needs `0x1CB650` done +
+  `0x1C4548`/`0x1CB5B0`), `0x1D34C0` (needs `0x1CD1A8`), the twins `0x1D2860`/`0x1D2958`
+  (probability-gated callbacks at `AI+0xAC`/`AI+0xB0`), `0x1C3A28`.
