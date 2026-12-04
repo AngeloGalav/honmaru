@@ -239,12 +239,17 @@ at `0x1CC96B0`), used as a 4×4 matrix. The 16-byte stack point is
 - `fn @ 0x1844D8(vec)` (0x1844D8..0x184508) — builds a rotation matrix from the parameter vector
   (`fn @ 0x252C28`, Euler→matrix via `fn @ 0x1D4DB8`) and returns `atan2(−m[8], m[0])` through the
   SDK atan2 `fn @ 0x297EA8` — a yaw angle.
-- `fn @ 0x1847D0(source, out6, fighter, blend)` (0x1847D0..0x184A98) — builds the 6-float parameter
-  vector from the source record's keyframe table: `frexp(blend)` (`fn @ 0x297A90`) gives mantissa
-  `m`/exponent `e`; if mode ∈ [1,7] and global `0x2DFBBC ∈ {0x2DFC44, 0x2DFC84}` and `m < 1e-5`
-  (float `0x355AEC`) it copies row `(int)blend` (`fn @ 0x184508`, s16 rows, stride 0x8C, scratch
-  `0x2D96A0`), else blends rows `e` and `e+1` of scratch tables `0x2D96A0`/`0x2D9CA0` by `m` and
-  `1−m`. Writes `out[i] = float(row[i])` for i=0..5 with elements 2 and 5 negated.
+- `fn @ 0x1847D0(source, out, fighter, blend)` (0x1847D0..0x184A98) — samples the source's
+  keyframe table at float `blend` into the 6-element parameter vector at `out` (verified).
+  `fn @ 0x297A90` is SDK `modff` (not frexp): `f12 = fraction`, `*sp = integer part` as a float.
+  Gate (`0x184818..0x184868`): with `mode = u32 fighter+0x4C` in [1, 7] and global `0x2DFBBC`
+  neither `0x2DFC44` nor `0x2DFC84`, row `(int)blend` is taken directly; otherwise rows
+  `int` and `int+1` are lerped `A*(1-frac) + B*frac` (A from `fn @ 0x184508` into scratch
+  `0x2D96A0`, B into `0x2D9CA0`) — unless `frac < float 0x355AEC` (1e-5), which also takes row
+  `(int)blend` directly. Elements land at `out+0,4,8,0x10,0x14,0x18` (+0xC is a hole, left
+  untouched — same offsets `fn @ 0x182CC8` scales) with elements 2 and 5 negated. Ported as
+  `t4r::fight::keyframe_sample` + `t4r::sdk::modff` (diff tests `keyframe_sample`,
+  `sdk_modff`).
 - `fn @ 0x184A98(source, out, fighter, blend)` (0x184A98..0x184D30) — same pattern but reads 9-s16
   rows at scratch+0xC (`0x2D96AC`/`0x2D9CAC`), turns some entries into angles
   (`s16·π·0.03125` through `fn @ 0x1D68C0`/`fn @ 0x1D5C60`, sin/cos lookups, π at `0x355AF4`), and

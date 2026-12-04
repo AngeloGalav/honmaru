@@ -15,7 +15,7 @@ add_library(t4r_disc STATIC src/disc/iso9660.cpp src/disc/elf.cpp src/disc/data_
 target_link_libraries(t4r_disc PUBLIC t4r_base)
 
 # SDK libm: the game's own math library routines (docs/specs/sdk_libm.md).
-add_library(t4r_sdk STATIC src/sdk/atan2.cpp src/sdk/rand.cpp)
+add_library(t4r_sdk STATIC src/sdk/atan2.cpp src/sdk/rand.cpp src/sdk/modf.cpp)
 target_link_libraries(t4r_sdk PUBLIC t4r_base)
 
 # Fight core: the exact game logic, ported routine by routine (docs/REVERSE_ENGINEERING.md). Joins t4r_engine as routines land.

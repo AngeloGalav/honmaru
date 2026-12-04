@@ -1,6 +1,7 @@
 #include "fight/keyframe.h"
 
 #include "base/ee_float.h"
+#include "sdk/modf.h"
 
 namespace t4r::fight {
 
@@ -99,6 +100,44 @@ void keyframe_row_decode(std::span<u8> ram, u32 source, u32 dst, s32 row, s32 co
         a2 = s0;
         t1 = 0;
         t2 = 0;
+    }
+}
+
+void keyframe_sample(std::span<u8> ram, u32 source, u32 out, u32 fighter, u32 blend) {
+    // The original decodes rows into the scratch globals; so does this port.
+    constexpr u32 kScratchA = 0x2D96A0, kScratchB = 0x2D9CA0;
+    const auto [frac, ipart] = sdk::modff(blend);
+    const u32 mode = rd32(ram, fighter + 0x4C);
+    const u32 state = rd32(ram, 0x2DFBBC);
+    // Gate (0x184818..0x184868): with mode in [1, 7] and the global NOT one of the two live
+    // pointers the row is always taken directly; otherwise a fraction below 1e-5 takes the row
+    // directly and anything else blends rows int and int+1.
+    const bool force_direct =
+        mode >= 1 && mode <= 7 && state != 0x2DFC44u && state != 0x2DFC84u;
+    // The parameter vector has a hole at +0xC: elements sit at 0, 4, 8, 0x10, 0x14, 0x18
+    // (exactly the offsets fn @ 0x182CC8 scales), and +0xC is left untouched.
+    static constexpr u32 kOff[6] = {0u, 4u, 8u, 0x10u, 0x14u, 0x18u};
+    if (force_direct || ee::compare(frac, rd32(ram, 0x355AEC)) < 0) {
+        const s32 r = ee::to_int(blend);
+        keyframe_row_decode(ram, source, kScratchA, r, 6);
+        for (u32 i = 0; i < 6; i++) {
+            u32 v = ee::from_int(s16(rd16(ram, kScratchA + i * 2)));
+            if (i == 2 || i == 5)
+                v = ee::neg(v);
+            wr32(ram, out + kOff[i], v);
+        }
+        return;
+    }
+    const s32 r = ee::to_int(ipart);
+    keyframe_row_decode(ram, source, kScratchA, r, 6);
+    keyframe_row_decode(ram, source, kScratchB, r + 1, 6);
+    const u32 w = ee::sub(0x3F800000u, frac);
+    for (u32 i = 0; i < 6; i++) {
+        u32 v = ee::add(ee::mul(ee::from_int(s16(rd16(ram, kScratchA + i * 2))), w),
+                        ee::mul(ee::from_int(s16(rd16(ram, kScratchB + i * 2))), frac));
+        if (i == 2 || i == 5)
+            v = ee::neg(v);
+        wr32(ram, out + kOff[i], v);
     }
 }
 

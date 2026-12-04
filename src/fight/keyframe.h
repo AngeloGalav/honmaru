@@ -24,4 +24,13 @@ void keyframe_scale(std::span<u8> ram, u32 buf, u32 fighter);
 // n+1 times total. s1 = 4 when bit (element/3) of 0xFF00FFBC is set, else 2.
 void keyframe_row_decode(std::span<u8> ram, u32 source, u32 dst, s32 row, s32 count);
 
+// The original's 0x1847D0(source, out, fighter, blend): samples the source's keyframe table at
+// float `blend` into the 6-float parameter vector at out (elements at 0, 4, 8, 0x10, 0x14, 0x18
+// — +0xC is a hole and left untouched). With frac/int = modff(blend): when the fighter's mode
+// (+0x4C) is in [1, 7] and the global 0x2DFBBC is neither 0x2DFC44 nor 0x2DFC84, row
+// (int)blend is taken directly; otherwise rows int and int+1 are lerped (int·(1−frac) +
+// (int+1)·frac) unless frac is below the float global 0x355AEC (1e-5), which also takes row
+// (int)blend directly. Elements 2 and 5 are negated.
+void keyframe_sample(std::span<u8> ram, u32 source, u32 out, u32 fighter, u32 blend);
+
 } // namespace t4r::fight
