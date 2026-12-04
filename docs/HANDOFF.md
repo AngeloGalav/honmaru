@@ -1466,8 +1466,15 @@ compose, `vmulaz.xz`/`vmaddx.xz`) both call `fn_1D4C60` - the VU0 cos macro: tra
 angle (x < 0: x + pi/2, else pi/2 - x, pi/2 float at `0x35515C`), evaluates the 4-term
 polynomial with the **public Sony VU0 sinf coefficients** at `0x2B6330` (verified: 1/6,
 1/120, 1/5040 Taylor values - no game-specific constants needed) plus a `vsqrt`/`vsubq`
-sqrt(1-x^2) tail. `fn_252D38` (128 lines) still to transcribe. Research task: probe
-`fn_1D4C60` in the interpreter (it models VU0) to pin the `qmtc2.ni`/`vmr32.w` semantics
-before writing the scalar port. Then `0x1B1550` (launch arc, needs wall query `0x189D18`),
+sqrt(1-x^2) tail. PROBED (2026-12-04): `fn_1D4C60(x)` leaves `vf28 = (sin x, cos x, 0, 0)` -
+with `a = x < 0 ? x + pi/2 : pi/2 - x`, `y = a + c3*a^3 + c2*a^5 + c1*a^7 + c0*a^9` accumulated
+in that order (table at `0x2B6330` = (2.601887e-6, -1.980741e-4, 8.3330255e-3, -0.16666656)),
+then `vf28.x = +/-vsqrt(1 - y*y)` (sign of x; ACC.y = 1 via `vaddaw`, `vmsuby`, `vsqrt`,
+`vaddq`/`vsubq` on the x<0 flag). Interpreter facts: `qmtc2.ni` writes the GPR's 4 words
+(x = value, yzw = 0); `vmr32.w` copies lane x to lane w. `fn_1D68C0(dst, A)` writes the 4x4
+Y-rotation matrix rows +00 (1,0,0,0), +10 (0,c,s,0), +20 (0,-s,c,0), +30 (0,0,0,1);
+`fn_1D5C60(dst, src, A)` composes a Y rotation onto src (matrix product). Port needs a
+bit-exact VU0 `vsqrt` Q model and the `vmadd`/`vmsub` rounding semantics (check
+`ee_vu0.cpp`/`ps2float`). `fn_252D38` (128 lines) still to transcribe. Then `0x1B1550` (launch arc, needs wall query `0x189D18`),
 `0x1B9E50` (ground probe), then `0x1A25A8` itself. The transition chain `0x1A04C0 ->
 0x1A1BF8 -> 0x1A6348` is specced in `transitions.md` and goes next on the other agent's side.
