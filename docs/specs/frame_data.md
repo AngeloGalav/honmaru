@@ -202,6 +202,54 @@ defender act again (its +0x0c list — **inferred**). Frame advantage = (defende
 actionable) − (attacker's remaining frames until actionable), both read from records. Pushback comes from
 the seven pointers at the start of the reaction block (**inferred**, not yet read).
 
+## Move-setup leaves — clocks and reaction bookkeeping (verified, ported)
+
+Six small routines read and write the fighter's clock and reaction fields and are called **only** by
+the move-setup step `fn @ 0x1A25A8` (callgraph). Ported as `src/fight/setup.cpp` with diff tests
+`reaction_frame_count` / `reaction_exit_ok` / `move_clock` / `move_clock_blend` / `pos_from_source` /
+`reaction_block_apply`.
+
+**`fn @ 0x001A09B0(fighter)` — reaction frame count.** Only for reaction classes (`+0x324`)
+0x5C..0x5E: if the limit `+0x2CE` is 0 the counter `+0x2CC` is zeroed; else if the stored class
+`+0x31E` equals the current one the counter increments; **a changed class leaves the counter alone**
+(the `bnel` at `0x1A09D8` skips both stores). Then `+0x31E` = class and
+`+0x2CE` = record(`+0x334`)+0x1C + 10. Something else counts `+0x2CE` down (not read).
+
+**`fn @ 0x001A0AD0(fighter) → bool` — leave check.** False when `+0x178` == 3 (the `bne` at
+`0x1A0AD8` runs the record checks for every *other* state). Otherwise true when the reaction record
+has no leave frame (`+0x30` == 0), or its total frames (`+0x1C`) reach `+0x30` and the current frame
+`+0x94` has not passed `+0x31`.
+
+**`fn @ 0x001A0C28(fighter) → s32` — move clock.** 0 when the move record (`+0xC0`) flag word
+`+0x28` has bit 2; else `s16(+0x286) + trunc2(s16(+0x2C2))` (halved toward zero: `(v + sign) >> 1`),
+sign-extended, capped at 0x42 (negative sums pass through). Always stores record(`+0x334`)+0x1C to
+`+0x2C4`.
+
+**`fn @ 0x001A0C88(a, b)` — clock blend.** With `recX` = record at `X+0x334`: when `recB+0x1F` is
+set, `a+0x2C4` = `recB+0x1F + recA+0x1C` and the `+0x2C4` clamps are skipped; else `a+0x2C4` =
+`recB+0x1C` — **on both sides of the frame compare** (the `blezl` at `0x1A0CC0` jumps straight to
+the store with that value in its delay slot) — then clamped: negative → 0, ≥ 0x12D → 0x12C. Both
+paths clamp `a+0x2C2` into [0x22, 0x42] (signed compares; ≥ 0x42 → 0x42, else < 0x23 → 0x22).
+
+**`fn @ 0x001A1350(fighter)` — position copy.** Mode `+0x4C` 0 or 6: floats `+0x14/+0x1C` →
+`+0x00/+0x08`; mode < 8: `+0xE00/+0xE08` → `+0x00/+0x08`; other modes copy nothing (the `beqz`
+chain at `0x1A1378` returns).
+
+**`fn @ 0x001A13D0(fighter, anim)` — reaction-block application.** With `id = anim & 0x3F` and the
+block at `+0x338`, four slots pick (base, block u16, block s16, sub pointer):
+
+| id | base | block u16 | block s16 | sub |
+| --- | --- | --- | --- | --- |
+| 0x1C | +0x7C | +0x1E | +0x2A | block+0x04 |
+| 0x1D | +0x7C | +0x20 | +0x2C | block+0x08 |
+| 0x1E | +0x7C | +0x22 | +0x2E | block+0x0C |
+| else | +0x8A | +0x1C | +0x28 | block+0x00 |
+
+`delta = s16(base − (block u16 − 0x8000))`. The sub-record pointer goes to `+0x314`, its `+0x08` to
+`+0x2B8`, `u16 +0x00` to `+0x2AE`, `s16 +0x02` converted (`cvt.s.w`) to float `+0x2E8`, `u16 +0x04`
+to `+0x2B0`, and `delta` to `+0x2B4` and `+0x2B2`. When mode `+0x4C` ∉ {1, 4, 5} the facing pair is
+turned: `+0x0E = +0x7E = u16(+0x7E − block s16)`.
+
 ## Facing — the direction index at +0x88 (`fn @ 0x1A54A0`, verified)
 
 Ported: `src/fight/facing.cpp` (`facing_update`); diff test `facing_update`. The SDK atan2 wrapper

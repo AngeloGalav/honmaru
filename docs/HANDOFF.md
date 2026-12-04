@@ -1339,6 +1339,32 @@ the blend result decide the `a0 ≥ u19` pass (only `a0 == 0` passes uncondition
 analysis (with the smart agent); meanwhile independent J4 routines remain, e.g. the caller of `pose_eval`
 in the animation update and the character-table gate inputs (`fighter+0x42/+0x48` producers).
 
+## 2026-12-04 (latest) — J4: move-setup leaves ported
+
+`src/fight/setup.cpp` (new): the six callees owned by `fn @ 0x1A25A8` (the move-setup step) —
+`reaction_frame_count` (`0x1A09B0`, frames-in-reaction counter `+0x2CC` with limit `+0x2CE`),
+`reaction_exit_ok` (`0x1A0AD0`, leave window `record+0x30..+0x31` vs `+0x94`), `move_clock`
+(`0x1A0C28`, `+0x286 + trunc2(+0x2C2)` capped 0x42, record frames → `+0x2C4`), `move_clock_blend`
+(`0x1A0C88`, `+0x2C4` from b's record, clamps `+0x2C4` → [0, 0x12C] and `+0x2C2` → [0x22, 0x42]),
+`pos_from_source` (`0x1A1350`, `+0x00/+0x08` ← `+0x14/+0x1C` for modes 0/6, `+0xE00/+0xE08` for
+modes < 8, nothing else) and `reaction_block_apply` (`0x1A13D0`, reaction-block sub-record →
+`+0x314/+0x2AE/+0x2B0/+0x2B2/+0x2B4/+0x2B8/+0x2E8`, facing `+0x0E/+0x7E` turned by the block s16
+unless mode ∈ {1,4,5}). Facts in `frame_data.md` "Move-setup leaves". Diff tests of the same names
+(synthetic fighters/records/blocks, span `0x20000`): green at 1000–2000 samples; full suite
+selftest 34, diff 36 green.
+
+Raw-disasm traps found on the way (all recorded in the spec): the `bnel` at `0x1A09D8` skips **both**
+stores — a changed reaction class leaves `+0x2CC` alone; the `blezl` at `0x1A0CC0` jumps straight to
+the store, so both sides of the frame compare store b's frame count; the `bne` at `0x1A0AD8` runs the
+record checks for every state **except** 3; `pos_from_source` copies nothing for modes ≥ 8; anim ids
+0x1C/0x1D/0x1E each read their own block fields (`+0x1E/+0x20/+0x22`, sub `+0x04/+0x08/+0x0C`).
+
+**Next (engine):** port the remaining `0x1A25A8` callees per `docs/specs/move_setup.md` (libm
+shared routines inject as callbacks; `0x182820` speed smoothing and `0x1B3108` opponent pick port),
+then `0x1A25A8` itself (7376 bytes; the freeze/slowdown counters `+0x148/+0x14a` are specced in
+`transitions.md` §7). The transition chain `0x1A04C0 → 0x1A1BF8 → 0x1A6348` is specced in
+`transitions.md` and goes next.
+
 ## 2026-12-04 — J4: move-transition chain documented (`0x1A6348 → 0x1A1BF8 → 0x1A04C0`)
 
 New `docs/specs/transitions.md` (raw code, every branch target computed; checked with whole-frame replays):
