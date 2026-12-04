@@ -1481,3 +1481,19 @@ helpers, with the port plan). `vsqrt` = single rounded `ee::sqrt` in the interpr
 (`0x297CA8`) as one more sdk routine. Then `0x1B1550` (launch arc, needs wall query `0x189D18`),
 `0x1B9E50` (ground probe), then `0x1A25A8` itself. The transition chain `0x1A04C0 ->
 0x1A1BF8 -> 0x1A6348` is specced in `transitions.md` and goes next on the other agent's side.
+
+## 2026-12-04 (evening) - J4: acosf + sqrtf ported (yaw chain unblocked)
+
+`acosf` (`0x297CA8` + kernel `0x298228`) and `sqrtf` (`0x299310`) ported as
+`t4r::sdk::acosf/ieee754_acosf/ieee754_sqrtf` (`src/sdk/acos.cpp`, `src/sdk/sqrt.cpp`),
+facts in `docs/specs/sdk_libm.md`. Two traps found and recorded: the wrapper's POSIX
+domain-error path (errno + handler value) is unreachable from the fight core (slerp clamps
+first) so it is not ported; and the kernel calls the **software** `sqrtf`, which differs from
+the hardware `sqrt.s` model by 1 ulp - using `ee::sqrt` fails the diff test in the large
+bands. The wrapper returns +0.0f for finite `|x| > 1` (probed), NaN for NaN/Inf. Suite:
+selftest 34, diff 56, all green.
+
+Next (this agent): the yaw chain per `docs/specs/yaw_chain.md`'s port plan (`sdk/vu0`
+helpers -> `fight/yaw.cpp`), then `0x189D18` (wall query) + `0x1B1550` (launch arc), then
+`0x1B9E50` (ground probe). The transition chain `0x1A04C0 -> 0x1A1BF8 -> 0x1A6348` is the
+other agent's (started 2026-12-04).
