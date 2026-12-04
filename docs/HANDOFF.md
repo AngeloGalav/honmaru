@@ -1310,3 +1310,13 @@ copy; `+0x19d` = input source, 0 pad / 1 CPU). Facts in `frame_data.md` ("Slot c
 
 Still open: the second reaction column (`+0xC8` bit 1 clear) and a crouching defender actually hit (the rush
 whiffed over P0's crouch); the effect table of `0x1C1240` (claimed).
+
+## 2026-12-04 (latest) — J4: effect table of `fn @ 0x1C1240`
+
+`requirements.md` §5.1: requirement ids with bit 15 are effects run when a transition fires (`0x1A0448`
+calls `0x1C1240` with phase 1, then 0). Phase 1 = presentation only (effects 0x0c..0x21: visual effects at a
+bone point); phase 0 = ~150 state writes on the fighter or its opponent (counters `+0x2d6..+0x2e0`,
+`+0x16a`, `+0x326` timers, `+0xc8`/`+0x154` overrides, turning, position snaps, a record-copy effect 0x6e that
+**writes moveset data in RAM**, RNG-using 0x66..0x68). Head raw-verified, table read from Ghidra with the
+pointer arithmetic converted — the port's diff test is the check. Claim released: the requirement system
+is fully documented; the remaining open items are listed in `requirements.md` §7 and `frame_data.md` §Open.
