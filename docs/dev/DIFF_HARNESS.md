@@ -45,7 +45,8 @@ Scratchpad.bin <out>`): call the main loop `1969F8` with `--syscall-nop`, stop a
 stub its two pre-loop inits (`29A660`, `229B60`), the vblank-flag wait `22A140`, and the GS/IOP-bound calls
 `22A578 181EF0 182040 1823E0 220B00 232A60 287C00 1FF888` (display lists, rumble, GS kick, host printf,
 CD streaming; none of them touches fighter state). Pad input: `--stub 221540=<p0>,<p1>` (raw pad words, see
-`docs/specs/main_loop.md`). One frame is ~118 M interpreted instructions, under a second.
+`docs/specs/main_loop.md`; values are parsed with base 0, so write `0x80` — a bare `80` is decimal). A
+fighter reads the pad only when its `+0x19d` is 0 (1 = CPU; `docs/specs/requirements.md` §4.1). One frame is ~118 M interpreted instructions, under a second.
 
 ## State on 2026-12-02 (verified)
 

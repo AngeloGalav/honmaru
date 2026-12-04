@@ -1292,3 +1292,21 @@ remaining `frame_data.md` §Open items (80 % flag / `+0x261`, block and crouch r
 **Next (engine):** port `0x1B5088` + helpers (pure reads except the RNG and `+0x179`), then `0x19DD08`
 (needs the input words of `0x19DA48/0x19D8D8`), then `0x1A04C0` with `0x1A0448` stubbed to the effect
 applier once it is specified.
+
+## 2026-12-04 (later) — J4: 80 % damage, guard and block column measured
+
+Whole-frame replays from `mid_fight2` with P1 switched to pad input (`fighter+0x19d` 1 → 0 in a scratch
+copy; `+0x19d` = input source, 0 pad / 1 CPU). Facts in `frame_data.md` ("Slot classification", "Guard mask"):
+
+- `fn @ 0x1A4738` classifies each hit slot (raw-read): +0x29 guarded, +0x2b clean hit, +0x2c counter
+  (defender in its attack's startup, or `+0x2c8` flags, or KO), **+0x2e (×0.8) = defender `+0x261` or
+  `+0xC8 & 0x400`** — the record's +0x1d/+0x1e window. That is why the first three test hits did 80 %:
+  P1 was in its stance window. Measured: hit after the window closed → 5 → 5; inside → 18 → 14.
+- Block measured: P1's rush (0x412) on idle P0 → slot+0x29, 0 damage, `+0x256 = 1`, reaction from column
+  **+0x48** (key 0x17), P0 `+0xC8 → 0x1052`. Counter measured: 16 → 19 with slot+0x2c, column +0x38.
+- Guard mask `+0x156 = +0xC8 & 0x18` (`0x1AF168`): back → 0x1052, down-back → 0x3029, zero while the window
+  is open or the opponent is behind.
+- Harness gotcha (documented in `DIFF_HARNESS.md`): `--stub` values are base-0 — `80` is decimal.
+
+Still open: the second reaction column (`+0xC8` bit 1 clear) and a crouching defender actually hit (the rush
+whiffed over P0's crouch); the effect table of `0x1C1240` (claimed).

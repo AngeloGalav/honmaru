@@ -58,7 +58,7 @@ with `--watch` in consecutive frames).
 | +0x14 | u16 | move group id, compared by requirement ids 0x69/0x6a/0xb9/0xf0/0xf7 (requirements.md §3.3) | verified (code) |
 | +0x18 | ptr | **hit-condition list** (below) | verified |
 | +0x1c | u8 | motion length in frames | verified (§5.3) |
-| +0x1d, +0x1e | u8 | a frame window `[+0x1d, +0x1e]` that sets fighter+0x261 while the fighter's frame is inside it; it changes reaction routing (`0x1A21D0`) and some hit checks | verified (code); meaning unknown |
+| +0x1d, +0x1e | u8 | a frame window `[+0x1d, +0x1e]` that sets fighter+0x261 while the fighter's frame is inside it. While set: no guard (`+0x156 = 0`), hits on the fighter take **80 %** damage (slot+0x2e) and its reactions bypass the table (`0x1B19B8`) | verified (code + replays below: P1's back-step `0x13DB948`, window 1..15, +0x261 = 1 on frames 1–15 and 0 from 16) |
 | +0x20 | ptr | u16 list (values 0x6015, 0x700D, 0xFFFF…), zero on reaction moves | unknown |
 | +0x24 | ptr | u32 pairs `{0x80xxyyyy, value}` ended by `{0, 0}` (event/property list) | inferred |
 | +0x28 | u32 | flags (bit 0x40000 tested before multi-fighter hit checks) | unknown |
@@ -103,8 +103,44 @@ damage; +0x28 u8 in use; +0x29..+0x2e flags read by the damage formula.
 - slot+0x2c set: add a term from the defender's own +0x152 and the defender's frame position in its
   own move (counter-hit style, `(… + d·12/10)`; exact conditions **inferred**);
 - slot+0x2e set: multiply by 80/100 or 40/100 (40 when the defender's +0x15a is non-zero in one branch);
-  **in all three test hits slot+0x2e was set**: 5→4, 10→8, 18→14 (truncating). Why it is set there is
-  **unknown**.
+  in the three first test hits slot+0x2e was set: 5→4, 10→8, 18→14 (truncating), because P1 was inside its
+  record's +0x1d/+0x1e window (below).
+
+**Slot classification — `fn @ 0x001A4738(defender, attacker, slot)`** (called from `0x1A5DA8`; verified from
+the raw code, delay slots checked):
+
+1. `(s16)attacker+0x152 == 0` → slot+0x2f = 1, done.
+2. **Guarded** when `defender+0x156 & attacker+0x154` and `(u16)defender+0x82 < 0x4000` (attacker in front):
+   slot+0x29 = 1; slot+0x2a = 1 when `fn @ 0x197B38()` is non-zero or `u32 attacker+0x2c8 ≠ 0`; done.
+3. Otherwise slot+0x2b = 1 (clean hit), then slot+0x2c = 1 (**counter**) when any of: `defender+0x152 ≠ 0`
+   and `(s16)defender+0x94 < u8 defender.rec+0x30` (defender in its attack's startup); `(s16)defender+0x2c8 ≠
+   0`; `u32 attacker+0x2c8 ≠ 0`; `defender+0x6bc == 0`; or `fn @ 0x1AC2F8(defender) ≠ 0`.
+4. Always (after 3): slot+0x2e = 1 when `defender+0x261 ≠ 0` or `defender+0xC8 & 0x400` — the same test that
+   routes the reaction through `0x1B19B8`.
+
+Measured (whole-frame replays from `mid_fight2` with P1's `+0x19d` patched 1 → 0 so that P1 reads pad 1 —
+`+0x19d` selects the input source, 0 = pad port `+0x3e`, 1 = CPU, `fn @ 0x19F200`; pad values must be written
+in hex, `--stub 221540=0x80,0x2000`):
+
+| Run | Hit | Slot +0x29..+0x2e | Raw → applied | Reaction (column) |
+|---|---|---|---|---|
+| P0 LP vs P1 back-stepping, P1 frame 17 (window over) | P1 | +0x2b | 5 → 5 (165 → 160) | 0x2DF (+0x34) |
+| P1 LP+RP rush (`0x13EC500`, 0x412, active 18–19) vs idle P0 | P0 | +0x29 | 16 → 0 | 0x75A (+0x48, key 0x17), P0 `+0xC8` → 0x1052, pushed 670 → 1490 |
+| same rush, P0 in RP startup (frame 9 < +0x30 = 10) | P0 | +0x2b, +0x2c | 16 → 19 (165 → 146) | 0x7F0 (+0x38, `+0x25a` = 1) |
+| P0 LK vs P1 crouching from its stance (window open) | P1 | +0x2b, +0x2e | 18 → 14 | indirect 0x801A |
+
+(The counter run fed P1 the raw word `0x7D0` by mistake, decimal "2000"; its record and damage are as
+measured.)
+
+**Guard mask `fighter+0x156`** (written in `fn @ 0x001AF168`, raw-read `0x1B08D4..0x1B0998`; which path runs
+when is not traced): `+0x156 = +0xC8 & 0x18`, forced to 0 while `+0x261 ≠ 0` or `(s16)+0x82 ≥ 0x4000`
+(opponent behind). One path copies record+0x04 into `+0xC8` (clearing bits 3–4 when record+0x04 has 0x100 and
+`+0x1a1 == 0`). The other, for records with `+0x28 & 8`, replaces `+0xC8` by **0x1052** when `+0x6cc & 0x10`
+(back held) and by **0x3029** when `+0x6cc & 2` (down-back); with `+0x1a1 ≠ 0` the tests are `& 0x30` (back
+or neutral) and `& 6` (down-back or down). So 0x1052 guards attacks with bit 0x10 (0x412, 0x217) and 0x3029
+those with bit 0x08 (0x10f) (**inferred** from the masks). Measured: P0 idle (`+0xC8 = 0x1952`) has
+`+0x156 = 0x10` and blocked the 0x412 rush; P1 in its back-step (window open) had `+0x156 = 0` while holding
+back.
 
 **Health:** fighter+0x6bc, s32 in 16.16 fixed point. `fn @ 0x001A5DA8` subtracts
 `(fn @ 0x001A46C0() + Σ slot damage) << 16`; fighter+0x298 accumulates the raw damage, +0x29a holds this
@@ -143,11 +179,13 @@ u16 (+0x1c..+0x32, zero in the LP block), then **fourteen u16 move ids at +0x34.
 | +0x3c / +0x3e | 0x2C5 / 0x2C5 | direction 1 (key 0x5d) |
 | +0x40 / +0x42 | 0x2C6 / 0x2C6 | direction 3 (key 0x5e) |
 | +0x44 / +0x46 | 0x2C3 / 0x2C3 | direction 2 (key 0x5c) |
-| +0x48 / +0x4a | 0x23C / 0x249 | fighter+0x256 set (key 0x17), checked first — **inferred: block** |
+| +0x48 / +0x4a | 0x23C / 0x249 | fighter+0x256 set (key 0x17), checked first — **block** (verified: P0 blocking P1's rush got that block's +0x48 id 0x75A, `+0x256 = 1`, slot+0x29) |
 | +0x4c | 0x32D | fighter+0xC8 bit 2 (key 0x19) |
 | +0x4e | 0x32F | fighter+0xC8 bit 0x200 (key 0x19) |
 
-The pair is picked by fighter+0xC8 bit 1 (crouch/stand column, **inferred**); the "key" goes through
+The pair is picked by fighter+0xC8 bit 1 (set → first column; verified for +0x34 and +0x48 with `+0xC8` =
+0x89842 and 0x1952. P0's ordinary crouch also has bit 1 set (`+0xC8 = 0x842`), so "standing/crouching" is
+**not** confirmed as the meaning); the "key" goes through
 `fn @ 0x001A0B68` into fighter+0x324 (reaction class; `& 0x3c00 == 0x1800` marks throw-type reactions in
 `0x1A6990`). The id is stored at fighter+0x328 and mapped to a record with `fn @ 0x001A0250` **in the
 attacker's moveset**: on a hit `0x1A6348` points the defender's context header (+0xb8) at the attacker's
@@ -311,5 +349,7 @@ Called with (fighter, other). Ten float constants live at `0x354D08..0x354D2C` (
    0x62, 0x63 test `attacker+0x2c2..+0x2c5` and the attacker's side flag `+0x19e` with the bearing.
 2. ~~The +0x0c list~~ — done: requirements.md §1, §5. Still open: per-move "actionable" frames measured on
    the reaction records (walk their lists for the first input-driven window).
-3. Why slot+0x2e (80 % damage) was set in all test hits; the meaning of fighter+0x261 / record +0x1d/+0x1e.
-4. A block test (P1 holding back) to confirm the +0x48/+0x4a block columns; a crouch test for +0x34.
+3. ~~Why slot+0x2e was set~~ — done (`0x1A4738`, the +0x1d/+0x1e window). What the window *means* in game
+   terms (stances, back-step start) is **inferred** only.
+4. Block column +0x48 done; still open: a hit on a defender with `+0xC8` bit 1 clear (second column), and a
+   crouching defender actually hit — the rush whiffed over P0's crouch (closest 904 on its active frames).

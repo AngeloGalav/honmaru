@@ -133,7 +133,7 @@ the save, equal to the position difference):
 | 0x59 | `B+0x25a ≠ 0` and `B+0x261 == 0` |
 | 0x5e | `A+0x6bc == 0` (A's health, 16.16, is zero) |
 | 0x5f | `(s32)B+0x6bc < (s32)B+0x6c0 / 2` (`+0x6c0` = maximum health, 165.0 in the save) |
-| 0x60 / 0x61 | `A+0x19e == 0` / `≠ 0` (0 for P0, 1 for P1 in the save — **inferred** side) |
+| 0x60 / 0x61 | `A+0x19e == 0` / `≠ 0` (`+0x19e` = the side used for the d-pad table, §4.1) |
 | 0x62 / 0x63 | 0x60 / 0x61, and `(s16)A+0x82 ≥ 0x4001` |
 | 0x64 / 0x65 | 0x60 / 0x61, and `(s16)A+0x82 < 0x4001` |
 | 0x66 / 0x67 | `(s16)A+0x2c8 ≠ 0` / `== 0` |
@@ -269,7 +269,10 @@ sub-nodes, **inferred**.)
 
 ### 4.1 The fighter's input words (verified, writer `fn @ 0x0019DA48` + history `fn @ 0x0019D8D8`)
 
-`fn @ 0x0019F200` calls `0x19DA48(fighter, side, state, edge)` then `0x19D8D8(fighter)` once per frame. `state`
+`fn @ 0x0019F200` calls `0x19DA48(fighter, side, state, edge)` then `0x19D8D8(fighter)` once per frame.
+`fighter+0x19d` selects the source: 0 = pad (port `fighter+0x3e`), 1 = CPU (verified: P1 has 1 in the save
+and ignores pad 1 until patched to 0). `side` is `fighter+0x19e` (read; P0 = 0, P1 = 1 in the save, and P1
+holding raw right `0x2000` produced `+0x6cc = 0x10`, numpad 4). `state`
 / `edge` are the remapped pad bits (`docs/specs/input.md`: `0x80` □, `0x10` △, `0x40` ×, `0x20` ○, `0x04` L1,
 `0x08` R1, `0xf000` d-pad) or the CPU's equivalent (`fn @ 0x1C3A08`).
 
@@ -386,5 +389,5 @@ handles ~150 gameplay effects (switch on 1..0x87, 0xad..0xbd). **Its effect tabl
 1. The effect table of `0x1C1240` (phase 0 and 1).
 2. `0x1A1BF8`'s look-ahead and chain branches in raw detail (left to the port's diff test).
 3. Names of many fighter fields used above (`+0x154/+0x156` values 0x412/0x217/0x10f, `+0x261`, `+0x267`,
-   `+0x189`, `+0x19d`, `+0x19e`, `+0x2c2..+0x2c5`, `+0x280..+0x285`, `+0x2d6..+0x2e2`, `+0x6d0`, `+0x8e`, `+0x90`).
+   `+0x189`, `+0x2c2..+0x2c5`, `+0x280..+0x285`, `+0x2d6..+0x2e2`, `+0x6d0`, `+0x8e`, `+0x90`).
 4. The game-struct words `0x2A8BF8` (7 = a mode with the `0x3577DC` rule, 9 = demo), `0x2A8C15/16/28`.
