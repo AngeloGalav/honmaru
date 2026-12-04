@@ -111,4 +111,44 @@ void reaction_follow(std::span<u8> ram, u32 fighter, u32 source, u32 flag, u32 t
     wr32(ram, fighter + 0x08, fy);
 }
 
+void reaction_snap(std::span<u8> ram, u32 fighter, u32 other, u32 flag, u32 frame) {
+    const u32 mode = rd32(ram, fighter + 0x4C);
+    if (mode != 0 && mode != 6) {
+        if (mode < 8) {
+            wr32(ram, fighter + 0x00, rd32(ram, other + 0xE00));
+            wr32(ram, fighter + 0x08, rd32(ram, other + 0xE08));
+        }
+        return;
+    }
+    if (flag != 0) {
+        wr32(ram, fighter + 0x00, rd32(ram, other + 0x14));
+        wr32(ram, fighter + 0x08, rd32(ram, other + 0x1C));
+        return;
+    }
+
+    speed_smooth(ram, fighter);
+    const u32 source = rd32(ram, rd32(ram, fighter + 0x334) + 0x00);
+    keyframe_sample(ram, source, frame, fighter, 0u);
+    keyframe_scale(ram, frame, fighter);
+
+    // rot = (s20*c + s28*b, s20*b - s28*c) with A the other fighter's facing (the original
+    // negates the u16 first and sign-extends: s32 v = u16; v = -v; v = (v << 16) >> 16).
+    const u32 s20 = rd32(ram, frame + 0x00), s28 = rd32(ram, frame + 0x08);
+    const s32 neg = -s32(s16(rd16(ram, other + 0xE)));
+    const u32 A = ee::mul(ee::from_int(neg), 0x38C90FDBu);
+    const u32 c = sdk::cosf(A), b = sdk::sinf(A);
+    const u32 rot_x = ee::add(ee::mul(s20, c), ee::mul(s28, b));
+    const u32 rot_z = ee::sub(ee::mul(s20, b), ee::mul(s28, c));
+
+    // Stores (0x1A12A8..0x1A1304), exact order of operations.
+    const u32 ox = rd32(ram, other + 0x00), oy = rd32(ram, other + 0x08);
+    const u32 nx = ee::sub(ox, ee::sub(ee::add(ox, rot_x), rd32(ram, fighter + 0x14)));
+    const u32 ny = ee::sub(oy, ee::sub(ee::add(oy, rot_z), rd32(ram, fighter + 0x1C)));
+    wr32(ram, fighter + 0x00, nx);
+    wr32(ram, fighter + 0x08, ny);
+    wr16(ram, fighter + 0x2BC, 16);
+    wr32(ram, fighter + 0x30C, ee::mul(ee::sub(ox, nx), 0x3D800000u));
+    wr32(ram, fighter + 0x310, ee::mul(ee::sub(oy, ny), 0x3D800000u));
+}
+
 } // namespace t4r::fight
