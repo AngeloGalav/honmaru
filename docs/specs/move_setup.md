@@ -121,20 +121,28 @@ via `lwc1`+`cvt.w.s`, i.e. an int), `float +0x644`, `s16 +0x158` (table index), 
 move record `*(+0xC0)` word 0, reaction record `*(+0x334)` word 0 and `u8 record+0x1C`.
 
 Two static u16[6] tables (file data, verified): `table1 @ 0x30A690 = {440, 550, 436, 436, 436, 436}`,
-`table2 @ 0x30A6A0 = {37, 37, 37, 37, 37, 37}`.
+`table2 @ 0x30A6A0 = {37, 37, 37, 37, 37, 37}`. The routine copies both to its stack and indexes the copies with
+`s16 +0x158`; an index outside 0..5 would read other stack bytes (the port reads the tables in place and
+assumes 0..5, the tables' range; the writers of `+0x158` were not checked for it). The divides are R5900 `div`: a zero divisor gives
+`n < 0 ? 1 : −1` (reachable in step 7 when `a2 = s2 + 4`).
 
-1. `f20 = clamp( ((+0x644 + int(+0x690))·0.125 + B·4 + 40) − (A−1)·10, −100, 100 )`
+1. `f20 = clamp( ((+0x644 + float(int +0x690))·0.125 + B·4 + 40) − (A−1)·7, −100, 100 )`
    (`0x1B1594..0x1B16B0`; clamps via `c.lt.s` + `bc1tl`/`bc1fl`; −100.0 = `0xC2C80000`).
    `s1 = trunc(f20)`.
-2. `f21 = clamp( (B + 10) + (A−1)·10, 0, 100 )` (`0x1B1644..0x1B1678`).
+2. `f21 = clamp( (B + 10) + (A−1)·7, 0, 100 )` (`0x1B1644..0x1B1678`). **The factor is 7.0**
+   (`lui 0x40E0` at `0x1B15D4`), not 10 as an earlier reading had it (corrected 2026-12-04 by the diff test
+   `fight_launch_arc`). The order is: `s = +0x644 + float(+0x690)`; `a1 = float(A) − 1`; `B·4`; `s·0.125`;
+   `a1·7`; `(B + 10)`; `s + B·4`; `f21 = (B + 10) + a1·7`; `+ 40`; `f20 = … − a1·7`. Then `f21`: below 0 → 0,
+   else above 100 → 100. Then `f20`: above 100 → 100, else below −100 → −100.
 3. `s2 = table2[idx]` when that u16 > 0 (`bgtz` at `0x1B16C0`), else `u8 record(+0x334)+0x1C`
    (reaction total frames). With the shipped table `s2 = 37`.
 4. `wall = (int) fn @ 0x189D18(fighter+0xE00)`: the stage **floor height** under the anchor point
    (`stage_floor.md`; the name `wall` is kept for the formulas below).
    `s4 = table1[idx] + wall`; `s5 = (int) float(+0xE04)`; `s3 = s4 − s5`.
-5. `r = (int) sqrtf(s1² + |s3|·12)` — inline R5900 `SQRT.W` at `0x1B173C` (word `460C0004`,
-   rabbitizer shows `c1`; decode inferred), with the SDK `sqrtf` error wrapper `fn @ 0x298110`
-   called only if the result is NaN (`c.eq.s f0,f0` + `bc1t` at `0x1B1740`).
+5. `r = (int) sqrt(float(|s1² + |s3|·12|))` (32-bit wrapping integer arithmetic) — the word `460C0004` at
+   `0x1B173C` is the FPU `sqrt.s f0, f12` (fmt S, funct 4), the hardware root. The SDK `sqrtf` error
+   wrapper `fn @ 0x298110` is called only if the result is unequal to itself (`c.eq.s f0,f0` + `bc1t`),
+   which the PS2 FPU never produces (no NaN), so it is unreachable.
 6. Frame schedule (`0x1B175C..0x1B181C`, all signed): `a3 = max((s1 + r)/6, 1)`;
    `a2 = max(s2 − a3 + 1, 1)`. If `!(fighter+0xC8 & 4)` and `a2 > 1`: `a3 += a2 − 1; a2 = 1`.
    If `A == 1`: `a3 += 10; a2 = max(s2 − a3 + 1, 1)`. If `*moveRecord == *reactionRecord` (same
