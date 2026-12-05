@@ -2090,3 +2090,22 @@ then the core `0x1C3E60`.
 **Next (this agent):** `0x1CEC80`/`0x1CF5C8` (share helper 0x1CE298); then `0x1C6200`,
 `0x1CDF00`, `0x1D2190`, `0x1D05F0`, `0x1B9898` (+ geometry cluster); then the core
 `0x1C3E60`.
+
+## 2026-12-05 - J4 (AI batch 15d): 0x1CEC80 / 0x1CF5C8 action-list siblings (+ 0x1CE298)
+
+- `src/fight/ai.{h,cpp}`: `ai_move_select_1cec80` and `ai_move_select_1cf5c8` - siblings
+  of 0x1CE380 on the AI+0x144/0x148/0x14C and AI+0x218/0x21C/0x220 lists (the move-id
+  switch regions are byte-identical to 0x1CE380's, verified by normalized diff, so the
+  port reuses `ai_move_gate`/`gate_class_pass`), plus the shared record gate
+  `ai_rec_gate_1ce298`. Spec: `ai.md` "Action-list siblings".
+- Reading traps fixed: likely-branch delay slots execute when taken - the 0x1CE298 tail
+  is reached with `v1 = self` on every path (the taken delay slots carry the `lw self`),
+  and the `bnel` at 0x1CE348 returns 1 for `lhu rec+4` not in {0x10F, 0x51F}; the four
+  0x1CEC80 b30-failure paths all write `sh AI+6 = lhu AI+8 & 0xF000` (taken delay slots);
+  the 0x1CF5C8 rand-gate fail returns 1 (plain `bnez` delay slot). All confirmed with
+  interpreter traces.
+- Diff tests: `fight_ai_rec_gate_1ce298`, `fight_ai_move_select_1cec80`,
+  `fight_ai_move_select_1cf5c8` (HLE for 0x1B5088). `fight_ai` 60/60.
+
+**Next (this agent):** `0x1C6200` (+ 0x1B4F08); then `0x1CDF00` (+ 0x1CB7E8, 0x1CD318),
+`0x1D2190`, `0x1D05F0`, `0x1B9898` (+ geometry cluster); then the core `0x1C3E60`.

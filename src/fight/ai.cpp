@@ -1930,4 +1930,150 @@ s32 ai_move_select_1ce380(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval
     return 1;
 }
 
+
+// The original's 0x1CE298(rec): a rand-gated record check shared by 0x1CEC80 and 0x1CF5C8.
+// Draw 1: (r & 0xFFF) < lh AI+0x380 → 0. Draw 2: (r & 0x1F) == 0 → 0. With
+// a = lw AI+0x18: a < 2 with lw AI+0x7C >= 0 → 1; a >= 4 → 1. Else 1 when lw AI+0x32C
+// has bit 4 set, lbu core+0x261 == 0, lw rec+8 has no bit 0x10000 and lhu rec+4 is
+// neither 0x10F nor 0x51F (the bnel at 0x1CE348 carries s1 = 1 in its taken delay
+// slot); otherwise the tail at 0x1CE350 runs, which every jump path reaches with v1 =
+// self, so it returns 1 exactly when lh self+0x82 >= 0x3801.
+u32 ai_rec_gate_1ce298(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 rec) {
+    if (s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x380))))
+        return 0;
+    if ((sdk::rand_lcg(ram) & 0x1Fu) == 0)
+        return 0;
+    const s32 a = s32(rd32(ram, ai + 0x18));
+    if (a < 2 && s32(rd32(ram, ai + 0x7C)) >= 0)
+        return 1;
+    if (a >= 4)
+        return 1;
+    if ((rd32(ram, ai + 0x32C) & 4u) != 0 && rd8(ram, core + 0x261) == 0 &&
+        (rd32(ram, rec + 8) & 0x10000u) == 0) {
+        const u16 h = rd16(ram, rec + 4);
+        if (h != 0x10Fu && h != 0x51Fu)
+            return 1;
+    }
+    return s32(s16(rd16(ram, self + 0x82))) >= 0x3801 ? 1 : 0;
+}
+
+s32 ai_move_select_1cec80(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval) {
+    if (s32(rd32(ram, ai + 0x144)) <= 0)
+        return 0;
+    if (demo_active(ram)) {
+        if (s32(s16(rd16(ram, ai + 0x428))) >= 0x1C71 && rd32(ram, ai + 0x42C) == 0)
+            return 0;
+        if (s16(rd16(ram, core + 0x14C)) != 0)
+            return 0;
+    }
+    if (rd16(ram, self + 0x2E4) < 0x5Au && ai_self_scripted_1b3f80(ram, self) == 0)
+        return 0;
+    // The same collect loop as 0x1CE380 (identical switch classifier) on the
+    // AI+0x144/0x148/0x14C list.
+    std::vector<u32> picked;
+    for (u32 i = 0; i < rd32(ram, ai + 0x148); i++) {
+        const u32 entry = rd32(ram, ai + 0x14C + 4 * i);
+        const s32 frame = s32(s16(rd16(ram, self + 0x94)));
+        if (frame < s32(rd8(ram, entry + 0x10)) || s32(rd8(ram, entry + 0x11)) < frame)
+            continue;
+        const u32 id = u16(rd16(ram, entry + 8) +
+                           u32(s32(s16(rd16(ram, self + 0x40))) * 0xC00u) + 1u);
+        if (gate_class_pass(ram, ai, ai_move_gate(u16(id))) &&
+            req_list_all(ram, entry, self, core, eval) != 0)
+            picked.push_back(entry);
+    }
+    // Empty list, or a non-empty one with lh self+0x82 >= 0x2000: clear the list, return 0.
+    if (picked.empty() || s32(s16(rd16(ram, self + 0x82))) >= 0x2000) {
+        wr32(ram, ai + 0x148, 0);
+        wr32(ram, ai + 0x144, 0);
+        return 0;
+    }
+    // One draw picks directly (no separate rand gate here).
+    const u32 entry = picked[u32(sdk::rand_pick(ram, s32(picked.size())))];
+    const u32 rec = moveset_record(ram, self, rd16(ram, entry + 8));
+    if (rd32(ram, rec + 8) & 0x200000u)
+        wr32(ram, ai + 0x144, rd32(ram, ai + 0x144) + 1u);
+    const u32 b30 = rd8(ram, rec + 0x30);
+    if (b30 != 0) {
+        // Every failure path reaches the tail with v1 = lhu AI+8: the likely branches
+        // carry the lhu in their taken delay slots.
+        const auto clear_and_one = [&](u32 button) {
+            wr16(ram, ai + 6, u16(button & 0xF000u));
+            wr32(ram, ai + 0x144, 0);
+            wr32(ram, ai + 0x148, 0);
+            return 1;
+        };
+        if (s32(rd32(ram, ai + 0x298)) < s32(b30))
+            return clear_and_one(rd16(ram, ai + 8));
+        if (s32(s16(rd16(ram, ai + 0x36C))) < s32(rd32(ram, ai + 0x144)))
+            return clear_and_one(rd16(ram, ai + 8));
+        if (s32(rd32(ram, ai + 0x250)) >= s32(rd32(ram, ai + 0x254)))
+            return clear_and_one(rd16(ram, ai + 8));
+        if (ai_rec_gate_1ce298(ram, ai, self, core, rec) != 0)
+            return clear_and_one(rd16(ram, ai + 8));
+    }
+    // Fire. Unless lw rec+4 has bit 0x80000, a draw (r & 0xFFF) < lh AI+0x36E must hold;
+    // a failing gate clears the list first but fires anyway.
+    if ((rd32(ram, rec + 4) & 0x80000u) == 0 &&
+        s32(sdk::rand_lcg(ram) & 0xFFFu) >= s32(s16(rd16(ram, ai + 0x36E)))) {
+        wr32(ram, ai + 0x148, 0);
+        wr32(ram, ai + 0x144, 0);
+    }
+    ai_fire_action(ram, ai, self, rd16(ram, entry), rd16(ram, entry + 2), rec);
+    ai_action_notify(ram, ai, moveset_record(ram, self, rd16(ram, entry + 8)));
+    return 1;
+}
+
+s32 ai_move_select_1cf5c8(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval) {
+    if (s32(rd32(ram, ai + 0x218)) < 0)
+        return 0;
+    if (demo_active(ram)) {
+        if (s32(s16(rd16(ram, ai + 0x428))) >= 0x1C71 && rd32(ram, ai + 0x42C) == 0)
+            return 0;
+        if (s16(rd16(ram, core + 0x14C)) != 0)
+            return 0;
+    }
+    if (rd16(ram, self + 0x2E4) < 0x5Au && ai_self_scripted_1b3f80(ram, self) == 0)
+        return 0;
+    // The same collect loop as 0x1CE380 on the AI+0x218/0x21C/0x220 list.
+    std::vector<u32> picked;
+    for (u32 i = 0; i < rd32(ram, ai + 0x21C); i++) {
+        const u32 entry = rd32(ram, ai + 0x220 + 4 * i);
+        const s32 frame = s32(s16(rd16(ram, self + 0x94)));
+        if (frame < s32(rd8(ram, entry + 0x10)) || s32(rd8(ram, entry + 0x11)) < frame)
+            continue;
+        const u32 id = u16(rd16(ram, entry + 8) +
+                           u32(s32(s16(rd16(ram, self + 0x40))) * 0xC00u) + 1u);
+        if (gate_class_pass(ram, ai, ai_move_gate(u16(id))) &&
+            req_list_all(ram, entry, self, core, eval) != 0)
+            picked.push_back(entry);
+    }
+    // Empty list, or a non-empty one with lh self+0x82 >= 0x2000: clear the list, return 0.
+    if (picked.empty() || s32(s16(rd16(ram, self + 0x82))) >= 0x2000) {
+        wr32(ram, ai + 0x21C, 0);
+        wr32(ram, ai + 0x218, 0);
+        return 0;
+    }
+    const u32 r = sdk::rand_lcg(ram);
+    if (s32(r & 0xFFFu) >= s32(s16(rd16(ram, ai + 0x372)))) {
+        wr16(ram, ai + 6, u16(rd16(ram, ai + 8) & 0xF000u));
+        return 1; // the bnez delay slot 0x1CFD98 set v0 = 1 before the fall-through
+    }
+    const u32 entry = picked[u32(sdk::rand_pick(ram, s32(picked.size())))];
+    const u32 rec = moveset_record(ram, self, rd16(ram, entry + 8));
+    if (rd8(ram, rec + 0x30) != 0) {
+        if (s32(rd32(ram, ai + 0x218)) >= s32(s16(rd16(ram, ai + 0x370))) ||
+            s32(rd32(ram, ai + 0x250)) >= s32(rd32(ram, ai + 0x254)) ||
+            s32(rd32(ram, ai + 0x298)) < s32(rd8(ram, rec + 0x30)) ||
+            ai_rec_gate_1ce298(ram, ai, self, core, rec) != 0) {
+            wr32(ram, ai + 0x21C, 0);
+            wr32(ram, ai + 0x218, 0);
+            return 0;
+        }
+    }
+    ai_fire_action(ram, ai, self, rd16(ram, entry), rd16(ram, entry + 2), rec);
+    ai_action_notify(ram, ai, moveset_record(ram, self, rd16(ram, entry + 8)));
+    return 1;
+}
+
 } // namespace t4r::fight

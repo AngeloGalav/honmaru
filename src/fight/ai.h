@@ -498,4 +498,37 @@ s32 ai_behavior_1d1f08(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval ev
 // and return 1.
 s32 ai_move_select_1ce380(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval);
 
+// The original's 0x1CE298(rec): the rand-gated record check shared by 0x1CEC80 and
+// 0x1CF5C8. Draw 1: (r & 0xFFF) < lh AI+0x380 -> 0. Draw 2: (r & 0x1F) == 0 -> 0. With
+// a = lw AI+0x18: a < 2 with lw AI+0x7C >= 0 -> 1; a >= 4 -> 1. Else 1 when lw AI+0x32C
+// bit 4 is set, lbu core+0x261 == 0, lw rec+8 has no bit 0x10000 and lhu rec+4 is
+// neither 0x10F nor 0x51F (the bnel at 0x1CE348 carries s1 = 1 in its taken delay
+// slot); otherwise the tail runs (every jump path reaches it with v1 = self) and returns
+// 1 exactly when lh self+0x82 >= 0x3801.
+u32 ai_rec_gate_1ce298(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 rec);
+
+// The original's 0x1CEC80(): sibling of 0x1CE380 on the AI+0x144/0x148/0x14C list (same
+// demo/scripted gates, same frame window, same move-id switch). Return 0 when
+// lw AI+0x144 <= 0 or the gates hold. Empty list or lh self+0x82 >= 0x2000: AI+0x144 =
+// AI+0x148 = 0, return 0. Else one draw picks picked[rand_pick(n)]; with
+// rec = 0x1A0250(self, lhu entry+8): lw rec+8 bit 0x200000 -> AI+0x144++; when
+// lbu rec+0x30 != 0 and (lw AI+0x298 < lbu rec+0x30, or lh AI+0x36C < lw AI+0x144, or
+// lw AI+0x250 >= lw AI+0x254, or 0x1CE298(rec)) -> sh AI+6 = (lhu AI+8 & 0xF000, or 0 in
+// the first case), AI+0x144 = AI+0x148 = 0, return 1. Else fire (unless lw rec+4 bit
+// 0x80000, a draw (r & 0xFFF) < lh AI+0x36E must hold; a failing gate clears the list
+// first but fires anyway): 0x1C4548(lhu entry, lhu entry+2, rec), notify
+// 0x1CB5B0(0x1A0250(self, lhu entry+8), 1), return 1.
+s32 ai_move_select_1cec80(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval);
+
+// The original's 0x1CF5C8(): sibling of 0x1CE380 on the AI+0x218/0x21C/0x220 list (same
+// demo/scripted gates, same frame window, same move-id switch). Return 0 when
+// lw AI+0x218 < 0 or the gates hold. Empty list or lh self+0x82 >= 0x2000: AI+0x21C =
+// AI+0x218 = 0, return 0. Else one draw: unless (r & 0xFFF) < lh AI+0x372,
+// AI+6 = lhu AI+8 & 0xF000 and return 1; else a second draw picks picked[rand_pick(n)].
+// With rec = 0x1A0250(self, lhu entry+8) and lbu rec+0x30 != 0: when lw AI+0x218 >=
+// lh AI+0x370, or lw AI+0x250 >= lw AI+0x254, or lw AI+0x298 < lbu rec+0x30, or
+// 0x1CE298(rec) -> AI+0x21C = AI+0x218 = 0, return 0. Else fire 0x1C4548(lhu entry,
+// lhu entry+2, rec), notify 0x1CB5B0(0x1A0250(self, lhu entry+8), 1) and return 1.
+s32 ai_move_select_1cf5c8(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval);
+
 } // namespace t4r::fight

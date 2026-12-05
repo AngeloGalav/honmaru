@@ -713,6 +713,41 @@ a delay slot and survives into the fire path) and when `lw AI+0x298 < lbu rec+0x
 and return 0. Else fire `0x1C4548(lhu entry+0, lhu entry+2, rec)`, then
 `0x1CB5B0(0x1A0250(self, lhu entry+8), 1)` and return 1.
 
+## Action-list siblings `fn @ 0x1CEC80()` / `fn @ 0x1CF5C8()` + helper `fn @ 0x1CE298(rec)` (ported batch 15d)
+
+`0x1CEC80` and `0x1CF5C8` are siblings of `0x1CE380`: same demo gates, same scripted-self
+gate, same frame window, and a byte-identical move-id switch (verified by a normalized
+diff of the switch regions). They differ in the list they scan and the tail:
+
+`0x1CEC80` (list `lw AI+0x144` gate / `lw AI+0x148` count / `lw AI+0x14C+4i` entries):
+return 0 when `lw AI+0x144 <= 0` or the gates hold. Empty list, or non-empty with
+`lh self+0x82 >= 0x2000`: `AI+0x144 = AI+0x148 = 0`, return 0. Else one draw picks
+`picked[rand_pick(n)]`; with `rec = 0x1A0250(self, lhu entry+8)`: `lw rec+8` bit
+0x200000 -> `lw AI+0x144++`; when `lbu rec+0x30 != 0` and (`lw AI+0x298 < lbu rec+0x30`,
+or `lh AI+0x36C < lw AI+0x144`, or `lw AI+0x250 >= lw AI+0x254`, or `0x1CE298(rec)`) ->
+`sh AI+6 = lhu AI+8 & 0xF000` (every likely branch carries the `lhu` in its taken delay
+slot), `AI+0x144 = AI+0x148 = 0`, return 1. Else fire: unless `lw rec+4` bit 0x80000, a
+draw `(r & 0xFFF) < lh AI+0x36E` must hold - a failing gate zeroes `AI+0x148/0x144`
+first but fires anyway: `0x1C4548(lhu entry, lhu entry+2, rec)`, notify
+`0x1CB5B0(0x1A0250(self, lhu entry+8), 1)`, return 1.
+
+`0x1CF5C8` (list `lw AI+0x218` gate (`bltz`, so `< 0`) / `lw AI+0x21C` count /
+`lw AI+0x220+4i` entries): return 0 when `lw AI+0x218 < 0` or the gates hold. Empty list
+or `lh self+0x82 >= 0x2000`: `AI+0x21C = AI+0x218 = 0`, return 0. Else one draw: unless
+`(r & 0xFFF) < lh AI+0x372`, `AI+6 = lhu AI+8 & 0xF000` and return 1 (the `bnez` delay
+slot loads v0 = 1); else a second draw picks `picked[rand_pick(n)]`. With
+`lbu rec+0x30 != 0`: when `lw AI+0x218 >= lh AI+0x370`, or `lw AI+0x250 >= lw AI+0x254`,
+or `lw AI+0x298 < lbu rec+0x30`, or `0x1CE298(rec)` -> `AI+0x21C = AI+0x218 = 0`,
+return 0. Else the same fire + notify, return 1.
+
+`0x1CE298(rec)` (shared record gate): draw 1 `(r & 0xFFF) < lh AI+0x380` -> 0; draw 2
+`(r & 0x1F) == 0` -> 0; with `a = lw AI+0x18`: `a < 2` with `lw AI+0x7C >= 0` -> 1;
+`a >= 4` -> 1. Else 1 when `lw AI+0x32C` bit 4 is set, `lbu core+0x261 == 0`, `lw rec+8`
+has no bit 0x10000 and `lhu rec+4` is neither 0x10F nor 0x51F (the `bnel` at 0x1CE348
+carries `s1 = 1` in its taken delay slot); otherwise the tail at 0x1CE350 runs - every
+jump path reaches it with `v1 = self` (the likely branches carry the `lw self` in their
+taken delay slots) - and returns 1 exactly when `lh self+0x82 >= 0x3801`.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`
