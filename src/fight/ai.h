@@ -531,4 +531,72 @@ s32 ai_move_select_1cec80(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval
 // lhu entry+2, rec), notify 0x1CB5B0(0x1A0250(self, lhu entry+8), 1) and return 1.
 s32 ai_move_select_1cf5c8(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval);
 
+// The original's 0x1C3440(a0, a1): store a0 at AI+0x44, a1 at AI+0x48 and a0 + 0x3C at
+// AI+0x54 (the jr delay slot). No return value.
+void ai_set_target_1c3440(std::span<u8> ram, u32 ai, u32 a0, u32 a1);
+
+// The original's 0x1C2C38(a0, a1): walk the halfword-pair list at lw(a0+0x24) (8-byte
+// entries) and return 1 when an entry with a non-zero first halfword has second halfword
+// a1; the first zero first-halfword ends the walk with 0 (also when lw(a0+0x24) is 0).
+s32 ai_pair_list_hit_1c2c38(ByteSpan ram, u32 a0, u32 a1);
+
+// The original's 0x1C2D38(arg): ai_pair_list_hit_1c2c38 on the list at
+// lw(lw(arg+0xC0)+0x24) looking for 0x8049.
+s32 ai_context_pair_hit_1c2d38(ByteSpan ram, u32 arg);
+
+// The original's 0x1CAF08(obj): with rec = moveset_record(self, lhu obj+8) and f4 =
+// lw rec+4: 0 when lbu rec+0x1D != 0 with bit 19 of f4 clear and bit 21 of lw rec+8
+// clear, when lbu rec+0x30 == 0, when lw rec+8 has bit 22, or when f4 has bit 17 (the
+// bnez delay slot resets v0 there). Else 1 when ai_flag_hit_1c9f58(rec, lw AI+0x18, 0)
+// hits (a0 is the stale rec pointer, not the AI block) or f4 has bit 16; else 0.
+u32 ai_rec_flags_1caf08(std::span<u8> ram, u32 obj);
+
+// The original's 0x1CAE90(ptr): with obj = lw(ptr+8): 0 unless lbu obj+0x10 == 1 with
+// lbu obj+0x12 < lbu obj+0x11 (unsigned), lbu obj+0x12 != 1 and lbu obj+0x11 != 0xFF
+// (the beq delay slot resets v0 there); else 1 iff ai_rec_flags_1caf08(obj) is non-zero.
+s32 ai_rec_gate_1cae90(std::span<u8> ram, u32 ptr);
+
+// The original's 0x1CAD30(entry): 1 when lhu(lw entry+8) is 0x8001. Queue-scan callback.
+s32 ai_entry_test_1cad30(ByteSpan ram, u32 entry);
+
+// The original's 0x1CA990(entry): 0 when lw(sub+8) has no bit 22 (sub = lw entry+4);
+// else 1 when (lw(lw entry+8) & 0x8200) ^ 0x200 is non-zero. Queue-scan callback.
+s32 ai_entry_test_1ca990(ByteSpan ram, u32 entry);
+
+// The original's 0x1CA958(entry): 0 when lw(sub+8) has no bit 22; else 1 when
+// lw(lw entry+8) & 0xBFE0 is zero. Queue-scan callback.
+s32 ai_entry_test_1ca958(ByteSpan ram, u32 entry);
+
+// The original's 0x1CAB78(entry): queue-scan callback like 0x1CAAA8 but without the
+// lbu sub+0x1D test: 0 when lw(sub+8) has bit 22, when the 0x1A43A0 node's s16 +4 is
+// <= 0, when lw(sub+4) has bit 23, when lbu(sub+0x30) == 0, when lhu(sub+8) == 0x412,
+// when lbu(sub+0x30) >= lw AI+0x298, or when lw(sub+4) has bit 17; else
+// ai_flag_hit_1c9f58(sub, lw AI+0x18, 0). self/core come from the globals.
+s32 ai_entry_test_1cab78(std::span<u8> ram, u32 ai, u32 entry, ReqEval eval);
+
+// The original's 0x1CB4F0(): two queue scans. With pick = (rand() >> 1) & 0xFFF and
+// mode = lw AI+0x18: when mode is 2 with pick < 0x20, or 3 with pick < 0x400, first
+// scan with the 0x1CAD30 callback; then always scan with the 0x1CAB78 callback when
+// lw AI+0x32C has bit 0, else the 0x1CAAA8 callback. Return the summed counts.
+s32 ai_queue_scan_1cb4f0(std::span<u8> ram, u32 ai, ReqEval eval);
+
+// The original's 0x1CB440(): 0 when lw AI+0x18 < 2. Gate (rand() & 0xFFF) < lh AI+0x34E:
+// on failure return 0 when lw AI+0x18 (reloaded) >= 2, else the 0x1CA958 scan count. On
+// pass scan with the 0x1CA990 callback; when that count is > 0 set AI+0xF8 = 1 and return
+// it; else when the reloaded lw AI+0x18 < 2 set AI+0xF8 = 1 and return it; else return
+// the 0x1CA958 scan count.
+s32 ai_queue_scan_1cb440(std::span<u8> ram, u32 ai, ReqEval eval);
+
+// The original's 0x1CB7E8(): the fired-queue pick with the record gate. -1 when
+// lw AI+0xA8 <= 0 or ai_queue_nth_fired(rand_pick(count)) fails. With e = 0x365CE0 +
+// 12*idx: when ai_rec_gate_1cae90(e) is 0, or when (rand() & 0xFFF) >= lh AI+0x3A6,
+// fire ai_fire_action(lhu[lw e+8], lhu[lw e+8]+2, lw e+4), ai_action_notify(lw e+4)
+// and return idx. Else set AI+0x258 = 1, clear AI+6, and with rec = lw(e+8),
+// frame = lh self+0x94: when lbu(rec+0x12) < frame, AI+0x264 = rand_pick(lbu(rec+0x11)
+// - frame); else AI+0x264 = lbu(rec+0x12) - frame + 1 + ((lbu(e+0x11) - lbu(e+0x12))
+// >> 1) + rand_pick((lbu(rec+0x11) - lbu(rec+0x12)) >> 1) - note the second difference
+// reads the queue entry bytes, not the record. Then AI+0x25C = lw(e+8), AI+0x260 =
+// lw(e+4); return idx. The 0x1CB648 calls are side-effect-free and omitted.
+s32 ai_queue_pick_1cb7e8(std::span<u8> ram, u32 ai, u32 self);
+
 } // namespace t4r::fight

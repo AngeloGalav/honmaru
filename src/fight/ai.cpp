@@ -2076,4 +2076,188 @@ s32 ai_move_select_1cf5c8(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval
     return 1;
 }
 
+void ai_set_target_1c3440(std::span<u8> ram, u32 ai, u32 a0, u32 a1) {
+    wr32(ram, ai + 0x44, a0);
+    wr32(ram, ai + 0x48, a1);
+    wr32(ram, ai + 0x54, a0 + 0x3Cu); // the jr delay slot 0x1C3454
+}
+
+s32 ai_pair_list_hit_1c2c38(ByteSpan ram, u32 a0, u32 a1) {
+    for (u32 p = rd32(ram, a0 + 0x24); p != 0; p += 8) {
+        if (rd16(ram, p) == 0)
+            return 0;
+        if (rd16(ram, p + 2) == a1)
+            return 1;
+    }
+    return 0;
+}
+
+s32 ai_context_pair_hit_1c2d38(ByteSpan ram, u32 arg) {
+    return ai_pair_list_hit_1c2c38(ram, rd32(ram, arg + 0xC0), 0x8049);
+}
+
+u32 ai_rec_flags_1caf08(std::span<u8> ram, u32 obj) {
+    const u32 self = rd32(ram, 0x35617C);
+    const u32 ai = rd32(ram, 0x356178);
+    const u32 rec = moveset_record(ram, self, rd16(ram, obj + 8));
+    const u32 f4 = rd32(ram, rec + 4);
+    // lbu rec+0x1D != 0 with bit 19 of f4 set jumps straight to the lbu rec+0x30 test
+    // (the bnel at 0x1CAF38 targets 0x1CAF58), so every path demands lbu rec+0x30 != 0
+    // and only the bit-19-clear path first needs bit 21 of lw rec+8.
+    if (rd8(ram, rec + 0x1D) != 0 && (f4 & 0x80000u) == 0 &&
+        (rd32(ram, rec + 8) & 0x200000u) == 0)
+        return 0;
+    if (rd8(ram, rec + 0x30) == 0)
+        return 0;
+    if (rd32(ram, rec + 8) & 0x400000u)
+        return 0; // lui 0x40 = 0x400000, bit 22
+    if (f4 & 0x20000u)
+        return 0; // the bnez delay slot 0x1CAF7C already reset v0 to 0
+    // The 0x1C9F58 call passes a0 = rec (stale from 0x1CAF20), not the AI block - only
+    // a1 comes from the AI global via the delay slot. A hit returns 1 (the bnez delay
+    // slot 0x1CAF94 sets v0 = 1), and so does bit 16 of f4 (delay slot 0x1CAFA4).
+    if (ai_flag_hit_1c9f58(ram, rec, rd32(ram, ai + 0x18), 0) != 0)
+        return 1;
+    return (f4 & 0x10000u) != 0 ? 1 : 0;
+}
+
+s32 ai_rec_gate_1cae90(std::span<u8> ram, u32 ptr) {
+    const u32 obj = rd32(ram, ptr + 8);
+    if (rd8(ram, obj + 0x10) != 1)
+        return 0;
+    const u32 b11 = rd8(ram, obj + 0x11);
+    const u32 b12 = rd8(ram, obj + 0x12);
+    if (b12 >= b11)
+        return 0;
+    if (b12 == 1)
+        return 0;
+    if (b11 == 0xFF)
+        return 0; // the beq delay slot 0x1CAED0 resets v0 = a2 = 0 before the jump
+    return ai_rec_flags_1caf08(ram, obj) != 0 ? 1 : 0;
+}
+
+s32 ai_entry_test_1cad30(ByteSpan ram, u32 entry) {
+    return rd16(ram, rd32(ram, entry + 8)) == 0x8001u ? 1 : 0;
+}
+
+s32 ai_entry_test_1ca990(ByteSpan ram, u32 entry) {
+    if ((rd32(ram, rd32(ram, entry + 4) + 8) & 0x400000u) == 0)
+        return 0;
+    return ((rd32(ram, rd32(ram, entry + 8)) & 0x8200u) ^ 0x200u) != 0 ? 1 : 0;
+}
+
+s32 ai_entry_test_1ca958(ByteSpan ram, u32 entry) {
+    if ((rd32(ram, rd32(ram, entry + 4) + 8) & 0x400000u) == 0)
+        return 0;
+    return (rd32(ram, rd32(ram, entry + 8)) & 0xBFE0u) == 0 ? 1 : 0;
+}
+
+s32 ai_entry_test_1cab78(std::span<u8> ram, u32 ai, u32 entry, ReqEval eval) {
+    const u32 self = rd32(ram, 0x35617C);
+    const u32 core = rd32(ram, 0x356180);
+    const u32 sub = rd32(ram, entry + 4);
+    if (rd32(ram, sub + 8) & 0x400000u)
+        return 0;
+    const u32 node = ai_req_chain_first_1a43a0(ram, self, core, sub, eval);
+    if (s32(s16(rd16(ram, node + 4))) <= 0)
+        return 0;
+    const u32 flags = rd32(ram, sub + 4);
+    if (flags & 0x800000u)
+        return 0;
+    const u32 byte30 = rd8(ram, sub + 0x30);
+    if (byte30 == 0)
+        return 0;
+    if (rd16(ram, sub + 8) == 0x412)
+        return 0;
+    if (!(s32(byte30) < s32(rd32(ram, ai + 0x298))))
+        return 0;
+    if (flags & 0x20000u)
+        return 0;
+    return ai_flag_hit_1c9f58(ram, sub, rd32(ram, ai + 0x18), 0);
+}
+
+s32 ai_queue_scan_1cb4f0(std::span<u8> ram, u32 ai, ReqEval eval) {
+    const u32 pick = (s32(sdk::rand_lcg(ram)) >> 1) & 0xFFFu;
+    const s32 mode = s32(rd32(ram, ai + 0x18));
+    s32 count = 0;
+    if ((mode == 2 && pick < 0x20u) || (mode == 3 && pick < 0x400u))
+        count += ai_queue_scan(ram, ai,
+                               [&](u32 e, u32) { return ai_entry_test_1cad30(ram, e); });
+    const u32 self = rd32(ram, 0x35617C);
+    const u32 core = rd32(ram, 0x356180);
+    if (rd32(ram, ai + 0x32C) & 1u)
+        count += ai_queue_scan(
+            ram, ai, [&](u32 e, u32) { return ai_entry_test_1cab78(ram, ai, e, eval); });
+    else
+        count += ai_queue_scan(ram, ai, [&](u32 e, u32) {
+            return ai_entry_test_1caaa8(ram, ai, self, core, e, eval);
+        });
+    return count;
+}
+
+s32 ai_queue_scan_1cb440(std::span<u8> ram, u32 ai, ReqEval eval) {
+    // The bnez at 0x1CB458 sends mode < 2 to the rand gate; mode >= 2 returns 0.
+    if (s32(rd32(ram, ai + 0x18)) >= 2)
+        return 0;
+    const auto scan958 = [&] {
+        return ai_queue_scan(ram, ai,
+                             [&](u32 e, u32) { return ai_entry_test_1ca958(ram, e); });
+    };
+    if (s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x34E)))) {
+        const s32 count = ai_queue_scan(
+            ram, ai, [&](u32 e, u32) { return ai_entry_test_1ca990(ram, e); });
+        if (count > 0) {
+            wr32(ram, ai + 0xF8, 1);
+            return count;
+        }
+        if (s32(rd32(ram, ai + 0x18)) >= 2) {
+            wr32(ram, ai + 0xF8, 1);
+            return count;
+        }
+    }
+    return scan958();
+}
+
+s32 ai_queue_pick_1cb7e8(std::span<u8> ram, u32 ai, u32 self) {
+    const s32 n = s32(rd32(ram, ai + 0xA8));
+    if (n <= 0)
+        return -1;
+    const s32 idx = ai_queue_nth_fired(ram, ai, sdk::rand_pick(ram, n));
+    if (idx < 0)
+        return -1;
+    const u32 e = kAiQueue + 12u * u32(idx);
+    const auto fire = [&] {
+        const u32 p = rd32(ram, e + 8);
+        ai_fire_action(ram, ai, self, rd16(ram, p), rd16(ram, p + 2), rd32(ram, e + 4));
+        ai_action_notify(ram, ai, rd32(ram, e + 4));
+    };
+    if (ai_rec_gate_1cae90(ram, e) == 0) {
+        fire();
+        return idx;
+    }
+    if (s32(sdk::rand_lcg(ram) & 0xFFFu) >= s32(s16(rd16(ram, ai + 0x3A6)))) {
+        fire();
+        return idx;
+    }
+    const u32 rec = rd32(ram, e + 8);
+    const s32 frame = s32(s16(rd16(ram, self + 0x94)));
+    wr32(ram, ai + 0x258, 1);
+    wr16(ram, ai + 6, 0);
+    if (s32(rd8(ram, rec + 0x12)) < frame) {
+        wr32(ram, ai + 0x264,
+             u32(sdk::rand_pick(ram, s32(rd8(ram, rec + 0x11)) - frame)));
+    } else {
+        // The +0x11/+0x12 difference for the sum reads the queue entry itself, the one
+        // used as rand_pick's count reads the record - as in the original.
+        const s32 h_rec = (s32(rd8(ram, rec + 0x11)) - s32(rd8(ram, rec + 0x12))) >> 1;
+        const s32 h_ent = (s32(rd8(ram, e + 0x11)) - s32(rd8(ram, e + 0x12))) >> 1;
+        wr32(ram, ai + 0x264,
+             u32(s32(rd8(ram, rec + 0x12)) - frame + 1 + h_ent +
+                 sdk::rand_pick(ram, h_rec)));
+    }
+    wr32(ram, ai + 0x25C, rd32(ram, e + 8));
+    wr32(ram, ai + 0x260, rd32(ram, e + 4));
+    return idx;
+}
+
 } // namespace t4r::fight

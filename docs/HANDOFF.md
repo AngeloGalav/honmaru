@@ -2109,3 +2109,30 @@ then the core `0x1C3E60`.
 
 **Next (this agent):** `0x1C6200` (+ 0x1B4F08); then `0x1CDF00` (+ 0x1CB7E8, 0x1CD318),
 `0x1D2190`, `0x1D05F0`, `0x1B9898` (+ geometry cluster); then the core `0x1C3E60`.
+
+## 2026-12-05 - J4 (AI batch 16a): queue-scan helpers and entry tests
+
+- `src/fight/ai.{h,cpp}`: `ai_set_target_1c3440`, `ai_pair_list_hit_1c2c38`,
+  `ai_context_pair_hit_1c2d38`, `ai_rec_flags_1caf08`, `ai_rec_gate_1cae90`,
+  `ai_entry_test_1cad30/1ca990/1ca958/1cab78`, `ai_queue_scan_1cb4f0`,
+  `ai_queue_scan_1cb440`, `ai_queue_pick_1cb7e8`. `0x1CB648` is a side-effect-free
+  `return 0` stub; the port omits its call sites. Spec: `ai.md` "Queue-scan helpers
+  and entry tests".
+- Reading traps fixed (all confirmed with interpreter traces on the failing RAM):
+  the 0x1CAF08 `bnel` at 0x1CAF38 targets the `lbu rec+0x30` check (bit-19-set also
+  demands `b30 != 0`); its `bnez` at 0x1CAF78 resets `v0` in the delay slot so bit 17
+  returns 0, and the tail `bnez`/`bnez` delay slots set `v0 = 1` (flag hit or f4 bit 16
+  return 1); the `0x1C9F58` call passes the stale `rec` as `a0`, not the AI block;
+  `lui 0x40` is bit 22 of `lw rec+8`; the 0x1CAE90 `beq` delay slot resets `v0 = a2 = 0`
+  so `lbu obj+0x11 == 0xFF` returns 0, not 0xFF; the 0x1CB440 `bnez` at 0x1CB458 sends
+  mode < 2 to the rand gate (mode >= 2 returns 0 without drawing).
+- Diff tests: `fight_ai_set_target_1c3440`, `fight_ai_pair_list_hit_1c2c38`,
+  `fight_ai_context_pair_hit_1c2d38`, `fight_ai_rec_flags_1caf08`,
+  `fight_ai_rec_gate_1cae90`, `fight_ai_entry_test_1cad30/1ca990/1ca958/1cab78`,
+  `fight_ai_queue_scan_1cb4f0/1cb440`, `fight_ai_queue_pick_1cb7e8`. `fight_ai` 72/72.
+- Note: ninja did not rebuild `ai.cpp` after a host-side edit (container timestamp
+  skew) - `touch src/fight/ai.cpp` before rebuilding when a change looks ignored.
+
+**Next (this agent):** batch 16b: `0x1CC0E8`, `0x1CD318`, `0x1CDF00`; then `0x1C6200`
+(+ 0x1B4F08), `0x1D2190`, `0x1D05F0`, `0x1B9898` (+ geometry cluster); then the core
+`0x1C3E60`.

@@ -748,6 +748,57 @@ carries `s1 = 1` in its taken delay slot); otherwise the tail at 0x1CE350 runs -
 jump path reaches it with `v1 = self` (the likely branches carry the `lw self` in their
 taken delay slots) - and returns 1 exactly when `lh self+0x82 >= 0x3801`.
 
+## Queue-scan helpers and entry tests (ported batch 16a)
+
+`0x1C3440(a0, a1)` (target setter, no return value): `AI+0x44 = a0`, `AI+0x48 = a1`,
+`AI+0x54 = a0 + 0x3C` (the `jr` delay slot). `0x1CB648` is a side-effect-free
+`return 0` stub; the port omits its call sites.
+
+`0x1C2C38(a0, a1)`: walks the halfword-pair list (stride 8) at `lw a0+0x24` and returns
+1 at the first entry whose first halfword is nonzero and whose second halfword equals
+`a1`; 0 at the first zero first-halfword or a null list. `0x1C2D38(arg)` is the same
+walk on `lw(lw arg+0xC0)+0x24` looking for 0x8049.
+
+`0x1CAF08(obj)` (record flags): with `rec = moveset_record(self, lhu obj+8)` and
+`f4 = lw rec+4` it returns 0 when `lbu rec+0x1D != 0` with bit 19 of `f4` clear and bit
+21 of `lw rec+8` clear (the `bnel` at 0x1CAF38 targets the `lbu rec+0x30` check, so
+bit-19-set also demands `lbu rec+0x30 != 0`), when `lbu rec+0x30 == 0`, when `lw rec+8`
+has bit 22 (`lui 0x40`), or when `f4` has bit 17 (the `bnez` delay slot 0x1CAF7C resets
+`v0` to 0). Else 1 when `0x1C9F58(rec, lw AI+0x18, 0)` hits - `a0` is the stale `rec`,
+not the AI block - or `f4` has bit 16; else 0.
+
+`0x1CAE90(ptr)` (record gate): with `obj = lw ptr+8`: 0 unless `lbu obj+0x10 == 1` with
+`lbu obj+0x12 < lbu obj+0x11` (unsigned) and `lbu obj+0x12 != 1`; `lbu obj+0x11 == 0xFF`
+also returns 0 (the `beq` delay slot 0x1CAED0 resets `v0 = a2 = 0` before the jump);
+else 1 iff `0x1CAF08(obj)` is nonzero.
+
+Entry tests (queue-scan callbacks): `0x1CAD30(entry)` is `lhu(lw entry+8) == 0x8001`.
+`0x1CA990`/`0x1CA958` share the gate `lw(lw entry+4 +8)` bit 22 (reject) and then test
+`(lw(lw entry+8) & 0x8200) ^ 0x200 != 0` and `(lw(lw entry+8) & 0xBFE0) == 0`
+respectively. `0x1CAB78(entry)` is `0x1CAAA8` without the `lbu sub+0x1D` test: 0 if
+`lw sub+8` bit 22, `node+4 <= 0`, `lw sub+4` bit 23, `lbu sub+0x30 == 0`,
+`lhu sub+8 == 0x412`, `b30 >= lw AI+0x298`, or `lw sub+4` bit 17; else
+`0x1C9F58(sub, lw AI+0x18, 0)`. `self`/`core` come from globals 0x35617C/0x356180.
+
+`0x1CB4F0()` (queue scan, mode-aware): `pick = (rand >> 1) & 0xFFF`, `mode = lw AI+0x18`;
+a first `0x1CA168` scan with the `0x1CAD30` callback runs when `(mode == 2 && pick <
+0x20) || (mode == 3 && pick < 0x400)`; then a scan with the `0x1CAB78` callback when
+`lw AI+0x32C` bit 0 is set, else with `0x1CAAA8`; returns the summed counts.
+`0x1CB440()`: returns 0 when `lw AI+0x18 >= 2` (no rand drawn); else one draw must
+satisfy `(r & 0xFFF) < lh AI+0x34E` - on pass a `0x1CA990` scan returning `count > 0`
+sets `AI+0xF8 = 1` and returns `count` (the reloaded-mode >= 2 path is dead: the scans
+never touch `AI+0x18`); every other path is a `0x1CA958` scan.
+
+`0x1CB7E8()` (queue pick + fire): `n = lw AI+0xA8`; -1 when `n <= 0` or
+`0x1CB650(rand_pick(n))` < 0. With `e = 0x365CE0 + 12*idx`: when `0x1CAE90(e)` passes
+and `(r & 0xFFF) < lh AI+0x3A6`, fire `0x1C4548(lhu lw e+8, lhu lw e+8 + 2, lw e+4)` +
+notify `0x1CB5B0(lw e+4)` and return `idx`. Else `AI+0x258 = 1`, `AI+6 = 0`; with
+`rec = lw e+8`, `frame = lh self+0x94`: `lbu rec+0x12 < frame` ->
+`AI+0x264 = rand_pick(lbu rec+0x11 - frame)`; else `AI+0x264 = lbu rec+0x12 - frame + 1
++ ((lbu e+0x11 - lbu e+0x12) >> 1) + rand_pick((lbu rec+0x11 - lbu rec+0x12) >> 1)` -
+the sum's difference reads the queue-entry bytes while `rand_pick`'s count reads the
+record. Then `AI+0x25C = lw e+8`, `AI+0x260 = lw e+4`; return `idx`.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`
