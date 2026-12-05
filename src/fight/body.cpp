@@ -4,6 +4,7 @@
 #include "fight/stage.h"
 #include "sdk/atan2.h"
 #include "sdk/trig.h"
+#include "sdk/vu0.h"
 
 #include <array>
 
@@ -335,6 +336,217 @@ void body_layer_clamp(std::span<u8> ram, u32 p0, u32 p1) {
         wr32(ram, p0 + 0xE04, ee::add(rd32(ram, p0 + 0xE04), rd32(ram, p0 + 0x654)));
         wr32(ram, p1 + 0xE04, ee::add(rd32(ram, p1 + 0xE04), rd32(ram, p1 + 0x654)));
     }
+}
+
+namespace {
+
+constexpr u32 kPi = 0x40490FDB, kNegPi = 0xC0490FDB, kTwoPi = 0x40C90FDB, kHalfPi = 0x3FC90FDB;
+constexpr u32 kAngleUnits = 0x477FFF00; // 65535.0
+constexpr u32 kWallRadii = 0x2AFD58;     // f32[6]
+constexpr u32 kHundred = 0x42C80000, kHalf = 0x3F000000;
+
+// 0x1D4E90(dst, src): xyz / sqrt(x*x + y*y + z*z) (the FPU accumulator, then rsqrt), w = 0.
+V4 normalize3(const V4& a) {
+    const u32 l2 = ee::madd(ee::madd(ee::mul(a.v[0], a.v[0]), a.v[1], a.v[1]), a.v[2], a.v[2]);
+    const u32 inv = ee::rsqrt(kOne, l2);
+    return {{ee::mul(a.v[0], inv), ee::mul(a.v[1], inv), ee::mul(a.v[2], inv), 0}};
+}
+// 0x1D4DD8: xyz scaled, w kept.
+V4 scale3(const V4& a, u32 f) { return {{ee::mul(a.v[0], f), ee::mul(a.v[1], f), ee::mul(a.v[2], f), a.v[3]}}; }
+// 0x1D5750(dst, m, v): v (row) times m.
+V4 vec_mat(const Mat& m, const V4& v) {
+    V4 r;
+    for (u32 l = 0; l < 4; l++)
+        r.v[l] = ee::madd(ee::madd(ee::madd(ee::mul(m[0].v[l], v.v[0]), m[1].v[l], v.v[1]), m[2].v[l], v.v[2]),
+                          m[3].v[l], v.v[3]);
+    return r;
+}
+// 0x1B73F8(out, n, k, p): p projected along n onto the plane through k.
+V4 project(const V4& n, const V4& k, const V4& p) {
+    const u32 nn = ee::add(ee::add(ee::mul(n.v[0], n.v[0]), ee::mul(n.v[1], n.v[1])), ee::mul(n.v[2], n.v[2]));
+    const u32 nk = ee::sub(ee::sub(ee::neg(ee::mul(n.v[0], k.v[0])), ee::mul(n.v[1], k.v[1])), ee::mul(n.v[2], k.v[2]));
+    const u32 np = ee::sub(ee::sub(ee::neg(ee::mul(n.v[0], p.v[0])), ee::mul(n.v[1], p.v[1])), ee::mul(n.v[2], p.v[2]));
+    const u32 t = ee::sub(np, nk);
+    V4 r;
+    for (u32 i = 0; i < 3; i++)
+        r.v[i] = ee::add(ee::div(ee::mul(t, n.v[i]), nn), p.v[i]);
+    r.v[3] = kOne;
+    return r;
+}
+// 0x1B7678(out, n, k, q, p): where the line from q along (q - p) meets the plane (n, k); n is
+// normalised in place first. A line parallel to the plane falls back to the projection of q.
+V4 intersect(V4& n, const V4& k, const V4& q, const V4& p) {
+    V4 D = sub4(q, p);
+    n = normalize3(n);
+    D = normalize3(D);
+    const u32 nk = ee::neg(dot3(n, k));
+    const u32 nq = dot3(n, q);
+    const u32 nd = dot3(n, D);
+    if (ee::compare(nd, 0) == 0)
+        return project(n, k, q);
+    const u32 t = ee::div(ee::neg(ee::add(nq, nk)), nd);
+    V4 r;
+    for (u32 i = 0; i < 3; i++)
+        r.v[i] = ee::add(ee::mul(t, D.v[i]), q.v[i]);
+    r.v[3] = kOne;
+    return r;
+}
+// 0x1D6918(dst, a): (c,0,-s,0), (0,1,0,0), (s,0,c,0), (0,0,0,1) with (s,c) = vu0_sincos(a).
+Mat rot_y2(u32 a) {
+    const auto [s, c] = sdk::vu0_sincos(a);
+    Mat m{};
+    m[0] = {{ee::add(0, c), 0, ee::sub(0, s), 0}};
+    m[1] = {{0, ee::add(0, kOne), 0, 0}};
+    m[2] = {{ee::add(0, s), 0, ee::add(0, c), 0}};
+    m[3] = {{0, 0, 0, kOne}};
+    return m;
+}
+// 0x1B74F8(E, n, x): x inside the quad E (all four edges turning the same way) in the wall's frame.
+bool inside_quad(const V4 (&E)[4], const V4& n, const V4& x) {
+    u32 a = ee::sub(sdk::atan2f(n.v[2], n.v[0]), kHalfPi);
+    if (lt(kPi, a))
+        a = ee::sub(a, kTwoPi);
+    else if (lt(a, kNegPi))
+        a = ee::add(a, kTwoPi);
+    const Mat m = rot_y2(a);
+    V4 T[4];
+    for (u32 k = 0; k < 4; k++)
+        T[k] = vec_mat(m, E[k]);
+    const V4 X = vec_mat(m, x);
+    for (u32 i = 0; i < 4; i++) {
+        const V4& A = T[i];
+        const V4& B = T[(i + 1) % 4];
+        const u32 c = ee::sub(ee::mul(ee::sub(A.v[0], B.v[0]), ee::sub(X.v[1], B.v[1])),
+                              ee::mul(ee::sub(A.v[1], B.v[1]), ee::sub(X.v[0], B.v[0])));
+        if (lt(c, 0))
+            return false;
+    }
+    return true;
+}
+// An angle (radians) wrapped into [0, 2pi) and turned into 65535ths, truncated.
+s32 angle_units(u32 a) {
+    if (lt(kPi, a))
+        a = ee::sub(a, kTwoPi);
+    else if (lt(a, kNegPi))
+        a = ee::add(a, kTwoPi);
+    if (lt(a, 0))
+        a = ee::add(a, kTwoPi);
+    return ee::to_int(ee::div(ee::mul(a, kAngleUnits), kTwoPi));
+}
+
+} // namespace
+
+u32 wall_segment_push(std::span<u8> ram, u32 f, u32 rec, u32 out, u32 i) {
+    V4 P = load(ram, out), Q = load(ram, f + 0x5B0 + 16 * i);
+    P.v[1] = kHundred;
+    Q.v[1] = kHundred;
+    const V4 nr = load(ram, rec + 0x40);
+    V4 N = normalize3({{ee::neg(nr.v[0]), 0, ee::neg(nr.v[2]), kOne}});
+    const u32 r = rd32(ram, kWallRadii + 4 * i);
+    V4 off = scale3(N, ee::neg(r));
+    off.v[3] = 0;
+    V4 K[4];
+    K[0] = add4(load(ram, rec), off);
+    V4 d = sub4(K[0], P);
+    d.v[1] = 0;
+    const u32 d1 = dot3(N, d);
+    d = sub4(K[0], Q);
+    d.v[1] = 0;
+    const u32 d2 = dot3(N, d);
+    if (!le(ee::mul(d1, d2), 0) || !le(d1, 0))
+        return 0;
+    for (u32 k = 1; k < 4; k++)
+        K[k] = add4(load(ram, rec + 0x10 * k), off);
+    V4 M = sub4(Q, P);
+    M.v[3] = kOne;
+    M = normalize3(M);
+    V4 X = ee::compare(dot3(N, M), 0) == 0 ? project(N, K[0], P) : intersect(N, K[0], Q, P);
+
+    // The wall's corners pushed out by the radius, away from its x-z centre.
+    u32 minx = rd32(ram, 0x3560D8), maxx = rd32(ram, 0x3560DC), minz = minx, maxz = maxx;
+    for (u32 k = 0; k < 4; k++) {
+        const u32 x = rd32(ram, rec + 0x10 * k), z = rd32(ram, rec + 0x10 * k + 8);
+        if (lt(maxx, x))
+            maxx = x;
+        if (lt(x, minx))
+            minx = x;
+        if (lt(maxz, z))
+            maxz = z;
+        if (lt(z, minz))
+            minz = z;
+    }
+    const u32 cx = ee::mul(ee::add(maxx, minx), kHalf), cz = ee::mul(ee::add(maxz, minz), kHalf);
+    V4 E[4];
+    for (u32 k = 0; k < 4; k++) {
+        const V4 g = normalize3({{ee::sub(rd32(ram, rec + 0x10 * k), cx), 0, ee::sub(rd32(ram, rec + 0x10 * k + 8), cz), kOne}});
+        E[k] = add4(K[k], scale3(g, r));
+    }
+    if (!inside_quad(E, N, X))
+        return 0;
+
+    X = project(N, K[0], P);
+    for (u32 k = 0; k < 3; k++)
+        N.v[k] = ee::neg(N.v[k]);
+    X = add4(X, N);
+
+    // Angles in 65535ths: the fighter's yaw, the wall normal's, the facing reference.
+    const s32 yaw = angle_units(rd32(ram, f + 0x20));
+    const s32 wall = angle_units(sdk::atan2f(N.v[2], N.v[0]));
+    s64 side = (s64(-s32(s16(yaw))) - s16(wall) - 0x2000) % 0xFFFF;
+    if (side < 0)
+        side += 0xFFFF;
+    const s16 s4 = s16(angle_units(sdk::atan2f(ee::neg(N.v[2]), N.v[0])) + 0x4000);
+    s32 ref;
+    if (rd16(ram, f + 0x152) == 0 || rd16(ram, f + 0x14C) != 0 || ram[f + 0x170] == 10)
+        ref = s32(rd16(ram, f + 0x2B4)) - 0x8000;
+    else
+        ref = angle_units(rd32(ram, f + 0x20)) - 0x8000;
+    s16 dv = s16(ref - s4);
+    if (dv < 0)
+        dv = s16(~dv);
+    u32 facing = u16(dv);
+
+    V4 A = add4(load(ram, f + 0xE00), sub4(X, P));
+    A.v[3] = kOne;
+    N.v[0] = ee::neg(N.v[0]);
+    N.v[2] = ee::neg(N.v[2]);
+    if (!inside_quad(E, N, A))
+        facing = 0xFFFF;
+
+    if (facing < 0x2390) {
+        // A wall hit: remember the wall's angle and which sides of the fighter touched it.
+        const u16 t1 = rd16(ram, f + 0x292);
+        bool fresh = true;
+        for (s32 a = 0; a < s16(t1); a++)
+            if (s16(rd16(ram, f + 0x294 + 2 * a)) == s4)
+                fresh = false;
+        if (fresh) {
+            wr16(ram, f + 0x292, u16(t1 + 1));
+            wr16(ram, f + 0x294 + 2 * s32(s16(t1)), u16(s4));
+            if (s16(rd16(ram, f + 0x292)) >= 2)
+                wr16(ram, f + 0x292, 1);
+        }
+        u8 sides = 0;
+        if (u64(side - 0x4390) > 0xB8DF)
+            sides |= 1;
+        if (u64(side - 0x3C71) < 0x471F)
+            sides |= 2;
+        if (u64(side - 0x7C71) < 0x471F)
+            sides |= 4;
+        if (u64(side - 0x390) > 0xB8E0)
+            sides |= 8;
+        ram[f + 0x280 + i] |= sides;
+        u32 w = ee::add(ee::sub(kOne, ee::div(ee::from_int(s32(facing)), 0x460E4000)), 0x3E99999A);
+        if (lt(kOne, w))
+            w = kOne;
+        const u32 old = rd32(ram, f + 0x208);
+        const u32 m = lt(w, old) ? old : w;
+        wr32(ram, f + 0x208, m);
+        if (ee::compare(m, w) == 0)
+            wr16(ram, f + 0x290, u16(s4));
+    }
+    store(ram, out, X);
+    return 1;
 }
 
 } // namespace t4r::fight

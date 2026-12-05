@@ -2226,8 +2226,12 @@ commits say `J4:`.
   the wall world at `0x2C5600`, up to 100 passes), applied to the anchor by `0x1B8C88`. Ported the
   layer-5 height clamp `0x1B9398` (`body_layer_clamp`, diff test `fight_body_layer_clamp` green).
 
-**Next (this agent):** job 8 part 3b, the wall segment test `0x1B7BB0` and its leaves, then `0x1B8450`,
-`0x1B8798`, `0x1B8C88`.
+- Part 3b: the wall segment test `0x1B7BB0` (`wall_segment_push`, `juggle_walls.md` §5.2): one body
+  point against one wall quad, with the wall-hit records (angle list, side flags, strength). Diff
+  test `fight_wall_segment_push` (8000) green.
+
+**Next (this agent):** job 8 part 3c, `0x1B8450` (the walk over the wall world, with `0x1952B0` and the
+hit hooks), then `0x1B8798`, `0x1B8C88`.
 
 ## 2026-12-05 - J4 (AI batch 16b-2): the 0x1CD318 queue-scan callbacks
 

@@ -312,4 +312,123 @@ DIFF_TEST(fight_body_layer_clamp, "fn_001B9398 vs t4r::fight::body_layer_clamp")
     ctx.note("linked " + std::to_string(linked) + ", 120-frame word set " + std::to_string(bumped));
 }
 
+DIFF_TEST(fight_wall_segment_push, "fn_001B7BB0 vs t4r::fight::wall_segment_push") {
+    ctx.iterations = std::max(ctx.iterations, 8000);
+    std::vector<u8> ram(0x2000000);
+    constexpr u32 F = 0x2A95B0, kRec = 0x44000, kOut = 0x30000;
+    int pushed = 0, hits = 0, repeats = 0;
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        Rng& r = ctx.rng;
+        auto f = [](float v) { return t4r::ee::from_host(v); };
+        const u32 i = u32(r.range(0, 5));
+        const float radius = i == 5 ? 225.0f : 150.0f;
+        for (u32 k = 0; k < 6; k++)
+            ee.w32(0x2AFD58 + 4 * k, f(k == 5 ? 225.0f : 150.0f));
+        ee.w32(0x3560D8, 0x7F7FFFFF);
+        ee.w32(0x3560DC, 0xFF7FFFFF);
+        // A vertical wall quad: centre, direction, half length, bottom and top.
+        const float wx = r.uniform(-800, 800), wz = r.uniform(-800, 800);
+        const float phi = r.chance(0.3) ? float(r.range(0, 3)) * 1.5707964f : r.uniform(-3.2f, 3.2f);
+        const float dx = std::cos(phi), dz = std::sin(phi), L = r.uniform(50, 600);
+        const float y0 = r.uniform(-50, 50), y1 = y0 + r.uniform(60, 400);
+        float cs[4][3] = {{wx - L * dx, y0, wz - L * dz}, {wx + L * dx, y0, wz + L * dz}, {wx + L * dx, y1, wz + L * dz},
+                          {wx - L * dx, y1, wz - L * dz}};
+        if (r.chance(0.5))
+            std::swap(cs[1], cs[3]);
+        for (u32 k = 0; k < 4; k++) {
+            ee.w32(kRec + 16 * k + 0, f(cs[k][0]));
+            ee.w32(kRec + 16 * k + 4, f(cs[k][1]));
+            ee.w32(kRec + 16 * k + 8, f(cs[k][2]));
+            ee.w32(kRec + 16 * k + 12, r.chance(0.7) ? f(1.0f) : 0u);
+        }
+        const float sg = r.chance(0.5) ? 1.0f : -1.0f, ns = r.chance(0.8) ? 1.0f : r.uniform(0.5f, 2.0f);
+        const float nx = -dz * sg * ns, nz = dx * sg * ns;
+        ee.w32(kRec + 0x40, f(nx));
+        ee.w32(kRec + 0x44, f(r.chance(0.8) ? 0.0f : r.uniform(-0.2f, 0.2f)));
+        ee.w32(kRec + 0x48, f(nz));
+        ee.w32(kRec + 0x4C, 0);
+        // The point now (P) and last frame (Q): along the wall, and across its plane.
+        const float hx = nx / ns, hz = nz / ns;
+        auto put = [&](u32 at, float u, float h) {
+            ee.w32(at + 0, f(cs[0][0] + (wx - cs[0][0]) + u * dx + h * hx));
+            ee.w32(at + 4, f(r.uniform(-100, 300)));
+            ee.w32(at + 8, f(cs[0][2] + (wz - cs[0][2]) + u * dz + h * hz));
+            ee.w32(at + 12, r.chance(0.5) ? f(1.0f) : 0u);
+        };
+        const float u = r.uniform(-1.4f, 1.4f) * L;
+        put(kOut, u + r.uniform(-20, 20), r.chance(0.1) ? radius : r.uniform(-120, radius + 40));
+        put(F + 0x5B0 + 16 * i, u + r.uniform(-60, 60), r.chance(0.1) ? radius : r.uniform(radius - 40, radius + 200));
+        // The fighter: yaw, facing references, the wall-hit fields, the anchor.
+        ee.w32(F + 0x20, f(r.uniform(-4.5f, 4.5f)));
+        ee.w16(F + 0x152, r.chance(0.5) ? 0 : 1);
+        ee.w16(F + 0x14C, r.chance(0.7) ? 0 : 1);
+        ee.w8(F + 0x170, r.chance(0.2) ? 10 : u8(r.range(0, 12)));
+        ee.w16(F + 0x2B4, u16(r.range(0, 0xFFFF)));
+        ee.w32(F + 0x208, f(r.uniform(0, 1.3f)));
+        for (u32 k = 0; k < 6; k++)
+            ee.w8(F + 0x280 + k, r.chance(0.5) ? 0 : u8(r.range(0, 15)));
+        ee.w16(F + 0x290, u16(r.range(0, 0xFFFF)));
+        const s16 cnt = s16(r.chance(0.1) ? r.range(-1, 0) : r.range(0, 3));
+        ee.w16(F + 0x292, u16(cnt));
+        // This wall's angle, as the step computes it (host floats, nearly always exact).
+        const float a3 = std::atan2(-hz, hx);
+        float w3 = a3 < 0 ? a3 + 6.2831855f : a3;
+        const u16 s4 = u16(s16(s32(w3 * 65535.0f / 6.2831855f) + 0x4000));
+        const bool rep = r.chance(0.3);
+        for (u32 k = 0; k < 4; k++)
+            ee.w16(F + 0x294 + 2 * k, rep && r.chance(0.6) ? s4 : u16(r.range(0, 0xFFFF)));
+        if (r.chance(0.3)) // face the wall
+            ee.w16(F + 0x2B4, u16(s4 + 0x8000 + s32(r.range(-0x3000, 0x3000))));
+        if (r.chance(0.25)) {
+            // Aim the side angle at one of the flag boundaries (+-2): side = (-yaw - wall - 0x2000) mod 0xFFFF.
+            static constexpr s32 kEdges[] = {0x4390, 0xFC6F, 0x3C71, 0x838F, 0x7C71, 0xC38F, 0x390, 0xBC70, 0};
+            const s32 target = kEdges[r.range(0, 8)] + s32(r.range(-2, 2));
+            const float aw = std::atan2(hz, hx);
+            const s32 wall = s32((aw < 0 ? aw + 6.2831855f : aw) * 65535.0f / 6.2831855f);
+            s32 yaw = -(target + s16(wall) + 0x2000) % 0xFFFF;
+            if (yaw < 0)
+                yaw += 0xFFFF;
+            ee.w32(F + 0x20, f((float(yaw) + 0.5f) * 6.2831855f / 65535.0f));
+            ee.w16(F + 0x152, 0);
+            ee.w16(F + 0x2B4, u16(s4 + 0x8000 + s32(r.range(-0x1000, 0x1000))));
+        }
+        for (u32 k = 0; k < 3; k += 2)
+            ee.w32(F + 0xE00 + 4 * k, f(t4r::ee::to_host(ee.r32(kOut + 4 * k)) + r.uniform(-80, 80)));
+        ee.w32(F + 0xE04, f(r.uniform(-50, 200)));
+        ee.w32(F + 0xE0C, f(1.0f));
+
+        std::fill(ram.begin(), ram.end(), u8(0));
+        const std::pair<u32, u32> regions[] = {{kRec, 0x50}, {kOut, 0x10}, {F, 0xF20}, {0x2AFD40, 0x40}, {0x3560D0, 0x10}};
+        for (auto [at, len] : regions)
+            ee.read_bytes(at, ram.data() + at, len);
+        std::vector<u8> before(ram.begin() + F + 0x200, ram.begin() + F + 0x300);
+        const u32 orig = u32(ee.call(0x1B7BB0, {Arg::integer(F), Arg::integer(kRec), Arg::integer(kOut), Arg::integer(i)}).v0.lo);
+        const u32 ours = fight::wall_segment_push(ram, F, kRec, kOut, i);
+        ctx.expect_eq(orig, ours, [] { return std::string("return"); });
+        for (auto [at, len] : {std::pair<u32, u32>{kOut, 0x10}, {F, 0xF20}}) {
+            for (u32 k = 0; k < len; k += 4) {
+                const u32 o = ee.r32(at + k), m = rd32(ram, at + k);
+                if (o != m) {
+                    ctx.expect_eq(u64(o), u64(m), [&] {
+                        char t[64];
+                        snprintf(t, sizeof t, "word @0x%X (point %u)", at + k, i);
+                        return std::string(t);
+                    });
+                    break;
+                }
+            }
+        }
+        pushed += orig != 0;
+        bool hit = false;
+        for (u32 k = 0; k < 0x100; k++)
+            hit |= ee.r8(F + 0x200 + k) != before[k];
+        hits += hit;
+        repeats += hit && ee.r16(F + 0x292) == u16(cnt);
+    }
+    ctx.note("pushed " + std::to_string(pushed) + ", wall hits " + std::to_string(hits) + " (" + std::to_string(repeats) +
+             " with the wall already listed)");
+}
+
 } // namespace t4r::diff

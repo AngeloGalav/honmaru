@@ -26,4 +26,11 @@ void body_two_bone_ik(std::span<u8> ram, u32 X, u32 M, u32 N, u32 T, u32 flag, u
 // (both fighters by the smaller one when they are linked through +0x14C / +0x188).
 void body_layer_clamp(std::span<u8> ram, u32 p0, u32 p1);
 
+// The original's 0x1B7BB0(f, wall, out, i): body point i (the 16-byte point at out, last frame's at
+// f+0x5B0+16i, radius f32[i]@0x2AFD58) against one wall quad (four corners, normal at +0x40). When
+// the point crossed the wall's plane inside the quad, out = the point pushed back out, the wall-hit
+// fields f+0x208/0x280/0x290/0x292/0x294 are updated when the fighter faces the wall, and 1 is
+// returned; otherwise 0.
+u32 wall_segment_push(std::span<u8> ram, u32 f, u32 rec, u32 out, u32 i);
+
 } // namespace t4r::fight

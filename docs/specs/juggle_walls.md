@@ -208,9 +208,72 @@ Runs in `0x197EE0` after `0x1B8C88`. Port `t4r::fight::body_layer_clamp`; diff t
 3. linked: m = the smaller `+0x654` (P1's on a tie), and both `+0xE04 += m`; otherwise each
    `+0xE04 += its own +0x654`.
 
+### 5.2 `fn @ 0x1B7BB0(f, wall, out, i)`: one body point against one wall quad (verified)
+
+`wall` is a 0x50-byte record: four corners (16 bytes each) and a normal n at +0x40. `out` holds body
+point i (16 bytes). Last frame's point is `f+0x5B0+16i`, and the radius is r = `f32[i]@0x2AFD58`. It
+returns 1 when the point was pushed, else 0. Port `t4r::fight::wall_segment_push`; diff test
+`fight_wall_segment_push` (8000 random vertical quads, with the fighter's yaw and the wall-hit lists
+aimed at the boundaries; `out`, the whole fighter and the return value compared; 0 mismatches,
+2026-12-05). Fifteen mutations were run: thirteen caught, two equivalent.
+
+Helpers:
+
+- `0x1D4E90` normalises xyz: the FPU accumulator sum x·x + y·y + z·z, then `rsqrt(1, ·)`, xyz times it,
+  w = 0.
+- `0x1B73F8(out, n, k, p)` projects p onto the plane (n, k) along n. With
+  t = (−n·p) − (−n·k), each written as a negated first product minus the other two, and
+  nn = (nx² + ny²) + nz², it gives `out = t·n/nn + p` and w = 1.
+- `0x1B7678(out, n, k, q, p)` intersects a line with the plane. D = q − p. **n is normalised in
+  place**, then D is normalised. With nd = n·D: when nd = 0 it falls back to the projection of q;
+  otherwise t = −(n·q + (−n·k)) / nd and `out = t·D + q` (w = 1).
+- `0x1D6918(dst, a)` builds the Y rotation (0+c, 0, 0−s, 0), (0, 1, 0, 0), (0+s, 0, 0+c, 0), (0, 0, 0, 1),
+  with (s, c) = `0x1D4C60(a)`.
+- `0x1D5750(dst, m, v)` is v times m (multiply-adds).
+- `0x1B74F8(E, n, x)` is the inside test. a = atan2f(n.z, n.x) − π/2, wrapped once by 2π into
+  [−π, π]. The four corners E and the point x are rotated by `0x1D6918(a)`. For each edge (k, k+1 mod 4):
+  `(Ek.x − Ek1.x)·(x.y − Ek1.y) − (Ek.y − Ek1.y)·(x.x − Ek1.x) < 0` → outside (0). Otherwise inside (1).
+- "Units" turn an angle into 1/65535ths of a turn: wrap once by 2π into [−π, π], add 2π when negative,
+  then `trunc(a · 65535 / 2π)`.
+
+Steps:
+
+1. P = *out and Q = last frame's point, both with y = 100. N = normalise(−n.x, 0, −n.z). The corners
+   are moved by o = N·(−r), with w = 0: K0..K3.
+2. d1 = N·(K0 − P) and d2 = N·(K0 − Q), both with y = 0. Unless d1·d2 ≤ 0 and d1 ≤ 0, return 0.
+3. M = normalise(Q − P). X = N·M = 0 ? project(N, K0, P) : intersect(N, K0, Q, P), the latter
+   renormalising N.
+4. The x-z box of the original corners starts from `f32@0x3560D8` (+max) and `f32@0x3560DC` (−max);
+   its centre c = (max + min)·0.5. Then Ek = Kk + r·normalise(corner_k.x − c.x, 0, corner_k.z − c.z).
+   Unless inside(E, N, X), return 0.
+5. X = project(N, K0, P) − N, i.e. N's xyz is negated and added, so it now holds the wall's facing
+   normal n̂.
+6. Angles:
+   - yaw = units(`f+0x20`) and wall = units(atan2f(n̂.z, n̂.x)).
+   - side = (−s16(yaw) − s16(wall) − 0x2000) mod 0xFFFF (`0x29C040`, the 64-bit modulo), plus 0xFFFF
+     when negative.
+   - A = s16(units(atan2f(−n̂.z, n̂.x)) + 0x4000), the wall's angle.
+   - The facing reference is ref = `u16 f+0x2B4` − 0x8000 when `f+0x152 == 0`, `f+0x14C ≠ 0` or
+     `u8 f+0x170 == 10`; otherwise ref = units(`f+0x20`) − 0x8000.
+   - facing = s16(ref − A), with ~facing when negative (taken as u16).
+7. Unless the anchor moved by the same push, `f+0xE00 + (X − P)` with w = 1, is inside(E, n̂ with x and z
+   negated back, ·), facing = 0xFFFF.
+8. **Wall hit** when facing < 0x2390:
+   - The angle list `f+0x294` (s16) with count `s16 f+0x292`: if no entry equals A, append it and add
+     one to the count; a count that reaches 2 or more is set back to 1.
+   - The side flags OR'd into `u8 f+0x280+i`. Each test treats side − k as an unsigned 64-bit value:
+     - 1: (side − 0x4390) > 0xB8DF;
+     - 2: (side − 0x3C71) < 0x471F;
+     - 4: (side − 0x7C71) < 0x471F;
+     - 8: (side − 0x390) > 0xB8E0.
+   - The strength w = 1 − facing/9104 + 0.3, capped at 1. `f+0x208` = max(`f+0x208`, w), the old value
+     kept on a tie. When the result equals w, `f+0x290 = A`.
+9. `*out = X`; return 1.
+
 ## 6. To do
 
-- The wall push: `0x1B7BB0` and its leaves, `0x1952B0`, `0x1B8450`, `0x1B8798`, `0x1B8C88` (§5).
+- The wall push: `0x1952B0`, `0x1B8450` (with the hit hooks `0x1B7838`/`0x1B7B58`), `0x1B8798`,
+  `0x1B8C88` (§5).
 - `0x18B5E8` (5.4 KB, head/eye aim and arm IK; presentation-side) and `0x187808` (the per-bone body
   collision).
 - The airborne (juggle) state: the launch arc `0x1B1550` is ported (`move_setup.md`); the air-time
