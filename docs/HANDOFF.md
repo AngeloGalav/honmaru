@@ -2033,3 +2033,21 @@ then the core `0x1C3E60`.
 **Next (this agent):** `0x1D1F08` itself (167 lines; all callees now ported); then
 `0x1B9898`, `0x1CDF00`, `0x1D05F0`, `0x1D2190`, `0x1CE380`, `0x1CEC80`, `0x1CF5C8`,
 `0x1C6200`; then the core `0x1C3E60`.
+
+## 2026-12-05 - J4 (AI batch 15a): 0x1CAAA8 entry-test chain (0x1C9F58, 0x1A43A0, 0x1D1EE8)
+
+- `src/fight/ai.{h,cpp}`: `ai_flag_hit_1c9f58`, `ai_req_chain_first_1a43a0` (req-node
+  walk, ReqEval callback), `ai_entry_test_1caaa8` (queue-entry reject chain),
+  `ai_queue_scan_1d1ee8` (plain scan + 0x1CAAA8 callback). Spec: `ai.md` "Queue entry
+  test chain".
+- Reading traps fixed: `lui $v0, 0x80` is 0x00800000 (bit 23), not bit 31 - the flags
+  reject bit is bit 23; the first req node is `lw sub+0x18` itself (the entry branch
+  skips the +0xC). Both were found with interpreter traces (temp register dump in the
+  trace line, reverted).
+- Diff tests: `fight_ai_flag_hit_1c9f58`, `fight_ai_req_chain_first_1a43a0`,
+  `fight_ai_entry_test_1caaa8`, `fight_ai_queue_scan_1d1ee8` (HLE for 0x1B5088).
+  `fight_ai` 53/53.
+
+**Next (this agent):** `0x1D1F08` itself (167 lines; all callees now ported); then
+`0x1B9898`, `0x1CDF00`, `0x1D05F0`, `0x1D2190`, `0x1CE380`, `0x1CEC80`, `0x1CF5C8`,
+`0x1C6200`; then the core `0x1C3E60`.

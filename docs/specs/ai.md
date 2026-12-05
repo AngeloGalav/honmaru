@@ -637,6 +637,21 @@ Reading trap: the R5900 `mult rd,rs,rt` form also writes rd = low product (as in
 0x20E038); the inline rand_pick sequences here rely on it, so they are exactly
 `sdk::rand_pick`.
 
+## Queue entry test chain `fn @ 0x1CAAA8` (ported batch 15)
+
+Sub-entry flags word `lw sub+4` bits: 23 (0x00800000) rejects the entry (the `lui 0x80`
+form is bit 23, not bit 31 - verify masks against an interpreter trace); bit 27
+(0x08000000) licenses `lbu sub+0x1D != 0`; bit 17 (0x00020000) rejects. Bit 22 of
+`lw sub+8` (0x00400000) rejects. `lbu sub+0x30` must be nonzero and < `lw AI+0x298`.
+
+Requirement nodes (0x1A43A0): the first node is `lw sub+0x18` itself (the entry branch
+skips the +0xC, which only advances), then +0xC steps. Node +0 points at (id, param)
+pairs terminated by id 0x107, each evaluated by 0x1B5088 in order while the running
+result holds; an empty chain passes. The walk returns the first passing node; its
+s16 +4 must be > 0. Flag hit (0x1C9F58): mask = `lw sub+8 & 0xFFFF0000`, or-ed with
+0xC0000 when bits 18..20 are clear; 1 iff mask meets `lw(0x2B4F00 + 4 * idx + 0x18 *
+sel)`. 0x1D1EE8 is the plain queue scan (0x1CA168) with the 0x1CAAA8 callback.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`

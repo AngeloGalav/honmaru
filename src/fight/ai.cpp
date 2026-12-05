@@ -1715,4 +1715,54 @@ s32 ai_queue_behaviour_1cafc0(std::span<u8> ram, u32 ai, u32 self, u32 core) {
     return tail(0);
 }
 
+s32 ai_flag_hit_1c9f58(std::span<u8> ram, u32 sub, u32 idx, u32 sel) {
+    u32 mask = rd32(ram, sub + 8) & 0xFFFF0000u;
+    if ((mask & 0x1C0000u) == 0)
+        mask |= 0xC0000u;
+    return (mask & rd32(ram, 0x2B4F00u + 4u * idx + 0x18u * sel)) != 0 ? 1 : 0;
+}
+
+u32 ai_req_chain_first_1a43a0(std::span<u8> ram, u32 self, u32 core, u32 sub, ReqEval eval) {
+    u32 node = rd32(ram, sub + 0x18);
+    for (;;) {
+        const u32 reqs = rd32(ram, node);
+        bool ok = true;
+        for (u32 req = reqs; rd16(ram, req) != 0x107; req += 4)
+            if (ok)
+                ok = eval(ram, req, self, core);
+        if (ok)
+            return node;
+        node += 0xC;
+    }
+}
+
+s32 ai_entry_test_1caaa8(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 entry,
+                         ReqEval eval) {
+    const u32 sub = rd32(ram, entry + 4);
+    if ((rd32(ram, sub + 8) & 0x400000u) != 0)
+        return 0;
+    const u32 node = ai_req_chain_first_1a43a0(ram, self, core, sub, eval);
+    if (s32(s16(rd16(ram, node + 4))) <= 0)
+        return 0;
+    const u32 flags = rd32(ram, sub + 4);
+    if ((flags & 0x00800000u) != 0)
+        return 0;
+    const u32 byte30 = rd8(ram, sub + 0x30);
+    if (byte30 == 0)
+        return 0;
+    if (rd8(ram, sub + 0x1D) != 0 && (flags & 0x8000000u) == 0)
+        return 0;
+    if (!(s32(byte30) < s32(rd32(ram, ai + 0x298))))
+        return 0;
+    if ((flags & 0x20000u) != 0)
+        return 0;
+    return ai_flag_hit_1c9f58(ram, sub, rd32(ram, ai + 0x18), 0);
+}
+
+s32 ai_queue_scan_1d1ee8(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval) {
+    return ai_queue_scan(ram, ai, [&](u32 e, u32) {
+        return ai_entry_test_1caaa8(ram, ai, self, core, e, eval);
+    });
+}
+
 } // namespace t4r::fight

@@ -435,4 +435,26 @@ s32 ai_move_request_1c5f68(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 bu
 // whose skipped delay slots leave stale halfwords — see the comments in the definition.
 void ai_frame_tick(std::span<u8> ram, u32 ai, u32 self, u32 context);
 
+// The original's 0x1C9F58(sub, idx, sel): mask = lw sub+8 & 0xFFFF0000, or-ed with
+// 0xC0000 when bits 18..20 are clear; 1 iff the mask meets lw(0x2B4F00 + 4 * idx +
+// 0x18 * sel).
+s32 ai_flag_hit_1c9f58(std::span<u8> ram, u32 sub, u32 idx, u32 sel);
+
+// The original's 0x1A43A0(self, core, sub): walk the node list whose first node is
+// lw(sub+0x18) in 0xC steps; each node's +0 points at req pairs (id, param)
+// terminated by 0x107 and evaluated in order while the running result holds (an empty
+// chain passes). Return the first node whose chain passes, advancing by 0xC on failure.
+u32 ai_req_chain_first_1a43a0(std::span<u8> ram, u32 self, u32 core, u32 sub, ReqEval eval);
+
+// The original's 0x1CAAA8(entry): queue-scan callback. 0 when lw(sub+8) & 0x400000, when
+// the 0x1A43A0 node's s16 +4 is <= 0, when lw(sub+4) has bit 23, when lbu(sub+0x30) == 0,
+// when lbu(sub+0x1D) != 0 without bit 27 of lw(sub+4), when lbu(sub+0x30) >=
+// lw AI+0x298, or when lw(sub+4) has bit 17; else ai_flag_hit_1c9f58(sub, lw AI+0x18, 0).
+s32 ai_entry_test_1caaa8(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 entry,
+                         ReqEval eval);
+
+// The original's 0x1D1EE8(): ai_queue_scan (0x1CA168) with the 0x1CAAA8 callback; returns
+// the count.
+s32 ai_queue_scan_1d1ee8(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval);
+
 } // namespace t4r::fight
