@@ -250,8 +250,30 @@ and the return value are in `requirements.md` §1–§5. `0x1A04C0` reaches requ
    `count + 2`: collect the fighters with a queued move (`+0x334 ≠ 0`), `(s16)+0x94 ≥ (s16)+0x322`, and
    class type `+0x324 & 0x3c00 == 0x1800`.
 3. If any were collected, take `T = list[u32@0x35601C % count]` (unsigned). Let `P = T+0x64` (the partner
-   linked in §3 step 7). Run `fn @ 0x1A1820(P, T)`, then `0x1A25A8(P, T)`, then `0x1A25A8(T, P)`.
-4. For every fighter in the array (from index 0) other than T and P: `0x1A25A8(fighter, fighter+0x60)`.
+   linked in §3 step 7). Run `fn @ 0x1A1820(P, T)` (§6.1), then `0x1A25A8(P, T)`, then `0x1A25A8(T, P)`.
+4. For every fighter in the array, **always from index 0** (also in the special mode) up to `count + 2`,
+   other than T and P: `0x1A25A8(fighter, fighter+0x60)`. With nothing collected, T = P = 0, so only null
+   entries would be skipped.
+
+Details (verified, raw code `0x1A6990..0x1A6B1C`, diff test `fight_pickup_phase`):
+- the fighter count is read **before** the skip test of step 1;
+- both loop bounds are signed compares against `count + 2`;
+- the collect tests are in the order `+0x334`, then `(s16)+0x94 < (s16)+0x322` (skip), then the class type;
+- the collected list lives in a 100-word stack buffer; the array entries are re-read on every iteration.
+
+### 6.1 Throw pickup — `fn @ 0x1A1820(P, T)` (verified, `0x1A1820..0x1A18C4`, diff test `fight_throw_pickup`)
+
+`T` is the thrower whose queued move is a throw (class type 0x1800), `P` its partner.
+
+1. `P+0xb8 = T+0x54` when `(u16)T+0x32a ≠ 0`, else `T+0x5c`.
+2. `e = fn @ 0x1A4298(T, P, T+0x334)` (the hit-condition walk of `frame_data.md` "Damage", attacker T,
+   defender P). The partner's reaction id is the u16 at `(e+8)+0x34` (the first id of the reaction block).
+3. `P+0x328 = id`, `P+0x334 = record(P, id)` (`fn @ 0x1A0250`), `P+0x322 = 1`, `P+0x94 = 1`.
+4. `P+0x324 = fn @ 0x1A0B68(P, 0x1ED6)` (reaction class, read with the new `+0x334`).
+5. `P+0x331 = T+0x331`, then `T+0x331 = 0`; `P+0x32a = 0` (u16), `P+0x330 = P+0x332 = P+0x333 = 0`.
+
+The pickup then runs on both (step 3 above), so the partner takes its reaction in the same frame as the
+thrower.
 
 The pickup gate at the head of `0x1A25A8`:
 - When mode `F+0x4c` is 1..7 and `fn @ 0x1B9E50(F) ≠ 0` (the fighter is out of the camera view, `view_probe.md`), return.
@@ -326,13 +348,21 @@ for `+0x148` frames. 255 comes from the launch arc (`0x1B1550`), −1 means off.
 
 1. `F+0x19b = 0`.
 2. `F+0x328 = fn @ 0x1A0360(F, 0)` (the default move id).
-3. A chain of tests may call `fn @ 0x1AA3C0(F)`: when `fn @ 0x1AA0E0()` is non-zero, `fn @ 0x1AA100()` is
-   zero and `fn @ 0x1AA360() == F`.
+3. An override of that id: when `u32@0x2AE618 ≠ 0` (`fn @ 0x1AA0E0`), `u32@0x2AE61C == 0` (`fn @ 0x1AA100`)
+   and `u32@0x2AE620 == F` (`fn @ 0x1AA360`), `fn @ 0x1AA3C0(F)` reads `c = u16@0x2AE610` (`fn @ 0x1AA170`)
+   and, for `c` = 2..7, sets `F+0x328` to `0x8004, 0x1DC, 0x1FB, 0x220, 0x20A, 0x231` (jump table at
+   `0x30A310`). Any other `c` leaves `+0x328` alone. The default id is stored as a u16 and re-read as one,
+   so only its low 16 bits survive.
 4. `r = record(F, F+0x328)`. Set `+0x334 = r`, `+0x322 = 1`, `+0xc0 = +0xbc = r`, `+0x94 = 1`.
 5. `+0x324 = 0x1A0B68(F, u32@0x2A8BF8 == 9 ? 0x40 : 0x80)`.
 6. `+0x331 = +0x330 = +0x333 = 0`, `+0x32a = 0`, `+0x199 = 0`, `+0x14a = 1`, `+0x332 = 1`.
 7. `0x1A25A8(F, O)` (the pickup runs immediately), then `0x1A1BF8(F, F+0x60)`.
-8. When mode `F+0x4c` is 0 or ≥ 8, the pair is linked as in §3 step 7.
+8. When mode `F+0x4c` is 0 or ≥ 8 (unsigned), the pair is linked as in §3 step 7, in this order:
+   `F+0x64 = O`, `O+0x19c = 1`, `O+0x64 = F`, `F+0x19c = 1`.
+
+Notes (verified, raw code `0x1A16F8..0x1A181C`, diff test `fight_fighter_setup`): step 2 is `fn @ 0x1A0360(F, 0)`,
+the first word of the own header's indirection table (`F+0x54` + 0x14); step 4's record comes from
+`fn @ 0x1A0250`; step 7's `O` for `0x1A1BF8` is `F+0x60` read after the pickup, not the argument.
 
 ## 9. Pose evaluator call sites (verified; `pose_eval` = `t4r::fight::pose_eval`, `src/fight/pose.cpp`)
 
@@ -366,6 +396,6 @@ All runs start from `mid_fight2` with P1 patched to pad input (`fighter+0x19d = 
    `0x1A3000`.~~ Closed 2026-12-05: the whole routine is in `move_setup_step.md` (ported, diff-tested).
 2. Meanings: `F+0x254`/`+0x255` (hit taken / take the human's header), `A+0x180` (0/1/2), `+0x257`,
    `+0x26c/+0x26d`, `+0x278/+0x279` consumers, the special mode `u32@0x2DFBBC`, and when `0x199C28` runs.
-3. `fn @ 0x1AA0E0/0x1AA100/0x1AA360/0x1AA3C0` in the setup (§8) and `fn @ 0x1A1820` in the throw pickup.
+3. ~~`fn @ 0x1AA0E0/0x1AA100/0x1AA360/0x1AA3C0` in the setup (§8) and `fn @ 0x1A1820` in the throw pickup.~~ Done: §8 step 3 and §6.1.
 4. The `0x1A1BF8` gate `(s16)+0x2d0 ≥ 0x1A`: `+0x2d0` is also the "keep scanning" counter of
    `requirements.md` §5 step 6; its writer is not traced.
