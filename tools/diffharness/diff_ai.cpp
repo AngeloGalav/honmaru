@@ -1377,4 +1377,68 @@ DIFF_TEST(fight_ai_collect_and_fill, "fn_001CBF50 vs t4r::fight::ai_collect_and_
     ctx.ee.unhle(0x001B5088);
 }
 
+DIFF_TEST(fight_ai_behavior_1d0028, "fn_001D0028 vs t4r::fight::ai_behavior_1d0028") {
+    ctx.iterations = std::min(ctx.iterations, 400);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        ee.w32(0x356178, kAi);
+        ee.w32(0x35617C, kSelf);
+        ee.w32(0x356180, kSelf); // the core global: core+0x94/0x261 land on the self block
+        ee.w32(0x304B94, 0x4800);
+        ee.w32(0x4858, u32(ctx.rng.range(0, 0x7FFFFFFF))); // the LCG state
+        ee.w32(kSelf + 0xC0, 0x4000); // the context block
+        ee.w8(0x401D, u8(ctx.rng.chance(0.7) ? ctx.rng.range(1, 3) : 0));
+        ee.w8(0x401E, u8(ctx.rng.range(0, 0xFF)));
+        ee.w16(kSelf + 0x94, u16(ctx.rng.range(0, 0x60)));
+        ee.w8(kSelf + 0x261, u8(ctx.rng.chance(0.5) ? 0 : ctx.rng.range(1, 2)));
+        // Hit the interesting lh(self+0x82) boundaries often.
+        static const u16 k82[] = {0x0000, 0x1000, 0x1001, 0x2000, 0x3FFF,
+                                  0x4000, 0x4001, 0x6000, 0x6001, 0x7000};
+        ee.w16(kSelf + 0x82, ctx.rng.chance(0.7)
+                                 ? k82[u32(ctx.rng.range(0, 9))]
+                                 : u16(ctx.rng.range(0, 0xFFFF)));
+        ee.w16(kSelf + 0x40, u16(ctx.rng.chance(0.5) ? 7 : ctx.rng.range(0, 9)));
+        ee.w16(kSelf + 0x88, u16(ctx.rng.chance(0.4) ? 0 : ctx.rng.range(-5, 5)));
+        ee.w32(kAi + 0x74, ctx.rng.chance(0.85) ? 0u : u32(ctx.rng.range(0, 3)));
+        ee.w32(kAi + 0x1C, u32(ctx.rng.range(0, 4)));
+        ee.w32(kAi + 0x2C, u32(ctx.rng.range(-20, 20)));
+        ee.w16(kAi + 0x380, u16(ctx.rng.range(0, 0x1000)));
+        ee.w16(kAi + 0x382, u16(ctx.rng.range(0, 0x1000)));
+        ee.w32(kAi + 0x294, ctx.rng.chance(0.5) ? 0u : u32(ctx.rng.range(1, 3)));
+        ee.w32(kAi + 0x29C, ctx.rng.chance(0.5) ? 0u : u32(ctx.rng.range(1, 3)));
+        ee.w32(kAi + 0x00, u32(ctx.rng.range(0, 1)));
+        ee.w16(kAi + 4, u16(ctx.rng.range(0, 0xFFFF)));
+        ee.w32(kAi + 0x8C, u32(ctx.rng.range(-3, 3)));
+        ee.w32(kAi + 0x330, ctx.rng.chance(0.3) ? 0x217u : u32(ctx.rng.range(0, 0xFFFF)));
+        for (const u32 off : {0x54u, 0x64u, 0x48u, 0x44u})
+            ee.w32(kAi + off, u32(ctx.rng.range(-100, 100)));
+        // Deterministic probes for the tailC == 7 store: the context byte is 0 (no head
+        // rand), the LCG starts at 0 so the first rand is 12345, and AI+0x380 = 0 lets the
+        // second gate pass. 0x6001 reaches it through AI+0x1C >= 2, 0x3FFF through the
+        // lh < 0x6001 fall-through; both need rand 12345 < lh(self+0x82).
+        if (it % 7 == 3) {
+            ee.w8(0x401D, 0);
+            ee.w32(0x4858, 0);
+            ee.w16(kAi + 0x380, 0);
+            ee.w16(kSelf + 0x40, 7);
+            ee.w16(kSelf + 0x82, (it % 14 == 3) ? 0x6001 : 0x3FFF);
+            ee.w32(kAi + 0x1C, (it % 14 == 3) ? 2u : 0u);
+            ee.w32(kAi + 0x74, 0);
+        }
+        std::vector<u8> base(kRam);
+        ee.read_bytes(0, base.data(), kRam);
+        const CallResult r = ee.call(0x001D0028, {});
+        std::vector<u8> orig(kRam);
+        ee.read_bytes(0, orig.data(), kRam);
+        std::vector<u8> port = base;
+        ctx.sample();
+        ctx.expect_eq(u64(r.v0.lo),
+                      u64(u32(fight::ai_behavior_1d0028(std::span<u8>(port), kAi, kSelf,
+                                                        kSelf))),
+                      [&] { return "return"; });
+        compare_all(ctx, orig, port);
+    }
+}
+
 } // namespace t4r::diff

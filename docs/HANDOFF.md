@@ -1872,3 +1872,22 @@ then the core `0x1C3E60`.
   `AI+0x34` sides, `AI+0x430` 0..5). `fight_ai` suite now 31/31.
 
 **Next (this agent):** the AI core `0x1C3E60` (384 lines, disasm in `build/ai_core.s`).
+
+## 2026-12-05 - J4 (AI batch 11a): behaviour leaf 0x1D0028 ported (`ai_behavior_1d0028`)
+
+- `src/fight/ai.{h,cpp}`: `ai_behavior_1d0028` (`0x1D0028`) - the core's behaviour code `0x11`
+  leaf: head gate on the context byte `[lw core+0xC0]+0x1D`, `lw AI+0x1C < 2` and a
+  `rand & 0xFFF < lh AI+0x382` draw; the `0x6000` store rule on `lh self+0x82 < 0x4000` with
+  `lw AI+0x2C < -10`; the `(lbu ctx+0x1E) - lh core+0x94 < 0x15` fall; the `>= 0x6001` block
+  (`core+0x261` clear, the `0x4040/0x4020` parity pick, the `AI+0x8C = -2` failing-gate path);
+  and the 0x1001 chain ending in `ai_set_timer_44(8)` plus the `self+0x40 == 7` /
+  `ai_self88_arm` / rand-parity button stores. Spec: `ai.md` "Behaviour leaf fn @ 0x1D0028".
+- Reading trap: the store at `0x1D0248` is `sh a0, 6(v1)` where the branch delay slot at
+  `0x1D0240` reloads `v1` from the AI global - the listing's `lw` target is easy to misread as
+  `a3`; the interpreter confirms the store lands on `AI+6` (a direct call with `v1 = 7` traps
+  as an unaligned store at 13, so the game never runs that encoding with a stale `v1`).
+- Diff test: `fight_ai_behavior_1d0028` (boundary table for `lh self+0x82`, both sides of every
+  gate, plus deterministic seeds that walk the 0x1001 chain into the `self+0x40 == 7` store
+  with the LCG started at 0). `fight_ai` suite now 32/32.
+
+**Next (this agent):** the remaining core callees, small first: `0x1D35C0`, then `0x1C5F68`, `0x1D1F08`, `0x1B9898`, `0x1CDF00`, `0x1D05F0`, `0x1D2190`, `0x1D2CC8`, `0x1CE380`, `0x1CEC80`, `0x1CF5C8`, `0x1C6200`; then the core itself. (`0x1D3468`, `0x1D34C0`, `0x1CD268` and `0x25C028` were already ported in earlier batches.)

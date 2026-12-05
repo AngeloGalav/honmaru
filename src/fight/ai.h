@@ -248,6 +248,24 @@ s32 ai_queue_fill_2(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval,
 s32 ai_collect_and_fill(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval,
                         const std::function<s32(u32 entry)>& cancel);
 
+// The original's 0x1D0028(): behavior leaf 0x11 of the AI core - arms the AI+6 button mask
+// from the context bytes and frame counters. Returns 0 when lw AI+0x74 != 0. Head: with
+// lbu(lw core+0xC0)+0x1D != 0 and lw AI+0x1C < 2, a rand & 0xFFF < lh AI+0x382 gate; passing
+// it, lh(self+0x82) < 0x4000 with lw AI+0x2C < -10 stores AI+6 = 0x6000 and returns 1; else
+// (lbu(lw core+0xC0)+0x1E) - lh(core+0x94) < 0x15 or lh(self+0x82) < 0x4001 falls into the
+// shared tail, and AI+6 = 0x2000 returns 1. The head also falls to the tail when the context
+// byte is 0, lw AI+0x1C >= 2, or the gate fails. Tail: with lh(self+0x82) >= 0x6001 and
+// lw AI+0x1C < 2: lbu(core+0x261) != 0 clears AI+6 and returns 1; lw AI+0x294 != 0 stores
+// AI+6 = ((lhu AI+4 & 1) == lw AI+0) ? 0x4040 : 0x4020 and returns 1; a failing
+// rand & 0xFFF < lh AI+0x380 stores AI+0x8C = -2 and returns 0, while passing gives
+// AI+6 = 0x2000 (lh(self+0x40) != 7) or 0x2000/0x8000 by lh(self+0x82) < 0x4000. Every other tail path (lh(self+0x82) < 0x6001 or lw AI+0x1C >= 2) runs the
+// 0x1001 chain: return 0 when lh(self+0x82) < 0x1001, when a full rand < lh(self+0x82)
+// fails, or when a rand & 0xFFF < lh AI+0x380 passes; else ai_set_timer_44(8), then with
+// lh(self+0x40) == 7 store AI+6 = (lh(self+0x82) < 0x4000) ? 0x2000 : 0x8000 and return 1;
+// with lw AI+0x29C != 0 and a rand & 7 == 0 store AI+6 = ai_self88_arm() and return 1;
+// else lw AI+0x1C >= 3 gives AI+6 = 0x2000, and a final rand & 1 picks 0x8000 or 0x2000.
+s32 ai_behavior_1d0028(std::span<u8> ram, u32 ai, u32 self, u32 core);
+
 // The original's 0x1C3A28(): the per-frame AI tick (globals self/context are parameters).
 // In order: AI+0x4C = ((lw AI+0x320 & 0x205) == 1); when AI+0x84 != 0 and AI+0x64 < 0 copy
 // lbu(payload+0x1D) into AI+0x64 when nonzero; then decrement AI+0x64 when >= 0, and each of

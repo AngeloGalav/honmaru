@@ -1162,4 +1162,77 @@ s32 ai_frame_decide(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval)
     return decide_tail(ram, ai, self, (rd32(ram, ai + 0x32C) & 2u) != 0 ? 0x38 : 0x28);
 }
 
+s32 ai_behavior_1d0028(std::span<u8> ram, u32 ai, u32 self, u32 core) {
+    if (rd32(ram, ai + 0x74) != 0)
+        return 0;
+    const u32 ctx = rd32(ram, core + 0xC0);
+    // The head (0x1D0040-0x1D00F0) either returns or falls into the shared tail at
+    // 0x1D00F4; the tail reloads lh(self+0x82), so no carried value matters.
+    if (rd8(ram, ctx + 0x1D) != 0 && s32(rd32(ram, ai + 0x1C)) < 2) {
+        if (s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x382)))) {
+            if (s32(s16(rd16(ram, self + 0x82))) < 0x4000) {
+                // The beqz at 0x1D00A0 is plain: its delay slot v1 = 0x6000 runs either way.
+                if (s32(rd32(ram, ai + 0x2C)) < -10) {
+                    wr16(ram, ai + 6, 0x6000);
+                    return 1;
+                }
+            }
+            const s32 d =
+                s32(u32(rd8(ram, ctx + 0x1E)) - u32(s32(s16(rd16(ram, core + 0x94)))));
+            if (d >= 0x15 && s32(s16(rd16(ram, self + 0x82))) >= 0x4001) {
+                wr16(ram, ai + 6, 0x2000);
+                return 1;
+            }
+        }
+    }
+
+    // The shared tail at 0x1D00FC. The 0x1001 chain also runs when lh(self+0x82) < 0x6001.
+    if (s32(s16(rd16(ram, self + 0x82))) >= 0x6001 && s32(rd32(ram, ai + 0x1C)) < 2) {
+        if (rd8(ram, core + 0x261) != 0) {
+            wr16(ram, ai + 6, 0); // the b's delay slot at 0x1D0128 (beql not taken)
+            return 1;
+        }
+        if (rd32(ram, ai + 0x294) != 0) {
+            wr16(ram, ai + 6,
+                 ((rd16(ram, ai + 4) & 1) == rd32(ram, ai)) ? u16(0x4040) : u16(0x4020));
+            return 1;
+        }
+        if (!(s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x380))))) {
+            wr32(ram, ai + 0x8C, 0xFFFFFFFEu);
+            return 0;
+        }
+        if (s32(s16(rd16(ram, self + 0x40))) != 7) {
+            wr16(ram, ai + 6, 0x2000);
+            return 1;
+        }
+        wr16(ram, ai + 6,
+             s32(s16(rd16(ram, self + 0x82))) < 0x4000 ? u16(0x2000) : u16(0x8000));
+        return 1;
+    }
+
+    // The 0x1001 chain at 0x1D01C8.
+    if (s32(s16(rd16(ram, self + 0x82))) < 0x1001)
+        return 0;
+    if (!(s32(sdk::rand_lcg(ram)) < s32(s16(rd16(ram, self + 0x82)))))
+        return 0;
+    if (s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x380))))
+        return 0;
+    ai_set_timer_44(ram, ai, 8);
+    if (s32(s16(rd16(ram, self + 0x40))) == 7) {
+        wr16(ram, ai + 6,
+             s32(s16(rd16(ram, self + 0x82))) < 0x4000 ? u16(0x2000) : u16(0x8000));
+        return 1;
+    }
+    if (rd32(ram, ai + 0x29C) != 0 && (sdk::rand_lcg(ram) & 7u) == 0) {
+        wr16(ram, ai + 6, u16(ai_self88_arm(ram, ai, self)));
+        return 1;
+    }
+    if (s32(rd32(ram, ai + 0x1C)) >= 3) {
+        wr16(ram, ai + 6, 0x2000);
+        return 1;
+    }
+    wr16(ram, ai + 6, (sdk::rand_lcg(ram) & 1u) ? u16(0x8000) : u16(0x2000));
+    return 1;
+}
+
 } // namespace t4r::fight

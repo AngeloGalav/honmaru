@@ -429,6 +429,39 @@ A positive collector result sets the return to 1 and `AI+6 = lhu AI+8 & 0xF000`.
 `0x1CA2D0`; a count of 0 returns the leaf result; `lw AI+0x430` in {3, 4} with `lw AI+0x18 > 0`
 returns the leaf result; anything else runs `0x1CB720` (`ai_queue_pick`) and returns 1.
 
+## Behaviour leaf `fn @ 0x1D0028()` (ported batch 11)
+
+The core's behaviour code `0x11` leaf (globals AI/self/core). Returns 0 when `lw AI+0x74 != 0`.
+
+Head (`0x1D0040`-`0x1D00F0`): with `lbu [lw core+0xC0]+0x1D != 0` and `lw AI+0x1C < 2`, draw a
+rand and require `rand & 0xFFF < lh AI+0x382`. Passing it: when `lh self+0x82 < 0x4000` the
+`beqz` at `0x1D00A0` always loads `v1 = 0x6000` (plain delay slot), and `lw AI+0x2C < -10`
+stores `AI+6 = 0x6000` and returns 1. Otherwise (either `lh self+0x82 >= 0x4000` or
+`lw AI+0x2C >= -10`) compute `(lbu [lw core+0xC0]+0x1E) - lh core+0x94` (32-bit sub, signed
+compare): `< 0x15` falls to the tail; else `lh self+0x82 < 0x4001` falls to the tail; else
+`AI+6 = 0x2000` and return 1. The head also falls to the tail when the context byte is 0,
+`lw AI+0x1C >= 2`, or the rand gate fails.
+
+Tail (`0x1D00FC`), with `s = lh self+0x82`: when `s >= 0x6001` and `lw AI+0x1C < 2`:
+
+- `lbu core+0x261 != 0`: `AI+6 = 0` (the `b`'s delay slot), return 1.
+- `lw AI+0x294 != 0`: `AI+6 = ((lhu AI+4 & 1) == lw AI+0) ? 0x4040 : 0x4020`, return 1.
+- else draw a rand; `rand & 0xFFF < lh AI+0x380` failing stores `AI+0x8C = -2` and returns 0;
+  passing stores `AI+6 = 0x2000` when `lh self+0x40 != 7`, else `0x2000`/`0x8000` by
+  `lh self+0x82 < 0x4000`, and returns 1.
+
+Every other tail path (`s < 0x6001`, or `s >= 0x6001` with `lw AI+0x1C >= 2`) runs the chain at
+`0x1D01C8`: return 0 when `lh self+0x82 < 0x1001`, when a full rand `< lh self+0x82` (signed)
+fails, or when `rand & 0xFFF < lh AI+0x380` passes. Otherwise `0x1C3458(8)`
+(`ai_set_timer_44`), then:
+
+- `lh self+0x40 == 7`: `AI+6 = (lh self+0x82 < 0x4000) ? 0x2000 : 0x8000`, return 1. The store
+  at `0x1D0248` is `sh a0, 6(v1)` with `v1` reloaded from the global in the branch's delay
+  slot at `0x1D0240`.
+- `lw AI+0x29C != 0` and `rand & 7 == 0`: `AI+6 = 0x1CD1A8()` (`ai_self88_arm`), return 1.
+- `lw AI+0x1C >= 3`: `AI+6 = 0x2000`, return 1.
+- else a final rand: `AI+6 = (rand & 1) ? 0x8000 : 0x2000`, return 1.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`
