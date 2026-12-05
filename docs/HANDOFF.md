@@ -2238,7 +2238,13 @@ commits say `J4:`.
   walls, every point following each push, up to 100 passes; result in `f+0x5B0` and `f+0x650`. Diff
   test `fight_body_wall_push` (3000) green.
 
-**Next (this agent):** job 8 part 3e, the push application `0x1B8C88`, then the broad phase `0x1952B0`.
+- Part 3e: the push application `0x1B8C88` (`body_apply_wall_push`, §5.5): a fighter's own push, or
+  the longer push for a linked pair (demo pairing included). Diff test `fight_body_apply_wall_push`
+  (6000) green. The wall chain from the six points to the anchor is now ported except the broad
+  phase `0x1952B0` and the wall-hit reaction `0x1B7838` (hooks).
+
+**Next (this agent):** job 8 part 4, the broad phase `0x1952B0` (`0x1962A0` grid, `0x1951C8`), then the
+juggle state.
 
 ## 2026-12-05 - J4 (AI batch 16b-2): the 0x1CD318 queue-scan callbacks
 

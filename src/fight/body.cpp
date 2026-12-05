@@ -1,6 +1,7 @@
 #include "fight/body.h"
 
 #include "base/ee_float.h"
+#include "fight/demo.h"
 #include "fight/stage.h"
 #include "sdk/atan2.h"
 #include "sdk/trig.h"
@@ -674,6 +675,72 @@ void body_wall_push(std::span<u8> ram, u32 f, const WallHooks& h) {
     push.v[1] = 0;
     push.v[3] = 0;
     store(ram, f + 0x650, push);
+}
+
+namespace {
+
+// Two fighters move together: one is held (+0x14C) and both are bound (+0x188), or either has +0x193.
+bool pair_linked(ByteSpan ram, u32 a, u32 b) {
+    return ((rd16(ram, a + 0x14C) != 0 || rd16(ram, b + 0x14C) != 0) && ram[a + 0x188] != 0 && ram[b + 0x188] != 0) ||
+           ram[a + 0x193] != 0 || ram[b + 0x193] != 0;
+}
+
+// The anchor (+0xE00, all four lanes) and the position's x and z (+0x0/+0x8) moved by push.
+void move_by(std::span<u8> ram, u32 f, const V4& push, bool keep_y) {
+    V4 pos = {{rd32(ram, f + 0), rd32(ram, f + 4), rd32(ram, f + 8), 0}};
+    const u32 y = rd32(ram, f + 0xE04);
+    store(ram, f + 0xE00, add4(load(ram, f + 0xE00), push));
+    if (keep_y)
+        wr32(ram, f + 0xE04, y);
+    pos = add4(pos, push);
+    wr32(ram, f + 0, pos.v[0]);
+    wr32(ram, f + 8, pos.v[2]);
+}
+
+// A fighter's own wall push (+0x650, w = 0), its anchor height kept.
+void own_push(std::span<u8> ram, u32 f) {
+    V4 push = load(ram, f + 0x650);
+    push.v[3] = 0;
+    move_by(ram, f, push, true);
+}
+
+} // namespace
+
+void body_apply_wall_push(std::span<u8> ram, u32 p0, u32 p1) {
+    bool linked = pair_linked(ram, p0, p1);
+    u32 list[3] = {p0, p1, 0};
+    u32 count = 2;
+    if (demo_active(ram) && (ram[p0 + 0x19D] == 0 || ram[p1 + 0x19D] == 0)) {
+        // In a demo a fighter of side 0 may be paired with its own opponent (+0x68).
+        const u32 a = ram[p0 + 0x19D] == 0 ? p0 : p1, other = a == p0 ? p1 : p0;
+        const u32 partner = rd32(ram, a + 0x68);
+        linked = pair_linked(ram, a, partner);
+        if (linked) {
+            list[0] = a;
+            list[1] = partner;
+            list[2] = other;
+        }
+        count = partner != other ? 1 : 2;
+    }
+    if (!linked) {
+        own_push(ram, list[0]);
+        own_push(ram, list[1]);
+        return;
+    }
+    // Linked: the longer of the two x-z pushes (the second on a tie) moves the pair.
+    V4 push[2];
+    u32 len[2];
+    for (u32 k = 0; k < 2; k++) {
+        push[k] = load(ram, list[k] + 0x650);
+        push[k].v[3] = 0;
+        push[k].v[1] = 0;
+        len[k] = ee::sqrt(ee::add(ee::mul(push[k].v[0], push[k].v[0]), ee::mul(push[k].v[2], push[k].v[2])));
+    }
+    const V4 chosen = lt(len[1], len[0]) ? push[0] : push[1];
+    for (u32 k = 0; k < count; k++)
+        move_by(ram, list[k], chosen, false);
+    if (demo_active(ram))
+        own_push(ram, list[2]);
 }
 
 } // namespace t4r::fight

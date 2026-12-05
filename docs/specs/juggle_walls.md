@@ -332,9 +332,34 @@ compared, 0 mismatches, 2026-12-05. Five mutations caught.
 6. `f+0x5B0 + 16k` = the six points. `f+0x650` = the push with y = w = 0; that is the x-z wall push that
    `0x1B8C88` applies.
 
+### 5.5 `fn @ 0x1B8C88(P0, P1)`: applying the wall push (verified)
+
+Runs in `0x197EE0` before the layer clamp (§5.1). Port `t4r::fight::body_apply_wall_push`; diff test
+`fight_body_apply_wall_push`: 6000 cases with three fighter slots, demo on and off, equal-length pushes
+and −0 heights; fighters and the low page compared; 0 mismatches, 2026-12-05. Eight mutations caught.
+
+- **linked(a, b)** = ((`a+0x14C ≠ 0` or `b+0x14C ≠ 0`) and `a+0x188 ≠ 0` and `b+0x188 ≠ 0`) or
+  `a+0x193 ≠ 0` or `b+0x193 ≠ 0`.
+- **Move f by v** adds v to the anchor `f+0xE00` (all four lanes) and to the position (`f+0x0..0x8`,
+  w 0), storing only the position's x and z.
+- **Own push of f**: v = `f+0x650` with w = 0; move f by v, then put `f+0xE04` back as it was.
+
+1. The list is (P0, P1, 0) with count 2, and l = linked(P0, P1).
+2. In a demo (`0x25C028`, i.e. mode 9 with sub-state 4) where P0 or P1 has `+0x19D == 0`, the first
+   such fighter a pairs with its opponent pointer, partner = `a+0x68`; o is the other main fighter.
+   Then l = linked(a, partner). When l holds, the list is (a, partner, o). Either way the count is 1
+   when partner ≠ o, else 2.
+3. Not linked: own push of list[0], then of list[1]. Done.
+4. Linked:
+   - Both pushes are taken with y = w = 0, and their x-z lengths √(x² + z²) compared. The longer one
+     moves the first *count* fighters of the list (list[1]'s push on a tie), without restoring the
+     height.
+   - Then, if `0x25C028()` is still true, own push of list[2]. That slot is 0 when the demo did not
+     rewrite the list, and the original then reads and writes the fighter fields at address 0.
+
 ## 6. To do
 
-- The wall push: `0x1B8C88` (§5); the broad phase `0x1952B0` (`0x1962A0`, `0x1951C8`) and the
+- The wall push: the broad phase `0x1952B0` (`0x1962A0`, `0x1951C8`) and the
   wall-hit reaction `0x1B7838`.
 - `0x18B5E8` (5.4 KB, head/eye aim and arm IK; presentation-side) and `0x187808` (the per-bone body
   collision).

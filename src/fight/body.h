@@ -51,4 +51,8 @@ u32 wall_point_push(std::span<u8> ram, u32 f, u32 p, u32 out, u32 i, u32 r, cons
 // push of the first.
 void body_wall_push(std::span<u8> ram, u32 f, const WallHooks& h);
 
+// The original's 0x1B8C88(P0, P1): each fighter's wall push (+0x650) applied to its anchor
+// (+0xE00, height kept) and position (+0x0/+0x8); a linked pair moves together by the longer push.
+void body_apply_wall_push(std::span<u8> ram, u32 p0, u32 p1);
+
 } // namespace t4r::fight

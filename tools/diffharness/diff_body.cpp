@@ -8,6 +8,7 @@
 
 #include "base/ee_float.h"
 #include "fight/body.h"
+#include "fight/demo.h"
 
 namespace t4r::diff {
 
@@ -705,6 +706,65 @@ DIFF_TEST(fight_body_wall_push, "fn_001B8798 vs t4r::fight::body_wall_push") {
         ee.unhle(0x1B7838);
     }
     ctx.note("pushed " + std::to_string(pushed) + ", skipped (mode 7) " + std::to_string(skipped));
+}
+
+DIFF_TEST(fight_body_apply_wall_push, "fn_001B8C88 vs t4r::fight::body_apply_wall_push") {
+    ctx.iterations = std::max(ctx.iterations, 6000);
+    std::vector<u8> ram(0x2000000);
+    constexpr u32 kF[3] = {0x2A95B0, 0x2AA4D0, 0x2AB400};
+    int linked = 0, demo = 0;
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        Rng& r = ctx.rng;
+        auto f = [](float v) { return t4r::ee::from_host(v); };
+        const bool d = r.chance(0.5);
+        ee.w32(0x2A8BF8, d ? 9u : u32(r.range(0, 8)));
+        ee.w32(0x357D38, d && r.chance(0.8) ? 4u : u32(r.range(0, 6)));
+        for (u32 k = 0; k < 3; k++) {
+            const u32 F = kF[k];
+            ee.w16(F + 0x14C, r.chance(0.5) ? 0 : 1);
+            ee.w8(F + 0x188, r.chance(0.3) ? 0 : 1);
+            ee.w8(F + 0x193, r.chance(0.85) ? 0 : 1);
+            ee.w8(F + 0x19D, r.chance(0.5) ? 0 : u8(r.range(1, 4)));
+            ee.w32(F + 0x68, r.chance(0.7) ? kF[1 - (k & 1)] : kF[2]);
+            for (u32 j = 0; j < 4; j++) {
+                ee.w32(F + 0x650 + 4 * j, f(r.chance(0.3) ? 0.0f : r.uniform(-40, 40)));
+                ee.w32(F + 0xE00 + 4 * j, j == 3 && r.chance(0.5) ? 0x80000000u : f(r.uniform(-500, 500)));
+            }
+            for (u32 j = 0; j < 3; j++)
+                ee.w32(F + 4 * j, f(r.uniform(-500, 500)));
+            if (r.chance(0.15)) { // a different push of the same length
+                ee.w32(F + 0x650, ee.r32(kF[0] + 0x658) ^ 0x80000000u);
+                ee.w32(F + 0x658, ee.r32(kF[0] + 0x650));
+            }
+            if (r.chance(0.1))
+                ee.w32(F + 0xE04, 0x80000000u);
+        }
+        std::fill(ram.begin(), ram.end(), u8(0));
+        const std::pair<u32, u32> regions[] = {{0, 0x1000}, {0x2A8BF8, 4}, {0x357D38, 4}, {0x2A95B0, 0x2900}};
+        for (auto [at, len] : regions)
+            ee.read_bytes(at, ram.data() + at, len);
+        ee.call(0x1B8C88, {Arg::integer(kF[0]), Arg::integer(kF[1])});
+        fight::body_apply_wall_push(ram, kF[0], kF[1]);
+        for (auto [at, len] : {std::pair<u32, u32>{0, 0x1000}, {0x2A95B0, 0x2900}}) {
+            for (u32 k = 0; k < len; k += 4) {
+                const u32 o = ee.r32(at + k), m = rd32(ram, at + k);
+                if (o != m) {
+                    ctx.expect_eq(u64(o), u64(m), [&] {
+                        char t[48];
+                        snprintf(t, sizeof t, "word @0x%X", at + k);
+                        return std::string(t);
+                    });
+                    break;
+                }
+            }
+        }
+        ctx.expect_eq(0, 0, [] { return std::string(); });
+        linked += ee.r16(kF[0] + 0x14C) || ee.r8(kF[0] + 0x193) || ee.r8(kF[1] + 0x193);
+        demo += fight::demo_active(ram);
+    }
+    ctx.note("linked-ish " + std::to_string(linked) + ", demo " + std::to_string(demo));
 }
 
 } // namespace t4r::diff
