@@ -272,6 +272,34 @@ Globals: `AI = lw 0x356178`, `self = lw 0x35617C`, `core = lw 0x356180` (the AI 
      halfword `queue+0`, store the sub pointer at `queue+8`, count++, `queue += 0xC`.
 3. Return the count.
 
+## Behaviour leaves `0x1D0C70` / `0x1CFEE0` (ported batch 8)
+
+Both are called from the AI core with no arguments (globals as above).
+
+- `fn @ 0x1D0C70()` (ported as `ai_fill_and_pick`): when `lhu AI+0x320 == 0x7402`,
+  `lbu [self+0xC0]+0x30 == 0` and `0x1C50B8(self) == 0` (state id not in the set): arm
+  `AI+0x54 = 0x28`, `AI+0x48 = AI+0x44 = 0`, `AI+0x64 = -1`, `AI+0xA8 = 0`, set
+  `AI+0x80 = [self+0xC0]` (in the `0x1C8FA8` call's delay slot) and fill the queue;
+  `AI+0xA4 = count`. Return 1 in every surviving case, 0 when the opening tests fail.
+  - `count <= 0`: `AI+0x6 = 0`, return 1.
+  - `(rand() & 0xFFF) < lh AI+0x39E` (signed): scan the queue with callback `0x1CAE88`
+    (returns 0 always - the branch is dead in practice); when it counted anything:
+    `AI+0x8C = -1`, `AI+0xDC = AI+0xD8 = 1`, `0x1CB720()`, return 1.
+  - `(rand() & 0xFFF) >= lh AI+0x39C`: `AI+0x6 = 0`, return 1.
+  - scan with callback `0x1CAE78` (passes when `lw [entry+8]+0xC & 0x400`); when it counted
+    anything: `0x1CB720()`, return 1; else `AI+0x6 = 0`, return 1.
+- `fn @ 0x1CFEE0()` (ported as `ai_button_arm`): returns `s1` (0/1) throughout.
+  - When `lw AI+0x94 < 0`: `b = lbu [core+0xC0]+0x30`; `b != 0` and `(s32)(b - 30) >=
+    lh core+0x94` -> return 0. Every other path (including the `b != 0` pass, whose `bnel`
+    delay slot reloads `v0 = lw AI+0x9C` before the `beqz`) continues at the `AI+0x9C`
+    test: `== 0` -> the `self+0x17F` block, else the `AI+0x90` test.
+  - `AI+0x90` test: when `lw AI+0x90 == 0`: `v = 0x1CD1A8()`; `v == 0` -> return 0;
+    else `AI+0x6 = v` (halfword), return 1. `AI+0x90 != 0` -> the `self+0x17F` block.
+  - `self+0x17F` block: `lbu self+0x17F == 0`: return 0 when `lw AI+0x90 == 0`, else
+    `AI+0x6 = lhu AI+0x8 & 0xF000` and return 1. Else `v = 0x1CD1F0()`; `v == 0` -> return
+    0; one RNG draw passes when `(rng & 0xFFF) < lh AI+0x356` if `lw AI+0x320 & 0x01000000`
+    else `< lh AI+0x3A4`; on pass `AI+0x6 = v` and return 1, on fail return 0.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`

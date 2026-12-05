@@ -172,6 +172,28 @@ s32 ai_collect_220(std::span<u8> ram, u32 ai, u32 self);
 // before the 181st writes anything. `core` is the global 0x356180. Returns the count.
 s32 ai_queue_fill(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval);
 
+// The original's 0x1D0C70(): when lhu AI+0x320 == 0x7402, lbu [self+0xC0]+0x30 == 0 and the
+// state id is not in the ai_state_id_in_set set: arm AI+0x54 = 0x28 / AI+0x48 = AI+0x44 = 0 /
+// AI+0x64 = -1 / AI+0xA8 = 0, set AI+0x80 = [self+0xC0] and fill the queue (ai_queue_fill,
+// `core`/`eval` as there); AI+0xA4 = count. Then: count <= 0 -> AI+0x6 = 0, return 1; a draw
+// < lh AI+0x39E (signed) scans with the original's 0x1CAE88 callback (always 0 - the branch
+// is dead in practice) and on a count fires AI+0x8C = -1 / AI+0xDC = AI+0xD8 = 1 plus
+// ai_queue_pick and returns 1; a draw >= lh AI+0x39C clears AI+0x6 and returns 1; else scan
+// with the original's 0x1CAE78 callback (lw [entry+8]+0xC & 0x400) and ai_queue_pick on a
+// count, AI+0x6 = 0 otherwise. Returns 0 only when the opening tests fail.
+s32 ai_fill_and_pick(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval);
+
+// The original's 0x1CFEE0(): when lw AI+0x94 < 0 the core's context byte gates: with
+// b = lbu [core+0xC0]+0x30, b != 0 and (b - 30) >= lh core+0x94 (signed) returns 0; every
+// other path runs the AI+0x9C test (the b != 0 pass reloads it in a delay slot): AI+0x9C == 0
+// goes to the self+0x17F block, else the AI+0x90 test: AI+0x90 == 0 runs ai_self88_arm -
+// zero returns 0, else AI+0x6 = the value (halfword) and 1; nonzero goes to the self+0x17F
+// block: lbu self+0x17F == 0 returns 0 when AI+0x90 == 0 else AI+0x6 = lhu AI+0x8 & 0xF000
+// and 1; else ai_self88_arm_2 - zero returns 0, else one draw passes when (rng & 0xFFF) <
+// lh AI+0x356 with lw AI+0x320 bit 0x01000000 set, else < lh AI+0x3A4; on pass AI+0x6 = the
+// value and 1, on fail 0.
+s32 ai_button_arm(std::span<u8> ram, u32 ai, u32 self, u32 core);
+
 // The original's 0x1C3A28(): the per-frame AI tick (globals self/context are parameters).
 // In order: AI+0x4C = ((lw AI+0x320 & 0x205) == 1); when AI+0x84 != 0 and AI+0x64 < 0 copy
 // lbu(payload+0x1D) into AI+0x64 when nonzero; then decrement AI+0x64 when >= 0, and each of

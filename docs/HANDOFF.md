@@ -1758,3 +1758,23 @@ agent's per the split (Angelo, 2026-12-04).
 
 **Next (this agent):** the two big AI callees `0x1C7130` (~7.8 KB, caller `0x1CBF50`) and the
 leaves `0x1D0C70`/`0x1CFEE0`/`0x1CBF50`, then the core `0x1C3E60`.
+
+## 2026-12-05 - J4 (AI batch 8): leaves `0x1D0C70` / `0x1CFEE0` ported (`ai_fill_and_pick`, `ai_button_arm`)
+
+- `src/fight/ai.{h,cpp}`: `ai_fill_and_pick` (`0x1D0C70`) - the state-`0x7402` leaf: arms the
+  timers, points `AI+0x80` at `[self+0xC0]`, fills the queue, then two RNG gates around the
+  queue scans (callbacks `0x1CAE88` = always 0 - dead branch - and `0x1CAE78` =
+  `lw [entry+8]+0xC & 0x400`) with `ai_queue_pick` on a count. `ai_button_arm` (`0x1CFEE0`) -
+  gates on `AI+0x94`/the core's context byte, then `ai_self88_arm` or the `self+0x17F` block
+  (`ai_self88_arm_2` + a `lh AI+0x356`/`0x3A4` draw gate, or the `lhu AI+0x8 & 0xF000`
+  direction copy). Spec: `ai.md` "Behaviour leaves".
+- Trap for future readers: `0x1CFEE0`'s `bnel` at `0x1CFF20` has the `0x1CFF34` `beqz` as its
+  target and reloads `v0 = lw AI+0x9C` in its delay slot, so the `b != 0` path also runs the
+  `AI+0x9C` test - reading the tree without the delay slot says otherwise. The interpreter
+  caught it (the diff test failed exactly where the naive reading diverges).
+- Diff tests: `fight_ai_fill_and_pick` (random move-list world, req lists stubbed, context
+  carrying the entry table at `+0xC`) and `fight_ai_button_arm` (random gate fields).
+  `fight_ai` suite now 27/27.
+
+**Next (this agent):** `0x1D0DD0` (357 lines, the other `0x1C8FA8` caller), then `0x1CBF50`
+with its big callee `0x1C7130` (1951 lines), then the core `0x1C3E60`.

@@ -526,6 +526,90 @@ s32 ai_queue_fill(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval) {
     return count;
 }
 
+namespace {
+
+// The self+0x17F block shared by the two paths of the original's 0x1CFEE0.
+s32 button_arm_17f(std::span<u8> ram, u32 ai, u32 self) {
+    if (rd8(ram, self + 0x17F) == 0) {
+        if (rd32(ram, ai + 0x90) == 0)
+            return 0;
+        wr16(ram, ai + 0x6, u16(rd16(ram, ai + 0x8) & 0xF000u));
+        return 1;
+    }
+    const u32 v = ai_self88_arm_2(ram, ai, self);
+    if (v == 0)
+        return 0;
+    const u32 gate = (rd32(ram, ai + 0x320) & 0x01000000u) != 0 ? ai + 0x356 : ai + 0x3A4;
+    if (s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, gate)))) {
+        wr16(ram, ai + 0x6, u16(v));
+        return 1;
+    }
+    return 0;
+}
+
+} // namespace
+
+s32 ai_fill_and_pick(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval) {
+    if (rd16(ram, ai + 0x320) != 0x7402 ||
+        rd8(ram, rd32(ram, self + 0xC0) + 0x30) != 0 || ai_state_id_in_set(ram, self) != 0)
+        return 0;
+    wr32(ram, ai + 0x54, 0x28);
+    wr32(ram, ai + 0x48, 0);
+    wr32(ram, ai + 0x44, 0);
+    wr32(ram, ai + 0x64, 0xFFFFFFFFu);
+    wr32(ram, ai + 0xA8, 0);
+    wr32(ram, ai + 0x80, rd32(ram, self + 0xC0)); // the original's call delay slot
+    const s32 count = ai_queue_fill(ram, ai, self, core, eval);
+    wr32(ram, ai + 0xA4, u32(count));
+    if (count <= 0) {
+        wr16(ram, ai + 0x6, 0);
+        return 1;
+    }
+    if (s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x39E)))) {
+        // The original's 0x1CAE88 callback: always 0, so this branch never fires in practice.
+        if (ai_queue_scan(ram, ai, [](u32, u32) { return 0; }) > 0) {
+            wr32(ram, ai + 0x8C, 0xFFFFFFFFu);
+            wr32(ram, ai + 0xDC, 1);
+            wr32(ram, ai + 0xD8, 1);
+            ai_queue_pick(ram, ai, self);
+            return 1;
+        }
+    }
+    if (s32(sdk::rand_lcg(ram) & 0xFFFu) >= s32(s16(rd16(ram, ai + 0x39C)))) {
+        wr16(ram, ai + 0x6, 0);
+        return 1;
+    }
+    if (ai_queue_scan(ram, ai,
+                      [&](u32 entry, u32) {
+                          return s32(rd32(ram, rd32(ram, entry + 8) + 0xC) & 0x400u);
+                      }) > 0) {
+        ai_queue_pick(ram, ai, self);
+        return 1;
+    }
+    wr16(ram, ai + 0x6, 0);
+    return 1;
+}
+
+s32 ai_button_arm(std::span<u8> ram, u32 ai, u32 self, u32 core) {
+    // The b != 0 path's bnel delay slot reloads v0 = AI+0x9C before the beqz at 0x1CFF34,
+    // so every surviving path runs the AI+0x9C test.
+    if (s32(rd32(ram, ai + 0x94)) < 0) {
+        const u32 b = rd8(ram, rd32(ram, core + 0xC0) + 0x30);
+        if (b != 0 && s32(b - 30) >= s32(s16(rd16(ram, core + 0x94))))
+            return 0;
+    }
+    if (rd32(ram, ai + 0x9C) == 0)
+        return button_arm_17f(ram, ai, self);
+    if (rd32(ram, ai + 0x90) == 0) {
+        const u32 v = ai_self88_arm(ram, ai, self);
+        if (v == 0)
+            return 0;
+        wr16(ram, ai + 0x6, u16(v));
+        return 1;
+    }
+    return button_arm_17f(ram, ai, self);
+}
+
 void ai_frame_tick(std::span<u8> ram, u32 ai, u32 self, u32 context) {
     const u32 w320 = rd32(ram, ai + 0x320);
     const u32 payload = rd32(ram, ai + 0x84);
