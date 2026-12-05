@@ -234,6 +234,64 @@ s32 ai_prob_callback(std::span<u8> ram, u32 ai, u32 self, u32 slot,
     return 1;
 }
 
+u32 ai_self88_arm(std::span<u8> ram, u32 ai, u32 self) {
+    if (s16(rd16(ram, self + 0x88)) != 0)
+        return 0;
+    wr32(ram, ai + 0x54, 0x28);
+    wr32(ram, ai + 0x64, 0xFFFFFFFFu);
+    wr32(ram, ai + 0x48, 0);
+    wr32(ram, ai + 0x44, 0);
+    return (rd32(ram, ai + 0x330) ^ 0x217u) == 0 ? 0x8000u : 0xC000u;
+}
+
+s32 ai_scan_1400_pick(std::span<u8> ram, u32 ai, u32 self) {
+    if (rd8(ram, self + 0x176) == 0 || s32(rd32(ram, ai + 0xA4)) <= 0)
+        return 0;
+    const s32 hits = ai_queue_scan(ram, ai, [&](u32 entry, u32) {
+        return s32(rd32(ram, rd32(ram, entry + 8) + 0xC) & 0x1400u);
+    });
+    if (hits <= 0)
+        return 0;
+    ai_queue_pick(ram, ai, self);
+    return 1;
+}
+
+s32 ai_countdown_268(std::span<u8> ram, u32 ai, u32 self) {
+    if (rd32(ram, ai + 0x268) == 0)
+        return 0;
+    const s32 n = s32(rd32(ram, ai + 0x26C)) - 1;
+    wr32(ram, ai + 0x26C, u32(n));
+    if (n != -1) {
+        // The clear at 0x1D3508 rides the bltzl at 0x1D3504: it runs when the new count is
+        // negative (branch taken), and a nonnegative count leaves AI+0x268 in place.
+        if (n < 0)
+            wr32(ram, ai + 0x268, 0);
+        return 1;
+    }
+    const u32 r = ai_self88_arm(ram, ai, self);
+    wr32(ram, ai + 0x268, 0);
+    if (r == 0)
+        return 0;
+    wr16(ram, ai + 6, u16(r));
+    return 1;
+}
+
+s32 ai_scan_always_pick(std::span<u8> ram, u32 ai, u32 self) {
+    if (rd32(ram, ai + 0x78) == 0 || rd32(ram, ai + 0xA4) == 0)
+        return 0;
+    const s32 diff = s32(rd8(ram, rd32(ram, self + 0xC0) + 0x30)) - s32(s16(rd16(ram, self + 0x94)));
+    // The scan runs when the 0x298 test passes, or when AI+0x18 >= 3 (that branch lands on
+    // the scan directly), else only when lh(self+0x88) == 2.
+    const bool scan = s32(rd32(ram, ai + 0x298)) < diff || s32(rd32(ram, ai + 0x18)) >= 3 ||
+                      s16(rd16(ram, self + 0x88)) == 2;
+    if (scan) {
+        if (ai_queue_scan(ram, ai, [](u32, u32) { return 1; }) > 0 &&
+            ai_queue_pick(ram, ai, self) >= 0)
+            wr32(ram, ai + 0x8C, 0xFFFFFFFFu);
+    }
+    return 1;
+}
+
 void ai_frame_tick(std::span<u8> ram, u32 ai, u32 self, u32 context) {
     const u32 w320 = rd32(ram, ai + 0x320);
     const u32 payload = rd32(ram, ai + 0x84);

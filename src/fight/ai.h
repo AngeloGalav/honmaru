@@ -97,6 +97,28 @@ s32 ai_queue_pick(std::span<u8> ram, u32 ai, u32 self);
 s32 ai_prob_callback(std::span<u8> ram, u32 ai, u32 self, u32 slot,
                      const std::function<s32(u32 ai)>& cb);
 
+// The original's 0x1CD1A8(): when lh(self+0x88) != 0 return 0. Else arm AI+0x54 = 0x28,
+// AI+0x64 = -1, clear AI+0x48/0x44, and return 0x8000 when (lw AI+0x330 ^ 0x217) == 0,
+// else 0xC000.
+u32 ai_self88_arm(std::span<u8> ram, u32 ai, u32 self);
+
+// The original's 0x1D3468(): 0 when lbu(self+0x176) == 0 or lw AI+0xA4 <= 0. Else scan the
+// queue with the original's callback (lw [entry+8]+0xC tested for bits 0x1400); when the scan
+// counts anything run ai_queue_pick (result discarded) and return 1, else 0.
+s32 ai_scan_1400_pick(std::span<u8> ram, u32 ai, u32 self);
+
+// The original's 0x1D34C0(): 0 when AI+0x268 == 0. Else decrement AI+0x26C; when the new
+// count is not -1: clear AI+0x268 when it is a deeper negative (a nonnegative count keeps it)
+// and return 1. At -1: call ai_self88_arm, clear AI+0x268 either way, then return 0 when the
+// arm returned 0, else write it to AI+6 and return 1.
+s32 ai_countdown_268(std::span<u8> ram, u32 ai, u32 self);
+
+// The original's 0x1CD268(): 0 when AI+0x78 == 0 or AI+0xA4 == 0. Else scan the queue with a
+// always-true callback when lw AI+0x298 < lbu(lw(self+0xC0)+0x30) - lh(self+0x94) (signed), or
+// AI+0x18 >= 3, or lh(self+0x88) == 2; when the scan counts anything, ai_queue_pick and set
+// AI+0x8C = -1 when the pick succeeds. Returns 1 in every surviving case.
+s32 ai_scan_always_pick(std::span<u8> ram, u32 ai, u32 self);
+
 // The original's 0x1C3A28(): the per-frame AI tick (globals self/context are parameters).
 // In order: AI+0x4C = ((lw AI+0x320 & 0x205) == 1); when AI+0x84 != 0 and AI+0x64 < 0 copy
 // lbu(payload+0x1D) into AI+0x64 when nonzero; then decrement AI+0x64 when >= 0, and each of

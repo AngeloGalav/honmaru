@@ -507,4 +507,140 @@ DIFF_TEST(fight_ai_frame_tick, "fn_001C3A28 vs t4r::fight::ai_frame_tick") {
     }
 }
 
+// Queue + RNG + notify seeding shared by the scan/pick leaves (mirrors fight_ai_queue_pick).
+static void seed_queue(Ee& ee, Rng& rng) {
+    seed_direction_globals(ee, rng);
+    ee.w32(0x304B94, 0x4800);
+    ee.w32(0x4858, u32(rng.range(0, 0x7FFFFFFF)));
+    ee.w32(0x3569D8, u32(rng.range(0, 0x7FFFFFFF)));
+    const u32 n = u32(rng.range(0, 8));
+    ee.w32(kAi + 0xA4, n);
+    ee.w32(kAi + 0xA8, u32(rng.range(0, s32(n))));
+    for (u32 i = 0; i < 8; i++) {
+        const u16 fired = rng.chance(0.6) ? u16(rng.range(1, 2))
+                                          : u16(rng.chance(0.3) ? 0xFFFF : 0);
+        ee.w16(fight::kAiQueue + 12 * i, fired);
+        ee.w32(fight::kAiQueue + 12 * i + 4, 0x4900 + 0x40 * i);
+        ee.w32(fight::kAiQueue + 12 * i + 8, 0x4D00 + 0x10 * i);
+        ee.w32(0x4900 + 0x40 * i + 8, rng.chance(0.5) ? u32(0x00400000 | rng.range(0, 0xFFFF))
+                                                      : u32(rng.range(0, 0xFFFF)));
+        ee.w32(0x4900 + 0x40 * i + 0x30, rng.chance(0.7) ? u32(rng.range(1, 0xFF)) : 0);
+        const u32 id = rng.chance(0.3)
+                           ? u32(rng.chance(0.5) ? rng.range(0x8001, 0x8002)
+                                                 : rng.range(0x8005, 0x800A))
+                           : u32(rng.range(0, 0x3FF));
+        ee.w16(0x4D00 + 0x10 * i, u16(id));
+        ee.w16(0x4D00 + 0x10 * i + 2, u16(rng.range(0, 0xFFFF)));
+        ee.w32(0x4D00 + 0x10 * i + 0xC,
+               rng.chance(0.5) ? u32(rng.range(0x1400, 0x2FFF)) : u32(rng.range(0, 0x13FF)));
+    }
+    for (u32 i = 0; i < 4; i++)
+        ee.w16(kAi + 0x33C + 2 * i, u16(rng.range(-500, 500)));
+    for (const u32 off : {0x5Cu, 0x60u, 0x64u, 0x54u, 0x48u, 0x44u, 0x8Cu, 0xF4u})
+        ee.w32(kAi + off, u32(rng.range(-1000, 1000)));
+}
+
+DIFF_TEST(fight_ai_self88_arm, "fn_001CD1A8 vs t4r::fight::ai_self88_arm") {
+    ctx.iterations = std::min(ctx.iterations, 400);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        ee.w32(0x356178, kAi);
+        ee.w32(0x35617C, kSelf);
+        ee.w16(kSelf + 0x88, u16(ctx.rng.chance(0.4) ? 0 : ctx.rng.range(-5, 5)));
+        ee.w32(kAi + 0x330, ctx.rng.chance(0.3) ? 0x217u : u32(ctx.rng.range(0, 0xFFFF)));
+        for (const u32 off : {0x54u, 0x64u, 0x48u, 0x44u})
+            ee.w32(kAi + off, u32(ctx.rng.range(-100, 100)));
+        std::vector<u8> base(kRam);
+        ee.read_bytes(0, base.data(), kRam);
+        const CallResult r = ee.call(0x001CD1A8, {});
+        std::vector<u8> orig(kRam);
+        ee.read_bytes(0, orig.data(), kRam);
+        std::vector<u8> port = base;
+        ctx.sample();
+        ctx.expect_eq(u64(r.v0.lo), u64(fight::ai_self88_arm(std::span<u8>(port), kAi, kSelf)),
+                      [&] { return "return"; });
+        compare_all(ctx, orig, port);
+    }
+}
+
+DIFF_TEST(fight_ai_scan_1400_pick, "fn_001D3468 vs t4r::fight::ai_scan_1400_pick") {
+    ctx.iterations = std::min(ctx.iterations, 400);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        ee.w32(0x356178, kAi);
+        ee.w32(0x35617C, kSelf);
+        seed_queue(ee, ctx.rng);
+        ee.w8(kSelf + 0x176, u8(ctx.rng.range(0, 2)));
+        std::vector<u8> base(kRam);
+        ee.read_bytes(0, base.data(), kRam);
+        const CallResult r = ee.call(0x001D3468, {});
+        std::vector<u8> orig(kRam);
+        ee.read_bytes(0, orig.data(), kRam);
+        std::vector<u8> port = base;
+        ctx.sample();
+        ctx.expect_eq(
+            u64(r.v0.lo), u64(u32(fight::ai_scan_1400_pick(std::span<u8>(port), kAi, kSelf))),
+            [&] { return "return"; });
+        compare_all(ctx, orig, port);
+    }
+}
+
+DIFF_TEST(fight_ai_countdown_268, "fn_001D34C0 vs t4r::fight::ai_countdown_268") {
+    ctx.iterations = std::min(ctx.iterations, 400);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        ee.w32(0x356178, kAi);
+        ee.w32(0x35617C, kSelf);
+        ee.w32(kAi + 0x268, ctx.rng.chance(0.2) ? 0u : u32(ctx.rng.range(1, 3)));
+        ee.w32(kAi + 0x26C, u32(ctx.rng.range(-2, 4)));
+        ee.w16(kSelf + 0x88, u16(ctx.rng.chance(0.4) ? 0 : ctx.rng.range(-5, 5)));
+        ee.w32(kAi + 0x330, ctx.rng.chance(0.3) ? 0x217u : u32(ctx.rng.range(0, 0xFFFF)));
+        for (const u32 off : {0x54u, 0x64u, 0x48u, 0x44u})
+            ee.w32(kAi + off, u32(ctx.rng.range(-100, 100)));
+        ee.w16(kAi + 0x06u, u16(ctx.rng.range(-100, 100)));
+        std::vector<u8> base(kRam);
+        ee.read_bytes(0, base.data(), kRam);
+        const CallResult r = ee.call(0x001D34C0, {});
+        std::vector<u8> orig(kRam);
+        ee.read_bytes(0, orig.data(), kRam);
+        std::vector<u8> port = base;
+        ctx.sample();
+        ctx.expect_eq(
+            u64(r.v0.lo), u64(u32(fight::ai_countdown_268(std::span<u8>(port), kAi, kSelf))),
+            [&] { return "return"; });
+        compare_all(ctx, orig, port);
+    }
+}
+
+DIFF_TEST(fight_ai_scan_always_pick, "fn_001CD268 vs t4r::fight::ai_scan_always_pick") {
+    ctx.iterations = std::min(ctx.iterations, 400);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        ee.w32(0x356178, kAi);
+        ee.w32(0x35617C, kSelf);
+        seed_queue(ee, ctx.rng);
+        ee.w32(kAi + 0x78, ctx.rng.chance(0.2) ? 0u : u32(ctx.rng.range(1, 3)));
+        ee.w32(kAi + 0x298, u32(ctx.rng.range(-40, 40)));
+        ee.w32(kAi + 0x18, u32(ctx.rng.range(0, 4)));
+        ee.w32(kSelf + 0xC0, 0x4900); // payload 0 doubles as the +0x30 probe block
+        ee.w16(kSelf + 0x94, u16(ctx.rng.range(-10, 40)));
+        ee.w16(kSelf + 0x88, u16(ctx.rng.chance(0.4) ? 2 : ctx.rng.range(-5, 5)));
+        std::vector<u8> base(kRam);
+        ee.read_bytes(0, base.data(), kRam);
+        const CallResult r = ee.call(0x001CD268, {});
+        std::vector<u8> orig(kRam);
+        ee.read_bytes(0, orig.data(), kRam);
+        std::vector<u8> port = base;
+        ctx.sample();
+        ctx.expect_eq(
+            u64(r.v0.lo), u64(u32(fight::ai_scan_always_pick(std::span<u8>(port), kAi, kSelf))),
+            [&] { return "return"; });
+        compare_all(ctx, orig, port);
+    }
+}
+
 } // namespace t4r::diff
