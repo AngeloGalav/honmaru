@@ -186,6 +186,42 @@ Globals: `0x356178` = AI, `0x35617C` = self, `0x356180` = context. In order:
   `fn @ 0x1CB720` and set `AI+0x8C = -1` when the pick returns `>= 0`. Returns 1 whenever it
   gets past the two gates.
 
+## Move-list collectors (ported batch 6)
+
+- R5900 quirk used by all three: `mult` also writes `rd = LO` (the interpreter models it,
+  `tools/diffharness/ee.cpp`). So `mult $rd, $rs, $rt` with a nonzero `rd` is a real multiply
+  into `rd`, not dead code.
+- Shared move-list walk (all three collectors): `self+0x58 = self+0xB8`, then the entry list
+  at `lw(lw(AI+0x80)+0xC)`: stride 0x14, u16 id at +0, `0x8000` terminates. Id `0x8003`
+  expands to `lbu(entry+0x12)` sub-entries at `lw(lw(self+0x58)+0x10C) + 0x14*lhu(entry+8)`
+  (+8 is a sub-entry **index**, multiplied by the mult quirk); any other id is one sub-entry,
+  the entry itself. Sub-entries are stride 0x14 with the move id at +8.
+- `fn @ 0x1CD1F0()` (ported as `ai_self88_arm_2`): like `0x1CD1A8` (arm when `lh self+0x88 == 0`,
+  same arms) but returns `0x8000` when `lw AI+0x330` is one of `0x217 / 0x31F / 0x412`, else
+  `0xC000`.
+- `fn @ 0x1C9F58(rec, idx, extra)` (ported as `ai_move_flag_test`): `flags = lw rec+8 &
+  0xFFFF0000`; when `flags & 0x1C0000 == 0` it gains `0xC0000`; return `(flags &
+  lw(0x2B4F00 + 4*(idx + 6*extra))) != 0`. The table at `0x2B4F00` holds per-AI-level class
+  masks (verified ROM: `0x1C0000, 0x1C0000, 0xC0000, 0x100000, 0, 0, 0x1C0000, 0x1C0000,
+  0x180000, 0x100000, 0x100000, 0, 0x100000, ...`). The `extra` term rides the mult quirk
+  (`mult a2, a0` with `a0 = 0x18` from a delay slot); the only caller passes 0.
+- `fn @ 0x1CBA60()` (ported as `ai_collect_12c`): walk; keep sub-entries whose record has bit
+  `0x100000` of `lw rec+0x28` (the original masks `0x7FF0FFFF` first, which keeps bit 20);
+  store up to 4 sub-pointers at `AI+0x12C + 4*n`; `AI+0x128 = n`, returned.
+- `fn @ 0x1CBB98()` (ported as `ai_collect_14c`): draws `fp = rand() & 0xFFF` first. Walk; a
+  sub-entry is kept when, in order: not (`lw AI+0x294 != 0` and `lw rec+8 & 0x400000`); else
+  if neither `lw rec+8 & 0x200000` nor `lw rec+4 & 0x80000`: reject unless `lw rec+8 &
+  0x400000` and a fresh `rand() & 0xFFF < lh AI+0x34E` (signed); reject when `lw rec+4 &
+  0x20000`; reject when `lbu rec+0x1D != 0`, `lh self+0x40 == 0` and `fp >= 0xD` (a zero byte
+  still reaches the flag test); reject when `0x1C9F58(rec, lw AI+0x18, 0) == 0`. Store up to
+  0x30 sub-pointers at `AI+0x14C + 4*n`; `AI+0x148 = n`, returned.
+- `fn @ 0x1CBD98()` (ported as `ai_collect_220`): when `lw AI+0x214 != 0` clear it and return
+  0 (nothing else written). Else clear `AI+0x24C` and walk, keeping sub-entries with
+  `lbu sub+0x10 == 1` and `lbu sub+0x11 == lbu sub+0x12`; one with `lw rec+0x28` bit `0x100000`
+  is dropped when `rand() & 0xFFF < lh AI+0x380` (signed). Store up to 10 sub-pointers at
+  `AI+0x220 + 4*n`; when `lbu sub+0x11 < 0x3C` raise `AI+0x24C` to it (unsigned max);
+  `AI+0x21C = n`, returned.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`
