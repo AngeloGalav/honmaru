@@ -996,6 +996,193 @@ n` (the `n = 12` copy uses `mult`, the others shifts), `state = state*5 + 3`, va
 `(-1 < p ? p : p + 0x7FFF) >> 15` - the fixup never fires for these n (the product stays
 positive), the port keeps the raw form.
 
+## Frame state update `fn @ 0x1C6200()` (971 instructions, ported batch 17)
+
+The core calls this every AI frame (`0x1C425C`, nop delay slot) before the behaviour chain. It
+reads `AI` from `lw 0x356178`, `SELF` from `0x35617C`, `CORE` from `0x356180`; `D = lw SELF+0xC0`
+is the own context, `E = lw CORE+0xC0` the opponent's. The entry reloads `a3 = AI`, `a1 = SELF`,
+`a0 = 0x7FFFFFFF`, `a2 = 0x100000` from the globals, so the core's argument registers do not
+matter. **Every path returns 0** (all branches converge at the epilogue `0x1C7110` with `v0 = 0`),
+so the core's `bnez` after the call never fires. Callees: `0x1C53C8` (state code), `0x1D3528`
+(context count), `0x1B4F08` (node index), `0x1A0308` (moveset record, via the recorder gate),
+`sinf`, `atan2f`, `rand` (`0x2A2538`, the shared LCG at `0x00004858`).
+
+### Prologue `0x1C6228`
+
+- `AI+0xB4 = 0`.
+- `AI+0x13C = 0` when `((lw D+0x28 & 0x7FFFFFFF) & 0x00100000) == 0` (the `beql` delay slot
+  makes the store unconditional on the taken path only; not-taken leaves `AI+0x13C` alone).
+- `AI+0xDC = lw AI+0xD8`; `AI+0xE4 = lw AI+0xE0`; then `AI+0xD8 = AI+0xE0 = 0`.
+- If `!(lw CORE+0x6C0 / 10 < lw CORE+0x6BC)` (signed divide), zero halfwords `AI+0x352`,
+  `AI+0x354`, `AI+0x35A`, `AI+0x35C`.
+- Gate `0x1C6298` for `AI+0xDC`: draw `r = rand`; when **not** (`(r & 0xFFF) < s16 AI+0x380`)
+  and `s16 SELF+0x82 < 0x2000` is false and `s16 CORE+0x82 < 0x6001` and `lw AI+0x1C < 3`,
+  store `AI+0xDC = 1`.
+- Presence flags: `AI+0x14 = (D != lw AI+0x80 || s16 SELF+0x94 < lw AI+0x70)`;
+  `AI+0x28C = (E != lw AI+0x278 || s16 CORE+0x94 < lw AI+0x290)`.
+- `0x1C6360` is a `bnel` (likely, target `0x1C6374`): `lw AI+0x80 != D` -> `AI+0x34 = 0` (the
+  delay slot runs, the increment is skipped); equal -> the delay slot is skipped and
+  `AI+0x34 = lw AI+0x34 + 1`. Then `AI+0x80 = D` and `AI+0x70 = s16 SELF+0x94` (delay slot,
+  always).
+- If `lw AI+0x320 & 0x00400000`: `AI+0x64 = -1`, `AI+0x54 = 0x28`, `AI+0x48 = 0`, `AI+0x44 = 0`.
+
+### Frame counters `0x1C63B4`
+
+Own counter, with `df = lbu D+0x30`:
+
+- `df != 0`: if `df == s16 SELF+0x94` then `AI+0x250++`.
+- `df == 0` with `(lw AI+0x31C & 0x00080000) == 0` and `lbu CORE+0x173 == 0`: `AI+0x250 = 0`
+  (the `beql` delay slot). The `lui 0x8` word is the mask `0x00080000`, not a pointer: the
+  opponent-counter base is `a0 = lw CORE+0xC0 = E` on every path.
+
+Opponent counter, with `ef0 = lbu E+0x30`:
+
+- `ef0 != 0`: if `ef0 == s16 CORE+0x94` then `AI+0x2B0++`.
+- `ef0 == 0` with `(lw AI+0x328 & 0x00080000) == 0` and `lbu SELF+0x173 == 0`: `AI+0x2B0 = -1`.
+
+### Wobble angle `0x1C647C`
+
+`AI+0x24 = lw AI+0x24 + (rand & 0x3F)` (delay slot, always). With `a1 = lw AI+0x24 & 0xFFFF`:
+
+```
+f12 = (a1 <= 0x7FFF) ? f[0x355124] * (float)a1 : f[0x355128] * (float)(s32)(a1 - 0x10000)
+p   = (s16)(int)(sinf(f12) * 4096.0f) * 0xC0
+AI+0x20 = ((-1 < p ? p : p + 0xFFF) >> 12)      // trunc(p / 4096)
+```
+
+Then the distance scratch: `f[0x357858] = demo_active ? f SELF+0x20C : f[0x356060]`, and
+`v0 = fptoui_sat(f[0x357858])`; `AI+0x2C = v0 - lw AI+0x28`; `AI+0x28 = v0` (delay slot).
+
+### Distance class `0x1C6500`
+
+`a2 = v0 - s16(AI+0x3C2) + lw AI+0x20 - 0x80`.
+
+- `a2 >= s16 AI+0x3AC` -> the ladder `0x1C6638`:
+  - `a2 < s16 AI+0x3AE`: `AI+0x30 = 0`, `AI+0x18 = 2`.
+  - `a2 < s16 AI+0x3B0`: `AI+0x30 = 0`, `AI+0x18 = 3`.
+  - `a2 < s16 AI+0x3B2`: `AI+0x18 = 4`, `AI+0x30 = lw AI+0x30 + 4 + pick(2)`.
+  - else: `AI+0x18 = 5`, `AI+0x30 = lw AI+0x30 + 5 + pick(3)`.
+  The picks are the inline second-LCG form (`p = ((rand + state) & 0x7FFF) * n`,
+  `state = state*5 + 3`, value `(-1 < p ? p : p + 0x7FFF) >> 15`; the product is positive so
+  the fixup never fires).
+- else the stillness block `0x1C6568`: five `c.eq.s` tests against 0.0, in order
+  `f SELF+0x6B0`, `f SELF+0x6B4`, `f SELF+0x6B8`, `f CORE+0x6B0`, `f CORE+0x6B4`. The `bc1fl`
+  are likely and every nonzero test lands on the zero path (`0x1C65EC`/`0x1C65F0`, the
+  `SELF+0x6B4` one with `v0 = lw AI+0x74` from the delay slot that runs when the branch is
+  taken). Only when all five are zero does the flow reach `0x1C65D4` with `v0 = CORE` (the
+  likely delay slot skipped) and test `f CORE+0x6B8`:
+  - `f CORE+0x6B8` zero: `AI+0x18 = 1` (the `bc1t` delay slot at `0x1C65E0` loads `v0 = 1`);
+    `AI+0x30 = 0`; if `lw AI+0x74 == 0` then `AI+0x8C -= 1`.
+  - any other path arrives at `0x1C65F0` with `v0 = lw AI+0x74`: `AI+0x18 = 0` (the `bnez`
+    delay slot); `lw AI+0x74 != 0` -> `AI+0x30 = 0`; `== 0` -> `AI+0x8C -= 2` (decremented at
+    `0x1C65F8` and again at `0x1C661C`, the `b` at `0x1C6600` targeting `0x1C660C`, an original
+    quirk) and `AI+0x30 = 0`. There is no unaligned-trap path here.
+
+### Common tail `0x1C671C`
+
+- `AI+0x8C -= 1` when `lw AI+0x74 == 0` or `lbu CORE+0x261 != 0`.
+- Second distance read: `v1 = fptoui_sat(demo_active ? f SELF+0x20C : f[0x357858])` (the demo
+  value equals `f[0x357858]` either way); `a2 = v1 - s16(AI+0x3B6) + lw AI+0x20`, plus
+  `lw AI+0x2C` when `-1 < lw AI+0x2C`. Ladder: `a2 < s16(AI+0x3B8)+0x80` -> 1,
+  `< s16(AI+0x3BA)+0x100` -> 2, `< s16(AI+0x3BC)+0x200` -> 3, `< s16(AI+0x3BE)+0x280` -> 4,
+  else 5.
+- `AI+0x1C = code` **in the `jal 0x1C53C8` delay slot** (so the callee sees it); `0x1C53C8`
+  ignores `a0` (it reads the CORE global). If it returns nonzero and `code >= 2`, store
+  `AI+0x1C = code - 1`.
+
+### Watch counters `0x1C680C`
+
+With `Ef = lbu E+0x30`, `E1 = lbu E+0x31`, `k = s16 CORE+0x94` (the `bnel`/`beql` here are
+likely: their zero stores run only when the branch is taken):
+
+- `AI+0x2A0`: `Ef != 0` or `(lw AI+0x32C & 0x00080000) == 0` -> `0`; else `lw AI+0x2A0 + 1`.
+- `AI+0x29C = lw AI+0x2A0 > 0 ? 1 : (Ef == 0 || E1 + 1 < k ? 0 : 1)`. Call it `c29c`.
+- `AI+0xB8`: `c29c == 0` -> `0` (the `beqz` at `0x1C688C` lands on the zero store at
+  `0x1C68C4`); else `k < Ef - 3` -> `lw AI+0xB8 + 1`, else `0` (the `beql` delay slot).
+- `AI+0xBC = (df != 0 && E1 + 1 < k) ? lw AI+0xBC + 1 : 0`.
+- `AI+0x94`: `c29c != 0` and `lw AI+0x94 > 0` -> `lw AI+0x94 - 1`; `c29c == 0` -> `-1` (the `b`
+  at `0x1C6920` targets the store).
+- If `c29c == 0` and `lw AI+0x32C & 0x00200000`: `AI+0x29C = 1` (and `c29c = 1` from here).
+- `AI+0x2A4`: `lw AI+0x32C & 0x00080000` -> `lw AI+0x2A4 + 1`; else `0` (the `beql` delay slot).
+- `AI+0x2AC`: `(lw AI+0x328 & 0x00400000) == 0` -> `0`; else `1` unless `Ef != 0` and
+  `E1 < s16 CORE+0x94` (then `0`). Call it `c2ac`.
+
+### The `AI+0x298` block `0x1C69C0`
+
+With `c29c`, `c2ac` the values just stored at `AI+0x29C`/`AI+0x2AC`:
+
+- `c29c == 0 && c2ac == 0`: `AI+0xE8 = 0`, `AI+0x298 = 999`.
+- else `Ef == 0`: `AI+0x298 = lbu(lw E+0xC + 0x11) - s16(CORE+0x94) + 1`; `AI+0xE8` is left
+  alone (the `b` at `0x1C6A40` skips the zero store at `0x1C6A48`).
+- else `E1 < s16 CORE+0x94`: `AI+0x2AC = 0`, `AI+0x298 = 997`, `AI+0x29C = 0` (and `c29c`,
+  `c2ac` become 0 for what follows).
+- else `d = Ef - s16(CORE+0x94)`: `d < 101` -> `AI+0x298 = d`; else `AI+0x2AC = 0`,
+  `AI+0x298 = 998`, `AI+0x29C = 0`.
+
+### Anchor bone `0x1C6A50`
+
+`s0` selection: `lw CORE+0x4C != 0` -> `s0 = CORE+0xE00`, and if `lw CORE+0xF08 == 6` then
+`n = node_index(4)` (`0x1B4F08`: `(a0 & 0xFFFF) < 0x6F ? lhu(0x2B0AC8 + 2*(a0 & 0xFFFF)) : 13`)
+and `s0 = lw(n+0x24) + n*64 + 0x30`. Else `s0 = lw(lw CORE+0xF08 + 0x18C) + 0x2B0` - note the
+`lw CORE+0xF08` dereference runs before any `== 6` check, so when `lw CORE+0x4C == 0` the value
+at `CORE+0xF08` must be an aligned pointer (the `== 6` value is only reached when
+`lw CORE+0x4C != 0`). Then `AI+0x2BC = (f[s0+4] <= f[0x35512C])`,
+`AI+0x2B4 = (int) f[s0+4]`.
+
+### Flag words
+
+- `0x1C6ACC`: `AI+0xF0 = 0` unless `s16 CORE+0x82 < 0x3001` and
+  (`lw AI+0x32C & 0x00200000` or `lw AI+0x330` is `0x607` or `0x706`).
+- `0x1C6B0C`: `AI+0xE8 = 1` when `lw AI+0x7C >= 0` and `lw AI+0x1C < 2` and the drawn
+  `(rand & 0xFFF) >= s16 AI+0x380`. The `bltzl`/`beql` are likely: with `lw AI+0x7C < 0` or
+  the code `>= 2` the flow jumps to `0x1C6B54` without drawing a random and leaves `AI+0xE8`
+  alone.
+- `0x1C6B50`: `AI+0x294 = ((lw AI+0x32C & 0x204) != 0 && (lw AI+0x32C & 0xFFFF) != 0x7402 &&
+  lbu CORE+0x261 == 0) ? 1 : 0`.
+- `0x1C6B7C`: `AI+0xC0 = (lhu E+0x14 == 0x3187)`; when equal also `AI+0x2B0 = -1`.
+- `0x1C6BA4` `AI+0x90`: gated by `fptoui_sat(f[0x357858]) < 0xB87` and `lw AI+0xC0 == 0`,
+  else 0. With `s1 = lhu AI+0x320`, `w = lw AI+0x330`:
+  - `lw AI+0x2AC != 0`: 1 iff `w != 0x217` and `s1` in {`0x2821`, `0x3029`}.
+  - else `lw AI+0x29C != 0` and `s16 SELF+0x82 < 0x3001`: `w == 0x412` -> `s1` in {`0x2821`,
+    `0x3029`, `0x1052`}; `w == 0x706` -> {`0x3029`, `0x2821`}; `w == 0x31F` -> {`0x3029`,
+    `0x1052`}; `w == 0x10F` -> {`0x3029`}; `w == 0x217` -> {`0x1052`}; else 0.
+  - else 0.
+- `0x1C6D08` `AI+0x68`: `(lw AI+0x320 & 1) == 0` -> `-1`; else `lw AI+0x4C > 0` ->
+  `lw AI+0x68 - 1`; else `lw D+0x28 & 4` -> unchanged; else three draws
+  `(r & 7) + (r & 7) + (r & 0xF) + 0x14`.
+- `0x1C6D8C`: `AI+0x74 = lbu D+0x30 ? 1 : 0`; `AI+0x78` = 0 unless both `lw D+4` and `lw D+8`
+  have bit `0x00200000`, then `(lbu D+0x31 >= s16 SELF+0x94)`.
+- `0x1C6DF0`: when `lw AI+0x28C != 0` and `lbu E+0x30 != 0` and `(lw E+8 & 0x00400000) == 0`,
+  shift the 21-word array at `AI+0x2C0` down (`new[k] = old[k-1]`, k = 20..1) and store
+  `AI+0x2C0 = E`. Always: call `0x1D3528` (args unused) and `AI+0x278 = E`; `AI+0x268 = 0`
+  only when `lbu SELF+0x173 != 0` (the `bnel` at `0x1C6E84` is likely, the zero store is its
+  delay slot).
+
+### Demo aim tail `0x1C6E8C` (only when `demo_active`, else return 0)
+
+```
+x = f CORE+0x20
+y = (f[0x355130] < x) ? x - f[0x355134] : ((x < f[0x355138]) ? x + f[0x35513C] : x)
+if (y < 0) y += f[0x355140]
+q = (int)(y * f[0x355144] / f[0x355148])
+ang = atan2f((float)(int)(f SELF+0xE00 - f CORE+0xE00),
+             (float)(int)(f SELF+0xE08 - f CORE+0xE08))
+s0 = (s16)q - (s16)(int)(ang * f[0x35514C])
+AI+0x42A = (s16) s0                       // the branch delay slot, always
+AI+0x428 = ((s16) s0 < 0) ? (s16)~(s16) s0 : (s16) s0
+```
+
+The `bgez` at `0x1C6F88` targets the `sh 0x428`, so both halfwords are written on every path.
+
+Then the recorder gates, each returning 0:
+
+1. `lbu(lw CORE+0x68 + 0x27D) >= 0xA`: zero `AI+0x428`/`AI+0x42A`, return.
+2. `matched` = any `moveset_record_alt(CORE, id) == lw CORE+0xC0` for `id` in
+   {`0x8001`, `0x8004`..`0x800E`} (12 ids, no `0x8002`/`0x8003`). If matched and
+   `lw CORE+0x68 == SELF`: zero both, return.
+3. `lw 0x2A8BF8 != 9` -> return (no zeroing). Mode getter `lw 0x357D44 != 0x13` -> return.
+   Otherwise zero `AI+0x428`/`AI+0x42A`.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`

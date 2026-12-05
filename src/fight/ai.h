@@ -727,4 +727,12 @@ s32 ai_move_request_1cd318(std::span<u8> ram, u32 entry, ReqEval eval);
 // lbu rec+0x30 != 0 or lw rec+4 has bit 19. Returns 0/1.
 s32 ai_behavior_1cdf00(std::span<u8> ram, ReqEval eval);
 
+// The original's 0x1C6200(): the core's per-frame state update (see the spec section "Frame
+// state update"). Reads AI/SELF/CORE from the globals 0x356178/7C/80; refreshes the presence
+// flags AI+0x14/0x28C, the frame counters AI+0x250/0x2B0, the distance class AI+0x18/0x30,
+// the state code AI+0x1C, the watch counters AI+0x29C..0x2A4/0xB8/0xBC/0x94, the anchor flags
+// AI+0x2B4/0x2BC, the behaviour flags AI+0x68..0x90/0xC0/0xE8/0xF0/0x294/0x298 and the demo
+// aim words AI+0x428/0x42A. Always returns 0 (the core's bnez after the call never fires).
+s32 ai_frame_update_1c6200(std::span<u8> ram);
+
 } // namespace t4r::fight

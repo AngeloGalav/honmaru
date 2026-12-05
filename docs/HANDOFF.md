@@ -2367,3 +2367,34 @@ geometry); then the core `0x1C3E60`.
 verified in whole frames). Open: save states covering the other paths (round transition, demo). Then
 job 8's remaining routines (`0x1AF168` whole, the broad phase `0x1952B0`, `0x187808`), each joining the
 whole-frame swaps.
+
+## 2026-12-06 - J4 (AI batch 17): the frame state update `0x1C6200`
+
+- `0x1C6200` (971 instructions, the per-frame AI bookkeeping the core calls before the
+  behaviour chain) is ported as `t4r::fight::ai_frame_update_1c6200(ram)` and diff-tested
+  (`fight_ai_frame_update_1c6200`, 600 samples, 0 mismatches, full-RAM compare). All facts
+  are in the spec section "Frame state update fn @ 0x1C6200()", rewritten from the verified
+  port.
+- The decode needed `ee.watch` re-runs on the first differing word (the harness restores the
+  seed image and re-calls with a word watch, printing pc/$ra) plus `ee.trace` of the block -
+  several stale notes from the first pass were wrong, all around **likely and link branches**:
+  - `bc1fl`/`bltzl`/`beql`/`bnel` skip their delay slot when not taken: the `AI+0x34` counter,
+    the `AI+0x2A0`/`AI+0x2A4` counters (they *increment* when `lbu E+0x30 == 0` with bit 19 of
+    `AI+0x32C` set, not store 1), the `AI+0xE8` draw (no rand drawn when `AI+0x7C < 0` or the
+    code >= 2) and the `AI+0x268` zero store (only when `lbu SELF+0x173 != 0`) all key on it.
+  - the stillness block's sixth test is `f CORE+0x6B8` with `v0 = CORE` (likely delay slot
+    skipped), not `(lw AI+0x74)+0x6B8`; `AI+0x18 = 1` needs all six floats zero.
+  - the 298 block's `Ef == 0` path leaves `AI+0xE8` alone (the `b` at 0x1C6A40 skips the zero
+    store); `AI+0xB8` zeroes via the `beqz` landing on the store when `AI+0x29C == 0`.
+  - the frame-counter `lui 0x8` word is the mask `0x00080000`, not a pointer (no dead-code
+    `lbu 0x80173` quirk); base is `E` on every path.
+  - anchor trap: when `lw CORE+0x4C == 0` the `lw CORE+0xF08` dereference runs before any
+    check, so `CORE+0xF08` must be an aligned pointer there.
+- The wobble block needs the `sinf` arg within `sdk::sinf`'s bit-exact range (|x| <= 201), so
+  the test seeds `0x355124/0x355128` with +-0.001 floats.
+- Test teeth: four planted mutations (2A0 bit, E8-draw code bound, stillness 6B8 test, 34
+  counter) each failed the test; the E8 skip and the 2A0 increment were caught by the original
+  run itself during debug. `fight_ai` suite: 94 tests; full suite 199 tests, 0 mismatches.
+
+**Next (this agent):** `0x1D2190` (needs `0x1D2A50`, `0x1D1360`, `0x1D2BB8`), `0x1D05F0`
+(needs `0x1D02E0`, `0x1CA0E0`), `0x1B9898` (+ geometry); then the core `0x1C3E60`.

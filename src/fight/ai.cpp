@@ -3,11 +3,15 @@
 #include <algorithm>
 #include <vector>
 
+#include "base/ee_float.h"
+#include "fight/bones.h"
 #include "fight/demo.h"
 #include "fight/moveset.h"
 #include "fight/requirements.h"
+#include "sdk/atan2.h"
 #include "sdk/cvt.h"
 #include "sdk/rand.h"
+#include "sdk/trig.h"
 
 namespace t4r::fight {
 
@@ -3194,6 +3198,372 @@ request:
             wr32(ram, ai + 0x88, rec);
         return 1;
     }
+}
+
+s32 ai_frame_update_1c6200(std::span<u8> ram) {
+    const auto rnd = [&] { return s32(sdk::rand_lcg(ram)); };
+    // The inline second-LCG pick (the 0x1CB7E8 form): the movn fixup keys on the product.
+    const auto pick = [&](s32 n) {
+        const s32 r = rnd();
+        const s32 g = s32(rd32(ram, 0x3569D8));
+        const s32 p = s32(u32((r + g) & 0x7FFF) * u32(n)); // mult3/sll: rd = LO
+        wr32(ram, 0x3569D8, u32(g * 5 + 3));
+        return ((s32(-1) < p) ? p : p + 0x7FFF) >> 15;
+    };
+
+    const u32 AI = rd32(ram, 0x356178);
+    const u32 SELF = rd32(ram, 0x35617C);
+    const u32 CORE = rd32(ram, 0x356180);
+    const u32 D = rd32(ram, SELF + 0xC0); // own context
+    const u32 E = rd32(ram, CORE + 0xC0); // opponent context
+
+    // 0x1C6228: prologue. The entry reloads a3 = AI, a1 = SELF, a0 = 0x7FFFFFFF, a2 = 0x100000.
+    wr32(ram, AI + 0xB4, 0);
+    if (((rd32(ram, D + 0x28) & 0x7FFFFFFFu) & 0x00100000u) == 0)
+        wr32(ram, AI + 0x13C, 0);
+    wr32(ram, AI + 0xDC, rd32(ram, AI + 0xD8));
+    wr32(ram, AI + 0xE4, rd32(ram, AI + 0xE0));
+    wr32(ram, AI + 0xD8, 0);
+    wr32(ram, AI + 0xE0, 0);
+    if (!(s32(rd32(ram, CORE + 0x6C0)) / 10 < s32(rd32(ram, CORE + 0x6BC)))) {
+        wr16(ram, AI + 0x35C, 0);
+        wr16(ram, AI + 0x352, 0);
+        wr16(ram, AI + 0x354, 0);
+        wr16(ram, AI + 0x35A, 0);
+    }
+    // 0x1C6298: the rand/round gate on AI+0xDC.
+    if (!(s32(rnd() & 0xFFFu) < s32(s16(rd16(ram, AI + 0x380)))) &&
+        !(s32(s16(rd16(ram, SELF + 0x82))) < 0x2000) &&
+        s32(s16(rd16(ram, CORE + 0x82))) < 0x6001 && s32(rd32(ram, AI + 0x1C)) < 3)
+        wr32(ram, AI + 0xDC, 1);
+    // 0x1C62F4: presence flags and the own-context bookkeeping.
+    wr32(ram, AI + 0x14,
+         (D != rd32(ram, AI + 0x80) ||
+          s32(s16(rd16(ram, SELF + 0x94))) < s32(rd32(ram, AI + 0x70)))
+             ? 1u
+             : 0u);
+    wr32(ram, AI + 0x28C,
+         (E != rd32(ram, AI + 0x278) ||
+          s32(s16(rd16(ram, CORE + 0x94))) < s32(rd32(ram, AI + 0x290)))
+             ? 1u
+             : 0u);
+    // 0x1C6360: the bnel is likely and targets 0x1C6374, so differing pointers store 0 (the
+    // delay slot) and skip the increment; equal pointers skip the delay slot and increment.
+    if (rd32(ram, AI + 0x80) == D)
+        wr32(ram, AI + 0x34, rd32(ram, AI + 0x34) + 1);
+    else
+        wr32(ram, AI + 0x34, 0);
+    wr32(ram, AI + 0x80, D);
+    wr32(ram, AI + 0x70, u32(s16(rd16(ram, SELF + 0x94)))); // delay slot, always
+    if (rd32(ram, AI + 0x320) & 0x00400000u) {
+        wr32(ram, AI + 0x64, u32(-1));
+        wr32(ram, AI + 0x54, 0x28);
+        wr32(ram, AI + 0x48, 0);
+        wr32(ram, AI + 0x44, 0);
+    }
+    // 0x1C63B4: own frame counter. The lui-0x8 word is a bit mask, not a pointer: the
+    // opponent-counter base is lw CORE+0xC0 = E on every path.
+    const u32 df = rd8(ram, D + 0x30);
+    if (df != 0) {
+        if (s32(df) == s32(s16(rd16(ram, SELF + 0x94))))
+            wr32(ram, AI + 0x250, rd32(ram, AI + 0x250) + 1);
+    } else if ((rd32(ram, AI + 0x31C) & 0x00080000u) == 0 && rd8(ram, CORE + 0x173) == 0) {
+        wr32(ram, AI + 0x250, 0); // beql delay slot, always
+    }
+    // 0x1C6424: opponent frame counter.
+    const u32 ef0 = rd8(ram, E + 0x30);
+    if (ef0 != 0) {
+        if (s32(ef0) == s32(s16(rd16(ram, CORE + 0x94))))
+            wr32(ram, AI + 0x2B0, rd32(ram, AI + 0x2B0) + 1);
+    } else if (!(rd32(ram, AI + 0x328) & 0x00080000u) && rd8(ram, SELF + 0x173) == 0) {
+        wr32(ram, AI + 0x2B0, u32(-1));
+    }
+    // 0x1C647C: the wobble angle: sinf of a wrapped accumulator, scaled to AI+0x20.
+    const u32 acc = rd32(ram, AI + 0x24) + u32(rnd() & 0x3Fu);
+    wr32(ram, AI + 0x24, acc); // delay slot, always
+    const u32 a1 = acc & 0xFFFFu;
+    const u32 f12 = a1 <= 0x7FFFu
+                        ? ee::mul(rd32(ram, 0x355124), ee::from_int(s32(a1)))
+                        : ee::mul(rd32(ram, 0x355128), ee::from_int(s32(a1) - 0x10000));
+    const s32 h = ee::to_int(ee::mul(sdk::sinf(f12), 0x45800000u)) << 16 >> 16; // (s16)(int)
+    const s32 p = s32(u32(h) * 0xC0u); // mult3
+    wr32(ram, AI + 0x20, u32(((s32(-1) < p) ? p : p + 0xFFF) >> 12)); // trunc(p / 4096)
+    wr32(ram, 0x357858, demo_active(ram) ? rd32(ram, SELF + 0x20C) : rd32(ram, 0x356060));
+    const u32 v0 = sdk::fptoui_sat(rd32(ram, 0x357858));
+    wr32(ram, AI + 0x2C, u32(s32(v0) - s32(rd32(ram, AI + 0x28))));
+    wr32(ram, AI + 0x28, v0); // delay slot, always
+    const s32 a2a = s32(v0) - s32(s16(rd16(ram, AI + 0x3C2))) + s32(rd32(ram, AI + 0x20)) - 0x80;
+    if (a2a >= s32(s16(rd16(ram, AI + 0x3AC)))) {
+        // 0x1C6638: the distance ladder.
+        if (a2a < s32(s16(rd16(ram, AI + 0x3AE)))) {
+            wr32(ram, AI + 0x30, 0);
+            wr32(ram, AI + 0x18, 2);
+        } else if (a2a < s32(s16(rd16(ram, AI + 0x3B0)))) {
+            wr32(ram, AI + 0x30, 0);
+            wr32(ram, AI + 0x18, 3);
+        } else if (a2a < s32(s16(rd16(ram, AI + 0x3B2)))) {
+            wr32(ram, AI + 0x18, 4);
+            wr32(ram, AI + 0x30, u32(s32(rd32(ram, AI + 0x30)) + 4 + pick(2)));
+        } else {
+            wr32(ram, AI + 0x18, 5);
+            wr32(ram, AI + 0x30, u32(s32(rd32(ram, AI + 0x30)) + 5 + pick(3)));
+        }
+    } else {
+        // 0x1C6568: the stillness block (six c.eq.s tests against 0.0).
+        const auto is0 = [&](u32 addr) { return ee::compare(rd32(ram, addr), 0u) == 0; };
+        // 0x1C65F0 with v0 = lw AI+0x74: the bnez delay slot zeroes AI+0x18; with the pointer
+        // zero the flow runs the decrement at 0x1C65F8, branches past the AI+0x18 store at
+        // 0x1C6608 (the b at 0x1C6600 targets 0x1C660C) and decrements again at 0x1C661C.
+        const auto at_f5f0 = [&] {
+            wr32(ram, AI + 0x18, 0);
+            if (rd32(ram, AI + 0x74) != 0) {
+                wr32(ram, AI + 0x30, 0);
+            } else {
+                wr32(ram, AI + 0x8C, u32(s32(rd32(ram, AI + 0x8C)) - 2));
+                wr32(ram, AI + 0x30, 0);
+            }
+        };
+        // Every nonzero test branches to the AI+0x18 = 0 path (0x1C65EC/0x1C65F0), including
+        // CORE+0x6B4 nonzero (the likely delay slot at 0x1C65D0 loads v0 = lw AI+0x74 and
+        // lands on the same bnez). Only when the first five are all zero does the flow reach
+        // 0x1C65D4 with v0 = CORE (the likely delay slot skipped), testing CORE+0x6B8; zero
+        // there stores 1 into AI+0x18.
+        const bool all5 = is0(SELF + 0x6B0) && is0(SELF + 0x6B4) && is0(SELF + 0x6B8) &&
+                          is0(CORE + 0x6B0) && is0(CORE + 0x6B4);
+        if (all5 && is0(CORE + 0x6B8)) {
+            // 0x1C6608 with v0 = 1 (the bc1t delay slot at 0x1C65E0).
+            wr32(ram, AI + 0x18, 1);
+            wr32(ram, AI + 0x30, 0);
+            if (rd32(ram, AI + 0x74) == 0)
+                wr32(ram, AI + 0x8C, u32(s32(rd32(ram, AI + 0x8C)) - 1));
+        } else {
+            at_f5f0();
+        }
+    }
+    // 0x1C671C: the common tail.
+    if (rd32(ram, AI + 0x74) == 0 || rd8(ram, CORE + 0x261) != 0)
+        wr32(ram, AI + 0x8C, u32(s32(rd32(ram, AI + 0x8C)) - 1));
+    const u32 v1 =
+        sdk::fptoui_sat(demo_active(ram) ? rd32(ram, SELF + 0x20C) : rd32(ram, 0x357858));
+    s32 a2 = s32(v1) - s32(s16(rd16(ram, AI + 0x3B6))) + s32(rd32(ram, AI + 0x20));
+    if (s32(rd32(ram, AI + 0x2C)) < 0) // movz: the add happens when the slt is false
+        a2 += s32(rd32(ram, AI + 0x2C));
+    s32 code = 5;
+    if (a2 < s32(s16(rd16(ram, AI + 0x3B8))) + 0x80)
+        code = 1;
+    else if (a2 < s32(s16(rd16(ram, AI + 0x3BA))) + 0x100)
+        code = 2;
+    else if (a2 < s32(s16(rd16(ram, AI + 0x3BC))) + 0x200)
+        code = 3;
+    else if (a2 < s32(s16(rd16(ram, AI + 0x3BE))) + 0x280)
+        code = 4;
+    wr32(ram, AI + 0x1C, u32(code)); // the jal delay slot runs before 0x1C53C8
+    if (ai_state_set_1c53c8(ram, CORE) != 0 && code >= 2)
+        wr32(ram, AI + 0x1C, u32(code - 1));
+    // 0x1C680C: the watch counters. The bnel/beql are likely branches: their zero stores run
+    // only when taken, so Ef == 0 with bit 19 of AI+0x32C set increments the stored count.
+    const u32 Ef = rd8(ram, E + 0x30);
+    if (Ef != 0 || (rd32(ram, AI + 0x32C) & 0x00080000u) == 0)
+        wr32(ram, AI + 0x2A0, 0);
+    else
+        wr32(ram, AI + 0x2A0, rd32(ram, AI + 0x2A0) + 1);
+    s32 c29c;
+    if (s32(rd32(ram, AI + 0x2A0)) > 0)
+        c29c = 1;
+    else if (Ef == 0)
+        c29c = 0;
+    else if (s32(rd8(ram, E + 0x31)) + 1 < s32(s16(rd16(ram, CORE + 0x94))))
+        c29c = 0;
+    else
+        c29c = 1;
+    wr32(ram, AI + 0x29C, u32(c29c));
+    // 0x1C6884: B8: zero when AI+0x29C is zero (the beqz lands on the zero store), else
+    // incremented when lh CORE+0x94 < lbu E+0x30 - 3.
+    if (c29c != 0 && s32(s16(rd16(ram, CORE + 0x94))) < s32(Ef) - 3)
+        wr32(ram, AI + 0xB8, u32(s32(rd32(ram, AI + 0xB8)) + 1));
+    else
+        wr32(ram, AI + 0xB8, 0);
+    if (df != 0 && s32(rd8(ram, E + 0x31)) + 1 < s32(s16(rd16(ram, CORE + 0x94))))
+        wr32(ram, AI + 0xBC, u32(s32(rd32(ram, AI + 0xBC)) + 1));
+    else
+        wr32(ram, AI + 0xBC, 0);
+    if (c29c != 0) {
+        if (s32(rd32(ram, AI + 0x94)) > 0)
+            wr32(ram, AI + 0x94, u32(s32(rd32(ram, AI + 0x94)) - 1));
+    } else {
+        wr32(ram, AI + 0x94, u32(-1)); // the b at 0x1C6920 targets the store
+    }
+    if (c29c == 0 && (rd32(ram, AI + 0x32C) & 0x00200000u)) {
+        c29c = 1;
+        wr32(ram, AI + 0x29C, 1);
+    }
+    // AI+0x2A4 (0x1C695C): bit 19 of AI+0x32C set increments the stored count; the beql
+    // delay slot zeroes it and skips the increment when clear.
+    if (rd32(ram, AI + 0x32C) & 0x00080000u)
+        wr32(ram, AI + 0x2A4, rd32(ram, AI + 0x2A4) + 1);
+    else
+        wr32(ram, AI + 0x2A4, 0);
+    // AI+0x2AC: bit 22 of AI+0x328, cleared again when the opponent is mid-move and its
+    // second frame byte is below the core frame counter.
+    s32 c2ac = 0;
+    if (rd32(ram, AI + 0x328) & 0x00400000u)
+        c2ac = (Ef == 0 || !(s32(rd8(ram, E + 0x31)) < s32(s16(rd16(ram, CORE + 0x94))))) ? 1 : 0;
+    wr32(ram, AI + 0x2AC, u32(c2ac));
+    // 0x1C69C0: the AI+0x298 / AI+0xE8 block.
+    if (c29c == 0 && c2ac == 0) {
+        wr32(ram, AI + 0xE8, 0);
+        wr32(ram, AI + 0x298, 999);
+    } else if (Ef == 0) {
+        // The b at 0x1C6A40 skips the sw zero, 0xE8 at 0x1C6A48: this path leaves AI+0xE8.
+        wr32(ram, AI + 0x298,
+             u32(s32(rd8(ram, rd32(ram, E + 0xC) + 0x11)) - s32(s16(rd16(ram, CORE + 0x94))) + 1));
+    } else if (s32(rd8(ram, E + 0x31)) < s32(s16(rd16(ram, CORE + 0x94)))) {
+        c2ac = 0;
+        wr32(ram, AI + 0x2AC, 0);
+        wr32(ram, AI + 0x298, 997);
+        c29c = 0;
+        wr32(ram, AI + 0x29C, 0);
+    } else {
+        const s32 d = s32(Ef) - s32(s16(rd16(ram, CORE + 0x94)));
+        if (d < 0x65) {
+            wr32(ram, AI + 0x298, u32(d));
+        } else {
+            c2ac = 0;
+            wr32(ram, AI + 0x2AC, 0);
+            wr32(ram, AI + 0x298, 998);
+            c29c = 0;
+            wr32(ram, AI + 0x29C, 0);
+        }
+    }
+    // 0x1C6A50: the anchor bone position.
+    u32 s0;
+    if (rd32(ram, CORE + 0x4C) != 0) {
+        s0 = CORE + 0xE00;
+        if (rd32(ram, CORE + 0xF08) == 6) {
+            const u32 n = node_index(ram, 4);
+            s0 = rd32(ram, n + 0x24) + n * 64u + 0x30u;
+        }
+    } else {
+        s0 = rd32(ram, rd32(ram, CORE + 0xF08) + 0x18C) + 0x2B0u;
+    }
+    const u32 anchor = rd32(ram, s0 + 4);
+    wr32(ram, AI + 0x2BC, ee::compare(anchor, rd32(ram, 0x35512C)) <= 0 ? 1u : 0u);
+    wr32(ram, AI + 0x2B4, u32(ee::to_int(anchor)));
+    // 0x1C6ACC: AI+0xF0.
+    if (!(s32(s16(rd16(ram, CORE + 0x82))) < 0x3001) ||
+        ((rd32(ram, AI + 0x32C) & 0x00200000u) == 0 && rd32(ram, AI + 0x330) != 0x607 &&
+         rd32(ram, AI + 0x330) != 0x706))
+        wr32(ram, AI + 0xF0, 0);
+    // 0x1C6B0C: the AI+0xE8 draw. The bltzl/beql are likely: with AI+0x7C negative or the
+    // code >= 2 the flow jumps to 0x1C6B54, drawing no random and leaving AI+0xE8 alone.
+    if (s32(rd32(ram, AI + 0x7C)) >= 0 && s32(rd32(ram, AI + 0x1C)) < 2 &&
+        !(s32(rnd() & 0xFFFu) < s32(s16(rd16(ram, AI + 0x380)))))
+        wr32(ram, AI + 0xE8, 1);
+    // 0x1C6B50: AI+0x294.
+    const u32 w32c = rd32(ram, AI + 0x32C);
+    wr32(ram, AI + 0x294,
+         ((w32c & 0x204u) != 0 && (w32c & 0xFFFFu) != 0x7402u && rd8(ram, CORE + 0x261) == 0)
+             ? 1u
+             : 0u);
+    // 0x1C6B7C: AI+0xC0 / AI+0x2B0.
+    const bool m3187 = rd16(ram, E + 0x14) == 0x3187u;
+    wr32(ram, AI + 0xC0, m3187 ? 1u : 0u);
+    if (m3187)
+        wr32(ram, AI + 0x2B0, u32(-1));
+    // 0x1C6BA4: the AI+0x90 dispatch.
+    const u32 s1 = rd16(ram, AI + 0x320);
+    const u32 w = rd32(ram, AI + 0x330);
+    u32 v90 = 0;
+    if (sdk::fptoui_sat(rd32(ram, 0x357858)) < 0xB87u && rd32(ram, AI + 0xC0) == 0) {
+        if (c2ac != 0) {
+            v90 = (w != 0x217 && (s1 == 0x2821u || s1 == 0x3029u)) ? 1u : 0u;
+        } else if (c29c != 0 && s32(s16(rd16(ram, SELF + 0x82))) < 0x3001) {
+            if (w == 0x412)
+                v90 = (s1 == 0x2821u || s1 == 0x3029u || s1 == 0x1052u) ? 1u : 0u;
+            else if (w == 0x706)
+                v90 = (s1 == 0x3029u || s1 == 0x2821u) ? 1u : 0u;
+            else if (w == 0x31F)
+                v90 = (s1 == 0x3029u || s1 == 0x1052u) ? 1u : 0u;
+            else if (w == 0x10F)
+                v90 = (s1 == 0x3029u) ? 1u : 0u;
+            else if (w == 0x217)
+                v90 = (s1 == 0x1052u) ? 1u : 0u;
+        }
+    }
+    wr32(ram, AI + 0x90, v90);
+    // 0x1C6D08: the AI+0x68 timer.
+    if ((rd32(ram, AI + 0x320) & 1u) == 0) {
+        wr32(ram, AI + 0x68, u32(-1));
+    } else if (s32(rd32(ram, AI + 0x4C)) > 0) {
+        wr32(ram, AI + 0x68, u32(s32(rd32(ram, AI + 0x68)) - 1));
+    } else if ((rd32(ram, D + 0x28) & 4u) == 0) {
+        wr32(ram, AI + 0x68, u32((rnd() & 7) + (rnd() & 7) + (rnd() & 0xF) + 0x14));
+    }
+    // 0x1C6D8C: AI+0x74 / AI+0x78.
+    const u32 df2 = rd8(ram, D + 0x30);
+    wr32(ram, AI + 0x74, df2 != 0 ? 1u : 0u);
+    u32 v78 = 0;
+    if ((rd32(ram, D + 0x4) & 0x00200000u) && (rd32(ram, D + 0x8) & 0x00200000u))
+        v78 = (s32(rd8(ram, D + 0x31)) >= s32(s16(rd16(ram, SELF + 0x94)))) ? 1u : 0u;
+    wr32(ram, AI + 0x78, v78);
+    // 0x1C6DF0: the context history array.
+    if (rd32(ram, AI + 0x28C) != 0 && rd8(ram, E + 0x30) != 0 && (rd32(ram, E + 8) & 0x00400000u) == 0) {
+        for (s32 k = 20; k >= 1; k--)
+            wr32(ram, AI + 0x2C0 + 4 * u32(k), rd32(ram, AI + 0x2C0 + 4 * u32(k - 1)));
+        wr32(ram, AI + 0x2C0, E);
+    }
+    ai_context_count_1d3528(ram, AI, CORE);
+    wr32(ram, AI + 0x278, E);
+    if (rd8(ram, SELF + 0x173) != 0)
+        wr32(ram, AI + 0x268, 0); // the bnel delay slot runs only when lbu SELF+0x173 != 0
+    // 0x1C6E8C: the demo-only aim tail.
+    if (!demo_active(ram))
+        return 0;
+    const u32 x = rd32(ram, CORE + 0x20);
+    u32 y;
+    if (ee::compare(rd32(ram, 0x355130), x) < 0)
+        y = ee::sub(x, rd32(ram, 0x355134));
+    else if (ee::compare(x, rd32(ram, 0x355138)) < 0)
+        y = ee::add(x, rd32(ram, 0x35513C));
+    else
+        y = x;
+    if (ee::compare(y, 0u) < 0)
+        y = ee::add(y, rd32(ram, 0x355140));
+    const s32 q = ee::to_int(ee::div(ee::mul(y, rd32(ram, 0x355144)), rd32(ram, 0x355148)));
+    const s32 dy = ee::to_int(ee::sub(rd32(ram, SELF + 0xE00), rd32(ram, CORE + 0xE00)));
+    const s32 dz = ee::to_int(ee::sub(rd32(ram, SELF + 0xE08), rd32(ram, CORE + 0xE08)));
+    const u32 ang = sdk::atan2f(ee::from_int(dy), ee::from_int(dz));
+    const s32 s0v = (q << 16 >> 16) - (ee::to_int(ee::mul(ang, rd32(ram, 0x35514C))) << 16 >> 16);
+    // The bgez at 0x1C6F88 targets the 0x428 store, so both paths store it: the value when
+    // nonnegative, its complement when negative (the sh 0x42A is the branch delay slot).
+    wr16(ram, AI + 0x42A, u16(s0v));
+    const s32 aim = s32(s16(u16(s0v)));
+    wr16(ram, AI + 0x428, u16(aim < 0 ? ~aim : aim));
+    // 0x1C6F98: the recorder gate.
+    if (rd8(ram, rd32(ram, CORE + 0x68) + 0x27D) >= 0xA) {
+        wr16(ram, AI + 0x42A, 0);
+        wr16(ram, AI + 0x428, 0);
+        return 0;
+    }
+    static constexpr u32 kIds[] = {0x8001, 0x8004, 0x8005, 0x8006, 0x8007, 0x8008,
+                                   0x8009, 0x800A, 0x800B, 0x800C, 0x800D, 0x800E};
+    bool matched = false;
+    for (const u32 id : kIds) {
+        if (moveset_record_alt(ram, CORE, id) == rd32(ram, CORE + 0xC0)) {
+            matched = true;
+            break;
+        }
+    }
+    if (matched && rd32(ram, CORE + 0x68) == SELF) {
+        wr16(ram, AI + 0x42A, 0);
+        wr16(ram, AI + 0x428, 0);
+        return 0;
+    }
+    if (rd32(ram, 0x2A8BF8) != 9 || rd32(ram, 0x357D44) != 0x13)
+        return 0;
+    wr16(ram, AI + 0x42A, 0);
+    wr16(ram, AI + 0x428, 0);
+    return 0;
 }
 
 } // namespace t4r::fight

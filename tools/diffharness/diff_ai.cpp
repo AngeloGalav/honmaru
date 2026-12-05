@@ -5,6 +5,7 @@
 
 #include <vector>
 
+#include "base/ee_float.h"
 #include "fight/ai.h"
 #include "fight/moveset.h"
 
@@ -4161,5 +4162,165 @@ DIFF_TEST(fight_ai_behavior_1cdf00, "fn_001CDF00 vs t4r::fight::ai_behavior_1cdf
         compare_all(ctx, orig, port);
     }
     ctx.ee.unhle(0x001B5088);
+}
+
+DIFF_TEST(fight_ai_frame_update_1c6200, "fn_001C6200 vs t4r::fight::ai_frame_update_1c6200") {
+    ctx.iterations = std::min(ctx.iterations, 300);
+    const auto fbits = [](float v) { return ee::from_host(v); };
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const u32 CORE = 0x6800, D = 0x6600;
+        // The moveset world for the demo tail's 0x1A0308 chain (also seeds the rand states).
+        seed_1caf08_moveset(ee, ctx.rng, CORE);
+        ee.w32(0x356178, kAi);
+        ee.w32(0x35617C, kSelf);
+        ee.w32(0x356180, CORE);
+        // The opponent context: sometimes the moveset chain's record so the matched path
+        // (CORE+0xC0 == 0x1A0308(CORE, id)) is reachable.
+        u32 E = 0x6A00;
+        bool matched = false;
+        if (ctx.rng.chance(0.3)) {
+            std::vector<u8> tmp(kRam);
+            ee.read_bytes(0, tmp.data(), kRam);
+            const u32 rec = fight::moveset_record_alt(std::span<u8>(tmp), CORE, 0x8001u);
+            if (rec + 0x40u < kRam) {
+                E = rec;
+                matched = true;
+            }
+        }
+        ee.w32(CORE + 0xC0, E);
+        ee.w32(kSelf + 0xC0, D);
+        // The D context.
+        u32 d28 = u32(ctx.rng.range(0, 0xFFFF));
+        if (ctx.rng.chance(0.5))
+            d28 |= 0x00100000u;
+        if (ctx.rng.chance(0.4))
+            d28 |= 4u;
+        ee.w32(D + 0x28, d28);
+        ee.w32(D + 0x4, ctx.rng.chance(0.5) ? 0x00200000u : 0u);
+        ee.w32(D + 0x8, ctx.rng.chance(0.5) ? 0x00200000u : 0u);
+        ee.w8(D + 0x30, u8(ctx.rng.range(0, 0x40)));
+        ee.w8(D + 0x31, u8(ctx.rng.range(0, 0x40)));
+        ee.w16(D + 0x14, u16(ctx.rng.range(0, 0x100)));
+        // The E context.
+        ee.w8(E + 0x30, u8(ctx.rng.range(0, 0x40)));
+        ee.w8(E + 0x31, u8(ctx.rng.range(0, 0x40)));
+        ee.w32(E + 8, ctx.rng.chance(0.5) ? 0x00400000u : u32(ctx.rng.range(0, 0xFF)));
+        ee.w32(E + 0xC, 0x6F00);
+        ee.w8(0x6F00 + 0x11, u8(ctx.rng.range(0, 0x40)));
+        ee.w16(E + 0x14, u16(ctx.rng.chance(0.2) ? 0x3187 : ctx.rng.range(0, 0x100)));
+        ee.w8(CORE + 0x173, u8(ctx.rng.range(0, 2)));
+        // SELF.
+        ee.w16(kSelf + 0x82,
+               u16(ctx.rng.chance(0.3) ? ctx.rng.range(0x3001, 0x6000) : ctx.rng.range(0, 0x2000)));
+        ee.w16(kSelf + 0x94, u16(ctx.rng.range(0, 0x40)));
+        ee.w8(kSelf + 0x173, u8(ctx.rng.range(0, 2)));
+        ee.w32(kSelf + 0x20C, fbits(ctx.rng.uniform(-100, 100)));
+        for (u32 i = 0; i < 3; i++)
+            ee.w32(kSelf + 0x6B0 + 4 * i, ctx.rng.chance(0.5) ? 0u : fbits(ctx.rng.uniform(1, 50)));
+        ee.w32(kSelf + 0xE00, fbits(ctx.rng.uniform(-500, 500)));
+        ee.w32(kSelf + 0xE08, fbits(ctx.rng.uniform(-500, 500)));
+        ee.w8(kSelf + 0x27D, u8(ctx.rng.range(0, 0x10)));
+        // CORE.
+        ee.w32(CORE + 0x6BC, u32(ctx.rng.range(0, 200)));
+        ee.w32(CORE + 0x6C0, u32(ctx.rng.range(0, 2000)));
+        ee.w16(CORE + 0x82,
+               u16(ctx.rng.chance(0.3) ? ctx.rng.range(0x6001, 0x7000) : ctx.rng.range(0, 0x6000)));
+        ee.w16(CORE + 0x94, u16(ctx.rng.range(0, 0x40)));
+        ee.w8(CORE + 0x261, u8(ctx.rng.range(0, 2)));
+        const u32 c4c = ctx.rng.chance(0.7) ? u32(ctx.rng.range(1, 4)) : 0u;
+        ee.w32(CORE + 0x4C, c4c);
+        // lw CORE+0xF08 + 0x18C runs before the xori check, so the small index 6 is only
+        // reachable when CORE+0x4C != 0 skips that load.
+        ee.w32(CORE + 0xF08, (c4c != 0 && ctx.rng.chance(0.3)) ? 6u : 0x6900u);
+        // The anchor paths need aligned pointers: lw(0x6900+0x18C) + 0x2B0 and
+        // lw(n+0x24) + n*64 + 0x30, so the node ids must be multiples of 4.
+        ee.w32(0x6900 + 0x18C, u32(4 * ctx.rng.range(0, 0x40)));
+        for (u32 v = 0; v <= 0xFC; v += 4)
+            ee.w32(v + 0x24, u32(4 * ctx.rng.range(0x400, 0x800)));
+        ee.w32(CORE + 0xF0C, u32(ctx.rng.range(0, 0x100)));
+        ee.w32(CORE + 0x20, fbits(ctx.rng.uniform(-200, 200)));
+        for (u32 i = 0; i < 3; i++)
+            ee.w32(CORE + 0x6B0 + 4 * i, ctx.rng.chance(0.5) ? 0u : fbits(ctx.rng.uniform(1, 50)));
+        ee.w32(CORE + 0xE00, fbits(ctx.rng.uniform(-500, 500)));
+        ee.w32(CORE + 0xE08, fbits(ctx.rng.uniform(-500, 500)));
+        ee.w32(CORE + 0x68, matched && ctx.rng.chance(0.5) ? kSelf : 0x6D00u);
+        ee.w8(0x6D00 + 0x27D, u8(ctx.rng.range(0, 0x10)));
+        // The bone id->node table (node_index(4) on the CORE+0xF08 == 6 path): multiples of 4.
+        for (u32 i = 0; i < 0x6Fu; i++)
+            ee.w16(0x2B0AC8 + 2 * i, u16(4 * ctx.rng.range(0, 0x3F)));
+        // The gp float constants. 0x355124/0x355128 scale the wobble accumulator for the
+        // sinf at 0x297B30, bit-exact only for arguments up to ~201, so keep those small.
+        for (u32 i = 0; i < 11; i++)
+            ee.w32(0x355124 + 4 * i, i < 2 ? fbits(ctx.rng.uniform(-0.001f, 0.001f))
+                                           : fbits(ctx.rng.uniform(-50, 50)));
+        ee.w32(0x356060, fbits(ctx.rng.uniform(-100, 100)));
+        // The demo state and the mode getter (demo_active = mode 9 && sub-state 4).
+        ee.w32(0x2A8BF8, u32(ctx.rng.chance(0.4) ? 9 : ctx.rng.range(0, 12)));
+        ee.w32(0x357D38, u32(ctx.rng.chance(0.5) ? 4 : ctx.rng.range(0, 6)));
+        ee.w32(0x357D44, u32(ctx.rng.range(0, 0x14)));
+        ee.w32(kAi + 0x31C, ctx.rng.chance(0.4) ? 0x00080000u : u32(ctx.rng.range(-0x40, 0x40)));
+        // The AI block: the plain words get small random values, then the biased fields.
+        for (const u32 off :
+             {0x14u, 0x20u, 0x24u, 0x28u, 0x2Cu, 0x30u, 0x34u, 0x44u, 0x48u, 0x4Cu, 0x54u, 0x64u,
+              0x68u, 0x70u, 0x78u, 0x7Cu, 0x8Cu, 0x90u, 0x94u, 0xB4u, 0xB8u, 0xBCu, 0xC0u, 0xD8u,
+              0xDCu, 0xE0u, 0xE4u, 0xE8u, 0xF0u, 0x13Cu, 0x250u, 0x268u, 0x290u, 0x294u, 0x298u,
+              0x2A0u, 0x2A4u, 0x2B0u, 0x2B4u, 0x2BCu, 0x31Cu, 0x428u})
+            ee.w32(kAi + off, u32(ctx.rng.range(-0x40, 0x40)));
+        for (u32 k = 0; k <= 20; k++)
+            ee.w32(kAi + 0x2C0 + 4 * k, u32(ctx.rng.range(0, 3)));
+        ee.w32(kAi + 0x18, u32(ctx.rng.range(0, 6)));
+        ee.w32(kAi + 0x1C, u32(ctx.rng.range(0, 6)));
+        const s32 h74 = ctx.rng.range(0, 3);
+        ee.w32(kAi + 0x74, h74 == 0 ? 0u : (h74 == 1 ? kSelf : D));
+        ee.w32(kAi + 0x80, ctx.rng.chance(0.5) ? D : u32(ctx.rng.range(0, 0x100)));
+        ee.w32(kAi + 0x278, ctx.rng.chance(0.5) ? E : u32(ctx.rng.range(0, 0x100)));
+        ee.w32(kAi + 0x28C, ctx.rng.chance(0.6) ? 1u : 0u);
+        ee.w32(kAi + 0x29C, ctx.rng.chance(0.5) ? 0u : u32(ctx.rng.range(0, 2)));
+        ee.w32(kAi + 0x2AC, ctx.rng.chance(0.5) ? 0u : u32(ctx.rng.range(0, 2)));
+        u32 w320;
+        if (ctx.rng.chance(0.6)) {
+            const u32 ids[3] = {0x2821u, 0x3029u, 0x1052u};
+            w320 = ids[size_t(ctx.rng.range(0, 2))];
+        } else {
+            w320 = u32(ctx.rng.range(0, 0x40));
+        }
+        ee.w32(kAi + 0x320, w320 | (ctx.rng.chance(0.4) ? 0x00400000u : 0u) |
+                                 u32(ctx.rng.range(0, 2)));
+        ee.w32(kAi + 0x328,
+               u32(ctx.rng.range(0, 0x10)) | (ctx.rng.chance(0.4) ? 0x00400000u : 0u) |
+                   (ctx.rng.chance(0.3) ? 0x00080000u : 0u));
+        ee.w32(kAi + 0x32C,
+               u32(ctx.rng.chance(0.2) ? 0x7402 : ctx.rng.range(0, 0x10)) |
+                   (ctx.rng.chance(0.4) ? 0x00200000u : 0u) |
+                   (ctx.rng.chance(0.3) ? 0x00080000u : 0u) | u32(ctx.rng.range(0, 8)));
+        u32 w330;
+        if (ctx.rng.chance(0.6)) {
+            const u32 opts[6] = {0x10Fu, 0x217u, 0x31Fu, 0x412u, 0x607u, 0x706u};
+            w330 = opts[size_t(ctx.rng.range(0, 5))];
+        } else {
+            w330 = u32(ctx.rng.range(0, 0x800));
+        }
+        ee.w32(kAi + 0x330, w330);
+        for (const u32 off : {0x3ACu, 0x3AEu, 0x3B0u, 0x3B2u, 0x3B6u, 0x3B8u, 0x3BAu, 0x3BCu,
+                              0x3BEu})
+            ee.w16(kAi + off, u16(ctx.rng.range(-100, 400)));
+        ee.w16(kAi + 0x3C2, u16(ctx.rng.range(-100, 100)));
+        ee.w16(kAi + 0x380, u16(ctx.rng.range(-0x400, 0x1400)));
+        for (const u32 off : {0x352u, 0x354u, 0x35Au, 0x35Cu})
+            ee.w16(kAi + off, u16(ctx.rng.range(0, 0x100)));
+        std::vector<u8> base(kRam);
+        ee.read_bytes(0, base.data(), base.size());
+        const CallResult r = ee.call(0x001C6200, {});
+        std::vector<u8> orig(kRam);
+        ee.read_bytes(0, orig.data(), orig.size());
+        std::vector<u8> port = base;
+        ctx.sample();
+        ctx.expect_eq(u64(s64(s32(r.v0.lo))),
+                      u64(s64(fight::ai_frame_update_1c6200(std::span<u8>(port)))),
+                      [&] { return "return"; });
+        compare_all(ctx, orig, port);
+    }
 }
 } // namespace t4r::diff
