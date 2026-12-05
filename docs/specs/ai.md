@@ -799,6 +799,37 @@ notify `0x1CB5B0(lw e+4)` and return `idx`. Else `AI+0x258 = 1`, `AI+6 = 0`; wit
 the sum's difference reads the queue-entry bytes while `rand_pick`'s count reads the
 record. Then `AI+0x25C = lw e+8`, `AI+0x260 = lw e+4`; return `idx`.
 
+## Move check `fn @ 0x1CC0E8(move_id)` (ported batch 16b)
+
+Answers "is this move performable right now?" (called only from `0x1CD318` with
+`lhu entry+0xA`, queueing via `0x1C4458` on a 1). With `self = 0x35617C`:
+`self+0x58 = lw self+0xB8`; scan the halfword list at `lw(lw self+0xC0 + 0xC)` (stride
+0x14). Entry dispatch on `lhu s0+0`: `0x8000` at the very first entry goes straight to the
+list-end check; `0x8003` scans `lbu s0+0x12` consecutive table entries at
+`lw(lw self+0x58 + 0x10C) + lhu s0+8 * 0x14`; anything else scans the entry itself once.
+A `0x8000` met later advances to the next entry and keeps going; two consecutive `0x8000`
+words end the list.
+
+Each scanned entry `s1` must pass, in order: `lhu(moveset_record(self, lhu s1+8)+0x14)
+== move_id`; the frame window `lh self+0x94` between `lbu s1+0x10` and `lbu s1+0x11`
+(failures jump past the requirement eval with `s5` stale - but `s5 = 1` always leaves the
+loop immediately, so the stale value is always 0); the queue-fill gate table on
+`(lhu s1+8 + lh self+0x40 * 0xC00 + 1) & 0xFFFF` - both copies of the binary search were
+walked for all 65536 values and equal `ai_move_gate` exactly; and the entry's requirement
+list `0x1A4460(s1, self, core)`. A pass sets `s7 = 1` and re-checks the current entry's
+marker (a later `0x8000` ends the list with `s7` set).
+
+List end with `s7` set: return 1. Otherwise with `rec = moveset_record(self, lhu s0+8)`:
+return 0 when `rec == lw self+0xC0`, or the terminator misses the frame window
+(`lbu s0+0x10/+0x11`); else re-point: with `lhu s0+8` bit 0x8000 set,
+`self+0xB8 = self+0x58 = old self+0x54` (the `lw self+0x54` sits in a taken `b` delay
+slot and the old `self+0xB8` write is overwritten by the following reload); with the bit
+clear, `self+0x58 = 0` briefly (stale `v0` from the `andi`) before `self+0x58 = self+0xB8`
+restores it. Then repeat the same scan over `lw(rec+0xC)` - with one extra test
+(`lbu s1+0x10 == 1` right after the move-id match), a first-entry `0x8000` that returns
+immediately (restoring `self+0xB8` via the `beql` delay slot), and every exit restoring
+`self+0xB8` to its value before the re-point. Return 1 on a pass, 0 otherwise.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`

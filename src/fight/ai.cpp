@@ -2260,4 +2260,168 @@ s32 ai_queue_pick_1cb7e8(std::span<u8> ram, u32 ai, u32 self) {
     return idx;
 }
 
+s32 ai_move_check_1cc0e8(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval,
+                         u32 move_id) {
+    // The gate value formula and the class table are the queue fills' (verified by walking
+    // both copies of the binary search against ai_move_gate for all 65536 values).
+    const auto gate_pass = [&](u32 s1) {
+        const u16 v =
+            u16(rd16(ram, s1 + 8) + s32(s16(rd16(ram, self + 0x40))) * 0xC00 + 1);
+        return gate_class_pass(ram, ai, ai_move_gate(v));
+    };
+    const u32 s6 = move_id & 0xFFFFu;
+    u32 s7 = 0, s5 = 0;
+    wr32(ram, self + 0x58, rd32(ram, self + 0xB8));
+    u32 s0 = rd32(ram, rd32(ram, self + 0xC0) + 0xC);
+    u32 v1 = rd16(ram, s0);
+    u32 s1 = 0, s4 = 0, s3 = 0;
+    if (v1 == 0x8000)
+        goto K; // the entry marker goes straight to the list-end check
+    goto J;
+J: // 0x1CC13C: current list entry at s0, id in v1.
+    s4 = 1;
+    if (v1 != 0x8003) {
+        s1 = s0;
+    } else {
+        s4 = rd8(ram, s0 + 0x12);
+        s1 = rd32(ram, rd32(ram, self + 0x58) + 0x10C) + rd16(ram, s0 + 8) * 0x14u;
+    }
+C: // 0x1CC170: scan s4 table entries from s1.
+    if (s4 == 0)
+        goto D;
+    s0 += 0x14;
+loop: // 0x1CC180.
+    {
+        const u32 rec = moveset_record(ram, self, rd16(ram, s1 + 8));
+        if (rd16(ram, rec + 0x14) != s6) {
+            s3 += 1; // the bnel at 0x1CC190 carries s3 += 1 when taken
+            goto E;
+        }
+        const s32 frame = s16(rd16(ram, self + 0x94));
+        if (frame < s32(rd8(ram, s1 + 0x10))) {
+            s5 = 0; // the delay slot at 0x1CC1A8
+            goto Ep;
+        }
+        if (s32(rd8(ram, s1 + 0x11)) < frame)
+            goto Ep; // s5 keeps its previous value here
+        if (!gate_pass(s1))
+            goto Ep;
+        s5 = req_list_all(ram, s1, self, core, eval) != 0;
+    }
+Ep: // 0x1CC850.
+    s3 += 1;
+    if (s5 != 0) { // H: 0x1CC86C - found and allowed.
+        s7 = 1;
+        v1 = rd16(ram, s0);
+        if (v1 != 0x8000)
+            goto J;
+        goto K;
+    }
+E: // 0x1CC858.
+    if (s3 < s4) {
+        s1 += 0x14;
+        goto loop;
+    }
+    v1 = rd16(ram, s0); // the delay slot at 0x1CC868
+    if (v1 != 0x8000)
+        goto J;
+    goto K;
+D: // 0x1CC874: advance to the next list entry.
+    s0 += 0x14;
+    v1 = rd16(ram, s0);
+    if (v1 != 0x8000)
+        goto J;
+K: // 0x1CC888: list end.
+    if (s7 != 0)
+        return s32(s7);
+    {
+        const u32 rec = moveset_record(ram, self, rd16(ram, s0 + 8));
+        if (rec == rd32(ram, self + 0xC0))
+            return 0;
+        const s32 frame = s16(rd16(ram, self + 0x94));
+        if (frame < s32(rd8(ram, s0 + 0x10)))
+            return 0;
+        if (s32(rd8(ram, s0 + 0x11)) < frame)
+            return 0;
+        const u32 fp = rd32(ram, self + 0xB8);
+        if (rd16(ram, s0 + 8) & 0x8000u) {
+            wr32(ram, self + 0xB8, rd32(ram, self + 0x54));
+            wr32(ram, self + 0x58, rd32(ram, self + 0x54)); // delay slot 0x1CC8EC
+            wr32(ram, self + 0x58, fp);
+        } else {
+            wr32(ram, self + 0x58, 0); // v0 = 0 from the andi at 0x1CC8D4
+        }
+        wr32(ram, self + 0x58, rd32(ram, self + 0xB8));
+        // Second half (0x1CC904): same scan over the record's own list, with an extra
+        // lbu s1+0x10 == 1 test and exits that restore self+0xB8 = fp.
+        s0 = rd32(ram, rec + 0xC);
+        v1 = rd16(ram, s0);
+        if (v1 == 0x8000) { // the beql at 0x1CC90C carries the sw when taken
+            wr32(ram, self + 0xB8, fp);
+            return s32(s7);
+        }
+    J2: // 0x1CC918.
+        s4 = 1;
+        if (v1 != 0x8003) {
+            s1 = s0;
+        } else {
+            s4 = rd8(ram, s0 + 0x12);
+            s1 = rd32(ram, rd32(ram, self + 0x58) + 0x10C) + rd16(ram, s0 + 8) * 0x14u;
+        }
+    C2: // 0x1CC948.
+        if (s4 == 0)
+            goto D2;
+        s0 += 0x14;
+    loop2: // 0x1CC958.
+        {
+            const u32 rec2 = moveset_record(ram, self, rd16(ram, s1 + 8));
+            if (rd16(ram, rec2 + 0x14) != s6) {
+                s3 += 1;
+                goto E2;
+            }
+            if (rd8(ram, s1 + 0x10) != 1) {
+                s3 += 1;
+                goto E2;
+            }
+            const s32 frame2 = s16(rd16(ram, self + 0x94));
+            if (frame2 < s32(rd8(ram, s1 + 0x10))) {
+                s5 = 0;
+                goto E2p;
+            }
+            if (s32(rd8(ram, s1 + 0x11)) < frame2)
+                goto E2p;
+            if (!gate_pass(s1))
+                goto E2p;
+            s5 = req_list_all(ram, s1, self, core, eval) != 0;
+        }
+    E2p: // 0x1CD038.
+        s3 += 1;
+        if (s5 != 0) { // H2: 0x1CD054 - check the current entry's marker first.
+            s7 = 1;
+            v1 = rd16(ram, s0);
+            if (v1 != 0x8000)
+                goto J2;
+            wr32(ram, self + 0xB8, fp);
+            return s32(s7);
+        }
+    E2: // 0x1CD040.
+        if (s3 < s4) {
+            s1 += 0x14;
+            goto loop2;
+        }
+        v1 = rd16(ram, s0); // the delay slot at 0x1CD050
+        if (v1 != 0x8000)
+            goto J2;
+        wr32(ram, self + 0xB8, fp);
+        return s32(s7);
+    D2: // 0x1CD05C.
+        s0 += 0x14;
+        v1 = rd16(ram, s0);
+        if (v1 != 0x8000)
+            goto J2;
+        wr32(ram, self + 0xB8, fp);
+        return s32(s7);
+    }
+}
+
 } // namespace t4r::fight

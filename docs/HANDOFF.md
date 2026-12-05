@@ -2136,3 +2136,27 @@ then the core `0x1C3E60`.
 **Next (this agent):** batch 16b: `0x1CC0E8`, `0x1CD318`, `0x1CDF00`; then `0x1C6200`
 (+ 0x1B4F08), `0x1D2190`, `0x1D05F0`, `0x1B9898` (+ geometry cluster); then the core
 `0x1C3E60`.
+
+## 2026-12-05 - J4 (AI batch 16b-1): 0x1CC0E8 move check
+
+- `src/fight/ai.{h,cpp}`: `ai_move_check_1cc0e8` - "is this move performable now?"
+  (called only from 0x1CD318). Scans the action list at `lw(lw self+0xC0+0xC)` with
+  0x8003 table expansion, frame window, the queue-fill gate table, and the entry's
+  requirement list; on list end may re-point self+0x58/0xB8 and rescan `lw(rec+0xC)`.
+  Spec: `ai.md` "Move check".
+- Key verification: both copies of the gate binary search (0x1CC1DC and 0x1CC9C4 trees)
+  were walked for all 65536 values with a mini-emulator (`build/walk1cc0e8.py`) and match
+  `ai_move_gate` exactly - the port reuses `gate_class_pass`.
+- Reading traps fixed: the entry `0x8000` check jumps straight to the list-end check
+  (0x1CC888, not the s7=1 path); H2 (second-half req pass) checks the current entry's
+  marker without advancing s0 (the `b` at 0x1CD054 targets 0x1CD060); the second-half
+  exits restore self+0xB8 via `fp` (loaded unconditionally in the K delay slot).
+- Test-side notes: self+0xB8 doubles as the moveset header for moveset_record (point it
+  at the seeded ho header and give it +0x10C); terminator ids must stay inside the seeded
+  arrays (direct id < count, or 0x8000|idx<8 indirect) or the test's own record writes
+  hit protected .text.
+- Diff test: `fight_ai_move_check_1cc0e8` (HLE 0x1B5088). `fight_ai` 73/73.
+
+**Next (this agent):** batch 16b-2: `0x1CD318` (its helpers 0x1CB4F0/0x1CB440/0x1C3440/
+0x1C2D38/0x1CC0E8 are all ported now); then `0x1CDF00`; then `0x1C6200` (+ 0x1B4F08),
+`0x1D2190`, `0x1D05F0`, `0x1B9898` (+ geometry cluster); then the core `0x1C3E60`.

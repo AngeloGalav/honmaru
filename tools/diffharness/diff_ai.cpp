@@ -3263,4 +3263,121 @@ DIFF_TEST(fight_ai_queue_pick_1cb7e8, "fn_001CB7E8 vs t4r::fight::ai_queue_pick_
     }
 }
 
+
+DIFF_TEST(fight_ai_move_check_1cc0e8, "fn_001CC0E8 vs t4r::fight::ai_move_check_1cc0e8") {
+    ctx.ee.hle(
+        0x001B5088,
+        [](Ee& e) {
+            const u32 r = u32(e.a(0));
+            e.set_v0(queue_req_pred(e.r16(r), e.r16(r + 2)) ? 1 : 0);
+        },
+        "req_eval");
+    ctx.iterations = std::min(ctx.iterations, 400);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        seed_1caf08_moveset(ee, ctx.rng, kSelf);
+        ee.w32(kAi + 0x3C4, u32(ctx.rng.range(0, 2)));
+        ee.w16(kSelf + 0x94, u16(ctx.rng.range(-5, 0x60)));
+        // The 0x8003 table base comes from lw(self+0x58 + 0x10C) with self+0x58 = the old
+        // self+0xB8 - which is also the moveset header. Point it at the seeded ho header
+        // and give that header a +0x10C table pointer.
+        const u32 TB = 0x6200;
+        ee.w32(kSelf + 0xB8, 0x14000);
+        ee.w32(0x14000 + 0x10C, TB);
+        const u32 co = ee.r32(0x14000 + 0x120);
+        for (u32 i = 0; i < 48; i++) {
+            const u32 e = TB + 0x14 * i;
+            ee.w16(e + 8, u16(ctx.rng.range(0, 0x7FFF)));
+            ee.w8(e + 0x10, u8(ctx.rng.range(0, 3)));
+            ee.w8(e + 0x11, u8(ctx.rng.range(0, 0x60)));
+            ee.w8(e + 0x12, u8(ctx.rng.range(0, 0x60)));
+            if (ctx.rng.chance(0.5))
+                queue_stub_reqs(ee, ctx.rng, 0x7000 + 0x40 * i);
+            else
+                ee.w16(0x7000 + 0x40 * i, 0x107);
+            ee.w32(e + 4, 0x7000 + 0x40 * i);
+        }
+        auto seed_entry = [&](u32 e, u32 reqbase) {
+            ee.w16(e + 8, u16(ctx.rng.range(0, 0x7FFF)));
+            ee.w8(e + 0x10, u8(ctx.rng.range(0, 3)));
+            ee.w8(e + 0x11, u8(ctx.rng.range(0, 0x60)));
+            ee.w8(e + 0x12, u8(ctx.rng.range(0, 6)));
+            if (ctx.rng.chance(0.5))
+                queue_stub_reqs(ee, ctx.rng, reqbase);
+            else
+                ee.w16(reqbase, 0x107);
+            ee.w32(e + 4, reqbase);
+        };
+        auto seed_term = [&](u32 e, u32 reqbase) {
+            ee.w16(e, 0x8000);
+            // Keep the terminator's record inside the seeded array: direct ids below the
+            // count, or the indirect path (bit 0x8000, index inside the 8-entry table).
+            u32 id = u32(ctx.rng.range(0, s64(co)));
+            if (ctx.rng.chance(0.3))
+                id = 0x8000u | u32(ctx.rng.range(0, 8));
+            ee.w16(e + 8, u16(id));
+            ee.w8(e + 0x10, u8(ctx.rng.range(0, 3)));
+            ee.w8(e + 0x11, u8(ctx.rng.range(0, 0x60)));
+            ee.w32(e + 4, reqbase);
+            ee.w16(reqbase, 0x107);
+        };
+        auto seed_list = [&](u32 L, u32 reqbase) -> u32 {
+            u32 p = L;
+            const u32 n = u32(ctx.rng.range(0, 4));
+            for (u32 k = 0; k < n; k++) {
+                ee.w16(p, u16(ctx.rng.chance(0.3) ? 0x8003 : ctx.rng.range(0, 0x7FFF)));
+                seed_entry(p, reqbase + 0x40 * k);
+                p += 0x14;
+            }
+            seed_term(p, reqbase + 0x100);
+            if (ctx.rng.chance(0.7)) {
+                seed_term(p + 0x14, reqbase + 0x140);
+            } else {
+                // A lone 0x8000 continues the scan into the next entry.
+                ee.w16(p + 0x14, u16(ctx.rng.range(0, 0x7FFF)));
+                seed_entry(p + 0x14, reqbase + 0x180);
+                seed_term(p + 0x28, reqbase + 0x1C0);
+                seed_term(p + 0x3C, reqbase + 0x200);
+            }
+            return p;
+        };
+        const u32 D = 0x6A00, L = 0x6B00;
+        ee.w32(kSelf + 0xC0, D);
+        ee.w32(D + 0xC, L);
+        const u32 term1 = seed_list(L, 0x7800);
+        // Second-half list hangs off the first terminator's record.
+        std::vector<u8> pre(kRam);
+        ee.read_bytes(0, pre.data(), pre.size());
+        const auto pre_sp = std::span<u8>(pre);
+        const u32 term_rec =
+            fight::moveset_record(pre_sp, kSelf, rd16(pre_sp, term1 + 8));
+        // The record may land inside the .text range (the seeded moveset arrays overlap
+        // it); seeding writes run with protect_text off, and the function only reads it.
+        ee.w32(term_rec + 0xC, 0x6C00);
+        seed_list(0x6C00, 0x7E00);
+        // Move id: sometimes force a record match on a random table entry.
+        u32 move_id = u32(ctx.rng.range(0, 0x7FFF));
+        if (ctx.rng.chance(0.6)) {
+            const u32 e = TB + 0x14 * u32(ctx.rng.range(0, 48));
+            move_id = ee.r16(e + 8);
+            const u32 rec = fight::moveset_record(std::span<u8>(pre), kSelf, move_id);
+            if (rec < 0x180080u) // only write records inside the seeded arrays
+                ee.w16(rec + 0x14, u16(move_id));
+        }
+        std::vector<u8> base(kRam);
+        ee.read_bytes(0, base.data(), base.size());
+        const CallResult r = ee.call(0x001CC0E8, {Arg::integer(move_id)});
+        std::vector<u8> orig(kRam);
+        ee.read_bytes(0, orig.data(), orig.size());
+        std::vector<u8> port = base;
+        const s32 ours = fight::ai_move_check_1cc0e8(std::span<u8>(port), kAi, kSelf,
+                                                     kSelf, queue_req_cb, move_id);
+        ctx.sample();
+        ctx.expect_eq(u64(s64(s32(r.v0.lo))), u64(s64(ours)), [&] { return "return"; });
+        compare_all(ctx, orig, port);
+    }
+    ctx.ee.unhle(0x001B5088);
+}
+
 } // namespace t4r::diff

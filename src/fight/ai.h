@@ -599,4 +599,17 @@ s32 ai_queue_scan_1cb440(std::span<u8> ram, u32 ai, ReqEval eval);
 // lw(e+4); return idx. The 0x1CB648 calls are side-effect-free and omitted.
 s32 ai_queue_pick_1cb7e8(std::span<u8> ram, u32 ai, u32 self);
 
+// The original's 0x1CC0E8(move_id): is the move currently performable? Scans the action
+// list at lw(lw self+0xC0 + 0xC) (0x8003 entries expand to lbu+0x12 consecutive table
+// entries at lw(lw self+0x58 + 0x10C) + lhu+8*0x14): each entry must match the move id
+// through lw rec+0x14, sit in the frame window (lbu+0x10/+0x11 vs lh self+0x94), pass the
+// queue-fill gate table (both copies of the binary search verified equal to ai_move_gate)
+// and the entry's requirement list. A pass returns 1. At the list end (two 0x8000 markers)
+// with no pass: if the terminator's record differs from self+0xC0 and passes the frame
+// window, self+0x58/+0xB8 are re-pointed (through self+0x54 when lhu terminator+8 has bit
+// 0x8000) and the same scan repeats over the record's own list lw(rec+0xC) with an extra
+// lbu entry+0x10 == 1 test; those exits restore self+0xB8. Returns 0 when nothing passes.
+s32 ai_move_check_1cc0e8(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval,
+                         u32 move_id);
+
 } // namespace t4r::fight
