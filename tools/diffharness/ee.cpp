@@ -102,11 +102,13 @@ u128 Ee::load128(u32 a) {
     u128 v;
     std::memcpy(&v.lo, host_ptr(a, 16), 8);
     std::memcpy(&v.hi, host_ptr(a, 16) + 8, 8);
+    if (watch && watch >= a && watch < a + 16) note_watch(a, v.lo, false);
     return v;
 }
 
 void Ee::store128(u32 a, u128 v) {
     a &= ~15u;
+    if (watch && watch >= a && watch < a + 16) note_watch(a, v.lo, true);
     check_write(a);
     std::memcpy(host_ptr(a, 16), &v.lo, 8);
     std::memcpy(host_ptr(a, 16) + 8, &v.hi, 8);

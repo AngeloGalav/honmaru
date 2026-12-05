@@ -63,6 +63,37 @@ It passes the message to the round object's handler `u32 R+0x1C`. The unwritten 
 original's stack held (verified: the first spine run differed only there, at `0x73794C`). T4R zeroes them.
 The diff test zeroes that buffer in both runs.
 
+### 4.1 Records with unwritten bytes (verified by trace)
+
+Some routines build a record in their own stack frame, write only some of its bytes, and hand the whole
+record on, sometimes into RAM. The unwritten bytes then carry whatever the original's stack held: values
+left there by earlier calls. A native port cannot reproduce them and does not try. **T4R writes zero in
+those bytes**, and they are unspecified.
+
+The whole-frame test zeroes each routine's frame on entry, in both runs; the frame size is read from the
+routine's prologue. The routines:
+
+- **The round message** `0x269248` (above): bytes +6..7 and +0x12..0x13 of each fighter record.
+- **The effect requests:** `0x23C178(kind, rec)` and `0x23BFF8`/`0x23F100` pass `rec` to `0x269180`, and
+  from there `0x269AC8` copies 0x20 bytes of it into the round object's event log (entries of 0x28 bytes
+  from `0x2DFD78`).
+  - `rec` holds three ints at +0/+4/+8, three s16 at +0x10/+0x12/+0x14, and a float at +0x18 (read for
+    some kinds).
+  - Builders that fill only those fields leave +0xC..0xF, +0x16..0x17 and +0x1C..0x1F unwritten. Seen at
+    `0x1C27E8` (+0x10..0x14 zeroed, +0xC and +0x16 not) and on the path `0x1C1240` → `0x241AD8`.
+  - The routines covered are all the callers of `0x23C178` and `0x269180`: `0x1A4510`, `0x1A5DA8`,
+    `0x1C1240`, `0x1C27E8`, `0x20CEA8`, `0x238AA0`, `0x240650`, `0x240F30`, `0x241278`, `0x241448`,
+    `0x241640`, `0x241938`, `0x241AD8`, `0x241CA8`, `0x242040`, `0x25BD38`, `0x261460`, `0x269CE8`,
+    `0x23BFF8`, `0x23F100`.
+- **`0x269180` itself:** when the round object's state record is `R+0x60`, it also logs a message of its own
+  (u16 6, u16 4, u32 0xFC, u32 0), whose bytes +0xC..0xF are unwritten.
+
+The traces that found them (`mid_fight2` image, with the pickup port swapped in, §6):
+- frame 75: `0x2DFDA0`, through `0x1C2B08` → `0x1C27E8` → `0x1C1240` → `0x241AD8` → `0x23C178`;
+- frame 133: `0x73F9D8`/`0x73F9E8`, through `0x1A6CA0` → `0x1A5DA8` → `0x1A4510` → `0x23C178` → `0x269180`.
+
+Whether the game reads those bytes back is unknown. The event log may feed the replay.
+
 ## 5. Hit phase, `fn @ 0x19A7B0(play)` (verified)
 
 1. **play = 0:** `0x260A20()` when demo; `0x1BA7A0()`; `0x25B330(0)`.
@@ -112,9 +143,41 @@ docker/dev.sh sh -c 'T4R_FIGHT_STATE=/work/build/mid_fight_mem.bin T4R_FIGHT_FRA
   ./build/dev/t4r_diffharness "/game/SLUS-20328 (1.00).iso" fight_frame_spine'
 ```
 
+### 6.1 Ports swapped into the whole frame (verified 2026-12-06)
+
+The port run can replace originals with ports, so each port is checked in real fight context:
+
+- **Spine-level swaps** (`T4R_FRAME_SWAPS`, default all): `0x25C028` demo, `0x215E60` demo bit, `0x1A6990`
+  pickup (with the whole ported move-setup chain), `0x1A67B0` transition phase (requirement evaluator and
+  effects ported) and `0x1BE1D0` round tick.
+  - Each port's own outside calls run the originals, nested at the original's depth (frames read from
+    the prologues).
+  - The effect port's 16 outside calls (sound, sparks, spawns, camera, the scene transform `0x255B38`, …)
+    are wired to the originals. Its defaults are no-ops, and the no-op transform loses scene state (seen
+    at frame 2943 of `mid_fight2`).
+- **Leaf ports** (`T4R_FRAME_LEAVES`, default all) are installed through the interpreter's HLE wherever
+  the original is called inside the port run:
+  - stage queries; the body steps (bone step, IK, layer clamp, wall segment, wall push application);
+    facing; hitbox build; keyframe scale; fighter list;
+  - the move-record indirection; the tracking leaves; round leaves; sinf/cosf/atan2f; fptoui.
+
+  Run counts in 5000 frames: up to 2.1 M calls per leaf (`0x25C028`), 1.5 M sinf, 1 M atan2f, 210 000 facing
+  updates.
+
+The test caught two harness errors while this was set up:
+- the HLE mapping of `0x1A0360`, which takes the fighter, not the header;
+- a stale mutant object in the private build.
+
+A planted early return in the pickup, transition, round tick or facing port fails every frame.
+
+**Result:** with everything swapped in, 0 differing words over 5000 frames on each of the three images.
+`T4R_FRAME_SWAPS=none T4R_FRAME_LEAVES=0` runs the bare spine.
+
 ## 7. Unknown / to do
 
 - The callees' roles are mostly inferred from their names in other specs. Several are ported
   (`0x1A6990` pickup, `0x25C028` demo, `0x1BB590`, …); the rest are the remaining J4 work.
-- Swapping ported subsystems into the whole-frame test (hooks that call the port instead of the
-  original) is the next step: each swap is then verified in real fight context.
+- Each new port joins §6.1's lists (a spine swap or a leaf) so it is checked in real fight context.
+- Paths not reached from the three images: play = 0, closing, demo, the round fade, and the round-end
+  entries other than 0. A save state at a round transition or in a demo would cover them.
+- Whether the game reads back the unwritten record bytes of §4.1 (the round object's event log) is unknown.

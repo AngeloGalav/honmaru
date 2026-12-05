@@ -218,13 +218,13 @@ template <typename T> T Ee::load(u32 a) {
     if (a & (sizeof(T) - 1)) trap(TrapKind::Unaligned, "unaligned load");
     T v;
     std::memcpy(&v, host_ptr(a, sizeof(T)), sizeof(T));
-    if (watch && (a & ~3u) == watch) note_watch(a, u64(v), false);
+    if (watch && watch + 4 > a && watch < a + sizeof(T)) note_watch(a, u64(v), false);
     return v;
 }
 
 template <typename T> void Ee::store(u32 a, T v) {
     if (a & (sizeof(T) - 1)) trap(TrapKind::Unaligned, "unaligned store");
-    if (watch && (a & ~3u) == watch) note_watch(a, u64(v), true);
+    if (watch && watch + 4 > a && watch < a + sizeof(T)) note_watch(a, u64(v), true);
     check_write(a);
     std::memcpy(host_ptr(a, sizeof(T)), &v, sizeof(T));
     // DMA channel CHCR (0x1000_8000..0x1000_EFFF, register offset 0 in each 0x400 block):

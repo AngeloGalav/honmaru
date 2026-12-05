@@ -2341,6 +2341,29 @@ geometry); then the core `0x1C3E60`.
 - The paths play = 0, closing, demo and fade are not reached from these images (verified by reading
   only).
 
-**Next (this agent):** swap the ported subsystems into the whole-frame test (`0x25C028`, `0x215E60`,
-`0x1BE1D0` round tick, `0x1A6990` pickup, `0x1A67B0` transitions), so each is checked in real fight
-context. Nested original calls must run at the right depth.
+
+## 2026-12-06 - J4 (job 9, part 2): the ported subsystems verified inside the whole frame
+
+- `fight_frame_spine` now swaps ports into the port run (`frame_spine.md` §6.1).
+  - Spine level: demo, demo bit, pickup (whole move-setup chain), transition phase (requirements and
+    effects) and round tick.
+  - Leaves, through HLE wherever the original is called: 47 entries covering stage, body, facing, hitbox,
+    tracking, round, libm, cvt…
+  - Each port's outside calls run the originals at the original's stack depth. The effect port's 16
+    outside calls are wired to the originals in the test; its defaults are no-ops, and the no-op scene
+    transform loses state.
+- **Result: 0 differing words over 5000 frames on each of the three images, with everything swapped in.**
+  A planted early return in the pickup, transition, round tick or facing port fails every frame.
+- Records with unwritten bytes (`frame_spine.md` §4.1): the round message and the effect records that
+  `0x23C178`/`0x269180` copy into the round object's event log carry stale stack in the original. T4R
+  writes zeros, and the test zeroes those routines' frames on entry in both runs.
+- Pitfall found: `build/sync-mytree.sh` used `rsync -a`, which kept source mtimes, so ninja kept a stale
+  mutant object of `tracking.cpp`. The script now copies without `-t`. Job 8's diff tests were all rerun on
+  a clean build: green.
+- Harness: `--watch` / `Ee::watch` now see accesses that overlap the word (64- and 128-bit too). New
+  debugging aids: `T4R_FRAME_DUMP`, `T4R_FRAME_WATCH`.
+
+**Next (this agent):** job 9 is at its acceptance point (the spine is ported, and the existing ports are
+verified in whole frames). Open: save states covering the other paths (round transition, demo). Then
+job 8's remaining routines (`0x1AF168` whole, the broad phase `0x1952B0`, `0x187808`), each joining the
+whole-frame swaps.
