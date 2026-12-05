@@ -209,4 +209,29 @@ s32 ai_queue_pick(std::span<u8> ram, u32 ai, u32 self) {
     return idx;
 }
 
+s32 ai_prob_callback(std::span<u8> ram, u32 ai, u32 self, u32 slot,
+                     const std::function<s32(u32 ai)>& cb) {
+    if (s32(rd32(ram, ai + 0xC4)) >= 0)
+        return 0;
+    if (rd32(ram, ai + slot) == 0)
+        return 0;
+    if (!(s32(sdk::rand_lcg(ram) & 0xFFF) < s32(s16(rd16(ram, ai + 0x374)))))
+        return 0;
+    const s32 res = cb(ai);
+    if (res == -2)
+        return 1;
+    if (res == -1)
+        return 0;
+    if (res == -3) {
+        if (s32(rd32(ram, ai + 0xA8)) <= 0)
+            return 0;
+        return ai_queue_pick(ram, ai, self) >= 0 ? 1 : 0;
+    }
+    // The original's fall-through: values below -3 and above -1 alike land on the button write.
+    wr16(ram, ai + 6, u16(res));
+    if (res == 0x2000 || res == 0x8000)
+        ai_set_timer_44(ram, ai, 0x10);
+    return 1;
+}
+
 } // namespace t4r::fight

@@ -385,4 +385,75 @@ DIFF_TEST(fight_ai_queue_pick, "fn_001CB720 vs t4r::fight::ai_queue_pick") {
     }
 }
 
+DIFF_TEST(fight_ai_prob_callback, "fn_001D2860/0x1D2958 vs t4r::fight::ai_prob_callback") {
+    ctx.iterations = std::min(ctx.iterations, 400);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        ee.w32(0x356178, kAi);
+        ee.w32(0x35617C, kSelf);
+        seed_direction_globals(ee, ctx.rng);
+        ee.w32(0x304B94, 0x4800);
+        ee.w32(0x4858, u32(ctx.rng.range(0, 0x7FFFFFFF)));
+        ee.w32(0x3569D8, u32(ctx.rng.range(0, 0x7FFFFFFF)));
+        // A queue, so the -3 path has entries to pick.
+        const u32 n = u32(ctx.rng.range(0, 8));
+        ee.w32(kAi + 0xA4, n);
+        ee.w32(kAi + 0xA8, u32(ctx.rng.range(0, s32(n))));
+        for (u32 i = 0; i < 8; i++) {
+            const u16 fired = ctx.rng.chance(0.6) ? u16(ctx.rng.range(1, 2))
+                                                  : u16(ctx.rng.chance(0.3) ? 0xFFFF : 0);
+            ee.w16(fight::kAiQueue + 12 * i, fired);
+            ee.w32(fight::kAiQueue + 12 * i + 4, 0x4900 + 0x40 * i);
+            ee.w32(fight::kAiQueue + 12 * i + 8, 0x4D00 + 0x10 * i);
+            ee.w32(0x4900 + 0x40 * i + 8,
+                   ctx.rng.chance(0.5) ? u32(0x00400000 | ctx.rng.range(0, 0xFFFF))
+                                       : u32(ctx.rng.range(0, 0xFFFF)));
+            ee.w32(0x4900 + 0x40 * i + 0x30, ctx.rng.chance(0.7) ? u32(ctx.rng.range(1, 0xFF)) : 0);
+            const u32 id = ctx.rng.chance(0.3)
+                               ? u32(ctx.rng.chance(0.5) ? ctx.rng.range(0x8001, 0x8002)
+                                                         : ctx.rng.range(0x8005, 0x800A))
+                               : u32(ctx.rng.range(0, 0x3FF));
+            ee.w16(0x4D00 + 0x10 * i, u16(id));
+            ee.w16(0x4D00 + 0x10 * i + 2, u16(ctx.rng.range(0, 0xFFFF)));
+        }
+        for (u32 i = 0; i < 4; i++)
+            ee.w16(kAi + 0x33C + 2 * i, u16(ctx.rng.range(-500, 500)));
+        for (const u32 off : {0x5Cu, 0x60u, 0x64u, 0x54u, 0x48u, 0x44u, 0x8Cu, 0xF4u})
+            ee.w32(kAi + off, u32(ctx.rng.range(-1000, 1000)));
+        // The twin's gates; the callback is the ROM getter fn_00257D70 (jr ra; lw v0, 0(a0)),
+        // so its return value is AI+0 - which also serves as the queue scan selector, harmlessly.
+        ee.w32(kAi + 0xC4, u32(ctx.rng.range(-4, 2)));
+        const u32 slot = ctx.rng.chance(0.5) ? 0xACu : 0xB0u;
+        const u32 fn = slot == 0xAC ? 0x001D2860u : 0x001D2958u;
+        ee.w32(kAi + slot, ctx.rng.chance(0.15) ? 0u : 0x00257D70u);
+        ee.w32(kAi + (slot == 0xACu ? 0xB0u : 0xACu), u32(ctx.rng.range(0, 2)));
+        const u32 cbret = [&] {
+            switch (ctx.rng.range(0, 7)) {
+                case 0: return 0xFFFFFFFDu; // -3: the queue pick
+                case 1: return 0xFFFFFFFEu; // -2
+                case 2: return 0xFFFFFFFFu; // -1
+                case 3: return 0x2000u;     // the timer word
+                case 4: return 0x8000u;     // the other timer word
+                default: return u32(ctx.rng.range(-1000, 1000));
+            }
+        }();
+        ee.w32(kAi + 0x00, cbret);
+        ee.w16(kAi + 0x374, u16(ctx.rng.range(-1, 5000)));
+        std::vector<u8> base(kRam);
+        ee.read_bytes(0, base.data(), kRam);
+        const CallResult r = ee.call(fn, {});
+        std::vector<u8> orig(kRam);
+        ee.read_bytes(0, orig.data(), kRam);
+        std::vector<u8> port = base;
+        ctx.sample();
+        ctx.expect_eq(
+            u64(r.v0.lo),
+            u64(s64(fight::ai_prob_callback(std::span<u8>(port), kAi, kSelf, slot,
+                                            [&](u32 a) { return s32(rd32(port, a)); }))),
+            [&] { return "return"; });
+        compare_all(ctx, orig, port);
+    }
+}
+
 } // namespace t4r::diff

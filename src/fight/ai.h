@@ -82,10 +82,19 @@ s32 ai_fire_action(std::span<u8> ram, u32 ai, u32 self, u32 id, u32 flags, u32 p
 s32 ai_action_notify(std::span<u8> ram, u32 ai, u32 payload);
 
 // The original's 0x1CB720(): pick a random fired queue entry and fire it. -1 when AI+0xA8 <= 0
-// or the pick fails; else advance 0x3569D8 = state*5 + 3, draw the RNG, p = count * ((rng +
+// or the pick fails; else draw the RNG, advance 0x3569D8 = state*5 + 3, p = count * ((rng +
 // state) & 0x7FFF) with the negative fixup, idx = ai_queue_nth_fired(p >> 15), then for entry
 // e = 0x365CE0 + 12*idx call ai_fire_action(lhu[e+8], lhu[e+8]+2, lw e+4) and
 // ai_action_notify(lw e+4); return idx.
 s32 ai_queue_pick(std::span<u8> ram, u32 ai, u32 self);
+
+// The originals' 0x1D2860 / 0x1D2958 - probability-gated callbacks; `slot` is the AI field
+// holding the callback pointer (0xAC / 0xB0). Return 0 when (s32)AI+0xC4 >= 0, when the slot
+// is 0, or when (rand() & 0xFFF) >= (s16)AI+0x374 (signed). Else call cb(ai) (the original
+// passes the AI block in a0) and dispatch on its result r: -1 -> 0; -2 -> 1; -3 -> 0 when
+// AI+0xA8 <= 0, else 1 when ai_queue_pick succeeds; anything else writes AI+6 = r (and also
+// arms ai_set_timer_44(0x10) when r is 0x2000 or 0x8000) and returns 1.
+s32 ai_prob_callback(std::span<u8> ram, u32 ai, u32 self, u32 slot,
+                     const std::function<s32(u32 ai)>& cb);
 
 } // namespace t4r::fight
