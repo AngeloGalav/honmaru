@@ -1683,6 +1683,7 @@ agent's per the split (Angelo, 2026-12-04).
   execute its delay slot (so the `bltzl` clear at `0x1D3504` runs exactly when the count is
   negative), and a likely branch's target may be the instruction right after the slot - the
   `0x1CD268` scan gate jumps straight to the scan when `AI+0x18 >= 3`.
-- Next in the AI cluster: `0x1D0C70` (300 B), `0x1CFEE0` (324 B), `0x1CBF50` (408 B),
-  `0x1D1F08` (644 B), `0x1C5F68` (664 B), `0x1D0028` (692 B), then the bigger leaves and the
-  core `0x1C3E60`.
+- Next in the AI cluster: the leaves `0x1D0C70`/`0x1CFEE0`/`0x1CBF50` need their callee layer
+  first: `0x1C50B8`, `0x1C8FA8`, `0x1CD1F0`, `0x1CBA60`, `0x1CBB98`, `0x1CBD98`, `0x1C7130`
+  (disassembly pulled into `build/ai_batch6.s`, scratch). Then the bigger leaves and the core
+  `0x1C3E60`.
