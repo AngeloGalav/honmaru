@@ -2250,8 +2250,15 @@ commits say `J4:`.
 - Harness notes: `--call` integers are decimal (`i:2790832` for 0x2A95B0); only the last `--watch` is
   kept; `--dump 0:0x2000000@file` saves an image after a call.
 
-**Next (this agent):** port `0x1AF168` whole (diff test), then the broad phase `0x1952B0` against the
-real scene in the mid-fight image, then `0x187808`.
+- Part 5: the turning and tracking leaves of `0x1AF168` ported (`src/fight/tracking.cpp`:
+  `0x1AECD8`, `0x1AED10`, `0x1AED68`, `0x1AEDD0`, `0x1AEE98`, `0x1AEF40`, `0x1AF090`). Diff tests
+  `fight_turn_leaves` (60000 samples) and `fight_track_leaves` (8000) are green. Mutations: 12 of 13 real
+  ones killed; the two clamp `<`→`<=` ones are equivalent (both sides equal at the tie). Spec in
+  `juggle_walls.md` §6.1.
+- Harness note: `--iters` is a scale factor (1 = the test's own count), not a sample count.
+
+**Next (this agent):** job 9 (frame spine) was requested on 2026-12-05. Then, for job 8: `0x1AF168`
+whole, the broad phase `0x1952B0`, and `0x187808`.
 
 ## 2026-12-05 - J4 (AI batch 16b-2): the 0x1CD318 queue-scan callbacks
 

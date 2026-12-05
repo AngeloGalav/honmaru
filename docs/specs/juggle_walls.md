@@ -419,6 +419,44 @@ The height correction `0x1AF0F8` (requirements.md §3.6) reads the same fields. 
 fields are the effects `0x1C1240`, the fighter reset `0x199E08`, the round action `0x1AC5B0`, and
 `0x1AC928`/`0x1ACFF0` (throws, via `0x1AD968`).
 
+### 6.1 The turning and tracking leaves (verified, ported: `src/fight/tracking.cpp`)
+
+Angles are 16-bit (65536 units to the turn). The callers sign-extend the limits (`lh`/`sra`); the
+leaves compare whole 64-bit registers, so a diff test passes the limits sign-extended. "s16(x)" means the
+low 16 bits read as signed. The integer divisions are the EE's `div`: they truncate toward zero; a zero
+divisor gives `n < 0 ? 1 : −1`.
+
+- **`0x1AECD8(a, lim)` clamp:** x = s16(a). For x ≥ 0 the result is `lim < x ? lim : x`; otherwise
+  `x < −lim ? −lim : x`. Returned as s16.
+- **`0x1AED10(a, b, lim)` overshoot:** x = s16(a), y = |s16(b)|.
+  - When `lim < y + |x|`, it returns s16(lim − y), negated when x < 0.
+  - Otherwise it returns 0.
+- **`0x1AED68(f)` back angle:**
+  - v = s16(int(atan2f(f+0x6C, f+0x74) · f32@0x354ECC)); the constant is 65536/2π.
+  - Result: `u16 f+0x7C − (v ≥ 0 ? 0x71C : −0x71C)`, as s16.
+- **`0x1AEDD0(a, b, d)` turn toward:** from = s16(b), to = s16(a).
+  - fwd = to − from and back = from − to, each plus 0x10000 when negative.
+  - The arc is `fwd < back ? fwd : −back`.
+  - Result: s16(from + arc / s16(d)).
+- **`0x1AEE98(f, o)` tracking start:** returns 0 unless `s16 o+0x2C6 ≠ 0` and `u8 f+0x17D ≠ 0`.
+  Otherwise:
+  1. `f+0x2BE` = u8 rec+0x30 − u16 f+0x94, where rec = `f+0xC0`; it becomes 1 when ≤ 0 as s16.
+  2. `f+0x2C0` = clamp(s16(f+0x7C − f+0x7E) / s16 f+0x2BE, 0x9F4).
+  3. `f+0x182` = 0xD; returns 1.
+- **`0x1AEF40(f, lim, lim2, flag)` tracking step:**
+  1. left = s16(rec+0x30 + 1 − f+0x94), and 1 when ≤ 0.
+  2. The limit t is lim. It becomes 0xB6 when `u8 f+0x261 ≠ 0`; otherwise it is halved (truncating)
+     when `s16 f+0x9A ≥ 9`.
+  3. step = clamp(s16(f+0x7C − f+0x7E) / left, t).
+  4. When overshoot(step, s16 f+0x8C, lim2) ≠ 0, step takes that value and `f+0x182` = 7.
+  5. `f+0x8C += step` and `f+0x7E += step` (u16). When flag ≠ 0 and `u8 f+0x25F = 0`, also
+     `f+0xE = f+0x7E` and `u8 f+0x198 = 1`.
+  6. Finally, `f+0x182` = 0xD unless `s16 f+0x94 < rec+0x30 + 3`.
+- **`0x1AF090(f)`:** a 20-entry jump table on `u8 f+0x171 − 1`, where only state 14 does anything. In
+  state 14, when `u8 rec+0x1D ≠ 0` and `s16 f+0x94 ≥ rec+0x1D`, it sets bit 2 (value 4) of `f+0xC8`.
+
+Diff tests: `fight_turn_leaves` and `fight_track_leaves` (`tools/diffharness/diff_tracking.cpp`).
+
 ## 7. Ring-out
 
 No out-of-bounds or ring-out routine was found. The only positional limits on the fighters are the
@@ -427,7 +465,8 @@ so the absence of ring-outs is **inferred**, not proven.
 
 ## 8. To do
 
-- Port `0x1AF168` (the per-frame movement, with the air step of §6); diff test it whole.
+- Port `0x1AF168` (the per-frame movement, with the air step of §6); diff test it whole. Its leaves are
+  ported (§6.1); the rest is the drift, the air step and the 47-way state switch.
 - The broad phase `0x1952B0` (§5.6), tested against the mid-fight image's real scene; the wall-hit
   reaction `0x1B7838`.
 - `0x187808` (the per-bone body collision). The trace shows it sets the anchor height `f+0xE04` (at
