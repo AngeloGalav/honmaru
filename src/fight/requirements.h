@@ -10,7 +10,8 @@
 namespace t4r::fight {
 
 // The requirement evaluator for one {id, param} pair at req, for fighters a and b (the
-// original's 0x1B5088, requirements.md §3). Taken as a callback until the evaluator is ported.
+// original's 0x1B5088, requirements.md §3). A callback so tests can substitute it; the port is
+// req_condition_pass (fight/conditions.h).
 using ReqEval = bool (*)(std::span<u8> ram, u32 req, u32 a, u32 b);
 
 // The command matcher (the original's 0x19DD08, requirements.md §4): does the entry's

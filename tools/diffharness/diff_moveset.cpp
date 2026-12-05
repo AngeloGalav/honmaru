@@ -90,8 +90,8 @@ DIFF_TEST(move_attr_entry, "fn_001A13A8 vs t4r::fight::move_attr_entry") {
 }
 
 namespace {
-// Synthetic requirement predicate: the original's evaluator (0x1B5088) is not ported yet, so the
-// walk is tested with this one installed as an HLE stub on both sides.
+// Synthetic requirement predicate (reaches every list shape; the real evaluator runs in
+// move_hit_condition_e2e), installed as an HLE stub on both sides.
 bool req_pred(u16 id, u16 param) { return (u32(id) * 31u + param) % 7u != 0; }
 bool req_cb(std::span<u8> ram, u32 req, u32, u32) { return req_pred(rd16(ram, req), rd16(ram, req + 2)); }
 } // namespace

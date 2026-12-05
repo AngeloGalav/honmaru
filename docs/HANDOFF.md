@@ -1778,3 +1778,39 @@ leaves `0x1D0C70`/`0x1CFEE0`/`0x1CBF50`, then the core `0x1C3E60`.
 
 **Next (this agent):** `0x1D0DD0` (357 lines, the other `0x1C8FA8` caller), then `0x1CBF50`
 with its big callee `0x1C7130` (1951 lines), then the core `0x1C3E60`.
+
+## 2026-12-05 - J4 (Job 6): requirement conditions and effects ported (`0x1B5088`, `0x1C1240`)
+
+- Conditions (commit `e018dbd`): `src/fight/conditions.{h,cpp}`, `req_condition` (`0x1B5088`, raw v0)
+  and `req_condition_pass`, with `bone_group_match` (`0x1B4C60`), `height_correction` (`0x1AF0F8`) and
+  the layer query `stage_layer_min_height` (`0x18A750`). Diff tests `fight_req_condition` (every id
+  at least 80 times, biased until only the constant ids are one-sided), `fight_bone_group`
+  (exhaustive), `fight_height_correction`, `fight_stage_layer_min_height`. `requirements.md` §3 is
+  verified, with the corrections the test found (raw return values, 0x31/0x32, 0x55, 0x6d, 0xd7).
+- Effects: `src/fight/effects.{h,cpp}`, `req_effect` (`0x1C1240`) with `effect_once` (`0x1C1188`)
+  and the small callees inlined (`0x1A1B90`, `0x18DE48`, `0x1AC530/48/60`, `0x186C28`). The callees
+  outside the fight core (sound, particles, rumble, text, camera, scene graph, transform) are
+  `EffectHooks`, no-ops by default; the pose evaluator defaults to the port. Diff test
+  `fight_req_effect`: every id 0..0xc0 in both phases, 25 samples per id and phase (9650), whole RAM
+  below `0x358000` plus the staging block at `0x361040`. Found by the test: `0x1A1B90` looks the
+  record up on F, not on O. A mutation check caught three of three planted bugs (after biasing
+  `F+0x644` to ±0 for id 0xab). `requirements.md` §5.1 is now verified and rewritten from the raw
+  code (phase 1 in full; the turn helper; 0x5b, 0x69, 0x8b, 0xa5..0xa8, 0xab, 0xbf made exact).
+- Real routines end to end: `fight_transition_walk_e2e` (`0x1A04C0` with its own `0x1B5088` and
+  `0x1C1240` vs `transition_walk` with the ports; about a quarter of the walks fire an entry that has
+  effects) and `move_hit_condition_e2e` (`0x1A4298` with the real `0x1B5088`). Only the facing
+  routine, the layer query and the effects' outside callees are stand-ins there. A planted effect
+  bug fails the walk e2e.
+- Defaults: `transition_default_hooks()` = {`req_condition_pass`, `req_effect_default`};
+  `pickup_default_hooks()` = {`pickup_default_step`, `pickup_default_queue` (the transition queue
+  with those hooks), `req_condition_pass`}. The synthetic predicates stay in the older unit tests
+  because they reach every list shape.
+- Shared test fixtures: `tools/diffharness/condition_world.h` (the condition world),
+  `effect_stubs.h` (the effect stand-ins, log at `0x10400`), `transition_world.h` (input,
+  sequences, entries).
+
+- Job 5.1 (the input mapper `0x197590`, last item of the 2026-12-05 task list) needs nothing: it was
+  ported on 2026-12-03 as `input_remap` (`src/fight/input.cpp`, diff test `input_remap`); that list
+  item was stale.
+
+**Next (this agent):** Job 7, round flow and timer (`0x198DD0` and its handlers).

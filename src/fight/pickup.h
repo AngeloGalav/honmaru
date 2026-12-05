@@ -11,8 +11,7 @@ namespace t4r::fight {
 
 // The callees with their own worlds. step is the move-setup step (0x1A25A8, default:
 // move_setup with its default hooks); queue is the transition queue (0x1A1BF8), and hit_req the
-// requirement evaluator under the hit-condition walk (0x1B5088 under 0x1A4298). The last two
-// have no default until the requirement evaluator is ported.
+// requirement evaluator under the hit-condition walk (0x1B5088 under 0x1A4298).
 struct PickupHooks {
     void (*step)(std::span<u8> ram, u32 fighter, u32 other, u32 frame);
     void (*queue)(std::span<u8> ram, u32 fighter, u32 other);
@@ -21,6 +20,12 @@ struct PickupHooks {
 
 // The default step: move_setup(ram, fighter, other, frame) with the ported callees.
 void pickup_default_step(std::span<u8> ram, u32 fighter, u32 other, u32 frame);
+
+// The default queue: transition_queue with the ported requirement routines.
+void pickup_default_queue(std::span<u8> ram, u32 fighter, u32 other);
+
+// The ported routines: pickup_default_step, pickup_default_queue and req_condition_pass.
+const PickupHooks& pickup_default_hooks();
 
 // The original's 0x1A1820(partner, thrower): put the throw partner into the reaction its thrower's
 // queued move names (transitions.md §6.1).

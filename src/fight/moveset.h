@@ -18,9 +18,9 @@ u32 moveset_indirect(ByteSpan ram, u32 header, u32 i);
 // or 0 (end of table). docs/specs/frame_data.md.
 u32 move_attr_entry(ByteSpan ram, u32 record);
 
-// The requirement evaluator behind the hit-condition walk. The original's evaluator (0x1B5088,
-// requirement ids) is not ported yet, so the walk takes it as a callback: it returns whether the
-// requirement pair {u16 id, u16 param} at req passes for this attacker/defender.
+// The requirement evaluator behind the hit-condition walk: whether the requirement pair {u16 id,
+// u16 param} at req passes for this attacker/defender. The original's is 0x1B5088, ported as
+// req_condition_pass (fight/conditions.h); a callback so tests can substitute it.
 using HitRequirement = bool (*)(std::span<u8> ram, u32 req, u32 attacker, u32 defender);
 
 // The hit-condition walk (the original's 0x1A4298, docs/specs/frame_data.md "Damage"): walk the

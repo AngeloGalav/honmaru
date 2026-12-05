@@ -2,9 +2,11 @@
 
 #include <vector>
 
+#include "fight/conditions.h"
 #include "fight/fighters.h"
 #include "fight/move_setup.h"
 #include "fight/reaction.h"
+#include "fight/transitions.h"
 
 namespace t4r::fight {
 
@@ -111,6 +113,15 @@ void fighter_setup(std::span<u8> ram, u32 f, u32 o, u32 frame, const PickupHooks
         wr32(ram, o + 0x64, f);
         wr8(ram, f + 0x19C, 1);
     }
+}
+
+void pickup_default_queue(std::span<u8> ram, u32 fighter, u32 other) {
+    transition_queue(ram, fighter, other, transition_default_hooks());
+}
+
+const PickupHooks& pickup_default_hooks() {
+    static const PickupHooks hooks{pickup_default_step, pickup_default_queue, req_condition_pass};
+    return hooks;
 }
 
 } // namespace t4r::fight

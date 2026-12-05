@@ -391,26 +391,43 @@ end. `fn @ 0x001A0840` walks only entries whose list contains id **0x76** (const
 and the pickup gate. Correction to the earlier reading: `+0x322` is a frame of the move being **left**, not the
 new move's start frame.
 
-### 5.1 Effects — `fn @ 0x001C1240(req, F, phase)`
+### 5.1 Effects — `fn @ 0x001C1240(req, F, phase)` (verified; diff tests `fight_req_effect`, `fight_transition_walk_e2e`)
 
-Head verified on the raw code: `e = id & 0x7fff`, return if bit 15 is clear; `O = *(u32)F+0x68` (the opponent);
-`p` = the u16 param, `ps` = `(s16)p`, `pf` = `float(p)` (unsigned convert). **Phase 1** (`a2 ≠ 0`) returns at
-once when `F+0x4c` is 1..7 and handles only `e = 0x0c..0x21`; **phase 0** handles the rest; ids not listed do
-nothing. Table **read** from Ghidra with its 8-byte pointer arithmetic converted to byte offsets — the port's
-diff test is the check.
+Verified on the raw code and by the diff test (every id 0..0xc0 in both phases, the outside callees as logging
+stand-ins on both sides): `e = id & 0x7fff`, return if bit 15 is clear; `O = *(u32)F+0x68` (the opponent);
+`p` = the u16 param, `ps` = `(s16)p`, `pf` = `float(p)` (unsigned convert). **Phase 1** (`phase ≠ 0`) returns
+at once when `F+0x4c` is 1..7 and handles only `e = 0x0c..0x21`; **phase 0** handles the rest; ids not listed
+do nothing.
 
-**Phase 1 — presentation** (no fighter state): a point is chosen from p (or `p >> 8` for 0x0f/0x10; bone `< 0x6f`
-= skeleton node `+0x70`, 0x70/0x71 = `F+0x610`/`F+0x620`) and stored as ints at `0x361040/44/48`; 0x12/0x13/0x14
-store p in the direction words `0x361050/52/54`; 0x11 derives them from two bones; 0x15 from an angle. The rest
-spawn an effect through `fn @ 0x23C178(kind, 0x361040)` (kind 0/1, 7/8, 9, 5, or `p & 0xff`) or
-`fn @ 0x23BFF8`; 0x0c also calls `fn @ 0x220F38(F+0x3c, 1)` (pad rumble, main_loop.md).
+**Phase 1 — presentation** (no fighter state). The staging block at `0x361040` holds a point as three s32
+(`+0x0/+0x4/+0x8`) and three s16 direction words (`+0x10/+0x12/+0x14`). A *bone point* of fighter X for an
+index b is: b = 0x70 → the floats `X+0x610..+0x618`, b = 0x71 → `X+0x620..+0x628`, b < 0x70 → skeleton node b
+(`u32(u32(X+0xf08)+0x18c) + 0x90·b + 0x70`), each float truncated to int (`cvt.w.s`); b > 0x71 leaves the
+point as it was. Except for 0x1a/0x1b, every phase-1 id first stores F's bone point for b = p.
 
-**Phase 0 — state** (`=` set, `+=`/`−=`/`|=`/`&=` with p; "O." = on the opponent):
+| e | Effect (S = `0x361040`; "clear" = the three direction words = 0) |
+|---|---|
+| 0x0c | `fn @ 0x220F38(F+0x3c, 1)` (rumble), clear, `fn @ 0x23BFF8(u16 F+0x3e, S)` |
+| 0x0d | clear, `fn @ 0x23BFF8(u16 O+0x3e, S)` |
+| 0x0e / 0x0f / 0x11 | clear, `fn @ 0x23C178(k, S)` for k = 0 then 1 / 7 then 8 / 5 |
+| 0x10 | clear, then `0x23C178(9, S)` — skipped when `F+0x4c == 0` and p = 0x10 with bit 0, or p = 0x14 with bit 1, set in the pad word `u32@(0x1CE6D80 + 16·(F+0x3c & 1))` (`fn @ 0x186C28`) |
+| 0x12..0x19 | nothing (after the point) |
+| 0x1a | point = `fn @ 0x1A89C8(tmp, p >> 8)` (a scene object point, four floats) truncated; `0x23C178(p & 0xff, S)` |
+| 0x1b | point = F's bone point `p >> 8`; `0x23C178(p & 0xff, S)` |
+| 0x1c | return if `O+0x4c` is 1..7; point = O's bone point `p >> 8`; `0x23C178(p & 0xff, S)` |
+| 0x1d | the direction words = `(s16)to_int` of node `p & 0xff` − node `p >> 8` (x, y, z); then the x word is overwritten with p (the handler's exit branch lands in the next handler's delay slot) |
+| 0x1e / 0x1f / 0x20 | direction word x / y / z = p |
+| 0x21 | the vector `{0, 0, 1000, 1}` (rodata `0x30B9E0`) turned about y by `turn(ps)` (below) through a VU0 matrix–vector product (rows `(c,0,−s,0) (0,1,0,0) (s,0,c,0) (0,0,0,1)` built as `0 + c`, `0 − s`; fused accumulation); x and z words = `(s16)to_int` |
+
+`turn(v)` = `float((s16)(v % 0xffff)) · 2 · π / 65535` (as `(x + x) · π / 65535`), then once: above π → − 2π,
+below −π → + 2π. The gp constants it uses (`0x3550AC..0x355120`) are only π, −π, 2π and 65535.
+
+**Phase 0 — state** (`=` set, `+=`/`−=`/`|=`/`&=` with p; "O." = on the opponent; u16 arithmetic wraps):
 
 | e | Effect |
 |---|---|
 | 0x01..0x04 / 0x05..0x08 | `fn @ 0x216538` / `fn @ 0x216570` with 0, 1, 2, p |
-| 0x09 | `fn @ 0x241AD8(F+0x3c, F+0xe00)` then `fn @ 0x220F38(F+0x3c, 2)` |
+| 0x09 | `fn @ 0x241AD8(X+0x3c, F+0xe00)` with X = O when `F+0x4c == 6`, else F; then `fn @ 0x220F38(F+0x3c, 2)` |
 | 0x0a | `fn @ 0x241CA8(F+0x3c, F+0xe00, F+0x290)` |
 | 0x22 / 0x23 / 0x24 | `F+0x28a = p`, `F+0x26c` = 1 / 2 / 3 |
 | 0x26 / 0x27 / 0x28 | `F+0x2d6` / `+0x2d8` / `+0x2da` = p; 0x29..0x2b the same on O |
@@ -425,41 +442,46 @@ spawn an effect through `fn @ 0x23C178(kind, 0x361040)` (kind 0/1, 7/8, 9, 5, or
 | 0x54 | `F+0x154` (attack flags) = p |
 | 0x56 | `F+0x25e = O+0x25e = (p == 0)` |
 | 0x57 | `F+0x18b = p ? 2 : 0` |
-| 0x5b | `F+0x2b4 = p + angle16(F+0x20)` (the facing float wrapped and scaled, gp constants `−0x7a68..−0x7a50`) |
-| 0x5d..0x65 | `F+0x326` = p / `p + F+0x94` / `F+0x94 − p` / `p + 0x1000` / `p + 0x2000` / `p + F+0x9c` / `F+0x9c − p` / `p + 0x4000` / `p + 0x8000` |
-| 0x66 / 0x67 / 0x68 | `r = rand() % p` (signed, **advances the RNG**): `F+0x326` = r (1 when `r & 0xffff == 0`) / `F+0x94 + r` / `F+0x9c + r` |
-| 0x69 | `fn @ 0x1A1B90(F, O, p)` |
+| 0x5b | `F+0x2b4 = ps + to_int(w · 65535 / 2π)`, w = the facing float `F+0x20` wrapped once into [−π, π] as in `turn`, plus 2π when negative |
+| 0x5d..0x65 | `F+0x326` = p / `p + F+0x94` / `F+0x94 − p` / `p + 0x1000` / `p + 0x2000` / `p + F+0x9c` / `F+0x9c − p` / `p + 0x4000` / `p − 0x8000` |
+| 0x66 / 0x67 / 0x68 | `r = rand() % p` (`fn @ 0x2A2538`, signed, **advances the RNG**; p = 0 leaves r = rand(), the divider's remainder on a zero divisor): `F+0x326` = r (1 when `r & 0xffff == 0`) / `F+0x94 + r` / `F+0x9c + r` |
+| 0x69 | `fn @ 0x1A1B90(F, O, p)`: `O+0x328 = p`, `O+0xb8 = F+0xb8`, `O+0x334 = record(F, p)` (looked up on **F**), `O+0x324 = 0x40`, `O+0x322 = 1`, byte `O+0x178 = 2`, `O+0x32a = 0`, bytes `O+0x330..+0x333 = 0`, `O+0x94 = 1` |
 | 0x6a / 0x6b | `F+0xcc` = / += ps; 0x6c/0x6d the same on O |
 | 0x6e | `dst = record(p)` (`0x1A0250`): copy the current record (`*(u32)F+0xc0`) over `dst` except `dst`'s motion pointer (+0x00), then `F+0xbc = F+0xc0 = dst` — **writes moveset data in RAM** |
 | 0x70 | `F+0xc4 = record(p)`, `F+0x17c = (u8)F+0x94` |
 | 0x72 / 0x8d | float `F+0x100` / `F+0x670` = `ps / 4096` |
 | 0x73 | `t = u32(u32(F+0xb8)+0xf4) + 12p`: `F+0x314 = t`, `F+0x2b8 = u32 t+8`, `F+0x2ae = u16 t+0`, float `F+0x2e8 = (s16)t+2`, `F+0x2b0 = u16 t+4`; 0x77 the same into O (F's table); 0x7a copies `F+0x314`'s entry into O (if set); 0x7b copies `F+0x2b8/+0x2ae/+0x2e8/+0x2b0` to O |
-| 0x74 / 0x75 | `F+0x2b2` = `p + F+0x290` / `F+0x7c + p + 0x8000`; 0x78/0x79 write O+0x2b2 from F's fields |
+| 0x74 / 0x75 | `F+0x2b2` = `p + F+0x290` / `F+0x7c + ps − 0x8000`; 0x78/0x79 write O+0x2b2 from F's fields |
 | 0x76 | `F+0x26f = p`; zero `F+0x300`, byte `F+0x270`, `F+0x2ec`, `F+0x2f0`, `F+0x2fc` |
 | 0x7e / 0x80 | `F+0x300 = F+0x2f0` = `float(ps)` / `F+0x2f4 + float(ps)` |
 | 0x81 | `F+0x2ae = 0xff`, `F+0x2e8 = F+0x2f8 + float(ps)` |
 | 0x82 | float `F+0xfc = float(ps)` |
 | 0x83 / 0x84 | `F+0x162 = p`, `F+0x18d` = 0 / 1 |
-| 0x85 / 0x86 | turn F / O by p: `+0x7e += p`, `+0x0e += p`, float `+0x20 +=` p converted to the float angle and wrapped (gp constants `−0x7ab0..` / `−0x7a8c..`) |
+| 0x85 / 0x86 | turn F / O by p: `+0x7e += p`, `+0x0e += p`, float `+0x20 += turn(ps)`, the sum wrapped once into [−π, π] the same way |
 | 0x87 / 0x88 | `F+0x16c` / `F+0x16e` = p |
 | 0x89 | float `F+0x04 = pf` |
 | 0x8a | `F+0x04 = floor(F+0xe00) + pf`, `F+0xe04 +=` (new − old `F+0x04`) |
-| 0x8b / 0x8c | `fn @ 0x18DE48(F+0x3c, 0)` / `fn @ 0x193A90(u32 F+0xf08, 0)` |
+| 0x8b / 0x8c | `fn @ 0x18DE48(F+0x3c, 0)`: `u32@(0x357AC8 + 4·port) = 0`, `u32@(0x357AD0 + 4·port) = 0` / `fn @ 0x193A90(u32 F+0xf08, 0)` (scene graph, outside the fight core) |
 | 0x91 | if `F+0x4c == 0` and `(s32)p < u32(u32(F+0xf08)+0x1e8)`: `u32(F+0xf08)+0x1f0 = p`, `F+0x320 = p` |
 | 0x96..0x99 / 0x9a..0x9d | `fn @ 0x1A8110(F / O, p, 0..3)` |
 | 0x9e / 0x9f | `u32@0x357850` / `u32@0x357854` = p |
 | 0xa0 / 0xa1..0xa3 | `fn @ 0x1FEE60(7, 7, u32@0x357854)` / `fn @ 0x1FEED8(7, 7, u32@0x357854, 0xe6..0xe8)` |
 | 0xa4 | pose evaluator `fn @ 0x1B2438(F, record(p))` |
-| 0xa5 / 0xa7 / 0xa8 | `fn @ 0x1AC530(ps)` / `fn @ 0x1AC548()` / `fn @ 0x1AC560()`; 0xa6 = 0xa7 when `O+0xc8 & 0x402 == 2` |
+| 0xa5 / 0xa7 / 0xa8 | `u32@0x2AF254 += ps` (`fn @ 0x1AC530`) / `u32@0x2AF258 = u32@0x2AF254 = 0` (`0x1AC548`) / `u32@0x2AF5A8 = 0x78` (`0x1AC560`); 0xa6 = 0xa7 when `O+0xc8 & 0x402 == 2` |
 | 0xa9 | if `u32@0x2A8BF8 == 7`: `F+0x196 = p` |
-| 0xab | if `u32@0x2A8BF8 == 7` and `F+0x4c == 0`: `F+0x27b = 1` unless bone 0 is within pf of the floor and `F+0x644 < 0` (the test of condition 0xd8) |
-| 0xac..0xb5 | first `F+0x185 = 1`; then 0xad/0xae/0xaf/0xb0/0xb1 set the block `F+0xec4..+0xed2` (lo = `p & 0xff`, hi = `float(p >> 8)`), 0xb2 sets `F+0xedc/+0xee0/+0xee2`, 0xb3/0xb4/0xb5 set `F+0xef0 = p`, `F+0xeec = 0` and call `fn @ 0x21E890(0x2CA540, 8, F, F, p, 0xb5 ? 0 : F+0x3c + 1)` |
+| 0xab | if `u32@0x2A8BF8 == 7` and `F+0x4c == 0`: v = node 0 y + `height_correction(F)` − floor(node 0) (§3.6); `F+0x27b = 1` when `pf < v` or `F+0x644 ≥ 0` |
+| 0xac..0xb8 | 0xac..0xb5 first set `F+0x185 = 1` (0xac and 0xb6 do nothing else); then 0xad/0xae/0xaf/0xb0/0xb1 set the block `F+0xec4..+0xed2` (lo = `p & 0xff`, hi = `float(p >> 8)`), 0xb2 sets `F+0xedc/+0xee0/+0xee2`, 0xb3/0xb4/0xb5 set `F+0xef0 = p`, `F+0xeec = 0` and call `fn @ 0x21E890(0x2CA540, 8, F, F, p, 0xb5 ? 0 : F+0x3c + 1)` |
 | 0xb7 / 0xb8 | `F+0xeb4/+0xeb8/+0xeba` (same lo/hi pattern) |
-| 0xb9 / 0xba / 0xbb | if `fn @ 0x1C1188(F, ps)`: `fn @ 0x226BE8(0 / F / O, 0 / 1 / 2, p)` |
+| 0xb9 / 0xba / 0xbb | if `fn @ 0x1C1188(F, ps)`: `fn @ 0x226BE8(0 / F / O, 0 / 1 / 2, p)` (camera). `0x1C1188` = 1 when `F+0x4c ≠ 0`; otherwise 0 when ps is already in the eight s16 slots at `F+0x29c`, else ps goes into the first slot holding −1 (if any) and 1 |
 | 0xbc | if `(s16)F+0x42 ≠ 0x12`: `fn @ 0x224A48(F, p, 2, 0x10f)` |
 | 0xbd | `F+0x168 = p` unless `(s16)F+0x14c ≠ 0` and `(s16)F+0x168 == 1` |
 | 0xbe | `F+0x0e = F+0x7e =` u16 at `u32(F+0xf10)+0x1120` |
-| 0xbf | position `F+0x0/+0x8` (and `F+0xe00/+0xe08`) transformed by `fn @ 0x255B38(u32(F+0xf10)+0x1010, …)` |
+| 0xbf | the vector `{F+0x0, F+0x4, F+0x8, 1.0}` transformed in place by `fn @ 0x255B38(u32(F+0xf10)+0x1010, v)`; x and z go to `F+0x0/+0x8` and `F+0xe00/+0xe08` |
+
+The callees outside the fight core (sound `0x216538/0x216570`, particles `0x241AD8/0x241CA8/0x23C178/0x23BFF8`,
+rumble `0x220F38`, scene `0x1A89C8/0x1A8110/0x193A90/0x255B38`, text `0x1FEE60/0x1FEED8`, task `0x21E890`, camera
+`0x226BE8`, hit effect `0x224A48`) are hooks of the port (`EffectHooks`, no-ops by default); the pose evaluator
+(0xa4) defaults to the port of `0x1B2438`.
 
 ## 6. Checks run
 
@@ -473,10 +495,15 @@ spawn an effect through `fn @ 0x23C178(kind, 0x361040)` (kind 0/1, 7/8, 9, 5, or
 - Fields from the save: `+0x6ca = 0xF00`, `+0x6cc = 0x20`, `+0x6ce = 1` idle; `+0x40` = 1 / 4, `+0x3c/+0x3e` =
   player index; `+0x6c0 = +0x6bc = 165.0`; `+0x6d0 = 2`; `+0x20c = +0x1c4[1] = 1332.6` = the x–z distance
   between `+0xe00/+0xe08` of the two fighters.
+- The real routines together (verified): `fight_transition_walk_e2e` runs `0x1A04C0` with its own `0x1B5088` and
+  `0x1C1240` against `transition_walk` with `req_condition` / `req_effect` (4000 samples, about a quarter fire
+  an entry with effects); `move_hit_condition_e2e` does the same for `0x1A4298` (6000 samples). Only the facing
+  routine, the layer query and the effects' outside callees are stand-ins.
 
 ## 7. Open
 
-1. Raw-code check of the `0x1C1240` table (§5.1 is read from Ghidra) and the callees it names.
+1. ~~Raw-code check of the `0x1C1240` table~~ — done, §5.1 verified (`fight_req_effect`). The meaning of
+   the effect fields (`+0xec4..+0xef0`, `+0x2ae..+0x2b8`, `+0x2ec..+0x304`) is unknown.
 2. ~~`0x1A1BF8`'s look-ahead and chain branches~~ — done, `transitions.md` §4 (open items of the chain are
    in `transitions.md` §11).
 3. Names of many fighter fields used above (`+0x154/+0x156` values 0x412/0x217/0x10f, `+0x261`, `+0x267`,

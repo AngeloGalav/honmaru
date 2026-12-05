@@ -9,14 +9,17 @@
 namespace t4r::fight {
 
 // One effect pair {id, param} at req for fighter f in the given phase (the original's 0x1C1240,
-// requirements.md §5.1). Taken as a callback until the effect table is ported.
+// requirements.md §5.1), ported as req_effect (fight/effects.h).
 using EffectFn = void (*)(std::span<u8> ram, u32 req, u32 fighter, u32 phase);
 
-// The evaluators the walk needs that are not ported yet.
+// The requirement routines the walk calls (callbacks so tests can substitute them).
 struct TransitionHooks {
     ReqEval req_eval;  // 0x1B5088
     EffectFn effect;   // 0x1C1240
 };
+
+// The ported routines: req_condition_pass and req_effect_default.
+const TransitionHooks& transition_default_hooks();
 
 // The original's 0x1A0448(entry, f, _): run every pair of the entry's requirement list through
 // the effect routine, phase 1 then phase 0 for each pair.

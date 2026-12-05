@@ -3,8 +3,8 @@
 // hit-condition tables — no game data. Facts only (docs/specs/transitions.md §6, §8).
 //
 // The move-setup step (0x1A25A8) and the transition queue (0x1A1BF8) have their own tests; here
-// they are identical logging stand-ins on both sides. The requirement evaluator (0x1B5088) is not
-// ported yet and is the usual synthetic predicate on both sides. Everything else runs for real:
+// they are identical logging stand-ins on both sides. The requirement evaluator (0x1B5088) is the
+// usual synthetic predicate on both sides (the real one runs in diff_transition_e2e.cpp). Everything else runs for real:
 // the move-record map, the reaction class, the hit-condition walk and the fighter count.
 
 #include "harness.h"

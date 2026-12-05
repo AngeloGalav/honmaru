@@ -1,6 +1,8 @@
 #include "fight/transitions.h"
 
 #include "base/ee_float.h"
+#include "fight/conditions.h"
+#include "fight/effects.h"
 #include "fight/demo.h"
 #include "fight/facing.h"
 #include "fight/fighters.h"
@@ -397,6 +399,11 @@ void transition_phase_roster(std::span<u8> ram, const TransitionHooks& hooks) {
         wr32(ram, r + 0x5C, rd32(ram, r + 0xB8));
         transition_step(ram, r, hooks);
     }
+}
+
+const TransitionHooks& transition_default_hooks() {
+    static const TransitionHooks hooks{req_condition_pass, req_effect_default};
+    return hooks;
 }
 
 } // namespace t4r::fight
