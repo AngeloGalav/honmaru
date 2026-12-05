@@ -18,7 +18,7 @@ namespace t4r::diff {
 
 namespace {
 
-constexpr u32 kSpan = 0x400000;
+constexpr u32 kSpan = 0x400000, kImage = 0x2000000; // compared / whole image
 constexpr u32 kA = 0x20000;
 constexpr u32 kLog = 0x10400;
 constexpr u32 kG = 0x2A8BF8;
@@ -27,13 +27,25 @@ constexpr u32 kG = 0x2A8BF8;
 // as a seventh argument).
 const std::map<u32, u32> kOutside = {
     {0x2248A0, 3}, {0x224A48, 4}, {0x222FE8, 5}, {0x198DD0, 1}, {0x1BC090, 0}, {0x1EB758, 0},
-    {0x1BD038, 2}, {0x1BD3F0, 2}, {0x1BD7B0, 2}, {0x1BDAD8, 2}, {0x1BDB80, 2}, {0x1BDD78, 2},
-    {0x1BDDB0, 2}, {0x1BDE40, 2}, {0x1BE018, 2}, {0x1BE060, 2}, {0x1BE100, 2}, {0x1BD968, 2},
-    {0x1BD900, 2}, {0x1BD948, 2}, {0x224B78, 0}, {0x222F80, 3}, {0x233328, 0}, {0x202930, 0},
-    {0x22A030, 1}, {0x250C78, 4}, {0x1E0578, 1}, {0x2A2A00, 3}, {0x22B330, 1}, {0x1EFD20, 6},
-    {0x199C78, 1}, {0x2684F0, 2}, {0x1BB7B0, 0}, {0x2694B0, 2}, {0x19B490, 1}, {0x1E8E28, 1},
-    {0x1E8A48, 1}, {0x1E9970, 1},
+    {0x224B78, 0}, {0x222F80, 3}, {0x233328, 0}, {0x202930, 0}, {0x22A030, 1}, {0x250C78, 4},
+    {0x1E0578, 1}, {0x2A2A00, 3}, {0x22B330, 1}, {0x1EFD20, 6}, {0x199C78, 1}, {0x2684F0, 2},
+    {0x1BB7B0, 0}, {0x2694B0, 2}, {0x19B490, 1}, {0x1E8E28, 1}, {0x1E8A48, 1}, {0x1E9970, 1},
+    {0x1BB9F0, 2}, {0x1EC490, 0}, {0x22C2B0, 2}, {0x22BAF8, 6}, {0x2257E0, 2}, {0x19C900, 0},
+    {0x1DE050, 0}, {0x269520, 2}, {0x20D420, 1}, {0x233548, 0}, {0x1E2E80, 1}, {0x1E2FF8, 1},
+    {0x1E2C90, 1}, {0x1E2CA8, 1}, {0x19B2A0, 1}, {0x1B4090, 1}, {0x21F3E0, 4}, {0x21E890, 6},
+    {0x26AC00, 0}, {0x1A8710, 0}, {0x1BA508, 0}, {0x1BAEB0, 0}, {0x2695B0, 2}, {0x1BAF18, 0},
+    {0x247FF0, 0}, {0x246E50, 0}, {0x1DDDE8, 0}, {0x1EFCE8, 0}, {0x1FAB38, 0}, {0x224BD0, 0},
+    {0x251848, 3}, {0x2516C0, 0}, {0x1D3F90, 0}, {0x222EF0, 2}, {0x24EC90, 0}, {0x215410, 1},
+    {0x19A338, 1}, {0x1AD968, 0}, {0x263DE8, 0}, {0x1E5070, 1}, {0x1E2FA0, 1}, {0x1EC3B0, 1},
+    {0x1EAB28, 1}, {0x263338, 0}, {0x1DDE90, 0}, {0x1EA650, 2}, {0x1EA788, 4}, {0x1FBA10, 3},
+    {0x1FDAC8, 0},
 };
+
+// Callees that also take $f12 (logged after the integer arguments).
+bool takes_f12(u32 addr) { return addr == 0x1EFD20 || addr == 0x251848; }
+
+// Return values come from a table the generator fills, keyed by the callee address.
+constexpr u32 kRet = 0x10800;
 
 // Log record: addr, then up to seven arguments. Up to 12 records after a count word. Arguments that
 // point into the original's stack are logged as kRoundStackBuffer.
@@ -50,7 +62,7 @@ u32 log_call(std::span<u8> ram, u32 addr, const u32* args, u32 n) {
         }
     }
     wr32(ram, kLog, k + 1);
-    return 0;
+    return rd32(ram, kRet + 4 * ((addr >> 2) & 0x3F));
 }
 
 const fight::RoundHooks kStubs{log_call};
@@ -64,10 +76,10 @@ void install(Ee& ee) {
                 for (u32 i = 0; i < n; i++)
                     a[i] = e.g32(4 + int(i));
                 u32 m = n;
-                if (addr == 0x1EFD20)
+                if (takes_f12(addr))
                     a[m++] = u32(e.fpr[12]);
-                log_call(std::span<u8>(e.host_ptr(0, kSpan), kSpan), addr, a, m);
-                e.set_v0(0);
+                // sign-extended, as a real callee's 32-bit result
+                e.set_v0(u64(s64(s32(log_call(std::span<u8>(e.host_ptr(0, kImage), kImage), addr, a, m)))));
             },
             "round_outside");
     }
@@ -109,6 +121,9 @@ void gen_fighter(Ee& ee, Rng& r, u32 f) {
     ee.w32(f + 0xC0, rec);
     ee.w8(rec + 0x1C, u8(r.range(0, 40)));
     ee.w16(f + 0x94, u16(r.chance(0.3) ? s32(ee.r8(rec + 0x1C)) - 1 : r.range(-2, 40)));
+    ee.w16(f + 0x9C, u16(r.range(0, 2)));
+    ee.w16(f + 0x48, u16(r.range(0, 0x20)));
+    ee.w32(f + 0xF08, 0x31000 + 0x200 * u32(r.range(0, 3)));
 }
 
 void gen_world(Ee& ee, Rng& r, u32& a, u32& b) {
@@ -140,13 +155,13 @@ void gen_world(Ee& ee, Rng& r, u32& a, u32& b) {
                                                 0x833, 0x834})
                       : r.chance(0.7) ? u32(r.range(0, 2400))
                                       : rnd(r));
-    const u32 st = r.chance(0.6) ? pick(r, {0, 1, 2, 3, 4, 5, 6, 7, 8, 0x16, 0x17, 0x19, 0x1A}) : u32(r.range(0, 0x22));
+    const u32 st = u32(r.range(0, 0x22));
     ee.w32(fight::kRoundPending, st);
     ee.w32(fight::kRoundState, rnd(r));
     ee.w32(fight::kRoundTimer, u32(r.chance(0.6) ? r.range(-2, 3) : r.range(-100, 4000)));
-    ee.w32(0x356100, r.chance(0.5) ? pick(r, {1, 2, 3, 0x6D, 0x6E, 0x77, 0x78, 0x79}) : u32(r.range(-5, 300)));
+    ee.w32(0x356100, r.chance(0.5) ? pick(r, {1, 2, 3, 0x1D, 0x1E, 0x6D, 0x6E, 0x77, 0x78, 0x79, 0x82, 0xB3, 0xB4, 0x176, 0x177, 0x3C + 0x14, 0x3C + 0x15}) : u32(r.range(-5, 300)));
     ee.w32(0x35606C, r.chance(0.3)   ? u32(r.range(0x705, 0x70A))
-                     : r.chance(0.6) ? pick(r, {0, 1, 2, 7, 8, 0x6F, 0x70, 0x77, 0x78, 0x96, 0x97, 0x98})
+                     : r.chance(0.6) ? pick(r, {0, 1, 2, 7, 8, 0x6F, 0x70, 0x77, 0x78, 0x8D, 0x8E, 0x95, 0x96, 0x97, 0x98, 0xF0, 0xF1})
                                      : u32(r.range(0, 300)));
     ee.w32(0x2AC868, r.chance(0.8) ? 0u : 1u);
     ee.w32(0x357D84, r.chance(0.8) ? 1u : 0u);
@@ -162,7 +177,7 @@ void gen_world(Ee& ee, Rng& r, u32& a, u32& b) {
     ee.w32(0x356080, r.chance(0.8) ? 0u : 1u);
     ee.w32(0x357838, r.chance(0.5) ? pick(r, {0, 1, 2, 0x20, 0x26, 0xA, 0x12}) : rnd(r));
     ee.w32(0x35783C, rnd(r));
-    ee.w32(0x357840, u32(r.range(-1, 3)));
+    ee.w32(0x357840, r.chance(0.5) ? u32(r.range(-1, 3)) : u32(r.range(0, 0x200)));
     ee.w32(0x357828, rnd(r));
     ee.w32(0x357788, rnd(r));
     ee.w32(0x357D38, u32(r.range(0, 10)));
@@ -178,7 +193,47 @@ void gen_world(Ee& ee, Rng& r, u32& a, u32& b) {
     ee.w32(0x3575DC, rnd(r));
     for (u32 o = 0; o < 0x40; o += 4)
         ee.w32(0x392E70 + o, 0);
+    ee.w8(kG + 0x04, u8(rnd(r)));
+    ee.w8(kG + 0x09, u8(r.range(0, 1)));
+    for (u32 i = 0; i < 0x40; i++)
+        ee.w32(kRet + 4 * i, r.chance(0.5) ? u32(r.range(0, 1)) : r.chance(0.5) ? rnd(r) : u32(r.range(-3, 3)));
+    const u32 blk = 0x38000;
+    ee.w32(0x357468, blk);
+    ee.w32(blk + 0x1780, rnd(r));
+    ee.w32(blk + 0x1DB4, r.chance(0.7) ? 0u : 1u);
+    ee.w8(0x1CD58C1, u8(r.range(0, 1)));
+    ee.w32(0x2DFBBC, pick(r, {0x2DFC44, 0x2DFC84, 0x2DFC00, 0}));
+    ee.w8(0x3564B8, u8(r.chance(0.5) ? 0 : rnd(r)));
+    ee.w8(0x357890, u8(rnd(r)));
+    ee.w8(0x357891, u8(rnd(r)));
+    for (u32 a : {0x356020u, 0x356024u, 0x356050u})
+        ee.w32(a, r.chance(0.3) ? 0u : r.chance(0.5) ? pick(r, {0x800, 0x100, 0x900}) : rnd(r));
+    ee.w32(0x357798, r.chance(0.6) ? 0u : 1u);
+    ee.w32(0x35779C, rnd(r));
+    ee.w32(0x3577A0, rnd(r));
+    ee.w32(0x357848, r.chance(0.5) ? 0u : 1u);
+    ee.w32(0x357E18, rnd(r));
+    ee.w32(0x3580A4, rnd(r));
+    ee.w32(0x3580D0, rnd(r));
+    ee.w32(0x357D90, rnd(r));
+    ee.w32(0x357D3C, rnd(r));
+    ee.w32(0x356104, rnd(r));
+    ee.w32(0x356108, rnd(r));
+    ee.w32(0x3560F0, rnd(r));
+    ee.w32(0x2DDF20, r.chance(0.6) ? 0x19u : 0u);
+    ee.w32(0x1D83E28, r.chance(0.6) ? 9u : 0u);
     ee.w32(kLog, 0);
+}
+
+std::string calls(const std::vector<u8>& m) {
+    std::string out;
+    const u32 n = std::min<u32>(rd32(std::span<const u8>(m), kLog), 12);
+    for (u32 i = 0; i < n; i++) {
+        char t[16];
+        snprintf(t, sizeof t, " %X", rd32(std::span<const u8>(m), kLog + 4 + 0x20 * i));
+        out += t;
+    }
+    return out;
 }
 
 // Runs the original at addr with (a, b) and the port, then compares RAM below kSpan.
@@ -186,7 +241,7 @@ template <class Port>
 void run_case(DiffContext& ctx, u32 addr, std::vector<u32> args, Port port, const char* what,
               std::vector<u8>& before, std::vector<u8>& orig) {
     Ee& ee = ctx.ee;
-    ee.read_bytes(0, before.data(), kSpan);
+    ee.read_bytes(0, before.data(), kImage);
     std::vector<Arg> a;
     for (u32 v : args)
         a.push_back(Arg::integer(v));
@@ -198,7 +253,8 @@ void run_case(DiffContext& ctx, u32 addr, std::vector<u32> args, Port port, cons
         if (orig[k] != before[k]) {
             ctx.expect_eq(u64(orig[k]), u64(before[k]), [&] {
                 return std::string(what) + " state " + std::to_string(rd32(std::span<const u8>(orig), fight::kRoundState)) +
-                       " mode " + std::to_string(rd32(std::span<const u8>(orig), kG)) + " ram @0x" +
+                       " mode " + std::to_string(rd32(std::span<const u8>(orig), kG)) + calls(orig) + " /" +
+                       calls(before) + " ram @0x" +
                        [&] { char s[16]; snprintf(s, sizeof s, "%X", k); return std::string(s); }();
             });
             break;
@@ -211,7 +267,7 @@ void run_case(DiffContext& ctx, u32 addr, std::vector<u32> args, Port port, cons
 DIFF_TEST(fight_round_tick, "fn_001BE1D0 vs t4r::fight::round_tick (outside callees stubbed)") {
     ctx.iterations = std::max(ctx.iterations, 6000);
     install(ctx.ee);
-    std::vector<u8> before(kSpan), orig(kSpan);
+    std::vector<u8> before(kImage), orig(kSpan);
     for (int it = 0; it < ctx.iterations; ++it) {
         ctx.ee.reset();
         u32 a, b;
@@ -224,7 +280,7 @@ DIFF_TEST(fight_round_tick, "fn_001BE1D0 vs t4r::fight::round_tick (outside call
 DIFF_TEST(fight_round_end, "fn_001BBC70 / 0x1BBE70 / 0x1BBB28 / 0x1973E8 / 0x1BCB08 / 0x1BB6D0 / 0x1BB628 vs the port") {
     ctx.iterations = std::max(ctx.iterations, 7 * 2000);
     install(ctx.ee);
-    std::vector<u8> before(kSpan), orig(kSpan);
+    std::vector<u8> before(kImage), orig(kSpan);
     for (int it = 0; it < ctx.iterations; ++it) {
         ctx.ee.reset();
         u32 a, b;
@@ -259,7 +315,7 @@ DIFF_TEST(fight_round_end, "fn_001BBC70 / 0x1BBE70 / 0x1BBB28 / 0x1973E8 / 0x1BC
 DIFF_TEST(fight_round_states, "fn_001BC2A8 / 0x1BC4A0 / 0x1BC660 / 0x1BC888 / 0x1BCC38 vs the port") {
     ctx.iterations = std::max(ctx.iterations, 5 * 2000);
     install(ctx.ee);
-    std::vector<u8> before(kSpan), orig(kSpan);
+    std::vector<u8> before(kImage), orig(kSpan);
     for (int it = 0; it < ctx.iterations; ++it) {
         ctx.ee.reset();
         u32 a, b;
@@ -282,6 +338,26 @@ DIFF_TEST(fight_round_states, "fn_001BC2A8 / 0x1BC4A0 / 0x1BC660 / 0x1BC888 / 0x
             run_case(ctx, 0x1BCC38, {a, b}, [&](std::span<u8> ram) { fight::round_end_wait(ram, a, b, kStubs); }, "end_wait", before, orig);
             break;
         }
+    }
+    uninstall(ctx.ee);
+}
+
+DIFF_TEST(fight_round_later, "states 9-0x1E (0x1BD038 .. 0x1BE100) through the tick vs the port") {
+    ctx.iterations = std::max(ctx.iterations, 12000);
+    install(ctx.ee);
+    std::vector<u8> before(kImage), orig(kSpan);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        u32 a, b;
+        gen_world(ctx.ee, ctx.rng, a, b);
+        ctx.ee.w32(fight::kRoundPending, pick(ctx.rng, {9, 0xA, 0xB, 0xC, 0xD, 0xE, 0xF, 0x10, 0x11, 0x12, 0x13, 0x14,
+                                                       0x15, 0x18, 0x1B, 0x1C, 0x1D, 0x1E}));
+        if (ctx.rng.chance(0.3)) { // the frame boundaries of states 0xB and 0xE, with no finished move
+            ctx.ee.w32(0x356100, pick(ctx.rng, {0x9, 0xA, 0xB, 0x176, 0x177}));
+            for (u32 f : {a, b})
+                ctx.ee.w8(f + 0x272, 0), ctx.ee.w16(f + 0x94, 0xFFFE);
+        }
+        run_case(ctx, 0x1BE1D0, {}, [&](std::span<u8> ram) { fight::round_tick(ram, kStubs); }, "later", before, orig);
     }
     uninstall(ctx.ee);
 }

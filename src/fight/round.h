@@ -56,6 +56,28 @@ void round_state2(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h = round_d
 void round_intro(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h = round_default_hooks());
 // 0x1BCC38: state 8, the wait after the round end.
 void round_end_wait(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h = round_default_hooks());
+// 0x1BB840: the result text after a round (draw / win / lose / winner name) and the winner voice.
+void round_result_text(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h = round_default_hooks());
+// 0x1988C8: a fighter's health for the next round.
+void round_reset_health(std::span<u8> ram, u32 f, const RoundHooks& h = round_default_hooks());
+// 0x1BD038: state 9, the replay or the next-round decision.
+void round_state9(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h = round_default_hooks());
+// 0x1BD3F0: states 0xA, 0x18, 0x1B, the match end.
+void round_match_end(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h = round_default_hooks());
+// 0x1BD7B0: state 0xB, between rounds.
+void round_between(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h = round_default_hooks());
+// 0x1BD968: state 0x1C, the fade before the save screen.
+void round_fade(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h = round_default_hooks());
+// 0x1BDAD8 / 0x1BDB80: states 0xD and 0xE/0xF.
+void round_state_d(std::span<u8> ram, const RoundHooks& h = round_default_hooks());
+void round_state_e(std::span<u8> ram, const RoundHooks& h = round_default_hooks());
+// 0x1BDDB0: state 0x11.
+void round_state_11(std::span<u8> ram, const RoundHooks& h = round_default_hooks());
+// 0x1BDE40: state 0x12, the live round of the mode with the 0x357468 block.
+void round_state_12(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h = round_default_hooks());
+// 0x1BE060 / 0x1BE100: states 0x14 and 0x15.
+void round_state_14(std::span<u8> ram, const RoundHooks& h = round_default_hooks());
+void round_state_15(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h = round_default_hooks());
 // 0x1BC808: state 3.
 void round_state3(std::span<u8> ram, u32 a, u32 b);
 // 0x1BCB08: state 5, the live round and its timer.

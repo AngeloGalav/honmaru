@@ -1,5 +1,7 @@
 #include "fight/round.h"
 
+#include "base/ee_float.h"
+
 namespace t4r::fight {
 
 namespace {
@@ -474,6 +476,456 @@ void round_end_wait(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
         call(h, ram, 0x1E9970, {kG});
 }
 
+namespace {
+
+constexpr u32 kBlock = 0x357468; // pointer to the 0x357468 block (getter 0x25C020)
+constexpr u32 kCard = 0x1CD58C1;  // u8, getter 0x231730
+constexpr u32 kPromptShown = 0x357798, kSaved828 = 0x3577A0, kSaveFlag = 0x357848;
+
+bool allowed(ByteSpan ram) { return rd32(ram, kEndAllowed) != 0; }
+bool pad_on(ByteSpan ram, u32 port) { return rd32(ram, kPadOn + 4 * port) != 0; }
+
+// The pad word of the human side: with a CPU fighter, word[port & 1] of the per-port array (port =
+// the pad fighter's +0x3E); with two pad fighters, the single word.
+u32 side_word(ByteSpan ram, u32 a, u32 b, u32 ports, u32 single) {
+    if (rd8(ram, a + 0x19D))
+        return rd32(ram, ports + 4 * (rd16(ram, b + 0x3E) & 1));
+    if (rd8(ram, b + 0x19D))
+        return rd32(ram, ports + 4 * (rd16(ram, a + 0x3E) & 1));
+    return rd32(ram, single);
+}
+
+u32 pad_fighter(ByteSpan ram) { return rd8(ram, p(ram, 0) + 0x19D) ? p(ram, 1) : p(ram, 0); }
+
+// 0x19C890: remember the save prompt state once.
+void prompt_once(std::span<u8> ram) {
+    if (rd32(ram, kReplayMode) || rd32(ram, kPromptShown))
+        return;
+    wr32(ram, 0x35779C, (rd32(ram, 0x356024) & 0x100) ? 1 : 0);
+    wr32(ram, kSaved828, rd32(ram, kHumanLost));
+    wr32(ram, kHumanLost, 0);
+    wr32(ram, kPromptShown, 1);
+}
+
+// The "save replay data" line (0x22C2B0 measures it, 0x22BAF8 draws it centred on x = 0x140).
+void save_prompt(std::span<u8> ram, const RoundHooks& h) {
+    const s32 w = s32(call(h, ram, 0x22C2B0, {6, 0x30B8B0}));
+    const s32 half = s32(u32(w) + (u32(w) >> 31)) >> 1;
+    call(h, ram, 0x22BAF8, {0x30B8C8, 6, 7, u32(0x140 - half), 0x167, 0x30B8B0});
+}
+
+u32 block_fighters(std::span<u8> ram) { // 0x25C068
+    const u32 blk = rd32(ram, kBlock), p0 = p(ram, 0), p1 = p(ram, 1);
+    const bool cpu = rd8(ram, p0 + 0x19D) != 0;
+    wr32(ram, blk + 0x7A8, cpu ? p1 : p0);
+    wr32(ram, blk + 0x1754, cpu ? p0 : p1);
+    return rd32(ram, rd32(ram, kBlock) + 0x7A8);
+}
+
+void announce(std::span<u8> ram, const RoundHooks& h) {
+    call(h, ram, 0x224A48, {0, rd32(ram, kResultTable + 12 * round_result_code(ram) + 8), 1, 0x100});
+}
+
+} // namespace
+
+void round_result_text(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
+    wr32(ram, 0x356104, 1);
+    wr32(ram, 0x356108, 5);
+    const s16 ma = s16(rd16(ram, a + 0x90));
+    if (ma == -1 && s16(rd16(ram, b + 0x90)) == -1) {
+        call(h, ram, 0x2A2A00, {0x361000, 0x356110, 5}); // a2 still 5 (the format takes none)
+        call(h, ram, 0x2248A0, {0x10D2, 0, 0x100});
+        wr32(ram, 0x356108, 0xD);
+        return;
+    }
+    const u32 wi = ma <= 0 ? 1 : 0;
+    if (rd8(ram, kG + 0x27) == 1) {
+        if (wi == rd8(ram, kG + 0x29)) {
+            call(h, ram, 0x2A2A00, {0x361000, 0x356118, 5});
+            call(h, ram, 0x2248A0, {0x10C6, 0, 0x100});
+            wr32(ram, 0x356108, 5);
+        } else {
+            call(h, ram, 0x2A2A00, {0x361000, 0x30B808, 5});
+            call(h, ram, 0x2248A0, {0x10C7, 0, 0x100});
+            wr32(ram, 0x356108, 6);
+        }
+        return;
+    }
+    wr32(ram, 0x356104, 2);
+    const u32 name = call(h, ram, 0x1E2E80, {u32(s32(s16(rd16(ram, p(ram, wi) + 0x48))))});
+    call(h, ram, 0x2A2A00, {0x361000, 0x356120, name});
+    call(h, ram, 0x2A2A00, {0x361020, 0x356128, name}); // a2 still the name
+    wr32(ram, 0x356108, 5);
+    const u32 v = call(h, ram, 0x1E2FF8, {u32(s32(s16(rd16(ram, p(ram, wi) + 0x48))))});
+    call(h, ram, 0x2248A0, {1, 0, 0x100});
+    call(h, ram, 0x224A48, {0, call(h, ram, 0x1E2C90, {v}), 1, 0x100});
+    wr32(ram, kVoice, call(h, ram, 0x1E2CA8, {v}));
+}
+
+void round_reset_health(std::span<u8> ram, u32 f, const RoundHooks& h) {
+    if (rd32(ram, kReplayMode)) {
+        call(h, ram, 0x19B2A0, {f});
+    } else {
+        const s32 max = s32(rd32(ram, f + 0x6C0)), c = s32(rd32(ram, f + 0x6C4));
+        s32 v = max;
+        if (rd8(ram, kG + 0x09) && c != 0 && !(max < c))
+            v = c;
+        wr32(ram, f + 0x6BC, u32(v));
+    }
+    call(h, ram, 0x1B4090, {f});
+    wr16(ram, f + 0x6C8, 0);
+}
+
+void round_state9(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
+    inc32(ram, kStateFrames);
+    const u32 m = button_mask(ram);
+    wr32(ram, 0x3560F0, 0);
+    wr32(ram, kIntroFlag, 0);
+    const u32 q = rd32(ram, 0x2DFBBC);
+    if (q == 0x2DFC44 || q == 0x2DFC84) { // the replay is playing
+        if (rd32(ram, kAfterRound)) {
+            const u32 v = rd32(ram, 0x357D5C);
+            call(h, ram, 0x21F3E0, {0x2CA540, a, b, v});
+            call(h, ram, 0x21E890, {0x2CA540, 6, a, b, 0, 0});
+            call(h, ram, 0x233548, {});
+            wr32(ram, kAfterRound, 0);
+            call(h, ram, 0x26AC00, {});
+            call(h, ram, 0x1A8710, {});
+            call(h, ram, 0x1BA508, {});
+            wr32(ram, 0x3560F0, 0);
+            call(h, ram, 0x1BAEB0, {});
+            call(h, ram, 0x2695B0, {a, b});
+            call(h, ram, 0x1BAF18, {});
+            call(h, ram, 0x247FF0, {});
+            call(h, ram, 0x246E50, {});
+        }
+        if (!rd32(ram, kTimerHold) && round_match_over(ram, a, b) && call(h, ram, 0x1EC490, {}) && allowed(ram)) {
+            if ((side_word(ram, a, b, 0x356020, 0x356050) & 0x100) &&
+                !(side_word(ram, a, b, 0x356020, 0x356050) & 0x800))
+                prompt_once(ram);
+            if (!rd32(ram, kPromptShown) && !rd32(ram, kReplayMode))
+                save_prompt(ram, h);
+        }
+        const s32 rf = s32(rd32(ram, kRoundFrames));
+        if (rf - div_s(rf, 60) * 60 >= 0x15 && allowed(ram))
+            call(h, ram, 0x22BAF8, {0x30B8D8, 2, 0x15, s16(rd16(ram, b + 0x90)) < 1 ? 0x1CAu : 0x14u, 0x18E});
+        const u32 skel = s16(rd16(ram, b + 0x90)) <= 0 ? rd32(ram, b + 0xF08) : rd32(ram, a + 0xF08);
+        wr32(ram, skel + 0x1F0, 1);
+        if ((side_word(ram, a, b, 0x356028, 0x356054) & m) && !rd32(ram, kAfterRound))
+            call(h, ram, 0x2684F0, {0x2DFBB8, 4});
+        return;
+    }
+    call(h, ram, 0x269520, {a, b});
+    call(h, ram, 0x20D420, {0x2DFEC0});
+    call(h, ram, 0x233548, {});
+    wr32(ram, kRoundFrames, 0x78);
+    if (rd32(ram, kMainMode) != 9)
+        round_result_text(ram, a, b, h);
+    if (!round_match_over(ram, a, b)) {
+        round_reset_health(ram, a, h);
+        round_reset_health(ram, b, h);
+        wr32(ram, kRoundPending, 0xB);
+        call(h, ram, 0x199C78, {0}); // 0x1BD008
+        wr32(ram, kRoundPending, 0xB);
+        call(h, ram, 0x198DD0, {6});
+        return;
+    }
+    wr32(ram, kRoundPending, 0xA);
+    // 0x1BCEA8
+    call(h, ram, 0x199C78, {0});
+    if (!round_match_over(ram, a, b))
+        return;
+    call(h, ram, 0x222F80, {0xFFFFFFFF, 0x78, 0});
+    bool boss = false;
+    if (rd32(ram, kG + 0x30) == 7 && mode(ram) == 2) {
+        const u32 p0 = p(ram, 0), p1 = p(ram, 1);
+        boss = (!rd8(ram, p0 + 0x19D) && s16(rd16(ram, p0 + 0x42)) == 0xE) ||
+               (!rd8(ram, p1 + 0x19D) && s16(rd16(ram, p1 + 0x42)) == 0xE);
+    }
+    if (boss && ((s16(rd16(ram, a + 0x42)) == 0xE && wins(ram, b) < wins(ram, a)) ||
+                 (s16(rd16(ram, b + 0x42)) == 0xE && wins(ram, a) < wins(ram, b)))) {
+        wr32(ram, kRoundPending, 0x18);
+        call(h, ram, 0x198DD0, {0x1D});
+    } else {
+        wr32(ram, kRoundPending, 0xA);
+        call(h, ram, 0x198DD0, {7});
+    }
+}
+
+void round_match_end(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
+    inc32(ram, kStateFrames);
+    if (rd32(ram, kRoundFrames) == 0x82)
+        call(h, ram, 0x1BB9F0, {a, b});
+    // 0x2695A8 always returns 1.
+    bool saved = false; // reached the save-prompt tail (0x1BD5A0) without recording
+    if (!rd32(ram, kTimerHold) && round_match_over(ram, a, b) && call(h, ram, 0x1EC490, {})) {
+        if (rd32(ram, kSaveFlag)) {
+            saved = true;
+        } else if (allowed(ram)) {
+            if ((side_word(ram, a, b, 0x356020, 0x356050) & 0x100) &&
+                !(side_word(ram, a, b, 0x356020, 0x356050) & 0x800))
+                prompt_once(ram);
+            if (!rd32(ram, kPromptShown) && !rd32(ram, kReplayMode)) {
+                if (rd32(ram, kSaveFlag))
+                    saved = true;
+                else
+                    save_prompt(ram, h);
+            }
+        }
+    }
+    if (!saved && !rd32(ram, kSaveFlag)) {
+        wr32(ram, 0x357E18, call(h, ram, 0x2257E0, {p(ram, 0), p(ram, 1)})); // 0x19B260
+        if (rd32(ram, kPromptShown)) {
+            call(h, ram, 0x19C900, {});
+            wr32(ram, kSaveFlag, 1);
+        }
+    }
+    bool beep = pad_on(ram, 0) && (rd32(ram, kPadEdge) & 0x800) && allowed(ram) && !rd8(ram, kCard);
+    if (!beep)
+        beep = pad_on(ram, 1) && (rd32(ram, kPadEdge + 4) & 0x800) && allowed(ram) && !rd8(ram, kCard);
+    if (beep) {
+        call(h, ram, 0x224B78, {});
+    } else {
+        const u32 st = rd32(ram, kRoundState);
+        const bool done = (st == 0x18 || st == 0x1B) ? (rd8(ram, a + 0x272) || rd8(ram, b + 0x272))
+                                                     : round_move_done(ram, rd8(ram, kG + 0x2D) ? b : a);
+        if (!done && s32(rd32(ram, kRoundFrames)) < 0x177)
+            return;
+    }
+    if (rd32(ram, kSaveFlag) && rd8(ram, kCard)) {
+        wr32(ram, kRoundPending, 0x1C);
+        wr32(ram, 0x3580D0, 2);
+        wr32(ram, 0x357D90, 0);
+        wr8(ram, kG + 0x04, 0);
+        wr32(ram, kRoundFrames, 0);
+        inc32(ram, kStateFrames);
+    } else {
+        if (rd32(ram, kSaveFlag))
+            wr32(ram, kHumanLost, rd32(ram, kSaved828)); // 0x19ABB0
+        wr32(ram, kRoundPending, 0x1D);
+    }
+    if (!rd32(ram, kReplayMode) && round_match_over(ram, a, b))
+        return;
+    if (s8(rd8(ram, 0x3564B8))) {
+        call(h, ram, 0x1DE050, {});
+        wr8(ram, 0x3564B8, 0);
+        wr8(ram, kG + 0x04, 1);
+        wr32(ram, 0x357D3C, u32(s32(s8(rd8(ram, 0x357890)))));
+        wr32(ram, kSubRequest, u32(s32(s8(rd8(ram, 0x357891)))));
+    } else {
+        wr32(ram, kSubRequest, 0xC);
+    }
+}
+
+void round_between(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
+    const u32 m = button_mask(ram);
+    inc32(ram, kStateFrames);
+    if (rd32(ram, kRoundFrames) == 0x82)
+        call(h, ram, 0x1BB9F0, {a, b});
+    bool go = ((pad_on(ram, 0) && (rd32(ram, kPadEdge) & m)) || (rd32(ram, kReplayMode) && (rd32(ram, kPadEdge2) & m))) &&
+              allowed(ram);
+    if (!go)
+        go = pad_on(ram, 1) && (rd32(ram, kPadEdge + 4) & m) && allowed(ram);
+    if (!go)
+        go = round_move_done(ram, a) || round_move_done(ram, b) || s32(rd32(ram, kRoundFrames)) >= 0x177;
+    if (!go)
+        return;
+    wr32(ram, kRoundPending, 0x1D);
+    if (!round_match_over(ram, a, b))
+        wr32(ram, kSubRequest, 0xC);
+}
+
+namespace {
+
+void state_1d(std::span<u8> ram, const RoundHooks& h) { // 0x1BD900
+    call(h, ram, 0x233328, {});
+    call(h, ram, 0x1DDDE8, {});
+    call(h, ram, 0x1EFCE8, {});
+    call(h, ram, 0x1FAB38, {});
+    wr32(ram, kRoundPending, 0x1E);
+    call(h, ram, 0x224BD0, {});
+}
+
+// float(n) * 64 / 30 (+ base), at most cap.
+u32 fade_level(s32 n, u32 base, u32 cap) {
+    u32 f = ee::div(ee::mul(ee::from_int(n), 0x42800000), 0x41F00000);
+    if (base)
+        f = ee::add(f, base);
+    return ee::compare(f, cap) < 0 ? f : cap;
+}
+
+} // namespace
+
+void round_fade(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
+    const s32 rf = s32(rd32(ram, kRoundFrames));
+    if (rd8(ram, kCard) || rf < 0x1E) {
+        call(h, ram, 0x251848, {0, 0, 0, fade_level(rf, 0, 0x42800000)});
+        call(h, ram, 0x2516C0, {});
+        wr32(ram, kVoice, u32(rf));
+        return;
+    }
+    const s32 d = rf - s32(rd32(ram, kVoice));
+    if (d < 0x1E) {
+        call(h, ram, 0x251848, {0, 0, 0, fade_level(d, 0x42800000, 0x43000000)});
+        call(h, ram, 0x2516C0, {});
+        return;
+    }
+    call(h, ram, 0x251848, {0, 0, 0, 0x43000000});
+    call(h, ram, 0x2516C0, {});
+    wr8(ram, kG + 0x04, 1);
+    wr32(ram, 0x3580A4, rd32(ram, 0x3580A4) | 1);
+    wr32(ram, kHumanLost, rd32(ram, kSaved828));
+    state_1d(ram, h);
+    wr32(ram, kVoice, 0xFFFFFFFF);
+    (void)a, (void)b;
+}
+
+void round_state_d(std::span<u8> ram, const RoundHooks& h) {
+    const u32 f = pad_fighter(ram);
+    inc32(ram, kStateFrames);
+    wr32(ram, kIntroFlag, 0);
+    if (!round_move_done(ram, f) && !(rd32(ram, kPadEdge + 4 * rd16(ram, f + 0x3E)) & 0x800))
+        return;
+    call(h, ram, 0x198DD0, {0x17});
+    wr32(ram, kRoundPending, 0xE);
+    call(h, ram, 0x224B78, {});
+}
+
+void round_state_e(std::span<u8> ram, const RoundHooks& h) {
+    if (allowed(ram)) {
+        inc32(ram, kStateFrames);
+        const u32 c = rd32(ram, kStateFrames);
+        if (c == 8) {
+            const u32 v = call(h, ram, 0x1E2FF8, {u32(s32(s16(rd16(ram, pad_fighter(ram) + 0x48))))});
+            call(h, ram, 0x2248A0, {1, 0, 0x100});
+            call(h, ram, 0x224A48, {0, call(h, ram, 0x1E2C90, {v}), 1, 0x100});
+            call(h, ram, 0x1EFD20, {0xA4, 0xBA, 0xA, 3, 0x356130, 0x1E, kFloat125});
+        } else if (c == 0x8E) {
+            call(h, ram, 0x1EFD20, {0xA4, 0xC2, 7, 3, 0x356138, 0x1E, kFloat2});
+        } else if (c == 0x96) {
+            call(h, ram, 0x2248A0, {0x10CA, 0, 0x100});
+            wr32(ram, kRoundPending, 0xF);
+        }
+    }
+    if (!call(h, ram, 0x1D3F90, {})) {
+        wr32(ram, kAfterRound, 0);
+        return;
+    }
+    const s32 rf = s32(rd32(ram, kRoundFrames)) + 1;
+    wr32(ram, kRoundFrames, u32(rf));
+    u32 flag = rd32(ram, kAfterRound);
+    if (!flag)
+        wr8(ram, kG + 0x04, 0);
+    if (rf >= 0xB && s16(rd16(ram, pad_fighter(ram) + 0x9C)) == 1) {
+        wr32(ram, 0x3580D0, 2);
+        if (!rd32(ram, kAfterRound))
+            call(h, ram, 0x222EF0, {0x2A, 1});
+        flag = 1;
+        wr32(ram, kAfterRound, 1);
+    }
+    if (!flag || !call(h, ram, 0x24EC90, {}))
+        return;
+    call(h, ram, 0x215410, {0});
+    if (rd32(ram, kPadEdge + 4 * rd16(ram, pad_fighter(ram) + 0x3E)) & 0x800) {
+        wr8(ram, kG + 0x04, 1);
+        call(h, ram, 0x19A338, {0xFFFFFFFF});
+        wr32(ram, 0x3580A4, rd32(ram, 0x3580A4) | 1);
+    }
+}
+
+void round_state_11(std::span<u8> ram, const RoundHooks& h) {
+    inc32(ram, kStateFrames);
+    const bool press = (pad_on(ram, 0) && (rd32(ram, kPadEdge) & 0x800)) ||
+                       (pad_on(ram, 1) && (rd32(ram, kPadEdge + 4) & 0x800));
+    if (!press && rd32(ram, kStateFrames) < 0xF1)
+        return;
+    call(h, ram, 0x224B78, {});
+    call(h, ram, 0x198DD0, {0x12});
+    wr32(ram, kRoundPending, 0x12);
+}
+
+void round_state_12(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
+    const u32 s3 = block_fighters(ram);
+    const u32 s0 = rd32(ram, rd32(ram, kBlock) + 0x1754);
+    if (allowed(ram))
+        inc32(ram, kStateFrames);
+    if (!rd32(ram, kPause2) && !rd32(ram, kPause) && !rd32(ram, rd32(ram, kBlock) + 0x1DB4)) {
+        wr32(ram, kRoundTimer, rd32(ram, kRoundTimer) - 1);
+        inc32(ram, kG + 0x38);
+    }
+    if (hp(ram, s3) != 0 && s32(rd32(ram, kRoundTimer)) > 0) {
+        if (hp(ram, s0) != 0)
+            return;
+        wr32(ram, kRoundFrames, 0);
+        call(h, ram, 0x263DE8, {});
+        wr32(ram, kRoundPending, 0x14);
+        round_result(ram, a, b, h);
+        if (s16(rd16(ram, s3 + 0x3C)) != 1) {
+            wr8(ram, kG + 0x2E, 1);
+            wr8(ram, kG + 0x2C, 1);
+            wr8(ram, kG + 0x2D, 0);
+        } else {
+            wr8(ram, kG + 0x2D, 1);
+            wr8(ram, kG + 0x2C, 2);
+            wr8(ram, kG + 0x2E, 0);
+        }
+        announce(ram, h);
+        return;
+    }
+    wr32(ram, kRoundPending, 0x13);
+    wr32(ram, kRoundOver, 1);
+    wr32(ram, kRoundFrames, 0);
+    round_result(ram, a, b, h);
+    wr32(ram, kFlags, rd32(ram, kFlags) & ~0x38u);
+    announce(ram, h);
+    if (s16(rd16(ram, s3 + 0x3C)) != 0) {
+        wr8(ram, kG + 0x2E, 1);
+        wr8(ram, kG + 0x2C, 1);
+        wr8(ram, kG + 0x2D, 0);
+    } else {
+        wr8(ram, kG + 0x2D, 1);
+        wr8(ram, kG + 0x2C, 2);
+        wr8(ram, kG + 0x2E, 0);
+    }
+}
+
+void round_state_14(std::span<u8> ram, const RoundHooks& h) {
+    if (rd32(ram, kRoundFrames) == 2)
+        call(h, ram, 0x1BB7B0, {});
+    if (rd32(ram, 0x2DDF20) != 0x19) // 0x263D30
+        return;
+    if (rd32(ram, kG + 0x30) < 3) {
+        wr32(ram, kRoundPending, 0x1D);
+        return;
+    }
+    const u32 c = call(h, ram, 0x1E5070, {rd8(ram, kG + 0x29)});
+    const u32 s0 = call(h, ram, 0x1E2FA0, {c});
+    call(h, ram, 0x1EC3B0, {c});
+    wr32(ram, kIntroFlag, 0);
+    call(h, ram, 0x1EAB28, {s0});
+    call(h, ram, 0x198DD0, {0x14});
+    call(h, ram, 0x263338, {});
+}
+
+void round_state_15(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
+    if (rd32(ram, 0x1D83E28) != 9) // 0x2632C0
+        return;
+    wr8(ram, a + 0x19D, rd8(ram, a + 0x19D) == 0);
+    wr8(ram, b + 0x19D, rd8(ram, b + 0x19D) == 0);
+    call(h, ram, 0x1DE050, {});
+    call(h, ram, 0x1DDE90, {});
+    const u32 f = block_fighters(ram);
+    const u32 id = u32(s32(s16(rd16(ram, f + 0x48))));
+    const u32 s3 = call(h, ram, 0x1E2FA0, {id});
+    const u32 s1 = rd32(ram, rd32(ram, kBlock) + 0x1780);
+    const s32 v = s32(call(h, ram, 0x1EA650, {id, s1}));
+    if (v >= 0) {
+        call(h, ram, 0x1EA788, {4, id, s1, u32(v)});
+        call(h, ram, 0x1FBA10, {4, s3, u32(s32(s16(rd16(ram, f + 0x3C))))});
+    }
+    call(h, ram, 0x1FDAC8, {});
+}
+
 void round_state3(std::span<u8> ram, u32 a, u32 b) {
     wr32(ram, kIntroFlag, 0);
     inc32(ram, kStateFrames);
@@ -521,23 +973,34 @@ void round_tick(std::span<u8> ram, const RoundHooks& h) {
     case 5: round_live(ram, a, b, h); break;
     case 6: case 7: wr32(ram, kRoundPending, 8); break; // 0x1BCC10 is empty, 0x1BCC18
     case 8: round_end_wait(ram, a, b, h); break;
-    case 9: call(h, ram, 0x1BD038, {a, b}); break;
-    case 0xA: case 0x18: case 0x1B: call(h, ram, 0x1BD3F0, {a, b}); break;
-    case 0xB: call(h, ram, 0x1BD7B0, {a, b}); break;
-    case 0xD: call(h, ram, 0x1BDAD8, {a, b}); break;
-    case 0xE: case 0xF: call(h, ram, 0x1BDB80, {a, b}); break;
-    case 0x10: call(h, ram, 0x1BDD78, {a, b}); break;
-    case 0x11: call(h, ram, 0x1BDDB0, {a, b}); break;
-    case 0x12: call(h, ram, 0x1BDE40, {a, b}); break;
-    case 0x13: call(h, ram, 0x1BE018, {a, b}); break;
-    case 0x14: call(h, ram, 0x1BE060, {a, b}); break;
-    case 0x15: call(h, ram, 0x1BE100, {a, b}); break;
-    case 0x1C: call(h, ram, 0x1BD968, {a, b}); break;
-    case 0x1D:
-        call(h, ram, 0x1BD900, {a, b});
-        call(h, ram, 0x1BD948, {a, b});
+    case 9: round_state9(ram, a, b, h); break;
+    case 0xA: case 0x18: case 0x1B: round_match_end(ram, a, b, h); break;
+    case 0xB: round_between(ram, a, b, h); break;
+    case 0xD: round_state_d(ram, h); break;
+    case 0xE: case 0xF: round_state_e(ram, h); break;
+    case 0x10:
+        if (allowed(ram))
+            inc32(ram, kStateFrames);
+        call(h, ram, 0x1AD968, {});
         break;
-    case 0x1E: call(h, ram, 0x1BD948, {a, b}); break;
+    case 0x11: round_state_11(ram, h); break;
+    case 0x12: round_state_12(ram, a, b, h); break;
+    case 0x13:
+        if (rd32(ram, kRoundFrames) == 2)
+            call(h, ram, 0x1BB7B0, {});
+        if (s32(rd32(ram, kRoundFrames)) >= 0xB4) {
+            wr32(ram, kRoundPending, 0x1D);
+            wr32(ram, kIntroFlag, 0);
+        }
+        break;
+    case 0x14: round_state_14(ram, h); break;
+    case 0x15: round_state_15(ram, a, b, h); break;
+    case 0x1C: round_fade(ram, a, b, h); break;
+    case 0x1D:
+        state_1d(ram, h);
+        call(h, ram, 0x233328, {}); // 0x1BD948
+        break;
+    case 0x1E: call(h, ram, 0x233328, {}); break;
     default: break;
     }
     const s32 mm = s32(rd32(ram, kMainMode));

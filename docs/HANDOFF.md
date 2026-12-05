@@ -2186,8 +2186,14 @@ commits say `J4:`.
   and wired into the tick; diff test `fight_round_states` (10000, 0 mismatches). Outside calls that
   take a stack buffer get `kRoundStackBuffer` on both sides.
 
-**Next (this agent):** job 7 part 3, states 9–0x1E (replay, continue, mode screens), then
-`0x198DD0` and `0x199E08`.
+- Part 3: every remaining state handler (9–0x1E: replay, match end, between rounds, the 0x357468
+  block mode, fade, continue screens) plus `0x1BB840`, `0x1988C8`, `0x19C890`, `0x19ABB0`,
+  `0x19B260`, `0x25C068`; the round tick now has no state left behind a hook (only presentation and
+  `0x198DD0`). Diff test `fight_round_later` (12000, through the real tick). The test stubs return
+  values from a generated table, sign-extended like a real callee (a zero-extended stub hid a
+  `bltz` branch in state 0x15 at first).
+
+**Next (this agent):** job 7 part 4, `0x198DD0` (the game-flow actions) and `0x199E08`.
 
 ## 2026-12-05 - J4 (AI batch 16b-2): the 0x1CD318 queue-scan callbacks
 
