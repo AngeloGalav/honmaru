@@ -1631,3 +1631,22 @@ agent's per the split (Angelo, 2026-12-04).
 - Harness note: `--dump addr:len` only prints rows for full 16-byte lines (len must be >= 16).
 - Next in the AI cluster: the twins `0x1D2860`/`0x1D2958` and the per-frame tick `0x1C3A28`
   (both fully transcribed), then the core `0x1C3E60` and the behaviour leaves.
+
+## 2026-12-05 - J4: CPU AI batch 4 - the twins and the per-frame tick (all green, pushed)
+
+- Ported with diff tests (`fight_ai_*`, 13 tests): `ai_prob_callback` (the twins `0x1D2860` /
+  `0x1D2958` as one function with the callback slot as argument) and `ai_frame_tick`
+  (`0x1C3A28`, the per-frame tick: timer decrements, the `0x50`/`0xEC` flag pair, the two rand
+  gates, the `0x27C` history shift, the tail halfword bumps). Facts in `docs/specs/ai.md`.
+- Diff-test callbacks must be ROM functions (the interpreter traps outside `.text` and on text
+  writes): `fn_00257D70` (`jr ra; lw v0,0(a0)`) hands the test full control of the result.
+- The tick's tail is the nastiest scheduling yet: guard branches skip the register updates
+  (`daddu a1, t1` etc.) while the always-run delay-slot stores re-store those registers, so the
+  final halfwords are the bump or a stale `lh` neighbour depending on the guard. The
+  `AI+0x50`-clear path probes `lbu(a1 + 0x254)` through the low half of `AI+0x320` itself.
+  Both were found only by differential testing; the interpreter was right every time.
+- Harness note: branch-likely nullifies its delay slot only when NOT taken; a taken likely
+  branch executes it like any branch (that reading settled the `0x64` rearm and the `0x50`
+  zeroing).
+- Next in the AI cluster: the core `0x1C3E60` (needs `0x1CD1A8` for `0x1D34C0`) and the
+  behaviour leaves (`0x1CBF50`...`0x1D35C0`).
