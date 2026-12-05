@@ -588,15 +588,16 @@ s32 ai_queue_scan_1cb4f0(std::span<u8> ram, u32 ai, ReqEval eval);
 s32 ai_queue_scan_1cb440(std::span<u8> ram, u32 ai, ReqEval eval);
 
 // The original's 0x1CB7E8(): the fired-queue pick with the record gate. -1 when
-// lw AI+0xA8 <= 0 or ai_queue_nth_fired(rand_pick(count)) fails. With e = 0x365CE0 +
+// lw AI+0xA8 <= 0 or ai_queue_nth_fired(pick(count)) fails. With e = 0x365CE0 +
 // 12*idx: when ai_rec_gate_1cae90(e) is 0, or when (rand() & 0xFFF) >= lh AI+0x3A6,
 // fire ai_fire_action(lhu[lw e+8], lhu[lw e+8]+2, lw e+4), ai_action_notify(lw e+4)
 // and return idx. Else set AI+0x258 = 1, clear AI+6, and with rec = lw(e+8),
-// frame = lh self+0x94: when lbu(rec+0x12) < frame, AI+0x264 = rand_pick(lbu(rec+0x11)
-// - frame); else AI+0x264 = lbu(rec+0x12) - frame + 1 + ((lbu(e+0x11) - lbu(e+0x12))
-// >> 1) + rand_pick((lbu(rec+0x11) - lbu(rec+0x12)) >> 1) - note the second difference
-// reads the queue entry bytes, not the record. Then AI+0x25C = lw(e+8), AI+0x260 =
-// lw(e+4); return idx. The 0x1CB648 calls are side-effect-free and omitted.
+// frame = lh self+0x94: when lbu(rec+0x12) < frame, AI+0x264 = pick(lbu(rec+0x11)
+// - frame); else AI+0x264 = lbu(rec+0x12) - frame + 1 + ((lbu(rec+0x11) - lbu(rec+0x12))
+// >> 1) + pick((lbu(rec+0x11) - lbu(rec+0x12)) >> 1) - both differences read the action
+// descriptor. Then AI+0x25C = lw(e+8), AI+0x260 = lw(e+4); return idx. The draws are
+// inline second-LCG picks (movn keyed on the product), not sdk::rand_pick. The
+// 0x1CB648 calls are side-effect-free and omitted.
 s32 ai_queue_pick_1cb7e8(std::span<u8> ram, u32 ai, u32 self);
 
 // The original's 0x1CC0E8(move_id): is the move currently performable? Scans the action
@@ -708,5 +709,22 @@ s32 ai_entry_test_1cacf8(ByteSpan ram, u32 entry);
 // Returns a scan count or a small status; side effects hit AI+0x58/0x5C/0x60/0x8C/0x94/
 // 0xE4/0x144 and the second LCG state at 0x3569D8.
 s32 ai_move_request_1cd318(std::span<u8> ram, u32 entry, ReqEval eval);
+
+// The original's 0x1CDF00(): the core's behaviour code 0x12 leaf. Reads the AI block from
+// 0x356178, self from 0x35617C and the core from 0x356180. Demo gate (AI+0x428/0x42C,
+// core+0x14C), the 0x1B3F80 scripted gate on lhu self+0x2E4 < 0x5A, then the AI+0x430 in
+// {3,4} gate (lw AI+0x18 > 0 returns 0) and the AI+0x6C countdown (decrement, AI+6 = the
+// direction bits, return 1); lw AI+0x5C >= 5 arms AI+6 and returns 1. Then a1 = lw AI+0x18
+// must be < 4 with lw AI+0x2BC == 0 and lw AI+0x250 < lw AI+0x254; a1 >= 3 draws the
+// second-LCG pick(12) (nonzero returns 0) and a1 >= 2 draws pick(8) (zero returns 0).
+// lw AI+0x48 == 0 goes to the request; else lw AI+0x94 > 0 or (lw AI+0x29C != 0 with
+// lw AI+0x1C < 4) arms AI+6 = 0x8000 and returns 1, else bit 2 of lw AI+0x32C must be set
+// and pick(4096) >= 0x100. Request: 0x1CD318(lw AI+0x8C) < 0 arms AI+0x64 = -1 / AI+0x54 =
+// 0x28 / AI+0x48 = AI+0x44 = 0 and returns 1; else 0x1CB7E8() picks (negative returns 0),
+// rec = lw(queue + 12*idx + 4) is armed the same way; the bit-20 path of lw rec+0x28 writes
+// AI+0x124 = 1, the rand paths only AI+0x144 = 1. Tail: with v1 = lw AI+0x84 ? lhu(h+4) : 0,
+// v1 in {0x2821, 0x3029} stores AI+0x6C = 12, and every path stores AI+0x88 = rec only when
+// lbu rec+0x30 != 0 or lw rec+4 has bit 19. Returns 0/1.
+s32 ai_behavior_1cdf00(std::span<u8> ram, ReqEval eval);
 
 } // namespace t4r::fight

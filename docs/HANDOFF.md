@@ -2291,3 +2291,27 @@ then `0x1C6200` (+ 0x1B4F08), `0x1D2190`, `0x1D05F0`, `0x1B9898` (+ geometry); t
 then `0x1C6200` (helper `0x1B4F08` = `x<0x6F ? lhu(0x2B0AC8+2x) : 13`), `0x1D2190` (needs
 `0x1D2A50`, `0x1D1360`, `0x1D2BB8`), `0x1D05F0` (needs `0x1D02E0`, `0x1CA0E0`), `0x1B9898` (+
 geometry); then the core `0x1C3E60`.
+
+## 2026-12-05 - J4 (AI batch 17): the behaviour leaf `0x1CDF00`
+
+- `0x1CDF00` (the core's behaviour code 0x12 leaf, 230 instructions) is ported as
+  `t4r::fight::ai_behavior_1cdf00(ram, eval)` and diff-tested (`fight_ai_behavior_1cdf00`,
+  600 samples, 0 mismatches, full-RAM compare). Gate order and the three inline
+  second-LCG picks are in the spec section "Behaviour leaf fn @ 0x1CDF00()".
+- The leaf test exposed two bugs in the batch-16a port of `0x1CB7E8` (its own test never
+  reached the no-fire sum branch): the sum's second `+0x11/+0x12` difference reads the
+  action descriptor `a3 = lw e+8` (0x1CB94C/0x1CB960), not the queue-entry bytes; and the
+  function's three draws are inline picks whose `movn` fixup keys on the **product's**
+  sign (0x1CB848), unlike `0x20E038`/`sdk::rand_pick` which keys on `n` - a negative
+  count (`lbu rec+0x11 - frame`) diverged. `ai_queue_pick_1cb7e8` now uses a local
+  product-keyed `pick`; `fight_ai_queue_pick_1cb7e8` seeds a passing record gate and the
+  no-fire window so the sum branch is covered there too.
+- Test-teeth lesson: a first-run PASS with a vacuous seed is worthless - the leaf test
+  initially never seeded the AI/self/core globals (`0x356178/7C/80`), and mutation checks
+  (tail code, pick fixup) only bit after the seeds were biased to reach the request/pick
+  paths (a `deep` mode that passes every gate, 60% of iterations).
+- `fight_ai` suite: 93 tests, 0 mismatches.
+
+**Next (this agent):** `0x1C6200` (helper `0x1B4F08` = `x<0x6F ? lhu(0x2B0AC8+2x) : 13`),
+`0x1D2190` (needs `0x1D2A50`, `0x1D1360`, `0x1D2BB8`), `0x1D05F0` (needs `0x1D02E0`,
+`0x1CA0E0`), `0x1B9898` (+ geometry); then the core `0x1C3E60`.

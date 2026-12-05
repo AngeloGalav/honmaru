@@ -2220,10 +2220,21 @@ s32 ai_queue_scan_1cb440(std::span<u8> ram, u32 ai, ReqEval eval) {
 }
 
 s32 ai_queue_pick_1cb7e8(std::span<u8> ram, u32 ai, u32 self) {
+    // The function's three draws are inline second-LCG picks (0x1CB838/0x1CB940/0x1CB9BC),
+    // not calls to 0x20E038: like sdk::rand_pick but the movn fixup keys on the product's
+    // sign (slt $v1, -1, rd after the mult3 at 0x1CB848), so a negative count (the simple
+    // branch's lbu rec+0x11 - frame) behaves differently from sdk::rand_pick.
+    const auto pick = [&](s32 n) {
+        const s32 r = s32(sdk::rand_lcg(ram));
+        const s32 g = s32(rd32(ram, 0x3569D8));
+        const s32 p = s32(u32(n) * u32((r + g) & 0x7FFF)); // mult3: rd = LO
+        wr32(ram, 0x3569D8, u32(g * 5 + 3));
+        return ((s32(-1) < p) ? p : p + 0x7FFF) >> 15;
+    };
     const s32 n = s32(rd32(ram, ai + 0xA8));
     if (n <= 0)
         return -1;
-    const s32 idx = ai_queue_nth_fired(ram, ai, sdk::rand_pick(ram, n));
+    const s32 idx = ai_queue_nth_fired(ram, ai, pick(n));
     if (idx < 0)
         return -1;
     const u32 e = kAiQueue + 12u * u32(idx);
@@ -2245,16 +2256,14 @@ s32 ai_queue_pick_1cb7e8(std::span<u8> ram, u32 ai, u32 self) {
     wr32(ram, ai + 0x258, 1);
     wr16(ram, ai + 6, 0);
     if (s32(rd8(ram, rec + 0x12)) < frame) {
-        wr32(ram, ai + 0x264,
-             u32(sdk::rand_pick(ram, s32(rd8(ram, rec + 0x11)) - frame)));
+        wr32(ram, ai + 0x264, u32(pick(s32(rd8(ram, rec + 0x11)) - frame)));
     } else {
-        // The +0x11/+0x12 difference for the sum reads the queue entry itself, the one
-        // used as rand_pick's count reads the record - as in the original.
+        // Both +0x11/+0x12 differences read the action descriptor (a3 = lw(e+8) at
+        // 0x1CB924/0x1CB94C): the sum adds the halfword difference twice - once directly
+        // (0x1CB970) and once as the pick's count (0x1CB964).
         const s32 h_rec = (s32(rd8(ram, rec + 0x11)) - s32(rd8(ram, rec + 0x12))) >> 1;
-        const s32 h_ent = (s32(rd8(ram, e + 0x11)) - s32(rd8(ram, e + 0x12))) >> 1;
         wr32(ram, ai + 0x264,
-             u32(s32(rd8(ram, rec + 0x12)) - frame + 1 + h_ent +
-                 sdk::rand_pick(ram, h_rec)));
+             u32(s32(rd8(ram, rec + 0x12)) - frame + 1 + h_rec + pick(h_rec)));
     }
     wr32(ram, ai + 0x25C, rd32(ram, e + 8));
     wr32(ram, ai + 0x260, rd32(ram, e + 4));
@@ -3076,6 +3085,114 @@ table_done: // 0x1CDB70.
         s2 = scan(g < 0xA ? cb_1cad88 : cb_1ca2f8);
         s2 += scan(cb_1ca8f8);
         return s2;
+    }
+}
+
+// The original's 0x1CDF00(): the core's behaviour code 0x12 leaf. Reads the AI block from
+// 0x356178, self from 0x35617C and the core from 0x356180. The three inline picks use the
+// second LCG at 0x3569D8 (state = state*5 + 3, value = ((rand + state) & 0x7FFF) * n with
+// the -1 < p movn fixup, arithmetic >> 15); the fixup never fires for n in {8, 12, 4096}.
+s32 ai_behavior_1cdf00(std::span<u8> ram, ReqEval eval) {
+    const auto AI = [&] { return rd32(ram, 0x356178); };
+    const auto SELF = [&] { return rd32(ram, 0x35617C); };
+    const auto CORE = [&] { return rd32(ram, 0x356180); };
+    const auto rnd = [&] { return s32(sdk::rand_lcg(ram)); };
+    const auto pick = [&](s32 n) {
+        const s32 r = rnd();
+        const s32 g = s32(rd32(ram, 0x3569D8));
+        const s32 p = s32(u32((r + g) & 0x7FFF) * u32(n)); // mult/sll: rd = LO
+        wr32(ram, 0x3569D8, u32(g * 5 + 3));
+        return ((s32(-1) < p) ? p : p + 0x7FFF) >> 15;
+    };
+
+    // 0x1CDF08: the demo prologue.
+    if (demo_active(ram)) {
+        if (s32(s16(rd16(ram, AI() + 0x428))) >= 0x1C71 && rd32(ram, AI() + 0x42C) == 0)
+            return 0;
+        if (s32(s16(rd16(ram, CORE() + 0x14C))) != 0)
+            return 0;
+    }
+    // 0x1CDF40: the scripted-self gate (the return-0 target's delay-slot lw is dead).
+    if (u32(rd16(ram, SELF() + 0x2E4)) < 0x5Au && ai_self_scripted_1b3f80(ram, SELF()) == 0)
+        return 0;
+
+    const u32 ai = AI();
+    // 0x1CDF64: with AI+0x430 in {3, 4} a positive AI+0x18 ends the call.
+    if (u32(rd32(ram, ai + 0x430) - 3u) < 2u && s32(rd32(ram, ai + 0x18)) > 0)
+        return 0;
+    const s32 c = s32(rd32(ram, ai + 0x6C));
+    if (c > 0) {
+        wr32(ram, ai + 0x6C, u32(c - 1));
+        wr16(ram, ai + 6, u16(rd16(ram, ai + 8) & 0xF000));
+        return 1;
+    }
+    // 0x1CDFA8: the bnel delay slot makes a1 = lw AI+0x18 live on the continuing path.
+    if (s32(rd32(ram, ai + 0x5C)) >= 5) {
+        wr16(ram, ai + 6, u16(rd16(ram, ai + 8) & 0xF000));
+        return 1;
+    }
+    const s32 a1 = s32(rd32(ram, ai + 0x18));
+    if (a1 >= 4 || rd32(ram, ai + 0x2BC) != 0 ||
+        !(s32(rd32(ram, ai + 0x250)) < s32(rd32(ram, ai + 0x254))))
+        return 0;
+    if (a1 >= 3 && pick(12) != 0)
+        return 0;
+    if (a1 >= 2 && pick(8) == 0)
+        return 0;
+    if (rd32(ram, ai + 0x48) != 0) {
+        // 0x1CE0AC: v0 = lw AI+0x48 on every path (the bnel delay slot at 0x1CE058).
+        if (s32(rd32(ram, ai + 0x94)) > 0) {
+            wr16(ram, ai + 6, 0x8000);
+            return 1;
+        }
+        if (rd32(ram, ai + 0x29C) != 0 && s32(rd32(ram, ai + 0x1C)) < 4) {
+            wr16(ram, ai + 6, 0x8000);
+            return 1;
+        }
+        if ((rd32(ram, ai + 0x32C) & 4u) != 0 && pick(4096) < 0x100)
+            return 0;
+        goto request; // the 0x1CE130 fallthrough reloads a0 = AI
+    }
+request:
+    // 0x1CE134: the move request (the delay-slot reload at 0x1CE13C is dead).
+    if (ai_move_request_1cd318(ram, rd32(ram, ai + 0x8C), eval) < 0) {
+        wr32(ram, ai + 0x64, u32(-1));
+        wr32(ram, ai + 0x54, 0x28);
+        wr32(ram, ai + 0x48, 0);
+        wr32(ram, ai + 0x44, 0);
+        return 1;
+    }
+    {
+        const s32 idx = ai_queue_pick_1cb7e8(ram, ai, SELF());
+        if (idx < 0)
+            return 0;
+        const u32 rec = rd32(ram, kAiQueue + 12 * u32(idx) + 4);
+        wr32(ram, ai + 0x54, 0x28);
+        wr32(ram, ai + 0x64, u32(-1));
+        wr32(ram, ai + 0x48, 0);
+        wr32(ram, ai + 0x44, 0);
+        if ((rd32(ram, rec + 0x28) & 0x7FFFFFFFu) & 0x00100000u) {
+            wr32(ram, ai + 0x124, 1);
+        } else {
+            // The rand paths only ever write AI+0x144 (0x1CE22C); AI+0x124 is written
+            // solely on the bit-20 path above.
+            if ((rd32(ram, ai + 0x320) & 0x00080000u) != 0 && (rnd() & 0x3F) < 0x20) {
+                wr32(ram, ai + 0x144, 1);
+            } else if ((rd32(ram, rec + 4) & 0x00080000u) != 0) {
+                if ((rnd() & 0x3F) < 0x30)
+                    wr32(ram, ai + 0x144, 1);
+            }
+        }
+        // 0x1CE234: the tail. v1 == 0x2821 (the beq at 0x1CE248) and v1 == 0x3029 (the bnel
+        // at 0x1CE250 not taken) both store AI+0x6C = 12; every path then stores
+        // AI+0x88 = rec only when lbu rec+0x30 != 0 or lw rec+4 has bit 19.
+        const u32 h = rd32(ram, ai + 0x84);
+        const u32 v1 = h != 0 ? u32(rd16(ram, h + 4)) : 0u;
+        if (v1 == 0x2821u || v1 == 0x3029u)
+            wr32(ram, ai + 0x6C, 12);
+        if (rd8(ram, rec + 0x30) != 0 || (rd32(ram, rec + 4) & 0x00080000u) != 0)
+            wr32(ram, ai + 0x88, rec);
+        return 1;
     }
 }
 

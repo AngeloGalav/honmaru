@@ -789,15 +789,19 @@ satisfy `(r & 0xFFF) < lh AI+0x34E` - on pass a `0x1CA990` scan returning `count
 sets `AI+0xF8 = 1` and returns `count` (the reloaded-mode >= 2 path is dead: the scans
 never touch `AI+0x18`); every other path is a `0x1CA958` scan.
 
-`0x1CB7E8()` (queue pick + fire): `n = lw AI+0xA8`; -1 when `n <= 0` or
-`0x1CB650(rand_pick(n))` < 0. With `e = 0x365CE0 + 12*idx`: when `0x1CAE90(e)` passes
+`0x1CB7E8()` (queue pick + fire): its three draws are inline second-LCG picks (the
+`0x1CB838`/`0x1CB940`/`0x1CB9BC` copies) - `sdk::rand_pick`'s form but with the `movn`
+fixup keyed on the product's sign (`slt $v1, -1, rd` after the `mult3`), not on `n` like
+`0x20E038`. `n = lw AI+0xA8`; -1 when `n <= 0` or
+`0x1CB650(pick(n))` < 0. With `e = 0x365CE0 + 12*idx`: when `0x1CAE90(e)` passes
 and `(r & 0xFFF) < lh AI+0x3A6`, fire `0x1C4548(lhu lw e+8, lhu lw e+8 + 2, lw e+4)` +
 notify `0x1CB5B0(lw e+4)` and return `idx`. Else `AI+0x258 = 1`, `AI+6 = 0`; with
 `rec = lw e+8`, `frame = lh self+0x94`: `lbu rec+0x12 < frame` ->
-`AI+0x264 = rand_pick(lbu rec+0x11 - frame)`; else `AI+0x264 = lbu rec+0x12 - frame + 1
-+ ((lbu e+0x11 - lbu e+0x12) >> 1) + rand_pick((lbu rec+0x11 - lbu rec+0x12) >> 1)` -
-the sum's difference reads the queue-entry bytes while `rand_pick`'s count reads the
-record. Then `AI+0x25C = lw e+8`, `AI+0x260 = lw e+4`; return `idx`.
+`AI+0x264 = pick(lbu rec+0x11 - frame)`; else `AI+0x264 = lbu rec+0x12 - frame + 1
++ ((lbu rec+0x11 - lbu rec+0x12) >> 1) + pick((lbu rec+0x11 - lbu rec+0x12) >> 1)` -
+both differences read the action descriptor (`a3 = lw e+8` at `0x1CB924`; the sum adds the
+halfword difference directly at `0x1CB970` and again as `pick`'s count). Then
+`AI+0x25C = lw e+8`, `AI+0x260 = lw e+4`; return `idx`.
 
 ## Move check `fn @ 0x1CC0E8(move_id)` (ported batch 16b)
 
@@ -938,6 +942,59 @@ and adds a `0x1CA8F8` scan. Otherwise the shift-12 value picks `0x1CAD88` (`< 0x
 Two delay-slot traps found while matching: the `bgtz` at `0x1CD3B8` returns 0 (its slot zeroes
 `v0`), and the `jal` at `0x1CD870` takes `0x1CAE30` (`lui 0x1D` + `addiu -0x51D0`), not the
 `0x1CAD30` used by the neighbouring scans.
+
+## Behaviour leaf `fn @ 0x1CDF00()` (core code 0x12, ported batch 17)
+
+The core's behaviour code 0x12 leaf (the core stores 0x12 in the checking `bnez`'s delay slot
+when this returns non-zero). Reads the AI block from `0x356178`, self from `0x35617C` and the
+core from `0x356180`; calls `0x25C028` (demo), `0x1B3F80`, `0x2A2538` (rand), `0x1CD318` and
+`0x1CB7E8`. Gate order:
+
+1. Demo prologue `0x1CDF08`: while a demo plays, return 0 when `s16(AI+0x428) >= 0x1C71` and
+   `lw AI+0x42C == 0`; then return 0 when `s16(core+0x14C) != 0` (the `bnez` at `0x1CDF38`
+   reaches the epilogue with `v0 = 0`, its own delay slot).
+2. Scripted self `0x1CDF40`: with `lhu self+0x2E4 < 0x5A`, return 0 when `0x1B3F80(self) == 0`
+   (the `beqz` target is the return-0 block's own delay-slot `lw` - the load is dead).
+3. Timer block `0x1CDF64` (a0 = AI on both paths): when `lw AI+0x430` is 3 or 4, return 0 when
+   `lw AI+0x18 > 0` (the `blezl` at `0x1CDF7C` falls through to the return-0 with its delay slot
+   nullified). Then with `c = lw AI+0x6C`: `c > 0` decrements `AI+0x6C`, stores
+   `AI+6 = lhu AI+8 & 0xF000` and returns 1.
+4. `0x1CDFA8`: `lw AI+0x5C >= 5` stores `AI+6 = lhu AI+8 & 0xF000` and returns 1 - the `bnel`
+   at `0x1CDFB0` runs its delay slot when taken, so `a1 = lw AI+0x18` is live on the path that
+   continues (never the caller's stale register).
+5. Return 0 when `a1 >= 4`, `lw AI+0x2BC != 0`, or `lw AI+0x250 >= lw AI+0x254`.
+6. `0x1CDFF8`: with `a1 >= 3` draw the second-LCG pick with `n = 12` and return 0 when it is
+   non-zero. Then with `a1 >= 2` draw the `n = 8` pick and return 0 when it is zero (the
+   `bnel` at `0x1CE054` runs its delay slot `v0 = lw AI+0x48` when taken, so `v0` at `0x1CE0A4`
+   is `lw AI+0x48` on every path).
+7. `lw AI+0x48 == 0` goes to the move request (9). Else `0x1CE0AC`: return 1 with `AI+6 =
+   0x8000` when `lw AI+0x94 > 0`; then return 1 with `AI+6 = 0x8000` when `lw AI+0x29C != 0`
+   and `lw AI+0x1C < 4`; else test bit 2 of `lw AI+0x32C` (both `beql` delay slots reload it)
+   - clear goes to the move request.
+8. `0x1CE0EC`: draw the `n = 4096` pick; return 0 when it is `< 0x100`.
+9. Move request `0x1CE134`: `r = 0x1CD318(lw AI+0x8C)`. `r < 0`: `AI+0x64 = -1`,
+   `AI+0x54 = 0x28`, `AI+0x48 = AI+0x44 = 0`, return 1. (The delay-slot reload at `0x1CE13C`
+   is dead.)
+10. `0x1CE164`: `idx = 0x1CB7E8()`; negative returns 0. With `rec = lw(0x365CE0 + 12*idx + 4)`
+    store `AI+0x54 = 0x28`, `AI+0x64 = -1`, `AI+0x48 = AI+0x44 = 0`.
+    - `lw rec+0x28 & 0x7FFFFFFF` with bit 20: `AI+0x124 = 1` (the `b` delay slot at
+      `0x1CE1CC`), go to the tail. This is the only `AI+0x124` write in the function.
+    - Else with `lw AI+0x320` bit 19: draw; `rand & 0x3F < 0x20` gives `AI+0x144 = 1` and
+      the tail (the `bnez` at `0x1CE1F4` reaches `0x1CE228`, which only stores `AI+0x144`).
+    - `lw rec+4` without bit 19: straight to the tail (the `beqz` at `0x1CE208`).
+    - Else draw: `rand & 0x3F < 0x30` gives `AI+0x144 = 1`; otherwise nothing is stored.
+11. Tail `0x1CE234`: with `h = lw AI+0x84`, `v1 = h ? lhu(h+4) : 0` (the `beqz` delay slot
+    zeroes `v1`). The `beq` at `0x1CE248` compares `v1` with `0x2821` (live - its delay slot
+    sets `v0 = 0x3029` on both paths); taken goes to `0x1CE258`. Else the `bnel` at `0x1CE250`
+    against `0x3029`: taken jumps to `0x1CE264` (skipping the `AI+0x6C = 12` store, its
+    delay slot `lbu rec+0x30` runs), not taken falls through to `0x1CE258`. So `AI+0x6C = 12`
+    is stored exactly when `v1` is `0x2821` or `0x3029`, and every path then stores
+    `AI+0x88 = rec` only when `lbu rec+0x30 != 0` or `lw rec+4` has bit 19; return 1.
+
+All three picks are the inline second-LCG form at `0x3569D8`: `p = ((rand + state) & 0x7FFF) *
+n` (the `n = 12` copy uses `mult`, the others shifts), `state = state*5 + 3`, value
+`(-1 < p ? p : p + 0x7FFF) >> 15` - the fixup never fires for these n (the product stays
+positive), the port keeps the raw form.
 
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
