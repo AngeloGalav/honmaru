@@ -126,6 +126,13 @@ Status: entry chain, state block, action queue and the small leaves verified and
   `p = count * rp` (the R5900 `mult` writes `rd` = low 32 bits), `p < 0` -> `p += 0x7FFF`,
   `idx = fn @ 0x1CB650(p >> 15)`; `< 0` -> -1. Entry `e = 0x365CE0 + 12*idx`:
   `fn @ 0x1C4548(lhu [e+8], lhu [e+8]+2, lw e+4)` then `fn @ 0x1CB5B0(lw e+4)`; return idx.
+- `fn @ 0x1D2860` / `fn @ 0x1D2958` (the twins, ported as `ai_prob_callback` with the slot as
+  argument - `AI+0xAC` / `AI+0xB0`): return 0 when `(s32)AI+0xC4 >= 0`, when the slot pointer
+  is 0, or when `(rand() & 0xFFF) >= (s16)AI+0x374` (signed `slt`). Else call the slot pointer
+  with `a0 = AI` and dispatch on its result `r`: `-1` -> return 0; `-2` -> return 1; `-3` ->
+  return 0 when `AI+0xA8 <= 0`, else `1` when `fn @ 0x1CB720()` returns `>= 0`; any other `r`
+  writes `AI.h6 = r` - and when `r` is `0x2000` or `0x8000` also calls `fn @ 0x1C3458(0x10)` -
+  and returns 1.
 
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
