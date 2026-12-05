@@ -194,6 +194,24 @@ s32 ai_fill_and_pick(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval
 // value and 1, on fail 0.
 s32 ai_button_arm(std::span<u8> ram, u32 ai, u32 self, u32 core);
 
+// The original's 0x1CD0A8(id): stores lw self+0xB8 into self+0x58, then walks the entry
+// table at lw (lw self+0xC0)+0xC (stride 0x14, 0x8000-terminated). A 0x8003 entry checks
+// the count records at lw (lw self+0x58)+0x10C + 0x14*lhu entry+8 (count lbu entry+0x12;
+// count 0 aborts the whole scan with 0); any other entry is one record itself. 1 when
+// req_list_has matches id & 0xFFFF in any of them.
+s32 ai_move_list_has_req(std::span<u8> ram, u32 self, u32 id);
+
+// The original's 0x1D0DD0(): the frame-decide leaf. Gates on lbu self+0x261, lw AI+0x320 &
+// 0x404 and ai_state_id_in_set (all -> AI+0x318 = AI+0x40 = 0, return 0); bumps AI+0x314;
+// the 0x1CD0A8(0x51) branch decrements AI+0x98 (always stored) or reloads it from
+// AI+0x334 + 2*(draw & 3) with AI+6 = 0x10; else fills the queue (AI+0x80 = lw self+0xC0
+// first, AI+0xA4 = count always) and runs the gate ladder over AI+0x32C/0x330/0x328, the core's
+// context bytes +0x30/+0x31/+0x1D and AI+0x18/0x1C/0x2C/0x8C/0x298, ending in the tail:
+// rand_pick(6) retries until the mask table at 0x30C3B0 hits a bit of the code, then the
+// jump table at 0x30C3E0 writes AI+6 (0x1000/0x8000 return 0), scans the queue with one of
+// the 0x1CA2F8/0x1CA478/0x1CA8F8 callbacks and runs ai_queue_pick. Facts: docs/specs/ai.md.
+s32 ai_frame_decide(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval);
+
 // The original's 0x1C3A28(): the per-frame AI tick (globals self/context are parameters).
 // In order: AI+0x4C = ((lw AI+0x320 & 0x205) == 1); when AI+0x84 != 0 and AI+0x64 < 0 copy
 // lbu(payload+0x1D) into AI+0x64 when nonzero; then decrement AI+0x64 when >= 0, and each of

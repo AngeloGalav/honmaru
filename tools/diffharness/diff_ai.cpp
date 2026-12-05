@@ -1090,4 +1090,135 @@ DIFF_TEST(fight_ai_button_arm, "fn_001CFEE0 vs t4r::fight::ai_button_arm") {
     }
 }
 
+// Req-list probe 0x1CD0A8 over the seeded move list: plain entries, groups (counts 0..3,
+// one may be empty) and the 0x8000 terminator, with req lists hung on both table and subs.
+DIFF_TEST(fight_ai_move_list_has_req, "fn_001CD0A8 vs t4r::fight::ai_move_list_has_req") {
+    ctx.iterations = std::min(ctx.iterations, 400);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        ee.w32(0x35617C, kSelf);
+        seed_move_list(ee, ctx.rng);
+        ee.w32(kSelf + 0xC0, 0x4000);
+        ee.w32(0x400C, 0x5300);
+        // Requirement lists: table entries and subs each point at one.
+        for (u32 i = 0; i < 10; i++) {
+            const u32 req = 0x5C00 + 0x20 * i;
+            queue_stub_reqs(ee, ctx.rng, req);
+            ee.w32((i < 4 ? 0x5300u + 0x14 * i : 0x5500u + 0x14 * (i - 4)) + 4, req);
+        }
+        const u32 id = u32(ctx.rng.range(0x40, 0x60));
+        std::vector<u8> base(kRam);
+        ee.read_bytes(0, base.data(), kRam);
+        const CallResult r = ee.call(0x001CD0A8, {Arg::integer(id)});
+        std::vector<u8> orig(kRam);
+        ee.read_bytes(0, orig.data(), kRam);
+        std::vector<u8> port = base;
+        ctx.sample();
+        ctx.expect_eq(u64(r.v0.lo),
+                      u64(u32(fight::ai_move_list_has_req(std::span<u8>(port), kSelf, id))),
+                      [&] { return "return"; });
+        compare_all(ctx, orig, port);
+    }
+}
+
+DIFF_TEST(fight_ai_frame_decide, "fn_001D0DD0 vs t4r::fight::ai_frame_decide") {
+    ctx.ee.hle(
+        0x001B5088,
+        [](Ee& e) {
+            const u32 r = u32(e.a(0));
+            e.set_v0(queue_req_pred(e.r16(r), e.r16(r + 2)) ? 1 : 0);
+        },
+        "req_eval");
+    ctx.iterations = std::min(ctx.iterations, 300);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const u32 core = 0x2800;
+        ee.w32(0x356178, kAi);
+        ee.w32(0x35617C, kSelf);
+        ee.w32(0x356180, core);
+        seed_move_list(ee, ctx.rng);
+        for (u32 i = 0; i < 10; i++) {
+            const u32 req = 0x5C00 + 0x20 * i;
+            queue_stub_reqs(ee, ctx.rng, req);
+            ee.w32((i < 4 ? 0x5300u + 0x14 * i : 0x5500u + 0x14 * (i - 4)) + 4, req);
+        }
+        // The leaf sets AI+0x80 = [self+0xC0], so that context carries the entry table.
+        ee.w32(kSelf + 0xC0, 0x4000);
+        ee.w32(0x400C, 0x5300);
+        ee.w16(0x4014, u16(ctx.rng.range(0, 0x3F0))); // never in the 0x1C50B8 set
+        // The core's context: state byte, the +0x31/+0x94 pair and the +0x1D gate.
+        ee.w32(core + 0xC0, 0x4100);
+        ee.w8(0x4130, u8(ctx.rng.chance(0.5) ? 0 : ctx.rng.range(1, 3)));
+        ee.w8(0x4131, u8(ctx.rng.range(0, 0x40)));
+        ee.w8(0x411D, u8(ctx.rng.chance(0.5) ? 0 : ctx.rng.range(1, 2)));
+        ee.w16(core + 0x94, u16(ctx.rng.range(0, 0x40)));
+        ee.w8(kSelf + 0x261, u8(ctx.rng.chance(0.8) ? 0 : ctx.rng.range(1, 2)));
+        ee.w16(kSelf + 0x82, u16(ctx.rng.range(0, 0x8000)));
+        // The opening gates and the counter words.
+        ee.w32(kAi + 0x320, ctx.rng.chance(0.8) ? u32(ctx.rng.range(0, 0xFFFF) | 0x404)
+                                                : u32(ctx.rng.range(0, 0xFFFF)));
+        ee.w32(kAi + 0x310, u32(ctx.rng.chance(0.3) ? ctx.rng.range(-0x10, -1)
+                                                    : ctx.rng.range(0, 0x100)));
+        ee.w32(kAi + 0x314, u32(ctx.rng.range(0, 0x40)));
+        ee.w32(kAi + 0x318,
+               u32(ctx.rng.chance(0.85) ? ctx.rng.range(0, 0xB3) : ctx.rng.range(0xB4, 0x200)));
+        // The gate-ladder words.
+        ee.w32(kAi + 0x328, u32(ctx.rng.range(0, 0xFFFF) | (ctx.rng.chance(0.5) ? 0x10000 : 0)));
+        ee.w32(kAi + 0x32C,
+               u32(ctx.rng.range(0, 0xFFFF) | (ctx.rng.chance(0.4) ? 0x10000 : 0) |
+                   (ctx.rng.chance(0.4) ? 0x200000 : 0) | (ctx.rng.chance(0.3) ? 0x100000 : 0) |
+                   u32(ctx.rng.range(0, 1) & 2)));
+        ee.w32(kAi + 0x330, ctx.rng.chance(0.25)
+                                ? 0x607u
+                                : (ctx.rng.chance(0.2) ? 0x10Fu : u32(ctx.rng.range(0, 0x700))));
+        for (u32 i = 0; i < 4; i++)
+            ee.w16(kAi + 0x334 + 2 * i, u16(ctx.rng.range(-0x8000, 0x7FFF)));
+        ee.w32(kAi + 0x18, u32(ctx.rng.range(0, 5)));
+        ee.w32(kAi + 0x1C, u32(ctx.rng.range(0, 6)));
+        ee.w32(kAi + 0x2C, u32(ctx.rng.range(0, 0x12)));
+        ee.w32(kAi + 0x8C,
+               u32(ctx.rng.chance(0.5) ? ctx.rng.range(-0x40, -1) : ctx.rng.range(0, 0x40)));
+        ee.w32(kAi + 0x98,
+               u32(ctx.rng.chance(0.5) ? ctx.rng.range(-5, -1) : ctx.rng.range(0, 5)));
+        ee.w32(kAi + 0x298, u32(ctx.rng.range(0, 0x10)));
+        // Queue slots: valid sub pointers and payload blocks for the scan callbacks.
+        for (u32 i = 0; i < 0x30; i++) {
+            ee.w32(kAiQueue + 12 * i, u32(ctx.rng.range(0, 1)));
+            ee.w32(kAiQueue + 12 * i + 4, 0x5E00);
+            ee.w32(kAiQueue + 12 * i + 8, 0x5500);
+        }
+        for (u32 s = 0; s < 6; s++)
+            ee.w16(0x5500 + 0x14 * s, u16(ctx.rng.chance(0.3) ? 0x8001 : ctx.rng.range(0, 0x40)));
+        ee.w8(0x5E1D, u8(ctx.rng.chance(0.5) ? 0 : ctx.rng.range(1, 2)));
+        ee.w8(0x5E30, u8(ctx.rng.chance(0.5) ? 0 : ctx.rng.range(1, 2)));
+        ee.w32(0x5E04, ctx.rng.u32_());
+        ee.w32(0x5E08, ctx.rng.u32_());
+        // The tail's direct-write words and the RNG block.
+        ee.w32(kAi, ctx.rng.u32_());
+        ee.w16(kAi + 4, u16(ctx.rng.u32_()));
+        ee.w16(kAi + 6, u16(ctx.rng.u32_()));
+        ee.w16(kAi + 0x418, u16(ctx.rng.chance(0.4) ? 0 : ctx.rng.range(1, 0x40)));
+        ee.w16(kAi + 0x41C, u16(ctx.rng.range(0, 0x40)));
+        ee.w16(kAi + 0x41E, u16(ctx.rng.range(0, 0x40)));
+        ee.w32(kAi + 0xA4, u32(ctx.rng.range(0, 0x30)));
+        ee.w32(kAi + 0xA8, u32(ctx.rng.chance(0.5) ? 0 : ctx.rng.range(1, 4)));
+        ee.w32(0x304B94, 0x4800);
+        ee.w32(0x4858, u32(ctx.rng.range(0, 0x7FFFFFFF)));
+        std::vector<u8> base(kRam);
+        ee.read_bytes(0, base.data(), kRam);
+        const CallResult r = ee.call(0x001D0DD0, {});
+        std::vector<u8> orig(kRam);
+        ee.read_bytes(0, orig.data(), kRam);
+        std::vector<u8> port = base;
+        const s32 ours = fight::ai_frame_decide(std::span<u8>(port), kAi, kSelf, core,
+                                                queue_req_cb);
+        ctx.sample();
+        ctx.expect_eq(u64(r.v0.lo), u64(u32(ours)), [&] { return "return"; });
+        compare_all(ctx, orig, port);
+    }
+    ctx.ee.unhle(0x001B5088);
+}
+
 } // namespace t4r::diff

@@ -300,6 +300,80 @@ Both are called from the AI core with no arguments (globals as above).
     0; one RNG draw passes when `(rng & 0xFFF) < lh AI+0x356` if `lw AI+0x320 & 0x01000000`
     else `< lh AI+0x3A4`; on pass `AI+0x6 = v` and return 1, on fail return 0.
 
+## Req-list probe `fn @ 0x1CD0A8(id)` (ported batch 9)
+
+- Stores `lw self+0xB8` into `self+0x58`, then walks the entry table at
+  `lw (lw self+0xC0)+0xC` (stride 0x14, terminated by `lhu entry == 0x8000`).
+- `lhu entry == 0x8003` (group): base = `lw (lw self+0x58)+0x10C + 0x14 * lhu entry+8`,
+  count = `lbu entry+0x12`; any other id: the entry itself is one record (count 1).
+  `count == 0` just skips that entry's probe and moves to the next one. Returns 1 when
+  `0x1B4FC8(base + 0x14*i, id & 0xFFFF)` matches any record, else 0.
+
+## Frame decide leaf `fn @ 0x1D0DD0()` (ported batch 9)
+
+Globals `AI = *0x356178`, `self = *0x35617C`, `core = *0x356180`. Returns 0/1 in `v0`.
+
+- Opening: `lbu self+0x261 != 0`, or `lw AI+0x320 & 0x404 == 0`, or `0x1C50B8(self) != 0`
+  -> `AI+0x318 = 0`, return 0 (the `sw AI+0x40 = 0` at `0x1D0E24` is unreachable).
+- `lw AI+0x310 < 0` -> `AI+0x314 = 0`, else `AI+0x314 += 1`.
+- `0x1CD0A8(0x51)` true: `AI+0x40 = 1`; `v = lw AI+0x98 - 1` stored back **always** (the
+  `bgez`'s plain delay slot runs on both paths): `v >= 0` -> `AI+6 = 0`, return 1;
+  `v < 0` -> one draw: `AI+6 = 0x10`, `AI+0x98 = lh AI+0x334 + 2*(draw & 3)`
+  (sign-extended), return 1.
+- Else `AI+0xA8 = 0`, `AI+0x80 = lw self+0xC0`, fill the queue (`0x1C8FA8`),
+  `AI+0xA4 = count` **always** (the `bgtz`'s delay slot). `count <= 0`: `AI+6 = 0`,
+  return 1. `c = lw AI+0x318 + 1`; `AI+0x40 = 1`, `AI+0x54 = 0x28`, `AI+0x64 = -1`,
+  `AI+0xC4 = 0x10`, `AI+0x48 = AI+0x44 = 0`, `AI+0x318 = c` **always** (the `bnez`'s
+  delay slot); `c >= 0xB4` -> tail with code `0x3F`.
+- Gate ladder (`0x1D0F0C`). First block: with `lw AI+0x32C & 0x200000` set and
+  `lbu [core+0xC0]+0x30 == 0` the original jumps straight to the `core+0x94` test; else
+  `g = lw AI+0x330` must be `0x607` and `lw AI+0x328 & 0x10000` must be 0 to reach it. The
+  test `lh core+0x94 < lbu [core+0xC0]+0x31` -> `AI+6 = 0`, return 1; any failed test
+  continues at the second block.
+- Second block: `lw AI+0x32C & 0x100000 != 0` -> tail with the initial code `0x80`.
+- `b = lbu [core+0xC0]+0x30 == 0` path: `lw AI+0x18 >= 3` -> `AI+0x40 = 0`, draw `r`:
+  tail `r > 0x198 ? 3 : 7`. `lhu AI+4 & 1 != lw AI+0` -> tail 0. `lw AI+0x8C >= 0` ->
+  `AI+0x40 = 0`, draw: tail `r > 0x198 ? 3 : 7`. Else `AI+0x40 = 0`, draw `& 0x3F`:
+  nonzero -> draw again: tail `r > 0x198 ? 3 : 7`; zero and `lw AI+0x18 < 2` ->
+  `AI+0x40 = 0`, tail `0x38`; else draw: tail `r > 0x198 ? 3 : 7`.
+- `b != 0` path: `lw AI+0x298 < 0xC` and **not** `lbu [core+0xC0]+0x31 < lh core+0x94` ->
+  the `0x10F` test below; every other case (incl. `lw AI+0x298 >= 0xC`) continues at the
+  `lw AI+0x18` test: `lw AI+0x18 >= 2` -> tail 0; else `AI+0x40 = 0`, tail
+  `lw AI+0x32C & 2 ? 0x38 : 0x28`.
+- `0x10F` test (`v1 = lw AI+0x330` or `0x10F`): `v1 != 0x10F` and `lw AI+0x328 & 0x10000
+  == 0`: `x = lw AI+0x1C`, `AI+0x40 = 0`; `x >= 3` -> tail 1; `x < 2` or `lw AI+0x2C <
+  0xB` -> draw `r = rand & 0xF`, tail `r == 0 ? 0 : 3`; else tail 1.
+  Then (`v1 == 0x10F` or bit set): `lhu AI+4 & 1 != lw AI+0` -> tail 0; `AI+0x40 = 0`,
+  draw: `& 2` set and `lw AI+0x18 < 2` -> tail `0x38`; `lbu [core+0xC0]+0x1D == 0` and
+  `lh self+0x82 < 0x4001` and `lw AI+0x32C & 0x200000 == 0` -> tail 4; else draw: tail
+  `& 0x3F ? 2 : 4`.
+- Tail (`0x1D11BC..0x1D1344`), code `s0`: `s0 == 0x80` -> `AI+6 = 0`, return 0;
+  `s0 & 0x3F == 0` -> `AI+6 = 0`, return 1. Else loop: `idx = 0x20E038(6)` (see
+  `sdk::rand_pick`), `mask = lw 0x30C3B0 + 8*idx` (the table holds `1 << idx` for idx
+  0..5); retry while `(s0 & mask) == 0`. Then jump through `0x30C3E0[mask-1]`:
+  - mask 1: `AI+6 = 0x1000`, return 1.
+  - mask 2: `lh AI+0x418 != 0` and `lh AI+0x41C != lh AI+0x41E` -> `AI+6 = (lh AI+0x41E <
+    lh AI+0x41C) ? 0x80 : 0x4080`; else `AI+6 = (lhu AI+4 & 7) != 0 ? 0x80 : 0x4080`;
+    return 1.
+  - mask 4: `AI+6 = 0x8000`, return 1.
+  - mask 8: scan the queue with callback `0x1CA2F8`; mask 0x10: `0x1CA478`; mask 0x20:
+    `0x1CA8F8`; any other mask jumps straight to the post-scan tail.
+  - Post-scan (`0x1D12F0`): `lw AI+0xA8 > 0` -> `0x1CB720()`; `< 0` -> return 1, else
+    `AI+0x310 = 0x32`, return 1. Else `lw AI+0x318 < 0xB4` -> `AI+6 = 0`, return 1;
+    `(lhu AI+4 >> 1) & 7 != 0` -> `AI+6 = 0`, return 1; else `AI+6 = 0x1000`, return 1.
+- Scan callbacks (`e` = queue entry, `P = lw e+4`, `S = lw e+8`). The scan (`0x1CA168`)
+  calls the callback only for entries with `lhu e == 0`, writes `1` to the entry on a
+  nonzero result and adds the number of hits to `lw AI+0xA8`. The callback result is the
+  truthiness of the returned `v0`.
+  - `0x1CA2F8`: `w = lw P+4`. `lbu P+0x1D != 0` and `w & 0x80000` and `lw P+8 & 0x200000
+    == 0` -> 0; `lhu S == 0x8001` -> 1; `lbu P+0x30 == 0` -> 0; `lw P+8 & 0x400000` -> 1;
+    `w & 0x20000` -> 1; else the `0x1C9F58(P, lw AI+0x18, 0)` call reduces to
+    `((lw P+8 & 0xFFFF) | 0xC0000) & lw(0x2B4F00 + 4 * lw AI+0x18) != 0` -> 1; else
+    `w & 0x10000`.
+  - `0x1CA478`: `w = lw P+8`; 1 when `(w & 0xFFFF) == 0x10F` or `w & 0x10000`, else 0.
+  - `0x1CA8F8`: `lhu S == 0x8001` -> 1; else `w = lw P+4`: 0 when `w & 0x80000 == 0` or
+    `lw P+8 & 0x600000`; else `w & 0x20000 == 0`.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`

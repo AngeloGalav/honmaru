@@ -701,4 +701,261 @@ void ai_frame_tick(std::span<u8> ram, u32 ai, u32 self, u32 context) {
     wr16(ram, ai + 0x360, c4 ? u16(b2) : u16(h362));
 }
 
+s32 ai_move_list_has_req(std::span<u8> ram, u32 self, u32 id) {
+    wr32(ram, self + 0x58, rd32(ram, self + 0xB8));
+    u32 entry = rd32(ram, rd32(ram, self + 0xC0) + 0xC);
+    if (rd16(ram, entry) == 0x8000)
+        return 0;
+    for (;;) {
+        u32 base;
+        u32 count;
+        if (rd16(ram, entry) == 0x8003) {
+            base = rd32(ram, rd32(ram, self + 0x58) + 0x10C) + 0x14 * rd16(ram, entry + 8);
+            count = rd8(ram, entry + 0x12);
+        } else {
+            base = entry;
+            count = 1;
+        }
+        // count == 0 just skips this entry's probe and moves to the next one.
+        for (u32 i = 0; i < count; i++)
+            if (req_list_has(ram, base + 0x14 * i, u16(id)) != 0)
+                return 1;
+        entry += 0x14;
+        if (rd16(ram, entry) == 0x8000)
+            return 0;
+    }
+}
+
+namespace {
+
+// The original's 0x1CA2F8 queue-scan callback. Its $s0 = lw P+4 gates (0x80000/0x20000/
+// 0x10000) are live, and the 0x1C9F58(P, lw AI+0x18, 0) call reduces (a2 = 0) to
+// ((lw P+8 & 0xFFFF) | 0xC0000) & lw(0x2B4F00 + 4 * lw AI+0x18) != 0.
+s32 decide_cb_2f8(std::span<u8> ram, u32 ai, u32 entry) {
+    const u32 p = rd32(ram, entry + 4), s = rd32(ram, entry + 8);
+    const u32 w4 = rd32(ram, p + 4);
+    if (rd8(ram, p + 0x1D) != 0 && (w4 & 0x80000u) != 0 && (rd32(ram, p + 8) & 0x200000u) == 0)
+        return 0;
+    if (rd16(ram, s) == 0x8001)
+        return 1;
+    if (rd8(ram, p + 0x30) == 0)
+        return 0;
+    if ((rd32(ram, p + 8) & 0x400000u) != 0)
+        return 1;
+    if ((w4 & 0x20000u) != 0)
+        return 1;
+    const u32 gate = rd32(ram, 0x2B4F00 + 4 * rd32(ram, ai + 0x18));
+    if ((((rd32(ram, p + 8) & 0xFFFFu) | 0xC0000u) & gate) != 0)
+        return 1;
+    return (w4 & 0x10000u) != 0 ? 1 : 0;
+}
+
+// The original's 0x1CA478 queue-scan callback.
+s32 decide_cb_478(std::span<u8> ram, u32 entry) {
+    const u32 w = rd32(ram, rd32(ram, entry + 4) + 8);
+    return ((w & 0xFFFFu) == 0x10Fu || (w & 0x10000u) != 0) ? 1 : 0;
+}
+
+// The original's 0x1CA8F8 queue-scan callback.
+s32 decide_cb_8f8(std::span<u8> ram, u32 entry) {
+    if (rd16(ram, rd32(ram, entry + 8)) == 0x8001)
+        return 1;
+    const u32 p = rd32(ram, entry + 4);
+    const u32 w4 = rd32(ram, p + 4);
+    if ((w4 & 0x80000u) == 0)
+        return 0;
+    if ((rd32(ram, p + 8) & 0x600000u) != 0)
+        return 0;
+    return (w4 & 0x20000u) == 0 ? 1 : 0;
+}
+
+// The post-scan tail at 0x1D12F0 shared by the three scan cases.
+s32 decide_post_scan(std::span<u8> ram, u32 ai, u32 self) {
+    if (s32(rd32(ram, ai + 0xA8)) > 0) {
+        if (ai_queue_pick(ram, ai, self) < 0)
+            return 1;
+        wr32(ram, ai + 0x310, 0x32);
+        return 1;
+    }
+    if (s32(rd32(ram, ai + 0x318)) < 0xB4 || ((rd16(ram, ai + 4) >> 1) & 7) != 0) {
+        wr16(ram, ai + 6, 0);
+        return 1;
+    }
+    wr16(ram, ai + 6, 0x1000);
+    return 1;
+}
+
+// The tail at 0x1D11BC..0x1D1344: the code in `code` picks a queue-scan callback (or a
+// direct button word) through the mask table at 0x30C3B0 (1 << idx for idx 0..5) and the
+// jump table at 0x30C3E0 indexed by mask - 1.
+s32 decide_tail(std::span<u8> ram, u32 ai, u32 self, s32 code) {
+    if (code == 0x80) {
+        wr16(ram, ai + 6, 0);
+        return 0;
+    }
+    if ((u32(code) & 0x3Fu) == 0) {
+        wr16(ram, ai + 6, 0);
+        return 1;
+    }
+    for (;;) {
+        const u32 mask = rd32(ram, 0x30C3B0 + 8 * u32(sdk::rand_pick(ram, 6)));
+        if ((u32(code) & mask) == 0)
+            continue;
+        switch (mask - 1) {
+        case 0x00:
+            wr16(ram, ai + 6, 0x1000);
+            return 1;
+        case 0x01: {
+            const bool low = (rd16(ram, ai + 4) & 7) != 0;
+            const s32 a = s32(s16(rd16(ram, ai + 0x41C))), b = s32(s16(rd16(ram, ai + 0x41E)));
+            if (s32(s16(rd16(ram, ai + 0x418))) != 0 && a != b)
+                wr16(ram, ai + 6, u16(b < a ? 0x80 : 0x4080));
+            else
+                wr16(ram, ai + 6, u16(low ? 0x80 : 0x4080));
+            return 1;
+        }
+        case 0x03:
+            wr16(ram, ai + 6, 0x8000);
+            return 1;
+        case 0x07:
+            ai_queue_scan(ram, ai,
+                          [&](u32 entry, u32) { return decide_cb_2f8(ram, ai, entry); });
+            break;
+        case 0x0F:
+            ai_queue_scan(ram, ai, [&](u32 entry, u32) { return decide_cb_478(ram, entry); });
+            break;
+        case 0x1F:
+            ai_queue_scan(ram, ai, [&](u32 entry, u32) { return decide_cb_8f8(ram, entry); });
+            break;
+        default:
+            break; // the table maps every other mask straight to the post-scan tail
+        }
+        return decide_post_scan(ram, ai, self);
+    }
+}
+
+} // namespace
+
+s32 ai_frame_decide(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval) {
+    if (rd8(ram, self + 0x261) != 0 || (rd32(ram, ai + 0x320) & 0x404u) == 0 ||
+        ai_state_id_in_set(ram, self) != 0) {
+        wr32(ram, ai + 0x318, 0); // the store at 0x1D0E24 is unreachable: AI+0x40 keeps its value
+        return 0;
+    }
+    if (s32(rd32(ram, ai + 0x310)) < 0)
+        wr32(ram, ai + 0x314, 0);
+    else
+        wr32(ram, ai + 0x314, rd32(ram, ai + 0x314) + 1);
+
+    if (ai_move_list_has_req(ram, self, 0x51) != 0) {
+        wr32(ram, ai + 0x40, 1);
+        const s32 v = s32(rd32(ram, ai + 0x98)) - 1;
+        wr32(ram, ai + 0x98, u32(v)); // the bgez's delay slot: the store always runs
+        if (v >= 0) {
+            wr16(ram, ai + 6, 0);
+            return 1;
+        }
+        const u32 r = sdk::rand_lcg(ram) & 3u;
+        wr16(ram, ai + 6, 0x10);
+        wr32(ram, ai + 0x98, u32(s32(s16(rd16(ram, ai + 0x334 + 2 * r)))));
+        return 1;
+    }
+
+    wr32(ram, ai + 0xA8, 0);
+    wr32(ram, ai + 0x80, rd32(ram, self + 0xC0)); // the fill call's delay slot
+    const s32 count = ai_queue_fill(ram, ai, self, core, eval);
+    wr32(ram, ai + 0xA4, u32(count)); // the bgtz's delay slot: stored on every count
+    if (count <= 0) {
+        wr16(ram, ai + 6, 0);
+        return 1;
+    }
+    const s32 c318 = s32(rd32(ram, ai + 0x318)) + 1;
+    wr32(ram, ai + 0x40, 1);
+    wr32(ram, ai + 0x54, 0x28);
+    wr32(ram, ai + 0x64, 0xFFFFFFFFu);
+    wr32(ram, ai + 0xC4, 0x10);
+    wr32(ram, ai + 0x48, 0);
+    wr32(ram, ai + 0x44, 0);
+    wr32(ram, ai + 0x318, u32(c318)); // the bnez's delay slot: stored even when saturating
+    if (c318 >= 0xB4)
+        return decide_tail(ram, ai, self, 0x3F);
+
+    // The gate ladder at 0x1D0F0C. First block: with lw AI+0x32C & 0x200000 set and
+    // lbu ctx+0x30 clear the original jumps straight to the core+0x94 test, skipping the
+    // 0x607 and AI+0x328 tests; passing the core+0x94 test (lh core+0x94 < lbu ctx+0x31)
+    // writes AI+6 = 0 and returns 1.
+    const u32 ctx = rd32(ram, core + 0xC0);
+    const bool low94 = s32(s16(rd16(ram, core + 0x94))) < s32(rd8(ram, ctx + 0x31));
+    const bool second = ((rd32(ram, ai + 0x32C) & 0x200000u) != 0 && rd8(ram, ctx + 0x30) == 0)
+                            ? !low94
+                            : (rd32(ram, ai + 0x330) != 0x607 ||
+                               (rd32(ram, ai + 0x328) & 0x10000u) != 0 || !low94);
+    if (!second) {
+        wr16(ram, ai + 6, 0);
+        return 1;
+    }
+    // Second block: lw AI+0x32C & 0x100000 leaves the code at its initial 0x80.
+    if (rd32(ram, ai + 0x32C) & 0x100000u)
+        return decide_tail(ram, ai, self, 0x80);
+
+    if (rd8(ram, ctx + 0x30) == 0) {
+        // 0x1D10E0.
+        if (s32(rd32(ram, ai + 0x18)) >= 3) {
+            wr32(ram, ai + 0x40, 0);
+            const u32 r = sdk::rand_lcg(ram) & 0xFFFu;
+            return decide_tail(ram, ai, self, r > 0x198 ? 3 : 7);
+        }
+        if ((rd16(ram, ai + 4) & 1) != rd32(ram, ai))
+            return decide_tail(ram, ai, self, 0);
+        wr32(ram, ai + 0x40, 0); // the bgez's delay slot: stored on both paths
+        if (s32(rd32(ram, ai + 0x8C)) >= 0) {
+            const u32 r = sdk::rand_lcg(ram) & 0xFFFu;
+            return decide_tail(ram, ai, self, r > 0x198 ? 3 : 7);
+        }
+        if ((sdk::rand_lcg(ram) & 0x3Fu) != 0) {
+            const u32 r = sdk::rand_lcg(ram) & 0xFFFu;
+            return decide_tail(ram, ai, self, r > 0x198 ? 3 : 7);
+        }
+        if (s32(rd32(ram, ai + 0x18)) < 2)
+            return decide_tail(ram, ai, self, 0x38);
+        const u32 r = sdk::rand_lcg(ram) & 0xFFFu;
+        return decide_tail(ram, ai, self, r > 0x198 ? 3 : 7);
+    }
+
+    const bool hi94 = s32(rd8(ram, ctx + 0x31)) < s32(s16(rd16(ram, core + 0x94)));
+    if (s32(rd32(ram, ai + 0x298)) < 0xC && !hi94) {
+        // 0x1D0FF4: lw AI+0x330 == 0x10F or lw AI+0x328 & 0x10000 goes to 0x1D1010.
+        if (rd32(ram, ai + 0x330) != 0x10F && (rd32(ram, ai + 0x328) & 0x10000u) == 0) {
+            const s32 x = s32(rd32(ram, ai + 0x1C));
+            if (x >= 3) {
+                wr32(ram, ai + 0x40, 0);
+                return decide_tail(ram, ai, self, 1);
+            }
+            if (x < 2 || s32(rd32(ram, ai + 0x2C)) < 0xB) {
+                const u32 r = sdk::rand_lcg(ram) & 0xFu;
+                wr32(ram, ai + 0x40, 0);
+                return decide_tail(ram, ai, self, r == 0 ? 0 : 3);
+            }
+            wr32(ram, ai + 0x40, 0);
+            return decide_tail(ram, ai, self, 1);
+        }
+        // 0x1D1010.
+        if ((rd16(ram, ai + 4) & 1) != rd32(ram, ai))
+            return decide_tail(ram, ai, self, 0);
+        wr32(ram, ai + 0x40, 0); // the jal's delay slot
+        if ((sdk::rand_lcg(ram) & 2u) != 0 && s32(rd32(ram, ai + 0x18)) < 2)
+            return decide_tail(ram, ai, self, 0x38);
+        if (rd8(ram, ctx + 0x1D) == 0 && s32(s16(rd16(ram, self + 0x82))) < 0x4001 &&
+            (rd32(ram, ai + 0x32C) & 0x200000u) == 0)
+            return decide_tail(ram, ai, self, 4);
+        return decide_tail(ram, ai, self, (sdk::rand_lcg(ram) & 0x3Fu) != 0 ? 2 : 4);
+    }
+
+    // 0x1D0FD4 (lw AI+0x298 >= 0xC) and the both-true fall-through share this tail.
+    if (s32(rd32(ram, ai + 0x18)) >= 2)
+        return decide_tail(ram, ai, self, 0);
+    wr32(ram, ai + 0x40, 0);
+    return decide_tail(ram, ai, self, (rd32(ram, ai + 0x32C) & 2u) != 0 ? 0x38 : 0x28);
+}
+
 } // namespace t4r::fight

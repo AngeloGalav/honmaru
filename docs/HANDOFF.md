@@ -1814,3 +1814,33 @@ with its big callee `0x1C7130` (1951 lines), then the core `0x1C3E60`.
   item was stale.
 
 **Next (this agent):** Job 7, round flow and timer (`0x198DD0` and its handlers).
+
+## 2026-12-05 - J4 (AI batch 9): req probe and frame decide ported (`ai_move_list_has_req`, `ai_frame_decide`)
+
+- `src/sdk/rand.{h,cpp}`: `rand_pick` (`0x20E038`) - `r = rand_lcg()`, `state = 0x3569D8`,
+  `0x3569D8 = state*5 + 3`, `p = n * ((r + state) & 0x7FFF)` (the `mult` writes `rd = LO`),
+  `p = n >= 0 ? p : n + 0x7FFF` (the `movn` keys on `n`, unlike `0x1CB720`'s inline pick
+  which keys on the product's sign), return `p >> 15`.
+- `src/fight/ai.{h,cpp}`: `ai_move_list_has_req` (`0x1CD0A8`) - walks the entry table at
+  `lw (lw self+0xC0)+0xC` probing `0x1B4FC8` per record; `count == 0` skips the entry, it
+  does not abort the scan. `ai_frame_decide` (`0x1D0DD0`) - the frame leaf: opening gates,
+  the `0x51` req branch, the queue fill, the gate ladder over `AI+0x32C/0x330/0x328` and the
+  tail that picks through the mask table at `0x30C3B0` / jump table at `0x30C3E0`, the three
+  scan callbacks (`0x1CA2F8/0x1CA478/0x1CA8F8`) and the post-scan tail. Spec: `ai.md`
+  "Req-list probe" and "Frame decide leaf".
+- Traps the interpreter caught (all four were naive-reading bugs in the first draft): the
+  first gate block's mask is `0x200000` (`lui 0x20`) and with `lbu [core+0xC0]+0x30 == 0` it
+  jumps straight to the `lh core+0x94 < lbu [core+0xC0]+0x31` test, skipping the `0x607`
+  and `AI+0x328 & 0x10000` tests; the second block's `lw AI+0x32C & 0x100000` keeps the
+  initial code `0x80` (return 0); `AI+0xA4`, `AI+0x98` and `AI+0x318` are stored on *every*
+  path because their stores sit in **plain** (not likely) branch delay slots; the `sw
+  AI+0x40 = 0` at `0x1D0E24` is unreachable. The scan callbacks' `$s0 = lw P+4` gates are
+  live (an earlier reading mistook them for the scan's own queue pointer), and `0x1CA478`
+  tests `w & 0x10000`, not `w & 1` - the wrong bit changed `AI+0xA8`, which changed whether
+  the post-scan calls `0x1CB720` (which draws).
+- Diff tests: `fight_ai_move_list_has_req` (random move-list world with req lists) and
+  `fight_ai_frame_decide` (random gate fields, context bytes, RNG; the req evaluator is the
+  usual HLE stub). `fight_ai` suite now 29/29.
+
+**Next (this agent):** `0x1CBF50` (103 lines) with its big callee `0x1C7130` (1951 lines),
+then the core `0x1C3E60`.

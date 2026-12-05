@@ -12,4 +12,10 @@ namespace t4r::sdk {
 // state = state * 0x41C64E6D + 0x3039 (low 32 bits), stored back; returns state & 0x7FFFFFFF.
 u32 rand_lcg(std::span<u8> ram);
 
+// The original's 0x20E038(n): weighted pick over n choices, shared by many callers.
+// r = rand_lcg(); state = lw 0x3569D8; 0x3569D8 = state*5 + 3; p = n * ((r + state) & 0x7FFF)
+// (32-bit wrap - the original's mult writes rd = low); p = p >= 0 ? p : p + 0x7FFF;
+// returns p >> 15 (arithmetic).
+s32 rand_pick(std::span<u8> ram, s32 n);
+
 } // namespace t4r::sdk
