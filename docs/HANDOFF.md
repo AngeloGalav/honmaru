@@ -2201,7 +2201,19 @@ commits say `J4:`.
   screens, game-flow actions) is ported; what stays outside are presentation, camera, sound and the
   per-fighter subsystems the actions call.
 
-**Next (this agent):** job 8, juggle, walls and ring-out (`docs/specs/juggle_walls.md` + diff tests).
+## 2026-12-05 - J4 (job 8, part 1): the fighter-stage module located; two stage queries ported
+
+- Traced with a whole frame from `build/mid_fight_mem.bin` (`--watch` on P0+0xE00): the fighter's
+  position is written only by `0x1833D0` (root-motion step), reached each frame through
+  `0x19A460` → `0x197EE0`. Its `0x183170` evaluates the skeleton and ends in `0x187808`, the
+  body-against-stage collision (7.9 KB). The `0x182000–0x18C000` module is fighter body and stage
+  code, not a camera. Map in the new spec `docs/specs/juggle_walls.md` §1.
+- Ported in `src/fight/stage.cpp`: `stage_layer_max_height` (`0x18A228`) and `stage_object_height`
+  (`0x18AC68`, masked collision objects with flags). Diff tests `fight_stage_layer_max_height` (3000)
+  and `fight_stage_object_height` (4000), both green; the layer test is now shared with
+  `fight_stage_layer_min_height`.
+
+**Next (this agent):** job 8 part 2, `0x1873B8`, `0x186D78`, `0x18B5E8`, then `0x187808`.
 
 ## 2026-12-05 - J4 (AI batch 16b-2): the 0x1CD318 queue-scan callbacks
 

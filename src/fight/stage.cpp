@@ -11,6 +11,7 @@ constexpr u32 kScene = 0x1B3D710;       // the stage collision object (the origi
 constexpr u32 kNoFloor = 0xFF7FFFFF;    // -max float, the starting height
 constexpr u32 kLayers = 0x1B3D770;      // {s32 count, u32 cell-pointer array} per layer (0x213F98)
 constexpr u32 kNoCeiling = 0x7F7FFFFF;  // +max float (u32@0x356BF0), the layer query's start
+constexpr u32 kLayerFloorStart = 0x356BEC; // -max float, the upper layer query's start (read each call)
 constexpr u32 kInsideTolerance = 0x3A83126F; // 0.001
 constexpr u32 kOne = 0x3F800000;
 
@@ -99,6 +100,76 @@ u32 stage_layer_min_height(ByteSpan ram, u32 point, u32 layer) {
         cell_heights(ram, point, raw, rd32(ram, cells + 4 * u32(i)), best,
                      [](u32 b, u32 h) { return ee::compare(h, b) < 0; });
     return best;
+}
+
+u32 stage_layer_max_height(ByteSpan ram, u32 point, u32 layer) {
+    u32 best = rd32(ram, kLayerFloorStart);
+    if (rd32(ram, kCollisionOff) != 0)
+        return 0;
+    const u32 raw = point;
+    point &= ~15u;
+    const u32 entry = kLayers + 8 * layer;
+    const s32 count = s32(rd32(ram, entry));
+    const u32 cells = rd32(ram, entry + 4);
+    for (s32 i = 0; i < count; i++)
+        cell_heights(ram, point, raw, rd32(ram, cells + 4 * u32(i)), best,
+                     [](u32 b, u32 h) { return ee::compare(b, h) < 0; });
+    return best;
+}
+
+u32 stage_object_height(std::span<u8> ram, u32 out, u32 point, u32 mask) {
+    constexpr u32 kHighMask = 0x1B001, kLowOffMask = 0x4002;
+    const u32 list = rd32(ram, 0x3579D8); // the original's 0x213F80
+    u32 high = rd32(ram, 0x356BF8), low = rd32(ram, 0x356BF4);
+    u32 high_flags = 0, low_flags = 0;
+    if (rd32(ram, kCollisionOff) != 0) {
+        if (out)
+            wr32(ram, out, 0);
+        if (mask & kHighMask)
+            return 0;
+        if (mask & kLowOffMask)
+            return low;
+    }
+    const u32 raw = point;
+    point &= ~15u;
+    s32 left = s32(rd32(ram, list + 0x30));
+    u32 obj = rd32(ram, list + 0x34);
+    const auto keep = [&](u32 h, u32 flags) {
+        if (ee::compare(high, h) < 0) {
+            high = h;
+            high_flags = flags;
+        }
+        if (ee::compare(h, low) < 0) {
+            low = h;
+            low_flags = flags;
+        }
+    };
+    for (; left > 0; left--, obj += rd32(ram, obj + 0x18)) {
+        const u32 flags = rd32(ram, obj + 0x10);
+        if (!(flags & mask) || !in_circle(ram, point, obj))
+            continue;
+        const s32 count = s32(rd32(ram, obj + 0x14));
+        u32 h;
+        if (count == 1) {
+            if (polygon_height(ram, point, raw, obj + 0x20, h))
+                keep(h, flags);
+            continue;
+        }
+        u32 poly = obj + 0x20;
+        for (s32 k = count; k > 0; k--) {
+            if (in_circle(ram, point, poly) && polygon_height(ram, point, raw, poly, h))
+                keep(h, flags);
+            poly += 0x20 + rd32(ram, poly + 0x1C) * 16;
+        }
+    }
+    if (mask & kHighMask) {
+        if (out)
+            wr32(ram, out, high_flags);
+        return high;
+    }
+    if (out)
+        wr32(ram, out, low_flags);
+    return low;
 }
 
 u32 stage_floor_height(ByteSpan ram, u32 point) {
