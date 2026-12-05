@@ -2243,8 +2243,15 @@ commits say `J4:`.
   (6000) green. The wall chain from the six points to the anchor is now ported except the broad
   phase `0x1952B0` and the wall-hit reaction `0x1B7838` (hooks).
 
-**Next (this agent):** job 8 part 4, the broad phase `0x1952B0` (`0x1962A0` grid, `0x1951C8`), then the
-juggle state.
+- Part 4: juggles located by a trace (`build/air_mem.bin` = mid-fight image after `0x1B1550(P0)`). The air
+  step is inside the per-frame movement routine `0x1AF168`: gravity 6.0 per frame on `+0x2F0`, height
+  `+0x304`, landing at height 0 (`juggle_walls.md` §6). The broad phase is mapped (§5.6). No ring-out
+  routine exists (inferred, §7). The body collision `0x187808` sets the anchor height `+0xE04`.
+- Harness notes: `--call` integers are decimal (`i:2790832` for 0x2A95B0); only the last `--watch` is
+  kept; `--dump 0:0x2000000@file` saves an image after a call.
+
+**Next (this agent):** port `0x1AF168` whole (diff test), then the broad phase `0x1952B0` against the
+real scene in the mid-fight image, then `0x187808`.
 
 ## 2026-12-05 - J4 (AI batch 16b-2): the 0x1CD318 queue-scan callbacks
 

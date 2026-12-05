@@ -357,12 +357,79 @@ and −0 heights; fighters and the low page compared; 0 mismatches, 2026-12-05. 
    - Then, if `0x25C028()` is still true, own push of list[2]. That slot is 0 when the demo did not
      rewrite the list, and the original then reads and writes the fighter fields at address 0.
 
-## 6. To do
+### 5.6 The broad phase `fn @ 0x1952B0(0, q)` (map, verified by reading; not ported)
 
-- The wall push: the broad phase `0x1952B0` (`0x1962A0`, `0x1951C8`) and the
-  wall-hit reaction `0x1B7838`.
-- `0x18B5E8` (5.4 KB, head/eye aim and arm IK; presentation-side) and `0x187808` (the per-bone body
-  collision).
-- The airborne (juggle) state: the launch arc `0x1B1550` is ported (`move_setup.md`); the air-time
-  fields `f+0x2EC..0x308` (height correction `0x1AF0F8`) and the per-frame motion `0x1AF168` remain.
-- Ring-out: Tekken 4 stages are closed by walls; whether any out-of-bounds rule exists is **unknown**.
+The list it builds decides **which** quads §5.3 tests and **in which order**. Pushes are applied one
+after another, so the order matters for exactness.
+
+- It empties the list at `0x2C5600` (sets the end and the count) and saves q's translation at
+  `0x2C5E00`.
+- Scene 0 = `*(0x2C6E88 + 8)`. It copies the scene's matrix, appends q, and calls the grid handler
+  `0x2C5040[q+0x70]`, which the wall step sets to 2: `0x1962A0(scene+0x44 object, ·)`.
+- **`0x1962A0`, the grid query:**
+  - It moves the query into the grid's frame with the inverse `0x1D58F0` and `0x1D5750`.
+  - Grid header: `+0` columns, `+4` rows, `+8` cell size.
+  - It turns the query box (centre ± radius) into a cell range clamped to the grid. For each cell it
+    runs `0x193F50` (cell square against circle) and walks the cell's linked object list
+    (0x1C-byte cells from `grid + 0xC`), calling `0x195130(object, q)` for each.
+- **`0x195130`** dispatches on the object's type `+0x40` through the table `0x2C5058`:
+  - types 2, 3 and 9 (`0x194FA0`, `0x195010`, `0x194FD8`) add the object when bit 1 of `+0x5C` is set;
+  - type 4 (`0x195048`) walks a child list recursively;
+  - type 5 (`0x1950C0`) is a nested grid, dispatched through `0x2C5040` again;
+  - type 6 (`0x1950F8`) adds with `0x206688`.
+- **`0x206618`** appends without duplicates, up to 255 entries. Each entry is 8 bytes, and
+  `object+0x54` = its slot.
+- **`0x1951C8`** then walks scene 0's own objects (`+0x3C` count, `+0x40` array, 0x80 bytes each).
+  It adds those with bit 1 of `+0x5C` set whose x-z circle (`+0x60`/`+0x68`, radius `+0x6C`) meets
+  the query circle: `√(dx² + dz²) − radius − ρ ≤ 0`.
+
+The mid-fight memory image holds a real stage scene (12 entries in the list). A diff test of a future
+port can therefore run the original on real data, read from the user's disc at test time.
+
+## 6. Juggles: the air step (verified by a traced frame; not ported)
+
+Traced with `build/air_mem.bin`, the mid-fight image after the launch arc `0x1B1550(P0)`, followed by
+one whole frame with `--watch` on each air field. The only writes come from the per-frame movement
+routine `fn @ 0x1AF168(f)` at `0x1AF8C0..0x1AF950`, and the root-motion step `0x1833D0` then takes the
+anchor height from them. `0x1AF168` runs for each fighter from `0x1B0C00` in the movement phase
+`0x19A460`, and from `0x1B0C90`. frame_data.md's label "active-hitbox count" covers only one of its
+parts.
+
+In order, inside `0x1AF168` (6.8 KB; the parts before are the move-state bookkeeping):
+
+1. **Drift.**
+   - A step s comes from the s16 table at `u32 f+0x2B8`, which advances by 2 each frame; with
+     n = `s16 f+0x2CC` > 0, s += 50n − 10(n − 1).
+   - When s ≠ 0, the direction is the u16 angle `f+0x2B2`. As a float it is the angle itself, or
+     angle − 0x10000 when it exceeds 0x7FFF, times the factor `f32@0x354F3C`/`0x354F44`.
+   - dx = s·sinf(·) and dz = s·cosf(·) are added to `f+0xE00`/`f+0x0` and `f+0xE08`/`f+0x8`.
+2. **Air**, when `u8 f+0x26F ≠ 0`:
+   - `u8 f+0x270 ≠ 0` (the launch arc's ballistic mode): `f+0x2F0 −= 6.0`, then
+     h = `f+0x304` + `f+0x2F0`, stored as `f+0x304`, or 0 when h < 0. `f+0x308 = 0`, and
+     `f+0x4 = f+0x304 + 0`.
+   - Otherwise: `f+0x2EC += 6.0` and `f+0x4 −= (−f+0x2F0 + f+0x2EC)`.
+   - Landing: when `f+0x4 ≤ 0`, then `f+0x4 = 0`, `f+0x26F = 0` and `f+0x270 = 0`.
+
+   The launch arc (`move_setup.md`) starts this with `+0x2F0 = +0x2F4` = the launch speed (78.0 in the
+   trace), `+0x2F8` = 3.0, `+0x304` = the anchor height, and `+0x26F = +0x270 = 1`.
+3. Then a 47-way switch on `u8 f+0x182` (table `0x30A5C0`): per-state turning and tracking, using the
+   helpers `0x1AECD8..0x1AEF40`.
+
+The height correction `0x1AF0F8` (requirements.md §3.6) reads the same fields. Other writers of the air
+fields are the effects `0x1C1240`, the fighter reset `0x199E08`, the round action `0x1AC5B0`, and
+`0x1AC928`/`0x1ACFF0` (throws, via `0x1AD968`).
+
+## 7. Ring-out
+
+No out-of-bounds or ring-out routine was found. The only positional limits on the fighters are the
+wall push (§5), the floor and ceiling (§§1–3, 5.1) and the pair push. Tekken 4's stages are enclosed,
+so the absence of ring-outs is **inferred**, not proven.
+
+## 8. To do
+
+- Port `0x1AF168` (the per-frame movement, with the air step of §6); diff test it whole.
+- The broad phase `0x1952B0` (§5.6), tested against the mid-fight image's real scene; the wall-hit
+  reaction `0x1B7838`.
+- `0x187808` (the per-bone body collision). The trace shows it sets the anchor height `f+0xE04` (at
+  `0x188AE8`) after the root-motion step, so it matters for gameplay, not only presentation.
+- `0x18B5E8` (5.4 KB, head/eye aim and arm IK; presentation-side).
