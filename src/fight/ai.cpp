@@ -621,6 +621,96 @@ u16 ai_move_select_1c47e0(std::span<u8> ram, u32 ai, u32 self, u32 buf) {
     return 0x8005;
 }
 
+s32 ai_move_request_1c5f68(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 buf,
+                           ReqEval eval) {
+    if (s16(rd16(ram, self + 0x14C)) == 0 && ai_state_set_1c54b8(ram, core) == 0 &&
+        ai_state_set_1c5538(ram, self) == 0) {
+        wr32(ram, ai + 0x11C, 0xFFFFFFFFu);
+        wr32(ram, ai + 0x120, 0);
+        wr32(ram, ai + 0x100, 0);
+        wr32(ram, ai + 0xF4, 0);
+        return 0;
+    }
+    wr32(ram, ai + 0x54, 0x28);
+    wr32(ram, ai + 0x48, 0);
+    wr32(ram, ai + 0x44, 0);
+    wr32(ram, ai + 0x64, 0xFFFFFFFFu);
+    const bool changed = rd32(ram, self + 0xC0) != rd32(ram, ai + 0x100);
+    if (s16(rd16(ram, self + 0x14C)) > 0) {
+        if (changed)
+            ai_candidate_pick_1c5e68(ram, ai, self, core, buf, eval);
+        if (s32(s16(rd16(ram, self + 0x94))) == s32(rd32(ram, ai + 0x11C))) {
+            const u32 ptr = rd32(ram, ai + 0x120);
+            ai_fire_action(ram, ai, self, rd16(ram, ptr), rd16(ram, ptr + 2),
+                           moveset_record_alt(ram, self, 0));
+        } else {
+            wr16(ram, ai + 6, 0);
+        }
+        return 1;
+    }
+    if (ai_state_set_1c54b8(ram, core) != 0) {
+        if (ai_state_window_1c5588(ram, core) == 0) {
+            wr16(ram, ai + 6, 0);
+            return 1;
+        }
+        const u32 code = u32(ai_state_pick_1c55f0(ram, ai, core));
+        if (code != 0)
+            ai_fire_action(ram, ai, self, 0, code, 0);
+        else
+            wr16(ram, ai + 6, 0);
+        return 1;
+    }
+    if (ai_state_set_1c5538(ram, self) != 0) {
+        const s32 x = s32(s16(rd16(ram, ai + 0x34A))) + 0x28;
+        s32 y = s32(s16(rd16(ram, ai + 0x34A))) + 0x1027;
+        if (-1 < x)
+            y = x;
+        if (!(s32(sdk::rand_lcg(ram) & 0xFFFu) < x - ((y >> 12) << 12)))
+            return 1;
+        if ((rd32(ram, 0x35601C) & 1u) != 0)
+            return 1;
+        const s32 r = s32(sdk::rand_lcg(ram));
+        s32 t = r + 3;
+        if (-1 < r)
+            t = r;
+        const s32 m = r - ((t >> 2) << 2);
+        u32 code;
+        if (m == 1)
+            code = 5;
+        else if (m < 2) {
+            if (m != 0)
+                return 1;
+            code = 1;
+        } else if (m == 2)
+            code = 2;
+        else {
+            if (m != 3)
+                return 1;
+            code = 6;
+        }
+        ai_fire_action(ram, ai, self, 0, code, 0);
+        return 1;
+    }
+    if (!changed) {
+        wr16(ram, ai + 6, 0);
+        return 1;
+    }
+    wr32(ram, ai + 0xF4, rd32(ram, ai + 0xF4) - 1);
+    const u32 context = rd32(ram, self + 0xC0);
+    const u32 r = sdk::rand_lcg(ram);
+    wr32(ram, ai + 0x100, context);
+    if (!(s32(r & 0xFFFu) < s32(s16(rd16(ram, ai + 0x34A)))))
+        return 1;
+    const u32 code = ai_move_select_1c47e0(ram, ai, self, buf);
+    if (code == 0x8005)
+        return 1;
+    if (code != 0)
+        ai_fire_action(ram, ai, self, 0, code & 0xFFFFu, 0);
+    else
+        wr16(ram, ai + 6, 0);
+    return 1;
+}
+
 s32 ai_queue_fill(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval) {
     s32 count = 0;
     u32 out = kAiQueue;

@@ -550,6 +550,31 @@ returns 0. Else `sdk::rand_pick(count)` selects one and its requirements decide 
 0x8005 -> `lhu(sel+2) & 0xF`; else `ai_install_direction(lw(lw self+0x58 + 0x12C) + head *
 8 - 0x40028)` and return 0x8005.
 
+## Move request `fn @ 0x1C5F68()` (ported batch 12)
+
+The queued-move behaviour the core calls first. With `s16(self+0x14C) == 0` and both
+`0x1C54B8`/`0x1C5538` false: clear AI+0x11C/0x120/0x100/0xF4, return 0. Otherwise AI+0x54 =
+0x28, AI+0x48 = AI+0x44 = 0, AI+0x64 = -1; `changed` = lw self+0xC0 != lw AI+0x100.
+
+- `s16(self+0x14C) > 0`: run the candidate pick (0x1C5E68) when changed; then if
+  `s16(self+0x94) == lw AI+0x11C` fire `ai_fire_action(lhu(ptr), lhu(ptr+2),
+  moveset_record_alt(self, 0))` for ptr = lw AI+0x120, else clear AI+6. Return 1.
+- `s16(self+0x14C) <= 0` with `0x1C54B8` true: `0x1C5588` false clears AI+6; else
+  `0x1C55F0`'s code fires as (0, code) when nonzero (0 clears AI+6). Return 1.
+- `0x1C54B8` false but `0x1C5538` true: draw rand; let `x = s16(AI+0x34A) + 0x28` and `y = x
+  if x > -1 else x + 0x1000 - 1`; return 1 unless `(rand & 0xFFF) < x - ((y >> 12) << 12)`
+  (the original's round-toward-zero remainder sequence). Then bit 0 of global 0x35601C set
+  returns 1; else draw again and `m = rand - ((t >> 2) << 2)` with `t = rand if rand > -1
+  else rand + 3` (so m = rand % 4): fire (0, 5) for m 1, (0, 1) for m 0, (0, 2) for m 2,
+  (0, 6) for m 3; any other m returns 1 without firing.
+- Both predicates false (only reachable with `s16(self+0x14C) < 0`): not changed clears AI+6;
+  else AI+0xF4--, AI+0x100 = lw self+0xC0 (read before the draw, written in its delay slot),
+  return 1 unless `(rand & 0xFFF) < s16(AI+0x34A)`, then the move select (0x1C47E0) decides:
+  0x8005 returns 1 (it installed a sequence), 0 clears AI+6, else fire (0, code).
+
+Reading trap: the equality test in the first branch is `bnel` - a likely branch - so the
+`sh AI+6, 0` in its delay slot runs only on the not-equal path.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`

@@ -1905,4 +1905,84 @@ DIFF_TEST(fight_ai_move_select_1c47e0,
     }
 }
 
+DIFF_TEST(fight_ai_move_request_1c5f68,
+          "fn_001C5F68 vs t4r::fight::ai_move_request_1c5f68") {
+    ctx.ee.hle(
+        0x001B5088,
+        [](Ee& e) {
+            const u32 r = u32(e.a(0));
+            e.set_v0(queue_req_pred(e.r16(r), e.r16(r + 2)) ? 1 : 0);
+        },
+        "req_eval");
+    ctx.iterations = std::min(ctx.iterations, 400);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        ee.w32(0x356178, kAi);
+        ee.w32(0x35617C, kSelf);
+        ee.w32(0x356180, kSelf); // core
+        seed_move_list(ee, ctx.rng);
+        ee.w32(kSelf + 0xC0, 0x5200);
+        ee.w16(kSelf + 0x94, u16(ctx.rng.range(0, 0x50)));
+        // The context state id the predicates read: lhu(block + 0x14).
+        ee.w16(0x5200 + 0x14,
+               u16(ctx.rng.chance(0.6) ? ctx.rng.range(0xCF3F, 0xCF89) : ctx.rng.range(0, 0xFFFF)));
+        // Behaviour mode, queued-move state and gates.
+        static constexpr s32 kModes[] = {-2, -1, 0, 0, 1, 1, 2};
+        ee.w16(kSelf + 0x14C, u16(kModes[u32(ctx.rng.range(0, 6))] & 0xFFFF));
+        ee.w32(kAi + 0xF4, u32(ctx.rng.chance(0.15) ? -1 : ctx.rng.range(0, 5)));
+        ee.w32(kAi + 0x100,
+               ctx.rng.chance(0.5) ? 0x5200u : u32(ctx.rng.range(0, 0x7FFFFFFF)));
+        ee.w32(kAi + 0x11C, ctx.rng.chance(0.4) ? u32(s16(ee.r16(kSelf + 0x94)))
+                                                : u32(ctx.rng.range(-1, 0x60)));
+        ee.w32(kAi + 0x120, 0x5500u + 0x14u * u32(ctx.rng.range(0, 5)));
+        ee.w16(kAi + 0x34A, u16(ctx.rng.range(-4, 0x2000)));
+        ee.w16(kAi + 0x346, u16(ctx.rng.range(0, 8)));
+        ee.w16(kAi + 0x34C, u16(ctx.rng.range(-1, 0x1000)));
+        ee.w32(0x35601C, u32(ctx.rng.range(0, 1)));
+        ee.w32(0x3569D8, u32(ctx.rng.range(0, 0x7FFFFFFF)));
+        ee.w32(kAi + 0x3C4, ctx.rng.chance(0.5) ? 0u : u32(ctx.rng.range(1, 3)));
+        for (u32 i = 0; i < 10; i++) {
+            const u32 req = 0x5C00 + 0x20 * i;
+            queue_stub_reqs(ee, ctx.rng, req);
+            ee.w32((i < 4 ? 0x5300u + 0x14 * i : 0x5500u + 0x14 * (i - 4)) + 4, req);
+            if (ctx.rng.chance(0.45)) {
+                ee.w16(req, 0x5D);
+                ee.w16(req + 2, 0);
+                ee.w16(req + 4, 0x107);
+            }
+        }
+        ee.w32(kSelf + 0x40, 0);
+        static constexpr u16 kPool[] = {0xE8,  0xCDC, 0x126, 0xD3A, 0x306, 0xF8F, 0xF7,
+                                        0x18A, 0x310F, 0x9D0C, 0x9D1B, 0xFC,
+                                        0x3D61, 0x2597, 0x2599, 0x6CEC, 0xCD75,
+                                        0x0,   0x1000, 0x7FFF};
+        for (u32 i = 0; i < 4; i += 2) {
+            ee.w16(0x5300 + 0x14 * i + 8, u16(kPool[u32(ctx.rng.range(0, 19))] - 1));
+            if (ctx.rng.chance(0.3))
+                ee.w16(0x5300 + 0x14 * i, u16(ctx.rng.range(0x8005, 0x800F)));
+        }
+        ee.w32(0x5000 + 0x12C, 0x40128);
+        for (u32 i = 0; i < 6; i++)
+            ee.w16(0x5500 + 0x14 * i + 8, u16(kPool[u32(ctx.rng.range(0, 19))] - 1));
+        for (u32 i = 0; i < 16; i++) // scratch buffer garbage
+            ee.w32(0x6000 + 4 * i, u32(ctx.rng.range(0, 0x7FFFFFFF)));
+        std::vector<u8> base(kRam);
+        ee.read_bytes(0, base.data(), kRam);
+        const CallResult r = ee.call(0x001C5F68, {});
+        std::vector<u8> orig(kRam);
+        ee.read_bytes(0, orig.data(), kRam);
+        std::vector<u8> port = base;
+        ctx.sample();
+        ctx.expect_eq(
+            u64(r.v0.lo),
+            u64(u32(fight::ai_move_request_1c5f68(std::span<u8>(port), kAi, kSelf, kSelf, 0x6000,
+                                                  queue_req_cb))),
+            [&] { return "return"; });
+        std::copy(base.begin() + 0x6000, base.begin() + 0x6040, port.begin() + 0x6000);
+        compare_all(ctx, orig, port);
+    }
+    ctx.ee.unhle(0x001B5088);
+}
+
 } // namespace t4r::diff

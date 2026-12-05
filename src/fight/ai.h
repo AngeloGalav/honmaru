@@ -341,6 +341,25 @@ s32 ai_candidate_pick_1c5e68(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 
 // Empty list returns 0.
 u16 ai_move_select_1c47e0(std::span<u8> ram, u32 ai, u32 self, u32 buf);
 
+// The original's 0x1C5F68(): the queued-move behaviour of the AI core. With s16(self+0x14C)
+// == 0 and both state-set predicates (0x1C54B8 on core, 0x1C5538 on self) false, clear
+// AI+0x11C/0x120/0x100/0xF4 and return 0. Otherwise AI+0x54 = 0x28, AI+0x48 = AI+0x44 = 0,
+// AI+0x64 = -1, and `changed` = lw self+0xC0 != lw AI+0x100. When s16(self+0x14C) > 0: run
+// the candidate pick (0x1C5E68) when changed; then if s16(self+0x94) == lw AI+0x11C fire
+// ai_fire_action(lhu(ptr), lhu(ptr+2), moveset_record_alt(self, 0)) with ptr = lw
+// AI+0x120, else clear AI+6; return 1. When s16(self+0x14C) <= 0: with 0x1C54B8 true,
+// 0x1C5588 false clears AI+6, else ai_state_pick_1c55f0 fires (0, code) when nonzero; with
+// 0x1C54B8 false but 0x1C5538 true: draw rand; return 1 unless (rand & 0xFFF) < the signed remainder
+// of (s16(AI+0x34A) + 0x28) / 0x1000 (round-toward-zero sequence as the original), unless
+// bit 0 of the global 0x35601C is set; else draw again, m = rand % 4 (trunc), and fire
+// (0, 5/1/2/6) for m = 1/0/2/3 (other m return 1). Else (!changed) clear AI+6; or AI+0xF4--,
+// AI+0x100 = lw self+0xC0, return 1 unless (rand & 0xFFF) < s16(AI+0x34A), then
+// ai_move_select_1c47e0: 0x8005 returns 1, 0 clears AI+6, else fire (0, code). Always
+// returns 1 past the first block. buf is scratch for the pick (6 words) and select
+// (16 words), used one at a time.
+s32 ai_move_request_1c5f68(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 buf,
+                           ReqEval eval);
+
 // The original's 0x1C3A28(): the per-frame AI tick (globals self/context are parameters).
 // In order: AI+0x4C = ((lw AI+0x320 & 0x205) == 1); when AI+0x84 != 0 and AI+0x64 < 0 copy
 // lbu(payload+0x1D) into AI+0x64 when nonzero; then decrement AI+0x64 when >= 0, and each of

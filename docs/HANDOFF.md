@@ -1985,3 +1985,18 @@ then the core `0x1C3E60`.
   compare). `fight_ai` 42/42.
 
 **Next (this agent):** `0x1C5F68` itself (167 lines, its subtree is now all ported); then `0x1D1F08`, `0x1B9898`, `0x1CDF00`, `0x1D05F0`, `0x1D2190`, `0x1CE380`, `0x1CEC80`, `0x1CF5C8`, `0x1C6200`; then the core.
+
+## 2026-12-05 - J4 (AI batch 12e): move request 0x1C5F68 ported - subtree complete
+
+- `src/fight/ai.{h,cpp}`: `ai_move_request_1c5f68` - the core's queued-move behaviour: mode
+  `s16(self+0x14C)` selects between the candidate-pick/fire path (>0), the state-predicate
+  paths (0x1C54B8/0x1C5538/0x1C5588/0x1C55F0, <=0), the rand/4 fire (5/1/2/6) and the
+  collector+select path; fires via `ai_fire_action`, installs via the select. Completes the
+  `0x1C5F68` subtree (predicates, collector, pick, select all ported in batch 12). Spec:
+  `ai.md` "Move request".
+- Reading trap: the `bnel` equality test is a likely branch - its `sh AI+6` delay slot runs
+  only when not equal (Ghidra got this right, but it is easy to misread as a plain branch).
+- Diff test `fight_ai_move_request_1c5f68` (modes -2..2, changed/unchanged, state ids in and
+  out of the predicate sets, req bias, seeded pick/select inputs). `fight_ai` 43/43.
+
+**Next (this agent):** `0x1D1F08` (subtree 746 lines, incl. `0x1CAFC0` 289); then `0x1B9898`, `0x1CDF00`, `0x1D05F0`, `0x1D2190`, `0x1CE380`, `0x1CEC80`, `0x1CF5C8`, `0x1C6200`; then the core `0x1C3E60` itself.
