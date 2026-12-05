@@ -570,6 +570,57 @@ s32 ai_candidate_pick_1c5e68(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 
     return code;
 }
 
+u16 ai_move_select_1c47e0(std::span<u8> ram, u32 ai, u32 self, u32 buf) {
+    wr32(ram, self + 0x58, rd32(ram, self + 0xB8));
+    u32 entry = rd32(ram, rd32(ram, self + 0xC0) + 0xC);
+    s32 count = 0;
+    bool full = false;
+    while (!full && rd16(ram, entry) != 0x8000) {
+        u32 sub = entry;
+        u32 n = 1;
+        if (rd16(ram, entry) == 0x8003) {
+            n = rd8(ram, entry + 0x12);
+            sub = rd32(ram, rd32(ram, self + 0x58) + 0x10C) + u32(rd16(ram, entry + 8)) * 0x14;
+        }
+        for (u32 i = 0; s32(i) < s32(n); ++i) {
+            bool accept = false;
+            const s32 frame = s32(s16(rd16(ram, self + 0x94)));
+            if (s32(rd8(ram, sub + 0x10)) <= frame && frame <= s32(rd8(ram, sub + 0x11)) &&
+                move_gate_pass(ram, ai, self, sub))
+                accept = req_list_has(ram, sub, 0x5C) != 0 ||
+                         req_list_has(ram, sub, 0x5A) != 0 ||
+                         req_list_has(ram, sub, 0x5B) != 0 ||
+                         req_list_has(ram, sub, 0x5D) != 0;
+            if (accept) {
+                wr32(ram, buf + 4 * u32(count), sub);
+                if (++count == 16) {
+                    full = true;
+                    break;
+                }
+            }
+            sub += 0x14;
+        }
+        entry += 0x14;
+    }
+    if (count <= 0)
+        return 0;
+    const u32 sel = rd32(ram, buf + 4 * u32(sdk::rand_pick(ram, count)));
+    if (req_list_has(ram, sel, 0x5C) != 0)
+        return 3;
+    if (req_list_has(ram, sel, 0x5A) != 0)
+        return 1;
+    if (req_list_has(ram, sel, 0x5B) != 0)
+        return 2;
+    const u16 head = rd16(ram, sel);
+    if (req_list_has(ram, sel, 0x5D) == 0)
+        return head;
+    if (head < 0x8005)
+        return u16(rd16(ram, sel + 2) & 0xF);
+    ai_install_direction(ram, ai,
+                         rd32(ram, rd32(ram, self + 0x58) + 0x12C) + u32(head) * 8u - 0x40028u);
+    return 0x8005;
+}
+
 s32 ai_queue_fill(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval) {
     s32 count = 0;
     u32 out = kAiQueue;

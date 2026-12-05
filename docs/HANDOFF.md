@@ -1972,3 +1972,16 @@ then the core `0x1C3E60`.
   restored before the ram compare - the choice is pinned via AI+0x120). `fight_ai` 41/41.
 
 **Next (this agent):** `0x1C47E0` (555 lines; callees 0x1B4FC8/0x1C4458/0x20E038/0x2A2538 all ported), then `0x1C5F68` itself; then `0x1D1F08`, `0x1B9898`, `0x1CDF00`, `0x1D05F0`, `0x1D2190`, `0x1CE380`, `0x1CEC80`, `0x1CF5C8`, `0x1C6200`; then the core.
+
+## 2026-12-05 - J4 (AI batch 12d): move select 0x1C47E0 ported
+
+- `src/fight/ai.{h,cpp}`: `ai_move_select_1c47e0` - frame-window + gate + req(0x5C/5A/5B/5D)
+  filter over the same sub-entry list, up to 16 candidates, `sdk::rand_pick` selects one and
+  its req id decides the return (3/1/2/head/lhu(sel+2)&0xF/0x8005-with-ai_install_direction).
+  Third copy of the queue-fill gate table (proved identical over all 65536 values with
+  `build/simtree3.py`). Spec: `ai.md` "Move select".
+- Diff test `fight_ai_move_select_1c47e0` (seeded list, req lists biased to {0x5D} and heads
+  >= 0x8005 so the install path runs; buffer on the original's stack restored before the ram
+  compare). `fight_ai` 42/42.
+
+**Next (this agent):** `0x1C5F68` itself (167 lines, its subtree is now all ported); then `0x1D1F08`, `0x1B9898`, `0x1CDF00`, `0x1D05F0`, `0x1D2190`, `0x1CE380`, `0x1CEC80`, `0x1CF5C8`, `0x1C6200`; then the core.

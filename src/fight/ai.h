@@ -330,6 +330,17 @@ s32 ai_move_candidates_1c56e0(std::span<u8> ram, u32 ai, u32 self, u32 core, u32
 s32 ai_candidate_pick_1c5e68(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 buf,
                              ReqEval eval);
 
+// The original's 0x1C47E0(): writes lw self+0x58 = lw self+0xB8, then walks the same
+// sub-entry list as the collector (0x8000 end, 0x8003 groups) and keeps records whose frame
+// window lbu(sub+0x10) <= s16(self+0x94) <= lbu(sub+0x11) holds, whose move gate passes
+// (same table as the queue fills, verified over all 65536 values) and whose requirement list
+// contains 0x5C, 0x5A, 0x5B or 0x5D; up to 16 pointers go to buf, then sdk::rand_pick
+// selects one. Its requirement decides the return: 0x5C -> 3, 0x5A -> 1, 0x5B -> 2; else
+// with head = lhu(sel): 0x5D absent -> head; head < 0x8005 -> lhu(sel+2) & 0xF; else
+// ai_install_direction(lw(lw self+0x58 + 0x12C) + head * 8 - 0x40028) and return 0x8005.
+// Empty list returns 0.
+u16 ai_move_select_1c47e0(std::span<u8> ram, u32 ai, u32 self, u32 buf);
+
 // The original's 0x1C3A28(): the per-frame AI tick (globals self/context are parameters).
 // In order: AI+0x4C = ((lw AI+0x320 & 0x205) == 1); when AI+0x84 != 0 and AI+0x64 < 0 copy
 // lbu(payload+0x1D) into AI+0x64 when nonzero; then decrement AI+0x64 when >= 0, and each of

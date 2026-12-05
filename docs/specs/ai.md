@@ -537,6 +537,19 @@ computed with `mult` (which also writes LO into rd) and cannot exceed 0x7FFF * 6
 lw self+0xC0`, `AI+0x11C = lbu(ptr+0x10) + 1`, `AI+0x120 = ptr`, and that `lbu(ptr+0x10) + 1`
 is the return value.
 
+## Move select `fn @ 0x1C47E0()` (ported batch 12)
+
+Walks the same sub-entry list as the collector (self+0x58/0xB8/0xC0 chain, 0x8000 end,
+0x8003 groups). A record is kept when the frame window `lbu(sub+0x10) <= s16(self+0x94) <=
+lbu(sub+0x11)` holds (bytes compared unsigned, frame signed), the move gate passes - again
+the **same table** as the queue fills, verified by walking all 65536 values of this copy
+(0x1C48B0..0x1C4F0C) - and `req_list_has` finds 0x5C, 0x5A, 0x5B or 0x5D (short-circuit in
+that order). Up to 16 pointers go to a stack buffer; the walk stops at 16. With none,
+returns 0. Else `sdk::rand_pick(count)` selects one and its requirements decide the return:
+0x5C -> 3, 0x5A -> 1, 0x5B -> 2; else with `head = lhu(sel)`: 0x5D absent -> head; head <
+0x8005 -> `lhu(sel+2) & 0xF`; else `ai_install_direction(lw(lw self+0x58 + 0x12C) + head *
+8 - 0x40028)` and return 0x8005.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`

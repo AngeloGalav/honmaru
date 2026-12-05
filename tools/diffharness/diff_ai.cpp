@@ -1845,4 +1845,64 @@ DIFF_TEST(fight_ai_candidate_pick_1c5e68,
     ctx.ee.unhle(0x001B5088);
 }
 
+DIFF_TEST(fight_ai_move_select_1c47e0,
+          "fn_001C47E0 vs t4r::fight::ai_move_select_1c47e0") {
+    ctx.iterations = std::min(ctx.iterations, 400);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        ee.w32(0x356178, kAi);
+        ee.w32(0x35617C, kSelf);
+        seed_move_list(ee, ctx.rng);
+        ee.w32(kSelf + 0xC0, 0x5200); // block: +0xC is the entry table
+        ee.w16(kSelf + 0x94, u16(ctx.rng.range(0, 0x50)));
+        ee.w32(kAi + 0x3C4, ctx.rng.chance(0.5) ? 0u : u32(ctx.rng.range(1, 3)));
+        // Requirement lists for the four entries and six sub-entries of seed_move_list;
+        // queue_stub_reqs draws ids from 0..0x106, so 0x5A..0x5D appear at random.
+        for (u32 i = 0; i < 10; i++) {
+            const u32 req = 0x5C00 + 0x20 * i;
+            queue_stub_reqs(ee, ctx.rng, req);
+            ee.w32((i < 4 ? 0x5300u + 0x14 * i : 0x5500u + 0x14 * (i - 4)) + 4, req);
+            // Bias some lists to {0x5D} so the 0x5D arm and the install path get hit.
+            if (ctx.rng.chance(0.45)) {
+                ee.w16(req, 0x5D);
+                ee.w16(req + 2, 0);
+                ee.w16(req + 4, 0x107);
+            }
+        }
+        ee.w32(kSelf + 0x40, 0);
+        static constexpr u16 kPool[] = {0xE8,  0xCDC, 0x126, 0xD3A, 0x306, 0xF8F, 0xF7,
+                                        0x18A, 0x310F, 0x9D0C, 0x9D1B, 0xFC,
+                                        0x3D61, 0x2597, 0x2599, 0x6CEC, 0xCD75,
+                                        0x0,   0x1000, 0x7FFF};
+        for (u32 i = 0; i < 4; i += 2) {
+            ee.w16(0x5300 + 0x14 * i + 8, u16(kPool[u32(ctx.rng.range(0, 19))] - 1));
+            // Some plain heads >= 0x8005 so the install path is exercised; the sequence
+            // table base at hdr+0x12C keeps the computed sequence address inside the ram.
+            if (ctx.rng.chance(0.3))
+                ee.w16(0x5300 + 0x14 * i, u16(ctx.rng.range(0x8005, 0x800F)));
+        }
+        ee.w32(0x5000 + 0x12C, 0x40128);
+        for (u32 i = 0; i < 6; i++)
+            ee.w16(0x5500 + 0x14 * i + 8, u16(kPool[u32(ctx.rng.range(0, 19))] - 1));
+        for (u32 i = 0; i < 16; i++) // candidate buffer garbage
+            ee.w32(0x6000 + 4 * i, u32(ctx.rng.range(0, 0x7FFFFFFF)));
+        std::vector<u8> base(kRam);
+        ee.read_bytes(0, base.data(), kRam);
+        const CallResult r = ee.call(0x001C47E0, {});
+        std::vector<u8> orig(kRam);
+        ee.read_bytes(0, orig.data(), kRam);
+        std::vector<u8> port = base;
+        ctx.sample();
+        ctx.expect_eq(u64(r.v0.lo),
+                      u64(u32(fight::ai_move_select_1c47e0(std::span<u8>(port), kAi, kSelf,
+                                                           0x6000))),
+                      [&] { return "return"; });
+        // The original keeps its buffer on its own stack (above kRam); the choice is pinned
+        // by the return value and the install writes.
+        std::copy(base.begin() + 0x6000, base.begin() + 0x6040, port.begin() + 0x6000);
+        compare_all(ctx, orig, port);
+    }
+}
+
 } // namespace t4r::diff
