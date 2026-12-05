@@ -687,6 +687,32 @@ is 0x13, the game flow `0x1BB590` (`lw 0x357830`) is 0x15, `lw 0x3577F8 == self`
 x = `lhu(lw self+0xC0 + 0x14)` it returns 0 when x > 0xAA9F, else `x > 0xAA9C` — so 1
 only for x in {0xAA9D, 0xAA9E}.
 
+## Action-list select `fn @ 0x1CE380()` (ported batch 15c)
+
+Return 0 when `lw AI+0x124 <= 0`, or the two demo gates of `0x1D1F08` hold (`lh AI+0x428 >=
+0x1C71 && lw AI+0x42C == 0`, or `lh core+0x14C != 0`), or `lhu self+0x2E4 < 0x5A` with
+`0x1B3F80(self) == 0`. Then collect over `i < lw AI+0x128` with `entry = lw(AI+0x12C + 4i)`:
+skip unless `lbu entry+0x10 <= lh self+0x94 <= lbu entry+0x11`; with
+`id = (lhu entry+8 + lh self+0x40 * 0xC00 + 1) & 0xFFFF` a binary-search switch over the id
+decides (the same classes as the `0x1C8FA8` gate: default check; never for 0xFC/0x3D61;
+`(rand & 0xFFF) < 0xCC`, `< 0x199`, `(rand & 0xA0) == 0`, `(rand & 0x70) != 0`, and
+`lw AI+0x3C4 != 0 && (rand & 0xFFF) < 0x400` on the listed ids — each class draws the LCG
+exactly at its switch leaf). A yes runs the requirement list `0x1A4460(entry, self, core)`
+and collects the entry into a stack list (`sp + 4 * count`).
+
+After the loop (`0x1CEB0C`): an empty list jumps past the `lh self+0x82` test to the reset
+(`AI+0x124 = AI+0x128 = 0`, `AI+0x13C = 1`) and returns 0; a non-empty list with
+`lh self+0x82 >= 0x2000` does the same. Otherwise one draw: unless `(r & 0xFFF) < lh
+AI+0x36A`, `sh AI+6 = lhu AI+8 & 0xF000` and return 1 (the `bnez` delay slot `0x1CEB58`
+loads v0 = 1 before the fall-through). A second draw picks `idx = rand_pick(count)` (the
+pass branch lands on a fresh `0x2A2538` call, so the pick is exactly `0x20E038`).
+
+With `rec = 0x1A0250(self, lhu entry+8)` and `lbu rec+0x30 != 0`: when `lh AI+0x368 <
+lw AI+0x124 + 1` reset and return 0; else `lw AI+0x124` gains 1 (the `sw` at `0x1CEBE4` is
+a delay slot and survives into the fire path) and when `lw AI+0x298 < lbu rec+0x30` reset
+and return 0. Else fire `0x1C4548(lhu entry+0, lhu entry+2, rec)`, then
+`0x1CB5B0(0x1A0250(self, lhu entry+8), 1)` and return 1.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`

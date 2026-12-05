@@ -1,6 +1,7 @@
 #include "fight/ai.h"
 
 #include <algorithm>
+#include <vector>
 
 #include "fight/demo.h"
 #include "fight/moveset.h"
@@ -1858,6 +1859,75 @@ static s32 ai_rand_1d1f08(std::span<u8> ram, u32 ai, u32 self, u32 core) {
     ai_direction_pick_1d2ae0(ram, ai, self, core, -1);
     wr32(ram, ai + 0x8C, rd32(ram, ai + 0x8C) - 10u);
     return 1; // the branch skips the v0 = 0: v0 keeps the 1 loaded before the decrement
+}
+
+
+s32 ai_move_select_1ce380(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval) {
+    if (s32(rd32(ram, ai + 0x124)) <= 0)
+        return 0;
+    if (demo_active(ram)) {
+        if (s32(s16(rd16(ram, ai + 0x428))) >= 0x1C71 && rd32(ram, ai + 0x42C) == 0)
+            return 0;
+        if (s16(rd16(ram, core + 0x14C)) != 0)
+            return 0;
+    }
+    if (rd16(ram, self + 0x2E4) < 0x5Au && ai_self_scripted_1b3f80(ram, self) == 0)
+        return 0;
+    // Collect the action-list entries whose frame window holds lh self+0x94, whose move id
+    // passes the gate and whose requirement list holds. The list lives on the original's stack.
+    std::vector<u32> picked;
+    for (u32 i = 0; i < rd32(ram, ai + 0x128); i++) {
+        const u32 entry = rd32(ram, ai + 0x12C + 4 * i);
+        const s32 frame = s32(s16(rd16(ram, self + 0x94)));
+        if (frame < s32(rd8(ram, entry + 0x10)) || s32(rd8(ram, entry + 0x11)) < frame)
+            continue;
+        const u32 id = u16(rd16(ram, entry + 8) +
+                           u32(s32(s16(rd16(ram, self + 0x40))) * 0xC00u) + 1u);
+        if (gate_class_pass(ram, ai, ai_move_gate(u16(id))) &&
+            req_list_all(ram, entry, self, core, eval) != 0)
+            picked.push_back(entry);
+    }
+    // An empty list resets and returns 0 (the blez at 0x1CEB0C lands past the self+0x82 test
+    // with v0 = 0), so that test only runs when something was collected.
+    if (picked.empty() || s32(s16(rd16(ram, self + 0x82))) >= 0x2000) {
+        wr32(ram, ai + 0x124, 0);
+        wr32(ram, ai + 0x13C, 1);
+        wr32(ram, ai + 0x128, 0);
+        return 0;
+    }
+    const u32 r = sdk::rand_lcg(ram);
+    if (s32(r & 0xFFFu) >= s32(s16(rd16(ram, ai + 0x36A)))) {
+        wr16(ram, ai + 6, u16(rd16(ram, ai + 8) & 0xF000u));
+        return 1; // the bnez delay slot 0x1CEB58 set v0 = 1 before the fall-through
+    }
+    // The pick draws its own rand (the gate-pass branch lands on a fresh 0x2A2538 call),
+    // so it is exactly sdk::rand_pick.
+    const u32 entry = picked[u32(sdk::rand_pick(ram, s32(picked.size())))];
+    const u32 rec = moveset_record(ram, self, rd16(ram, entry + 8));
+    const u32 b30 = rd8(ram, rec + 0x30);
+    if (b30 != 0) {
+        if (s32(s16(rd16(ram, ai + 0x368))) < s32(rd32(ram, ai + 0x124)) + 1) {
+            wr32(ram, ai + 0x124, 0);
+            wr32(ram, ai + 0x128, 0);
+            wr32(ram, ai + 0x13C, 1);
+            return 0;
+        }
+        wr32(ram, ai + 0x124, rd32(ram, ai + 0x124) + 1u); // the sw at 0x1CEBE4 is a delay slot
+        if (s32(rd32(ram, ai + 0x298)) < s32(b30)) {
+            wr32(ram, ai + 0x124, 0);
+            wr32(ram, ai + 0x128, 0);
+            wr32(ram, ai + 0x13C, 1);
+            return 0;
+        }
+    }
+    // Fire: the record is looked up again (the original calls 0x1A0250 twice more), the
+    // action fires with the entry's own id/flags halfwords and the record as payload, and
+    // the notify runs on the second record.
+    const s32 fired = ai_fire_action(ram, ai, self, rd16(ram, entry), rd16(ram, entry + 2), rec);
+    (void)fired;
+    const u32 rec2 = moveset_record(ram, self, rd16(ram, entry + 8));
+    ai_action_notify(ram, ai, rec2);
+    return 1;
 }
 
 } // namespace t4r::fight

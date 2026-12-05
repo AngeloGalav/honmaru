@@ -2522,4 +2522,123 @@ DIFF_TEST(fight_ai_behavior_1d1f08, "fn_001D1F08 vs t4r::fight::ai_behavior_1d1f
     ctx.ee.unhle(0x001B5088);
 }
 
+
+DIFF_TEST(fight_ai_move_select_1ce380, "fn_001CE380 vs t4r::fight::ai_move_select_1ce380") {
+    ctx.ee.hle(
+        0x001B5088,
+        [](Ee& e) {
+            const u32 r = u32(e.a(0));
+            e.set_v0(queue_req_pred(e.r16(r), e.r16(r + 2)) ? 1 : 0);
+        },
+        "req_eval");
+    ctx.iterations = std::min(ctx.iterations, 400);
+    // Move ids that hit the special gate classes (the id is entry+8 + lh self+0x40 * 0xC00 + 1).
+    static constexpr u16 kClassIds[] = {0xFD, 0x3D62, 0x6352, 0xE9, 0xF8, 0x3110, 0x127, 0x139,
+                                        0x18B, 0x307, 0xCDD, 0x2598, 0x259A, 0x30EF, 0x3CE2};
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const u32 core = kSelf + 0x800;
+        ee.w32(0x356178, kAi);
+        ee.w32(0x35617C, kSelf);
+        ee.w32(0x356180, core);
+        ee.w32(0x304B94, 0x4800);
+        ee.w32(0x4858, u32(ctx.rng.range(0, 0x7FFFFFFF)));
+        ee.w32(0x3569D8, u32(ctx.rng.range(0, 0x7FFFFFFF)));
+        // Demo and scripted-self gates (same inputs as 0x1D1F08).
+        ee.w32(0x2A8BF8, u32(ctx.rng.chance(0.3) ? 9 : 0));
+        ee.w32(0x357D38, ctx.rng.chance(0.5) ? 4u : 0u);
+        ee.w16(kAi + 0x428, u16(ctx.rng.chance(0.5) ? 0x1C71 : 0x1000));
+        ee.w32(kAi + 0x42C, u32(ctx.rng.range(0, 2)));
+        ee.w16(core + 0x14C, u16(ctx.rng.range(0, 2)));
+        ee.w32(0x357D44, u32(ctx.rng.chance(0.3) ? 0x13 : 0));
+        ee.w32(0x357830, u32(ctx.rng.chance(0.3) ? 0x15 : 0));
+        ee.w32(0x3577F8, ctx.rng.chance(0.3) ? kSelf : 0x9999u);
+        ee.w32(0x2A9420, 0x4A00);
+        ee.w8(0x4A00 + 0x19D, u8(ctx.rng.range(0, 1)));
+        ee.w32(0x4A68, ctx.rng.chance(0.3) ? kSelf : 0x7777u);
+        ee.w32(0x2A9424, 0x4900);
+        ee.w32(0x4968, ctx.rng.chance(0.3) ? kSelf : 0x8888u);
+        ee.w16(kSelf + 0x2E4, u16(ctx.rng.chance(0.5) ? 0x10 : 0x60));
+        // Entry list and gates.
+        ee.w32(kAi + 0x124, u32(ctx.rng.chance(0.15) ? 0 : ctx.rng.range(1, 5)));
+        ee.w32(kAi + 0x128, u32(ctx.rng.range(0, 6)));
+        ee.w32(kAi + 0x3C4, ctx.rng.chance(0.5) ? 0u : u32(ctx.rng.range(1, 3)));
+        ee.w16(kAi + 0x36A, u16(ctx.rng.range(-1, 0x1000)));
+        ee.w16(kAi + 0x368, u16(ctx.rng.range(-1, 0x100)));
+        ee.w32(kAi + 0x298, u32(ctx.rng.range(0, 0x40)));
+        for (u32 i = 0; i < 4; i++)
+            ee.w16(kAi + 0x33C + 2 * i, u16(ctx.rng.range(-500, 500)));
+        for (const u32 off : {0x5Cu, 0x60u, 0x64u, 0x54u, 0x48u, 0x44u, 0x8Cu, 0xF4u})
+            ee.w32(kAi + off, u32(ctx.rng.range(-1000, 1000)));
+        ee.w16(kSelf + 0x82, u16(ctx.rng.range(-1, 0x3000)));
+        ee.w16(kSelf + 0x94, u16(ctx.rng.range(0, 0x60)));
+        ee.w16(kSelf + 0x40, u16(ctx.rng.chance(0.7) ? 0 : ctx.rng.range(1, 3)));
+        // Moveset headers for 0x1A0250 (the diff_moveset layout) and the fire-action tables.
+        auto hdr = [&](u32 h, u32 arr, u32 count) {
+            ee.w32(h + 0x11c, arr);
+            ee.w32(h + 0x120, count);
+            for (u32 i = 0; i < 8; i++)
+                ee.w32(h + 0x14 + 4 * i, u32(ctx.rng.range(0, s64(count) - 1)));
+            for (u32 k = 0; k < count && 0x34 * k + 0x34 <= 0x30000; k++) {
+                ee.w8(arr + 0x34 * k + 0x30,
+                      u8(ctx.rng.chance(0.5) ? ctx.rng.range(1, 0xFF) : 0));
+                ee.w32(arr + 0x34 * k + 8,
+                       ctx.rng.chance(0.5) ? u32(0x00400000 | ctx.rng.range(0, 0xFFFF))
+                                           : u32(ctx.rng.range(0, 0xFFFF)));
+            }
+        };
+        const u32 fa = kSelf, fb = 0x12000;
+        const u32 ho = 0x14000, hc = 0x15000, hp = 0x16000;
+        const u32 co = u32(ctx.rng.range(1, 0x80)), cc = u32(ctx.rng.range(1, 0x80));
+        const u32 cp = u32(ctx.rng.range(1, 0x80));
+        hdr(ho, 0x18000, co);
+        hdr(hc, 0x1A000, cc);
+        hdr(hp, 0x1C000, cp);
+        ee.w32(fa + 0x54, ho);
+        ee.w32(fa + 0x60, fb);
+        ee.w32(fa + 0xb8, ctx.rng.chance(0.5) ? ho : hc);
+        ee.w32(fb + 0x54, hp);
+        ee.w32(fb + 0x60, fa);
+        ee.w32(fb + 0xb8, hp);
+        seed_direction_globals(ee, ctx.rng);
+        for (u32 i = 0; i < 4; i++)
+            ee.w16(0x356188 + 2 * i, u16(ctx.rng.range(0, 0xFFFF)));
+        // The six action-list entries.
+        for (u32 i = 0; i < 6; i++) {
+            const u32 e = 0x6000 + 0x100 * i;
+            ee.w32(kAi + 0x12C + 4 * i, e);
+            switch (ctx.rng.range(0, 4)) {
+            case 0: ee.w16(e + 0, u16(ctx.rng.range(0x8001, 0x8002))); break;
+            case 1: ee.w16(e + 0, u16(ctx.rng.range(0x8005, 0x800A))); break;
+            default: ee.w16(e + 0, u16(ctx.rng.range(0, 0x3FF))); break;
+            }
+            ee.w16(e + 2, u16(ctx.rng.range(0, 0xFFFF)));
+            const u16 mid = ctx.rng.chance(0.6)
+                                ? kClassIds[u32(ctx.rng.range(0, std::size(kClassIds) - 1))]
+                                : u16(ctx.rng.range(0, 0x7FFF));
+            ee.w16(e + 8, mid);
+            ee.w8(e + 0x10, u8(ctx.rng.range(0, 0x60)));
+            ee.w8(e + 0x11, u8(ctx.rng.range(0, 0x60)));
+            const u32 req = 0x5C00 + 0x20 * i;
+            queue_stub_reqs(ee, ctx.rng, req);
+            ee.w32(e + 4, req);
+        }
+        std::vector<u8> base(kRam);
+        ee.read_bytes(0, base.data(), base.size());
+        const CallResult r = ee.call(0x001CE380, {});
+        std::vector<u8> orig(kRam);
+        ee.read_bytes(0, orig.data(), orig.size());
+        std::vector<u8> port = base;
+        ctx.sample();
+        ctx.expect_eq(
+            u64(s64(s32(r.v0.lo))),
+            u64(s64(fight::ai_move_select_1ce380(std::span<u8>(port), kAi, kSelf, core,
+                                                 queue_req_cb))),
+            [&] { return "return"; });
+        compare_all(ctx, orig, port);
+    }
+    ctx.ee.unhle(0x001B5088);
+}
+
 } // namespace t4r::diff

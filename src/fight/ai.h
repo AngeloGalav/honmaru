@@ -480,4 +480,22 @@ s32 ai_context_gate_1c5088(std::span<u8> ram);
 // lw AI+0x1C < 2, else the direction pick 0x1D2AE0(-1), lw AI+0x8C -= 10 and 1.
 s32 ai_behavior_1d1f08(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval);
 
+// The original's 0x1CE380(): the action-list select. Return 0 when lw AI+0x124 <= 0, or the
+// demo gates (same pair as 0x1D1F08), or lhu self+0x2E4 < 0x5A with 0x1B3F80(self) == 0.
+// Then for each of lw AI+0x128 entries at lw(AI+0x12C+4i): skip unless
+// lbu entry+0x10 <= lh self+0x94 <= lbu entry+0x11; with
+// id = (lhu entry+8 + lh self+0x40 * 0xC00 + 1) & 0xFFFF the move-id gate decides
+// (default yes; no for 0xFC/0x3D61; rand&0xFFF < 0xCC / < 0x199 / < 0x400-after-AI+0x3C4,
+// rand&0xA0 == 0, rand&0x70 != 0 on the listed ids and ranges); a yes runs the entry's
+// requirement list 0x1A4460(entry, self, core) and collects the entry on a pass. An empty
+// list, or a non-empty one with lh self+0x82 >= 0x2000: AI+0x124/0x128 = 0, AI+0x13C = 1,
+// return 0. Else one draw: unless (r & 0xFFF) < lh AI+0x36A, AI+6 = lhu AI+8 & 0xF000 and
+// return 1; else a second draw picks entry = picked[rand_pick(n)]. With
+// rec = 0x1A0250(self, lhu entry+8) and lbu rec+0x30 != 0: when lh AI+0x368 <
+// lw AI+0x124 + 1 reset (AI+0x124/0x128 = 0, AI+0x13C = 1) and return 0; else AI+0x124++
+// (a delay slot) and when lw AI+0x298 < lbu rec+0x30 reset and return 0. Else fire
+// 0x1C4548(lhu entry, lhu entry+2, rec), notify 0x1CB5B0(0x1A0250(self, lhu entry+8))
+// and return 1.
+s32 ai_move_select_1ce380(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval);
+
 } // namespace t4r::fight

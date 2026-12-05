@@ -2069,3 +2069,24 @@ then the core `0x1C3E60`.
 
 **Next (this agent):** `0x1B9898` (886 lines); then `0x1CDF00`, `0x1D05F0`, `0x1D2190`,
 `0x1CE380`, `0x1CEC80`, `0x1CF5C8`, `0x1C6200`; then the core `0x1C3E60`.
+
+## 2026-12-05 - J4 (AI batch 15c): 0x1CE380 action-list select
+
+- `src/fight/ai.{h,cpp}`: `ai_move_select_1ce380` - the action-list select: frame-window
+  filter (`lbu entry+0x10 <= lh self+0x94 <= lbu entry+0x11`), the move-id gate
+  (`id = lhu entry+8 + lh self+0x40 * 0xC00 + 1`; the switch classes are identical to the
+  0x1C8FA8 gate, so the port reuses `ai_move_gate`/`gate_class_pass` - verified identical
+  by a symbolic walk of the switch over all 65536 ids), the req-list collect
+  (`0x1A4460`), the reset paths, the `lh AI+0x36A` rand gate, the `rand_pick` pick, the
+  `lbu rec+0x30` checks and the fire+notify. Spec: `ai.md` "Action-list select".
+- Reading traps fixed: the empty-collected-list branch (`blez` at 0x1CEB0C) lands *past*
+  the `lh self+0x82` test and returns 0 (v0 zeroed before the return branch), so the
+  0x82 test only runs on a non-empty list; the 0x36A gate-fail path returns **1** (the
+  `bnez` delay slot at 0x1CEB58 loads v0 = 1); the pick uses a **fresh** draw (the
+  gate-pass branch lands on a second `0x2A2538` call), i.e. exactly `sdk::rand_pick`;
+  the `sw AI+0x124+1` at 0x1CEBE4 is a delay slot and survives into the fire path.
+- Diff test: `fight_ai_move_select_1ce380` (HLE for 0x1B5088). `fight_ai` 57/57.
+
+**Next (this agent):** `0x1CEC80`/`0x1CF5C8` (share helper 0x1CE298); then `0x1C6200`,
+`0x1CDF00`, `0x1D2190`, `0x1D05F0`, `0x1B9898` (+ geometry cluster); then the core
+`0x1C3E60`.
