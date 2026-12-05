@@ -308,6 +308,17 @@ bool ai_state_window_1c5588(std::span<u8> ram, u32 core);
 // global 0x35601C picks 1 or 2.
 s32 ai_state_pick_1c55f0(std::span<u8> ram, u32 ai, u32 core);
 
+// The original's 0x1C56E0(): writes lw self+0x58 = lw self+0xB8, then walks the sub-entry
+// list at lw(lw self+0xC0 + 0xC), collecting into out (one word each) the sub-entry
+// pointers that pass the gate and whose requirements hold; returns the count. A 0x8000 entry
+// head ends the walk; a 0x8003 head expands to lbu(entry+0x12) records of
+// lw(lw self+0x58 + 0x10C) + lhu(entry+8) * 0x14, each advanced by 0x14; any other head is
+// one record. The gate is the usual move-gate table (same classes and values as the queue
+// fills, verified by walking all 65536 values of the original's tree). req_list_all must
+// return nonzero to accept. Stops after storing 6 entries and returns 6.
+s32 ai_move_candidates_1c56e0(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 out,
+                              ReqEval eval);
+
 // The original's 0x1C3A28(): the per-frame AI tick (globals self/context are parameters).
 // In order: AI+0x4C = ((lw AI+0x320 & 0x205) == 1); when AI+0x84 != 0 and AI+0x64 < 0 copy
 // lbu(payload+0x1D) into AI+0x64 when nonzero; then decrement AI+0x64 when >= 0, and each of

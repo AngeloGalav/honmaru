@@ -1940,3 +1940,21 @@ then the core `0x1C3E60`.
   random seeds). `fight_ai` suite now 38/38.
 
 **Next (this agent):** the `0x1C5F68` subtree's big pieces: `0x1C56E0` (483 lines, stack-array filler used by `0x1C5E68`), `0x1C5E68`, `0x1C47E0` (555), then `0x1C5F68` itself; then `0x1D1F08`, `0x1B9898`, `0x1CDF00`, `0x1D05F0`, `0x1D2190`, `0x1CE380`, `0x1CEC80`, `0x1CF5C8`, `0x1C6200`; then the core.
+
+## 2026-12-05 - J4 (AI batch 12b): candidate collector 0x1C56E0 ported
+
+- `src/fight/ai.{h,cpp}`: `ai_move_candidates_1c56e0` - the `0x1C5E68` helper that walks the
+  sub-entry list at `lw(lw self+0xC0 + 0xC)` (0x8000 end, 0x8003 groups of `lbu+0x12` records
+  at `lw(lw self+0x58 + 0x10C) + lhu(+8)*0x14`), stores up to 6 gate-and-requirement-passing
+  record pointers to `out` and returns the count. `move_gate_pass` was split so the class
+  evaluation (`gate_class_pass`) is shared. Spec: `ai.md` "Candidate collector".
+- Fact: the `0x1C56E0` gate tree (0x1C578C..0x1C5DE8) is the **same table** as the queue
+  fills' - verified by walking all 65536 values through the original instructions with
+  `build/simtree2.py`. Trap found on the way: the tree's merge tests `$a3` (register 7) and
+  the default path **accepts** (a3=1 from the 0x1C5790 delay slot); an earlier scratch-sim
+  register mix-up had made the default look like reject.
+- Diff tests: `fight_ai_move_candidates_1c56e0` (seeded list + req stubs + gate-class pool)
+  and `fight_ai_candidates_1c56e0_gates` (full 65536-value x 4-probe sweep pinning every
+  class by pass/fail signature and RNG consumption). `fight_ai` suite now 40/40.
+
+**Next (this agent):** `0x1C5E68` (decoded, needs this collector - ready to port), then `0x1C47E0` (555 lines), then `0x1C5F68` itself; then `0x1D1F08`, `0x1B9898`, `0x1CDF00`, `0x1D05F0`, `0x1D2190`, `0x1CE380`, `0x1CEC80`, `0x1CF5C8`, `0x1C6200`; then the core.

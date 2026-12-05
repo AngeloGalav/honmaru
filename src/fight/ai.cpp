@@ -472,14 +472,9 @@ MoveGate ai_move_gate(u16 v) {
     }
 }
 
-// Evaluate the gate class of the sub-entry's gate value
-// `(lhu sub+8 + lh(self+0x40) * 0xC00 + 1) & 0xFFFF`, drawing as the class says. Shared by
-// the two queue fills (0x1C8FA8 and 0x1C7130), whose switch trees are identical (verified by
-// walking all four copies of 0x1C7130 against the 0x1C8FA8 table).
-bool move_gate_pass(std::span<u8> ram, u32 ai, u32 self, u32 sub) {
-    const u16 v =
-        u16(rd16(ram, sub + 8) + s32(s16(rd16(ram, self + 0x40))) * 0xC00 + 1);
-    switch (ai_move_gate(v)) {
+// Evaluate a gate class, drawing a rand exactly when the class says to.
+bool gate_class_pass(std::span<u8> ram, u32 ai, MoveGate gate) {
+    switch (gate) {
     case MoveGate::kNever:
         return false;
     case MoveGate::kLtCC:
@@ -498,7 +493,50 @@ bool move_gate_pass(std::span<u8> ram, u32 ai, u32 self, u32 sub) {
     return true;
 }
 
+// Evaluate the gate class of the sub-entry's gate value
+// `(lhu sub+8 + lh(self+0x40) * 0xC00 + 1) & 0xFFFF`, drawing as the class says. Shared by
+// the two queue fills (0x1C8FA8 and 0x1C7130), whose switch trees are identical (verified by
+// walking all four copies of 0x1C7130 against the 0x1C8FA8 table).
+bool move_gate_pass(std::span<u8> ram, u32 ai, u32 self, u32 sub) {
+    const u16 v =
+        u16(rd16(ram, sub + 8) + s32(s16(rd16(ram, self + 0x40))) * 0xC00 + 1);
+    return gate_class_pass(ram, ai, ai_move_gate(v));
+}
+
+// The gate tree of 0x1C56E0 (0x1C578C..0x1C5DE8) is the same table as the queue fills'
+// (0x1C8FA8 / 0x1C7130): walking all 65536 values of the original's binary search against
+// ai_move_gate found no difference, so ai_move_candidates_1c56e0 reuses move_gate_pass.
+
 } // namespace
+
+s32 ai_move_candidates_1c56e0(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 out,
+                              ReqEval eval) {
+    wr32(ram, self + 0x58, rd32(ram, self + 0xB8));
+    u32 entry = rd32(ram, rd32(ram, self + 0xC0) + 0xC);
+    s32 count = 0;
+    for (;;) {
+        const u16 head = rd16(ram, entry);
+        if (head == 0x8000)
+            return count;
+        u32 sub = entry;
+        u32 n = 1;
+        if (head == 0x8003) {
+            n = rd8(ram, entry + 0x12);
+            sub = rd32(ram, rd32(ram, self + 0x58) + 0x10C) +
+                  u32(rd16(ram, entry + 8)) * 0x14;
+        }
+        for (u32 i = 0; s32(i) < s32(n); ++i) {
+            if (move_gate_pass(ram, ai, self, sub) &&
+                req_list_all(ram, sub, self, core, eval) != 0) {
+                wr32(ram, out + 4 * u32(count), sub);
+                if (++count == 6)
+                    return count;
+            }
+            sub += 0x14;
+        }
+        entry += 0x14;
+    }
+}
 
 s32 ai_queue_fill(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval) {
     s32 count = 0;

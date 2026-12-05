@@ -508,6 +508,22 @@ returns 10 or 2 (`rand & 0xFFF < 0x400`), set B redraws and returns 5 or 1, ever
 `{0,2,5,7,0xA,0xC,0xF,0x10,0x36,0x38,0x3B,0x3D,0x40,0x42,0x45,0x46}`, set B is
 `{1,3,6,8,0xB,0xD,0x11,0x12,0x37,0x39,0x3C,0x3E,0x41,0x43,0x47,0x48}`.
 
+## Candidate collector `fn @ 0x1C56E0(out)` (ported batch 12)
+
+Everything is `self` (`0x35617C`) based. First `lw self+0x58 = lw self+0xB8`; the walk starts
+at `lw(lw self+0xC0 + 0xC)`. Each 0x14-byte entry's head halfword: `0x8000` ends the walk and
+returns the count; `0x8003` is a group of `lbu entry+0x12` records starting at
+`lw(lw self+0x58 + 0x10C) + lhu(entry+8) * 0x14` (stride 0x14); any other head is one record
+at the entry itself. A record is accepted when the move gate passes (the gate value is the
+usual `(lhu sub+8 + lh(self+0x40) * 0xC00 + 1) & 0xFFFF`) **and** `req_list_all(sub, self,
+core)` returns nonzero; its address is then stored to `out` (one word each) and the walk
+stops once 6 are stored (returns 6). The binary-search gate tree (0x1C578C..0x1C5DE8) is the
+**same table** as the queue fills' (0x1C8FA8): walking all 65536 values through the original
+instructions found the same classes and values, default accept, kNever = {0xFC, 0x3D61,
+0x9D1B}. Reading trap: the tree's merge at 0x1C5DE8 tests `$a3` (register 7), which the
+delay slot at 0x1C5790 sets to 1 - the default path *accepts*; a scratch simulator that
+misreads that register turns the whole default class into reject.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`

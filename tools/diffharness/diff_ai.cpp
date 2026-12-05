@@ -1653,4 +1653,135 @@ DIFF_TEST(fight_ai_state_pick_1c55f0, "fn_001C55F0 vs t4r::fight::ai_state_pick_
     }
 }
 
+DIFF_TEST(fight_ai_move_candidates_1c56e0,
+          "fn_001C56E0 vs t4r::fight::ai_move_candidates_1c56e0") {
+    ctx.ee.hle(
+        0x001B5088,
+        [](Ee& e) {
+            const u32 r = u32(e.a(0));
+            e.set_v0(queue_req_pred(e.r16(r), e.r16(r + 2)) ? 1 : 0);
+        },
+        "req_eval");
+    ctx.iterations = std::min(ctx.iterations, 400);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        ee.w32(0x356178, kAi);
+        ee.w32(0x35617C, kSelf);
+        ee.w32(0x356180, kSelf);
+        seed_move_list(ee, ctx.rng);
+        ee.w32(kSelf + 0xC0, 0x5200); // block: +0xC is the entry table
+        ee.w32(kAi + 0x3C4, ctx.rng.chance(0.5) ? 0u : u32(ctx.rng.range(1, 3)));
+        // Requirement lists for the four entries and six sub-entries of seed_move_list.
+        for (u32 i = 0; i < 10; i++) {
+            const u32 req = 0x5C00 + 0x20 * i;
+            queue_stub_reqs(ee, ctx.rng, req);
+            ee.w32((i < 4 ? 0x5300u + 0x14 * i : 0x5500u + 0x14 * (i - 4)) + 4, req);
+        }
+        // Gate values hitting every class of the gate table: self+0x40 = 0 makes the
+        // gate value lhu(sub+8) + 1, so write the target minus one. Plain entries only:
+        // group +8 stays a sub-record index.
+        ee.w32(kSelf + 0x40, 0);
+        static constexpr u16 kPool[] = {0xE8,  0xCDC, 0x126, 0xD3A, 0x306, 0xF8F, 0xF7,
+                                        0x18A, 0x310F, 0x9D0C, 0x9D1B, 0xFC,
+                                        0x3D61, 0x2597, 0x2599, 0x6CEC, 0xCD75,
+                                        0x0,   0x1000, 0x7FFF};
+        for (u32 i = 0; i < 4; i += 2)
+            ee.w16(0x5300 + 0x14 * i + 8, u16(kPool[u32(ctx.rng.range(0, 19))] - 1));
+        for (u32 i = 0; i < 6; i++)
+            ee.w16(0x5500 + 0x14 * i + 8, u16(kPool[u32(ctx.rng.range(0, 19))] - 1));
+        for (u32 i = 0; i < 8; i++) // output garbage so wrong writes show up
+            ee.w32(0x6000 + 4 * i, u32(ctx.rng.range(0, 0x7FFFFFFF)));
+        std::vector<u8> base(kRam);
+        ee.read_bytes(0, base.data(), kRam);
+        const CallResult r = ee.call(0x001C56E0, {Arg::integer(0x6000)});
+        std::vector<u8> orig(kRam);
+        ee.read_bytes(0, orig.data(), kRam);
+        std::vector<u8> port = base;
+        ctx.sample();
+        ctx.expect_eq(
+            u64(r.v0.lo),
+            u64(u32(fight::ai_move_candidates_1c56e0(std::span<u8>(port), kAi, kSelf, kSelf,
+                                                     0x6000, queue_req_cb))),
+            [&] { return "return"; });
+        compare_all(ctx, orig, port);
+    }
+    ctx.ee.unhle(0x001B5088);
+}
+
+DIFF_TEST(fight_ai_candidates_1c56e0_gates,
+          "fn_001C56E0 gate tree, full 65536-value sweep") {
+    ctx.iterations = 1;
+    ctx.ee.reset();
+    Ee& ee = ctx.ee;
+    // One plain entry whose move id is the sweep value minus one (self+0x40 = 0), empty
+    // req list; a pass writes the entry pointer to the output buffer at 0x6000.
+    const u32 hdr = 0x5000, block = 0x5200, tbl = 0x5300, req = 0x5400;
+    ee.w32(0x356178, kAi);
+    ee.w32(0x35617C, kSelf);
+    ee.w32(0x356180, kSelf);
+    ee.w32(kSelf + 0xB8, hdr);
+    ee.w32(kSelf + 0x40, 0);
+    ee.w32(kSelf + 0xC0, block);
+    ee.w32(block + 0xC, tbl);
+    ee.w16(tbl + 0, 0x1234);
+    ee.w32(tbl + 4, req);
+    ee.w16(req, 0x107);
+    ee.w16(tbl + 0x14, 0x8000); // end of the move list
+    ee.w32(0x304B94, 0x4800);
+    // LCG: r = (state*A + B) & 0x7FFFFFFF; solve the state for a wanted first draw.
+    const u64 A = 0x41C64E6Dull, B = 0x3039ull;
+    u64 inv = 1;
+    for (int i = 0; i < 5; i++)
+        inv = inv * (2 - A * inv);
+    inv &= 0xFFFFFFFFull;
+    auto state_for = [&](u32 r) {
+        return u32(((r - B) & 0xFFFFFFFFull) * inv & 0xFFFFFFFFull);
+    };
+    std::vector<u8> img(kRam);
+    ee.read_bytes(0, img.data(), kRam);
+    auto w16i = [&](u32 a, u16 v) { img[a] = u8(v); img[a + 1] = u8(v >> 8); };
+    auto w32i = [&](u32 a, u32 v) {
+        for (int b = 0; b < 4; b++)
+            img[a + b] = u8(v >> (8 * b));
+    };
+    // Four probes separate all seven classes by pass/fail signature (same table as the
+    // queue fills: default accept, kNever = {0xFC, 0x3D61, 0x9D1B}); the RNG state compare
+    // pins the draw consumption (kAlways, kNever and the AI+0x3C4 gate with AI+0x3C4 == 0
+    // consume no draw).
+    const u32 draws[4] = {0x000, 0x0D0, 0x200, 0x0D0};
+    const u32 modes[4] = {0, 0, 0, 1};
+    for (u32 h = 0; h <= 0xFFFF; h++) {
+        for (int c = 0; c < 4; c++) {
+            const u16 id = u16(h - 1);
+            const u32 st = state_for(draws[c]);
+            ee.w16(tbl + 8, id);
+            ee.w32(kAi + 0x3C4, modes[c]);
+            ee.w32(0x4858, st);
+            w16i(tbl + 8, id);
+            w32i(kAi + 0x3C4, modes[c]);
+            w32i(0x4858, st);
+            for (u32 i = 0; i < 8; i++) {
+                ee.w32(0x6000 + 4 * i, 0xAAAAAAAAu);
+                w32i(0x6000 + 4 * i, 0xAAAAAAAAu);
+            }
+            const s32 ours = fight::ai_move_candidates_1c56e0(std::span<u8>(img), kAi, kSelf,
+                                                              kSelf, 0x6000, queue_req_true);
+            const CallResult r = ee.call(0x001C56E0, {Arg::integer(0x6000)});
+            ctx.sample();
+            ctx.expect_eq(u64(r.v0.lo), u64(u32(ours)),
+                          [&] { return "h=" + std::to_string(h) + " probe " + std::to_string(c); });
+            ctx.expect_eq(u64(ee.r32(0x4858)), u64(rd32(std::span<const u8>(img), 0x4858)),
+                          [&] { return "rng h=" + std::to_string(h); });
+            for (u32 i = 0; i < 8; i++)
+                if (ee.r32(0x6000 + 4 * i) != rd32(std::span<const u8>(img), 0x6000 + 4 * i)) {
+                    ctx.expect_eq(u64(ee.r32(0x6000 + 4 * i)),
+                                  u64(rd32(std::span<const u8>(img), 0x6000 + 4 * i)),
+                                  [&] { return "out h=" + std::to_string(h); });
+                    break;
+                }
+        }
+    }
+}
+
 } // namespace t4r::diff
