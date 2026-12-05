@@ -1719,3 +1719,19 @@ agent's per the split (Angelo, 2026-12-04).
   subsystem sequence, then the stateful whole-frame comparison from the save-state captures
   (strategy already written in `main_loop.md` "Next (J4)").
 - Input mapper `0x197590` (first candidate in `main_loop.md`).
+
+## 2026-12-05 - J4 (Job 5): pickup driver and fighter setup ported (`0x1A6990`, `0x1A16F8`)
+
+- `src/fight/pickup.{h,cpp}` (commit `19fd9f0`): `pickup_phase` (`0x1A6990`), `throw_pickup`
+  (`0x1A1820`, the throw partner's reaction) and `fighter_setup` (`0x1A16F8`). The step
+  (`0x1A25A8`), the queue (`0x1A1BF8`) and the requirement evaluator under the hit-condition walk
+  are `PickupHooks`; the step defaults to `move_setup`.
+- Diff tests (`tools/diffharness/diff_pickup.cpp`, 3000 samples each, whole RAM below `0x358000`):
+  `fight_throw_pickup`, `fight_pickup_phase` (1428 throw pickups, skip flag and special mode
+  covered), `fight_fighter_setup` (override ids and pair links covered). One planted bug per
+  routine failed its test within a few samples.
+- Spec: `transitions.md` §6.1 (throw pickup), §8 step 3 (the override: `c = u16@0x2AE610` in 2..7
+  picks `0x8004, 0x1DC, 0x1FB, 0x220, 0x20A, 0x231`, table `0x30A310`) and the driver details (the
+  second loop always starts at index 0, the count is read before the skip test). §11.3 closed.
+
+**Next (this agent):** Job 6, `0x1B5088` (requirement ids) and `0x1C1240` (effects).
