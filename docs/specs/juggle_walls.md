@@ -176,9 +176,43 @@ written. `0x186CB8(out, X, T)` puts the target in X's frame: t = T − X3,
    flag negates sβ. With s' = sα·cβ + cα·sβ and c' = cα·cβ − sα·sβ, N = Zβ · N, where Zβ = rows
    (c', −s', 0, 0), (s', c', 0, 0), then identity.
 
-## 5. To do
+## 5. Walls: where the push comes from (verified map, port in progress)
 
-- `0x18B5E8`, then `0x187808` (the body collision).
+The body collision of §1 handles floors and ceilings per bone. **Walls** are a separate system:
+
+- `fn @ 0x1B8798(f)`, called from `0x183170` after the skeleton, is the **wall push solver**. It takes six
+  body points: the bones `{0, 0x14, 0x10, 0xC, 8, 3}` from `u32[6]@0x2AFD40`, each at `node + 0x70` of the
+  0x90-byte bone nodes. Their radii are `f32[6]@0x2AFD58` = 150 (225 for the last).
+  `0x1B8450(f, p, out, i, radius)` pushes each point out of the wall objects, and every point is moved by
+  each push. This repeats until no point is pushed, at most 100 times. The final points are stored at
+  `f+0x5B0 + 16·i`, and the push of point 0 at `f+0x650` (y and w zeroed). When a push happened,
+  `f+0x14C ≠ 0` and `f+0x9C ≠ 1` set `f+0x168 = 1`. With stage mode `u32@0x2A8BF8 == 7` and `0x1AD788()`
+  non-zero, the whole step is skipped.
+- `0x1B8450` walks the wall world at `0x2C5600`: object pointers from `0x2C5600` up to `u32@0x2C5DF8`.
+  Each object's `+0x40` is its type, from the 11-entry jump table `0x30B690`, and only types 3 and 9
+  have walls; the segment list is at `+0x44`, in 0x50-byte records. Each record goes through
+  `0x1B7BB0(f, record, out, i)`, with the hit hooks `0x1B7838`/`0x1B7B58` and the candidate filter
+  `0x1952B0`. The step also updates `f+0x290` from `f+0x294/+0x296` when `f+0x292 ≥ 2`.
+- `fn @ 0x1B8C88(P0, P1)` (in `0x197EE0`) applies `f+0x650` to the fighter's anchor `+0xE00/+0xE08` and
+  position `+0x0/+0x8`, sharing it between linked fighters.
+
+### 5.1 `fn @ 0x1B9398(P0, P1)`: the layer-5 height clamp (verified)
+
+Runs in `0x197EE0` after `0x1B8C88`. Port `t4r::fight::body_layer_clamp`; diff test
+`fight_body_layer_clamp` (4000, both fighters and `0x2AF5A8` compared, 0 mismatches, 2026-12-05).
+
+1. linked = (`P0+0x14C ≠ 0` or `P1+0x14C ≠ 0`) and `P0+0x188 ≠ 0` and `P1+0x188 ≠ 0` (s16, u8, u8).
+2. For P0 then P1, `0x1B8C18(f)`: c = `0x18A750(f+0xE00, 5)` (the lowest layer-5 surface). When
+   `c < f+0xE04`: `0x1AC4F0(f)`, which sets `u32@0x2AF5A8 = 120` when `f+0x4C == 0`, `f+0x19D == 1` and
+   `u32@0x2A8BF8 == 7`; then `f+0x654 = c − f+0xE04`. Otherwise `f+0x654` keeps its old value.
+3. linked: m = the smaller `+0x654` (P1's on a tie), and both `+0xE04 += m`; otherwise each
+   `+0xE04 += its own +0x654`.
+
+## 6. To do
+
+- The wall push: `0x1B7BB0` and its leaves, `0x1952B0`, `0x1B8450`, `0x1B8798`, `0x1B8C88` (§5).
+- `0x18B5E8` (5.4 KB, head/eye aim and arm IK; presentation-side) and `0x187808` (the per-bone body
+  collision).
 - The airborne (juggle) state: the launch arc `0x1B1550` is ported (`move_setup.md`); the air-time
   fields `f+0x2EC..0x308` (height correction `0x1AF0F8`) and the per-frame motion `0x1AF168` remain.
 - Ring-out: Tekken 4 stages are closed by walls; whether any out-of-bounds rule exists is **unknown**.

@@ -257,4 +257,59 @@ DIFF_TEST(fight_body_two_bone_ik, "fn_00186D78 vs t4r::fight::body_two_bone_ik")
              std::to_string(aligned));
 }
 
+DIFF_TEST(fight_body_layer_clamp, "fn_001B9398 vs t4r::fight::body_layer_clamp") {
+    ctx.iterations = std::max(ctx.iterations, 4000);
+    std::vector<u8> ram(0x2000000);
+    constexpr u32 kP[2] = {0x2A95B0, 0x2AA4D0};
+    int linked = 0, bumped = 0;
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        Rng& r = ctx.rng;
+        auto f = [](float v) { return t4r::ee::from_host(v); };
+        const float cx = r.uniform(-500, 500), cz = r.uniform(-500, 500), y = r.uniform(-100, 100);
+        ee.w32(0x356C08, r.chance(0.05) ? 1u : 0u);
+        square_cell(ee, r, kCeilCell, cx, cz, y + r.uniform(-60, 60), r.uniform(20, 400));
+        ee.w32(0x1B3D770 + 8 * 5, r.chance(0.1) ? 0u : 1u);
+        ee.w32(0x1B3D770 + 8 * 5 + 4, kLayerArray);
+        ee.w32(kLayerArray, kCeilCell);
+        ee.w32(0x356BF0, 0x7F7FFFFF);
+        ee.w32(0x2A8BF8, r.chance(0.5) ? 7u : u32(r.range(0, 9)));
+        ee.w32(0x2AF5A8, u32(r.range(0, 200)));
+        for (u32 p : kP) {
+            ee.w32(p + 0x14C, r.chance(0.6) ? 0u : u32(r.range(1, 3)));
+            ee.w8(p + 0x188, r.chance(0.3) ? 0 : 1);
+            ee.w32(p + 0x4C, r.chance(0.7) ? 0u : 1u);
+            ee.w8(p + 0x19D, u8(r.range(0, 2)));
+            ee.w32(p + 0x654, f(r.chance(0.3) ? 0.0f : r.uniform(-30, 30)));
+            ee.w32(p + 0xE00, f(cx + r.uniform(-30, 30)));
+            ee.w32(p + 0xE04, f(y + r.uniform(-60, 60)));
+            ee.w32(p + 0xE08, f(cz + r.uniform(-30, 30)));
+        }
+        std::fill(ram.begin(), ram.end(), u8(0));
+        const std::pair<u32, u32> regions[] = {{kFloorCell, 0x4000}, {0x1B3D700, 0x100}, {0x355400, 0x200},
+                                               {0x356B00, 0x200}, {0x2A8BF8, 4}, {0x2AF5A8, 4}, {0x2A95B0, 0x1E40}};
+        for (auto [at, len] : regions)
+            ee.read_bytes(at, ram.data() + at, len);
+        ee.call(0x1B9398, {Arg::integer(kP[0]), Arg::integer(kP[1])});
+        fight::body_layer_clamp(ram, kP[0], kP[1]);
+        for (auto [at, len] : {std::pair<u32, u32>{0x2A95B0, 0x1E40}, {0x2AF5A8, 4}}) {
+            for (u32 k = 0; k < len; k += 4) {
+                const u32 o = ee.r32(at + k), m = rd32(ram, at + k);
+                if (o != m) {
+                    ctx.expect_eq(u64(o), u64(m), [&] {
+                        char t[48];
+                        snprintf(t, sizeof t, "word @0x%X", at + k);
+                        return std::string(t);
+                    });
+                    break;
+                }
+            }
+        }
+        linked += (ee.r16(kP[0] + 0x14C) || ee.r16(kP[1] + 0x14C)) && ee.r8(kP[0] + 0x188) && ee.r8(kP[1] + 0x188);
+        bumped += ee.r32(0x2AF5A8) == 0x78;
+    }
+    ctx.note("linked " + std::to_string(linked) + ", 120-frame word set " + std::to_string(bumped));
+}
+
 } // namespace t4r::diff

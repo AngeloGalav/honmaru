@@ -21,4 +21,9 @@ u32 body_bone_step(std::span<u8> ram, u32 P, u32 A, u32 B, u32 side, u32 bone, u
 // target is reachable).
 void body_two_bone_ik(std::span<u8> ram, u32 X, u32 M, u32 N, u32 T, u32 flag, u32 a, u32 b);
 
+// The original's 0x1B9398(P0, P1), with 0x1B8C18 and 0x1AC4F0 inlined: each fighter's anchor
+// height against the stage's collision layer 5, then the corrections at +0x654 added to +0xE04
+// (both fighters by the smaller one when they are linked through +0x14C / +0x188).
+void body_layer_clamp(std::span<u8> ram, u32 p0, u32 p1);
+
 } // namespace t4r::fight

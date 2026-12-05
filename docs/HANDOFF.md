@@ -2222,7 +2222,12 @@ commits say `J4:`.
   Quirks kept: the cross product's w lane survives into the rotation's row 0, and the lower-bend
   clamp tests a stale stack word (dead in practice).
 
-**Next (this agent):** job 8 part 2c, `0x18B5E8`, then `0x187808`.
+- Part 3a: walls located (`juggle_walls.md` §5). The wall push is `0x1B8798` (six body points against
+  the wall world at `0x2C5600`, up to 100 passes), applied to the anchor by `0x1B8C88`. Ported the
+  layer-5 height clamp `0x1B9398` (`body_layer_clamp`, diff test `fight_body_layer_clamp` green).
+
+**Next (this agent):** job 8 part 3b, the wall segment test `0x1B7BB0` and its leaves, then `0x1B8450`,
+`0x1B8798`, `0x1B8C88`.
 
 ## 2026-12-05 - J4 (AI batch 16b-2): the 0x1CD318 queue-scan callbacks
 

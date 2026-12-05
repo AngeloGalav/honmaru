@@ -304,4 +304,37 @@ void body_two_bone_ik(std::span<u8> ram, u32 X, u32 M, u32 N, u32 T, u32 flag, u
     store_rows(ram, N, mat_mul(z2, load_m(ram, N)), 4);
 }
 
+namespace {
+
+// 0x1B8C18(f): the layer-5 surface over the anchor; when it is below the anchor's y, 0x1AC4F0(f)
+// and f+0x654 = surface - y (otherwise f+0x654 is left as it is).
+void layer5_clamp(std::span<u8> ram, u32 f) {
+    const u32 c = stage_layer_min_height(ram, f + 0xE00, 5);
+    if (!lt(c, rd32(ram, f + 0xE04)))
+        return;
+    // 0x1AC4F0: a fighter with +0x4C == 0 and +0x19D == 1 on stage-mode 7 sets the 120-frame word.
+    if (rd32(ram, f + 0x4C) == 0 && ram[f + 0x19D] == 1 && rd32(ram, 0x2A8BF8) == 7)
+        wr32(ram, 0x2AF5A8, 0x78);
+    wr32(ram, f + 0x654, ee::sub(c, rd32(ram, f + 0xE04)));
+}
+
+} // namespace
+
+void body_layer_clamp(std::span<u8> ram, u32 p0, u32 p1) {
+    const bool linked = (rd16(ram, p0 + 0x14C) != 0 || rd16(ram, p1 + 0x14C) != 0) && ram[p0 + 0x188] != 0 &&
+                        ram[p1 + 0x188] != 0;
+    layer5_clamp(ram, p0);
+    layer5_clamp(ram, p1);
+    if (linked) {
+        // Both move by the smaller correction (P1's on a tie).
+        const u32 a = rd32(ram, p0 + 0x654), b = rd32(ram, p1 + 0x654);
+        const u32 m = lt(a, b) ? a : b;
+        wr32(ram, p0 + 0xE04, ee::add(rd32(ram, p0 + 0xE04), m));
+        wr32(ram, p1 + 0xE04, ee::add(rd32(ram, p1 + 0xE04), m));
+    } else {
+        wr32(ram, p0 + 0xE04, ee::add(rd32(ram, p0 + 0xE04), rd32(ram, p0 + 0x654)));
+        wr32(ram, p1 + 0xE04, ee::add(rd32(ram, p1 + 0xE04), rd32(ram, p1 + 0x654)));
+    }
+}
+
 } // namespace t4r::fight
