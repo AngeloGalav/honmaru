@@ -2015,3 +2015,21 @@ then the core `0x1C3E60`.
   `fight_ai_direction_pick_1d2ae0`. `fight_ai` 48/48.
 
 **Next (this agent):** `0x1CAFC0` (289 lines) then `0x1D1F08` itself; then `0x1B9898`, `0x1CDF00`, `0x1D05F0`, `0x1D2190`, `0x1CE380`, `0x1CEC80`, `0x1CF5C8`, `0x1C6200`; then the core `0x1C3E60`.
+
+## 2026-12-05 - J4 (AI batch 14): queue behaviour 0x1CAFC0 + SDK fptoui 0x29F110
+
+- `src/sdk/cvt.{h,cpp}`: `sdk::fptoui_sat` (0x29F110/0x29E780) - IEEE-bits -> u32
+  saturating conversion (+Inf and exp >= 32 -> 0xFFFFFFFF; NaN/negative -> 0). Diff test
+  `sdk_fptoui_sat` sweeps every exponent x mantissa corners x signs (5520 patterns).
+- `src/fight/ai.{h,cpp}`: `ai_queue_behaviour_1cafc0` (the 0x1D1F08-subtree dispatcher for
+  state 0x31F/0x10F/0x217/0x412/0x706 with the guard staging at AI+0x268/0x26C) and its
+  three queue callbacks `ai_entry_test_1cac98/1cacc8/1cad48`. Spec: `ai.md` "Queue
+  behaviour".
+- Reading traps: the 0x10F staging only runs when lw AI+0x1C < 3 (>= 3 scans 0x1CAD48);
+  the inline rand_pick sequences use the R5900 `mult rd` form = `sdk::rand_pick`.
+- Diff test `fight_ai_queue_behaviour_1cafc0` (all states, forced rand_pick==0 and
+  %50==0 draws, queue/sub seeding). `fight_ai` 49/49.
+
+**Next (this agent):** `0x1D1F08` itself (167 lines; all callees now ported); then
+`0x1B9898`, `0x1CDF00`, `0x1D05F0`, `0x1D2190`, `0x1CE380`, `0x1CEC80`, `0x1CF5C8`,
+`0x1C6200`; then the core `0x1C3E60`.

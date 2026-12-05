@@ -4,6 +4,7 @@
 
 #include "fight/demo.h"
 #include "fight/moveset.h"
+#include "sdk/cvt.h"
 #include "sdk/rand.h"
 
 namespace t4r::fight {
@@ -1598,6 +1599,120 @@ s32 ai_direction_pick_1d2ae0(std::span<u8> ram, u32 ai, u32 self, u32 core, s32 
     wr32(ram, ai + 0x48, 0);
     wr32(ram, ai + 0x44, 0);
     return -1; // the original leaves v0 = -1 from the AI+0x64 store
+}
+
+s32 ai_entry_test_1cac98(std::span<u8> ram, u32 entry) {
+    if (rd16(ram, rd32(ram, entry + 8)) == 0x8002)
+        return 0;
+    return (rd32(ram, rd32(ram, entry + 4) + 4) & 0xFFFFu) == 0x1052 ? 1 : 0;
+}
+
+s32 ai_entry_test_1cacc8(std::span<u8> ram, u32 entry) {
+    const u32 sub = rd32(ram, entry + 4);
+    return (rd32(ram, sub + 4) & 1u) == 1u && rd8(ram, sub + 0x30) == 0 ? 1 : 0;
+}
+
+s32 ai_entry_test_1cad48(std::span<u8> ram, u32 entry) {
+    return rd16(ram, rd32(ram, entry + 8)) == 0x8002 ? 1 : 0;
+}
+
+s32 ai_queue_behaviour_1cafc0(std::span<u8> ram, u32 ai, u32 self, u32 core) {
+    if (sdk::fptoui_sat(rd32(ram, 0x357858)) > 0xB86u)
+        return 0;
+    const auto scan_cacc8 = [&](u32 e, u32) { return ai_entry_test_1cacc8(ram, e); };
+    const auto scan_cac98 = [&](u32 e, u32) { return ai_entry_test_1cac98(ram, e); };
+    const auto scan_cad48 = [&](u32 e, u32) { return ai_entry_test_1cad48(ram, e); };
+    // The shared tail: the count stands unless lw AI+0x2C <= -71, where a low lw AI+0x1C
+    // replaces it with a fresh test_1cad48 scan.
+    const auto tail = [&](s32 n) {
+        if (s32(rd32(ram, ai + 0x2C)) >= -70)
+            return n;
+        return s32(rd32(ram, ai + 0x1C)) < 3 ? ai_queue_scan(ram, ai, scan_cad48) : n;
+    };
+    // The guard staging shared by states 0x31F and 0x10F.
+    const auto stage_guard = [&] {
+        wr32(ram, ai + 0x268, 1);
+        const u32 context = rd32(ram, core + 0xC0);
+        const s32 d = s32(rd8(ram, context + 0x30)) - s32(s16(rd16(ram, core + 0x94)));
+        if (d > 4)
+            wr32(ram, ai + 0x26C, u32(sdk::rand_pick(ram, d - 4) + 4));
+        else if (d > 0)
+            wr32(ram, ai + 0x26C, u32(sdk::rand_pick(ram, 4)));
+        else
+            wr32(ram, ai + 0x26C, 0);
+    };
+    if (rd32(ram, ai + 0x2AC) != 0) {
+        s32 n = 0;
+        if (rd32(ram, ai + 0x330) != 0x217 && rd32(ram, ai + 0x3C4) != 0)
+            n = ai_queue_scan(ram, ai, scan_cacc8);
+        if (s32(rd32(ram, ai + 0x1C)) < 3)
+            return n;
+        return n + ai_queue_scan(ram, ai, scan_cad48);
+    }
+    if (rd32(ram, ai + 0x29C) == 0)
+        return tail(0);
+    const u32 state = rd32(ram, ai + 0x330);
+    if (state == 0x31F) {
+        if (sdk::rand_pick(ram, 0x3FFF) == 0) {
+            stage_guard();
+            return -1;
+        }
+        return tail(ai_queue_scan(ram, ai, scan_cac98));
+    }
+    if (state < 0x320) {
+        if (state == 0x10F) {
+            if (s32(rd32(ram, ai + 0x1C)) >= 3)
+                return tail(ai_queue_scan(ram, ai, scan_cad48));
+            stage_guard();
+            if (!demo_active(ram))
+                return -1;
+            if (ai_state_set_1c5470(ram, core) == 0)
+                return -1;
+            if ((sdk::rand_lcg(ram) & 7u) == 0)
+                wr32(ram, ai + 0x26C, 0);
+            return -1;
+        }
+        if (state == 0x217)
+            return tail(ai_queue_scan(ram, ai, scan_cac98));
+        return tail(0);
+    }
+    if (state == 0x412) {
+        const u16 c8 = rd16(ram, self + 0xC8);
+        if (c8 == 0x2821 || c8 == 0x3029)
+            return tail(ai_queue_scan(ram, ai, scan_cacc8));
+        s32 n = ai_queue_scan(ram, ai, scan_cac98);
+        s32 v;
+        bool via_3c4;
+        if ((sdk::rand_lcg(ram) & 0xFFFu) % 50u == 0) {
+            v = s32(rd32(ram, ai + 0x3C4));
+            via_3c4 = true;
+        } else {
+            const s32 c = ai_context_count_1d3528(ram, ai, core);
+            const s32 r = s32(sdk::rand_lcg(ram));
+            if (r % 2 + 5 - s32(rd32(ram, ai + 0x3C4)) < c) {
+                v = s32(rd32(ram, ai + 0x3C4));
+                via_3c4 = true;
+            } else {
+                v = s32(rd32(ram, ai + 0x1C));
+                via_3c4 = false;
+            }
+        }
+        if (via_3c4) {
+            if (v != 0)
+                n += ai_queue_scan(ram, ai, scan_cacc8);
+            v = s32(rd32(ram, ai + 0x1C));
+        }
+        if (v >= 3)
+            n += ai_queue_scan(ram, ai, scan_cad48);
+        return tail(n);
+    }
+    if (state == 0x706) {
+        s32 n = ai_queue_scan(ram, ai, scan_cacc8);
+        if (s32(rd32(ram, ai + 0x1C)) >= 3)
+            n += ai_queue_scan(ram, ai, scan_cad48);
+        return tail(n);
+    }
+    return tail(0);
 }
 
 } // namespace t4r::fight

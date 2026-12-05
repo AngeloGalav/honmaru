@@ -597,6 +597,46 @@ Reading trap: the face-distance path of `0x1D2AE0` runs only when **both** AI+0x
 AI+0x410 are zero - the `bnez` on 0x40C and the `beqz` on 0x410 merge into the shared
 0x41C/0x41E comparison block.
 
+## Queue behaviour `fn @ 0x1CAFC0()` (ported batch 14)
+
+Gate: `sdk::fptoui_sat` (the SDK 0x29F110 with its decomposer 0x29E780, ported as
+`src/sdk/cvt.*`) of the f32 global 0x357858; a result > 0xB86 returns 0. The conversion
+reads the bits as plain IEEE-754: zero/subnormal/NaN/negative -> 0, +Inf or unbiased
+exponent >= 32 -> 0xFFFFFFFF, else the truncated value.
+
+Queue entries (12 bytes at 0x365CE0) carry `lw entry+4` = sub-entry (word +4 flags, byte
++0x30) and `lw entry+8` = action halfword pointer; halfword 0x8002 is the direction
+action. The three scan callbacks: 0x1CAC98 = not-direction and low halfword of
+`lw sub+4` == 0x1052; 0x1CACC8 = bit 0 of `lw sub+4` set and `lbu sub+0x30` == 0;
+0x1CAD48 = direction (0x8002).
+
+With `lw AI+0x2AC != 0`: count = scan(0x1CACC8) unless the state `lw AI+0x330` is 0x217
+or `lw AI+0x3C4` == 0; return count when `lw AI+0x1C < 3`, else count + scan(0x1CAD48).
+Else with `lw AI+0x29C == 0` the tail decides; else by state `lw AI+0x330` (context =
+`lw core+0xC0`):
+
+- 0x31F: `rand_pick(0x3FFF) == 0` stages the guard and returns -1; else scan(0x1CAC98)
+  then the tail. Guard: AI+0x268 = 1; d = `lbu(context+0x30) - s16(core+0x94)`;
+  AI+0x26C = 0 (d <= 0), rand_pick(4) (0 < d <= 4), rand_pick(d-4)+4 (d > 4).
+- 0x10F: `lw AI+0x1C >= 3` scans 0x1CAD48 then the tail; else stage the guard, then
+  return -1; with a demo playing, 0x1C5470 true and `(rand & 7) == 0` also clears
+  AI+0x26C.
+- 0x217: scan(0x1CAC98) then the tail.
+- 0x412: `lhu self+0xC8` in {0x2821, 0x3029} -> scan(0x1CACC8) then the tail; else
+  scan(0x1CAC98), then if `(rand & 0xFFF) % 50 == 0` or
+  `rand % 2 + 5 - lw AI+0x3C4 < 0x1D3528()`: v = `lw AI+0x3C4`, and when v != 0 add
+  scan(0x1CACC8); v = `lw AI+0x1C`; otherwise v = `lw AI+0x1C`. v >= 3 adds
+  scan(0x1CAD48); the tail decides.
+- 0x706: scan(0x1CACC8); `lw AI+0x1C >= 3` adds scan(0x1CAD48); the tail decides.
+- anything else: the tail.
+
+Tail: with `lw AI+0x2C >= -70` the count stands; else `lw AI+0x1C < 3` replaces it with a
+fresh scan(0x1CAD48).
+
+Reading trap: the R5900 `mult rd,rs,rt` form also writes rd = low product (as in
+0x20E038); the inline rand_pick sequences here rely on it, so they are exactly
+`sdk::rand_pick`.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`

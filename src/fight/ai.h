@@ -334,6 +334,36 @@ s32 ai_context_count_1d3528(std::span<u8> ram, u32 ai, u32 core);
 // AI+0x44 = 0. Returns -1 (the v0 left by the AI+0x64 store).
 s32 ai_direction_pick_1d2ae0(std::span<u8> ram, u32 ai, u32 self, u32 core, s32 param);
 
+// The original's 0x1CAC98(entry): 0 when the entry's action halfword lhu(lw entry+8) is
+// 0x8002 (a direction action); else 1 iff the low halfword of lw(lw entry+4 + 4) is 0x1052.
+s32 ai_entry_test_1cac98(std::span<u8> ram, u32 entry);
+
+// The original's 0x1CACC8(entry): 1 iff bit 0 of lw(lw entry+4 + 4) is set and
+// lbu(lw entry+4 + 0x30) == 0.
+s32 ai_entry_test_1cacc8(std::span<u8> ram, u32 entry);
+
+// The original's 0x1CAD48(entry): 1 iff the entry's action halfword lhu(lw entry+8) is
+// 0x8002.
+s32 ai_entry_test_1cad48(std::span<u8> ram, u32 entry);
+
+// The original's 0x1CAFC0(): the queue behaviour the fight-AI dispatcher calls. Returns 0
+// when sdk::fptoui_sat(f32 global 0x357858) > 0xB86. With lw AI+0x2AC != 0: count =
+// ai_queue_scan(test_1cacc8) unless the state lw AI+0x330 is 0x217 or lw AI+0x3C4 == 0;
+// return count when lw AI+0x1C < 3, else count + ai_queue_scan(test_1cad48). With
+// lw AI+0x29C == 0 the tail decides (below). Otherwise by state lw AI+0x330: 0x31F -
+// rand_pick(0x3FFF) == 0 stages the guard (AI+0x268 = 1; d = lbu(context+0x30) -
+// s16(core+0x94); AI+0x26C = 0 for d <= 0, rand_pick(4) for 0 < d <= 4, rand_pick(d-4)+4
+// for d > 4) and returns -1, else scan(test_1cac98) then the tail; 0x10F - with
+// lw AI+0x1C >= 3 scan(test_1cad48) then the tail, else stage the guard and return -1
+// (AI+0x26C = 0 too when a demo plays, 0x1C5470 holds and rand bit 0..2 == 0); 0x217 - scan(test_1cac98) then the tail; 0x412 - lhu self+0xC8 in {0x2821, 0x3029}
+// scans test_1cacc8 then the tail; else scan(test_1cac98), then on (rand & 0xFFF) % 50 == 0
+// or rand % 2 + 5 - lw AI+0x3C4 < ai_context_count_1d3528: v = lw AI+0x3C4, and when v != 0
+// add scan(test_1cacc8), v = lw AI+0x1C; otherwise v = lw AI+0x1C; then v >= 3 adds
+// scan(test_1cad48), and the tail decides. Other states go straight to the tail. The tail:
+// with lw AI+0x2C >= -70 return the count; else lw AI+0x1C < 3 returns
+// ai_queue_scan(test_1cad48), or the count. context = lw core+0xC0.
+s32 ai_queue_behaviour_1cafc0(std::span<u8> ram, u32 ai, u32 self, u32 core);
+
 // The original's 0x1C56E0(): writes lw self+0x58 = lw self+0xB8, then walks the sub-entry
 // list at lw(lw self+0xC0 + 0xC), collecting into out (one word each) the sub-entry
 // pointers that pass the gate and whose requirements hold; returns the count. A 0x8000 entry
