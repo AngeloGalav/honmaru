@@ -97,4 +97,23 @@ s32 ai_queue_pick(std::span<u8> ram, u32 ai, u32 self);
 s32 ai_prob_callback(std::span<u8> ram, u32 ai, u32 self, u32 slot,
                      const std::function<s32(u32 ai)>& cb);
 
+// The original's 0x1C3A28(): the per-frame AI tick (globals self/context are parameters).
+// In order: AI+0x4C = ((lw AI+0x320 & 0x205) == 1); when AI+0x84 != 0 and AI+0x64 < 0 copy
+// lbu(payload+0x1D) into AI+0x64 when nonzero; then decrement AI+0x64 when >= 0, and each of
+// AI+0x44, 0x54, 0x7C, 0x60, 0x5C, 0x58, 0xC4, 0xC8, 0x310 when >= 0; AI+0x2A8 = AI+0x29C;
+// when AI+0x9C != 0 and AI+0xA0 != lw(self+0xC0) clear both. Then with a1 = lhu AI+0x320:
+// when AI+0x50 != 0 it becomes 1 iff a1 is 0x1052 or 0x3029, and AI+0xEC clears if it fell
+// to 0; when clear it becomes (a1 == lbu(a1 + 0x254) || a1 == 0x3029) and
+// AI+0xEC clears. When lbu(self+0x254): AI+0x54 = 0x28, AI+0x64 = -1, clear
+// AI+0xF8/0x48/0x44/0x218/0x124/0x144. When lbu(self+0x259) and AI+0x1C < 3: AI+0x7C = 0x1E.
+// When lbu(context+0x259) and AI+0x18 < 2 and a rand draw & 0xFFF < lh AI+0x35A (s16):
+// AI+0x8C -= 3. Then draw again: when it fails the lh AI+0x380 gate and lw(self+0x6BC) <
+// AI+0x38: AI+0x8C -= 3, shift the four words at AI+0x27C up by one (dropping the top), push
+// lw(context+0xC0) into AI+0x27C and set AI+0x288 = 1 iff it equals the shifted AI+0x284.
+// AI+0x38 = lw(self+0x6BC). Finally, when lbu(self+0x254) and lw(0x2A8BF8) is neither 1 nor
+// 0xA: AI+0x54 = 0x28, AI+0x64 = -1, AI+0x48 = AI+0x44 = 0, and the halfword bumps at
+// AI+0x356/0x35A (and, when AI+0x2B0 > 0, AI+0x364/0x360) land through a chain of branches
+// whose skipped delay slots leave stale halfwords — see the comments in the definition.
+void ai_frame_tick(std::span<u8> ram, u32 ai, u32 self, u32 context);
+
 } // namespace t4r::fight

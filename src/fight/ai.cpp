@@ -234,4 +234,95 @@ s32 ai_prob_callback(std::span<u8> ram, u32 ai, u32 self, u32 slot,
     return 1;
 }
 
+void ai_frame_tick(std::span<u8> ram, u32 ai, u32 self, u32 context) {
+    const u32 w320 = rd32(ram, ai + 0x320);
+    const u32 payload = rd32(ram, ai + 0x84);
+    wr32(ram, ai + 0x4C, ((w320 & 0x205) == 1) ? 1u : 0u);
+    if (payload != 0 && s32(rd32(ram, ai + 0x64)) < 0) {
+        const u32 rearm = rd8(ram, payload + 0x1D);
+        if (rearm != 0)
+            wr32(ram, ai + 0x64, rearm);
+    }
+    if (s32(rd32(ram, ai + 0x64)) >= 0)
+        wr32(ram, ai + 0x64, rd32(ram, ai + 0x64) - 1);
+    for (const u32 off : {0x44u, 0x54u, 0x7Cu, 0x60u, 0x5Cu, 0x58u, 0xC4u, 0xC8u, 0x310u})
+        if (s32(rd32(ram, ai + off)) >= 0)
+            wr32(ram, ai + off, rd32(ram, ai + off) - 1);
+    wr32(ram, ai + 0x2A8, rd32(ram, ai + 0x29C));
+    if (rd32(ram, ai + 0x9C) != 0 && rd32(ram, ai + 0xA0) != rd32(ram, self + 0xC0)) {
+        wr32(ram, ai + 0x9C, 0);
+        wr32(ram, ai + 0xA0, 0);
+    }
+    const u32 a1 = w320 & 0xFFFF;
+    if (rd32(ram, ai + 0x50) != 0) {
+        wr32(ram, ai + 0x50, (a1 == 0x1052 || a1 == 0x3029) ? 1u : 0u);
+        if (rd32(ram, ai + 0x50) == 0)
+            wr32(ram, ai + 0xEC, 0);
+    } else {
+        // With AI+0x50 clear the original probes lbu(a1 + 0x254): the low half of AI+0x320
+        // doubles as the pointer, not self.
+        wr32(ram, ai + 0x50, (a1 == rd8(ram, a1 + 0x254) || a1 == 0x3029) ? 1u : 0u);
+        wr32(ram, ai + 0xEC, 0);
+    }
+    if (rd8(ram, self + 0x254) != 0) {
+        wr32(ram, ai + 0x54, 0x28);
+        wr32(ram, ai + 0x64, 0xFFFFFFFFu);
+        for (const u32 off : {0xF8u, 0x48u, 0x44u, 0x218u, 0x124u, 0x144u})
+            wr32(ram, ai + off, 0);
+    }
+    if (rd8(ram, self + 0x259) != 0 && s32(rd32(ram, ai + 0x1C)) < 3)
+        wr32(ram, ai + 0x7C, 0x1E);
+    if (rd8(ram, context + 0x259) != 0 && s32(rd32(ram, ai + 0x18)) < 2 &&
+        s32(sdk::rand_lcg(ram) & 0xFFF) < s32(s16(rd16(ram, ai + 0x35A))))
+        wr32(ram, ai + 0x8C, rd32(ram, ai + 0x8C) - 3);
+    if (s32(sdk::rand_lcg(ram) & 0xFFF) >= s32(s16(rd16(ram, ai + 0x380))) &&
+        s32(rd32(ram, self + 0x6BC)) < s32(rd32(ram, ai + 0x38))) {
+        wr32(ram, ai + 0x8C, rd32(ram, ai + 0x8C) - 3);
+        const u32 c = rd32(ram, context + 0xC0);
+        const u32 old0 = rd32(ram, ai + 0x27C);
+        const u32 old4 = rd32(ram, ai + 0x280);
+        wr32(ram, ai + 0x284, old4);
+        wr32(ram, ai + 0x280, old0);
+        wr32(ram, ai + 0x27C, c);
+        wr32(ram, ai + 0x288, (c == old0 && c == old4) ? 1u : 0u);
+    }
+    wr32(ram, ai + 0x38, rd32(ram, self + 0x6BC));
+    if (rd8(ram, self + 0x254) == 0)
+        return;
+    const u32 mode = rd32(ram, 0x2A8BF8);
+    if (mode == 1 || mode == 0xA)
+        return;
+    wr32(ram, ai + 0x54, 0x28);
+    wr32(ram, ai + 0x64, 0xFFFFFFFFu);
+    wr32(ram, ai + 0x48, 0);
+    wr32(ram, ai + 0x44, 0);
+    const u32 t1 = u16(rd16(ram, ai + 0x356) + 0xA);
+    const u32 t2 = u16(rd16(ram, ai + 0x35A) + 0xA);
+    const s32 h358 = s16(rd16(ram, ai + 0x358));
+    const s32 h35C = s16(rd16(ram, ai + 0x35C));
+    wr16(ram, ai + 0x356, u16(t1));
+    // The beqz at 0x1C3D8C skips `daddu a1, t1`, so a1 is t1 only when s16(t1) < lh
+    // AI+0x358; the re-store at 0x1C3DAC rides the beqz at 0x1C3DA8 (plain branch: its
+    // delay slot always runs) and overwrites AI+0x356 with that register either way. The
+    // store at 0x1C3DBC rides the beqz at 0x1C3DB8 and writes t2, or lh AI+0x35C when the
+    // `daddu v1, t2` at 0x1C3DB0 was skipped.
+    const bool c1 = s16(t1) < h358;
+    const bool c2 = s16(t2) < h35C;
+    wr16(ram, ai + 0x356, c1 ? u16(t1) : u16(h358));
+    wr16(ram, ai + 0x35A, c2 ? u16(t2) : u16(h35C));
+    if (s32(rd32(ram, ai + 0x2B0)) <= 0)
+        return;
+    const u32 b1 = u16(rd16(ram, ai + 0x364) + 0x28);
+    const u32 b2 = u16(rd16(ram, ai + 0x360) + 0x14);
+    const s32 h366 = s16(rd16(ram, ai + 0x366));
+    const s32 h362 = s16(rd16(ram, ai + 0x362));
+    const bool c3 = s16(b1) < h366;
+    const bool c4 = s16(b2) < h362;
+    // Same shape: the beqz at 0x1C3DEC skips `daddu a0, a1` and the beqz at 0x1C3E08 skips
+    // `daddu v1, a2`; the always-run delay-slot stores at 0x1C3E0C/0x1C3E14 then write those
+    // stale halfwords over the bumps.
+    wr16(ram, ai + 0x364, c3 ? u16(b1) : u16(h366));
+    wr16(ram, ai + 0x360, c4 ? u16(b2) : u16(h362));
+}
+
 } // namespace t4r::fight

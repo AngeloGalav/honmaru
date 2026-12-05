@@ -456,4 +456,55 @@ DIFF_TEST(fight_ai_prob_callback, "fn_001D2860/0x1D2958 vs t4r::fight::ai_prob_c
     }
 }
 
+DIFF_TEST(fight_ai_frame_tick, "fn_001C3A28 vs t4r::fight::ai_frame_tick") {
+    ctx.iterations = std::min(ctx.iterations, 400);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        constexpr u32 kContext = 0x2100;
+        ee.w32(0x356178, kAi);
+        ee.w32(0x35617C, kSelf);
+        ee.w32(0x356180, kContext);
+        ee.w32(0x304B94, 0x4800);
+        ee.w32(0x4858, u32(ctx.rng.range(0, 0x7FFFFFFF)));
+        // The payload: either none or a block with a random rearm byte at +0x1D.
+        ee.w32(kAi + 0x84, ctx.rng.chance(0.3) ? 0u : 0x4900u);
+        ee.w8(0x4900 + 0x1D, u8(ctx.rng.chance(0.2) ? 0 : ctx.rng.range(1, 255)));
+        // The words the tick reads, with values that hit the special cases often.
+        static const u32 kSpecial[] = {0x1052u, 0x3029u, 1u, 0u, 0x205u};
+        ee.w32(kAi + 0x320, ctx.rng.chance(0.3)
+                                ? u32(ctx.rng.range(0, 3) * 0x10000 +
+                                      kSpecial[u32(ctx.rng.range(0, 4))])
+                                : u32(ctx.rng.range(-100000, 100000)));
+        for (const u32 off : {0x64u, 0x44u, 0x54u, 0x7Cu, 0x60u, 0x5Cu, 0x58u, 0xC4u, 0xC8u,
+                              0x310u, 0x29Cu, 0x9Cu, 0xA0u, 0x50u, 0xECu, 0xF8u, 0x218u, 0x124u,
+                              0x144u, 0x1Cu, 0x18u, 0x8Cu, 0x38u, 0x27Cu, 0x280u, 0x284u, 0x288u,
+                              0x2B0u})
+            ee.w32(kAi + off, u32(ctx.rng.range(-60, 60)));
+        for (const u32 off : {0x356u, 0x358u, 0x35Au, 0x35Cu, 0x360u, 0x362u, 0x364u, 0x366u,
+                              0x380u})
+            ee.w16(kAi + off, u16(ctx.rng.range(-300, 300)));
+        ee.w32(kSelf + 0xC0, u32(ctx.rng.range(0, 3)));
+        // Bytes the AI+0x50-clear probe reads through a1 (lbu(a1 + 0x254)): make the small
+        // special codes a1 = 0/1 match so that branch runs too.
+        ee.w8(0x255, 1);
+        ee.w32(kSelf + 0x6BC, u32(ctx.rng.range(-50, 50)));
+        ee.w8(kSelf + 0x254, u8(ctx.rng.range(0, 2)));
+        ee.w8(kSelf + 0x259, u8(ctx.rng.range(0, 2)));
+        ee.w8(kContext + 0x259, u8(ctx.rng.range(0, 2)));
+        ee.w32(kContext + 0xC0, u32(ctx.rng.range(0, 3)));
+        static const u32 kMode[] = {0u, 1u, 0xAu, 5u};
+        ee.w32(0x2A8BF8, kMode[u32(ctx.rng.range(0, 3))]);
+        std::vector<u8> base(kRam);
+        ee.read_bytes(0, base.data(), kRam);
+        ee.call(0x001C3A28, {});
+        std::vector<u8> orig(kRam);
+        ee.read_bytes(0, orig.data(), kRam);
+        std::vector<u8> port = base;
+        ctx.sample();
+        fight::ai_frame_tick(std::span<u8>(port), kAi, kSelf, kContext);
+        compare_all(ctx, orig, port);
+    }
+}
+
 } // namespace t4r::diff
