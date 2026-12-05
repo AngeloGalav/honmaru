@@ -116,6 +116,36 @@ Status: entry chain, state block, action queue and the small leaves verified and
     `0x30C4D0` - OR-ed with the staging words: for each of `flags` bits 0..3 set (walked through
     a shift register), OR in `lhu(0x356188 + 2*i)`. `word &= 0xFFFF`; `AI.h6 = word`,
     `AI+0x84 = payload`; returns the word.
+
+## Per-frame tick `fn @ 0x1C3A28()` (ported as `ai_frame_tick`)
+
+Globals: `0x356178` = AI, `0x35617C` = self, `0x356180` = context. In order:
+
+- `AI+0x4C = ((lw AI+0x320 & 0x205) == 1)`.
+- When `AI+0x84 != 0` and `AI+0x64 < 0`: copy `lbu(payload+0x1D)` into `AI+0x64` when nonzero
+  (the store rides a branch-likely, so a zero byte leaves the negative counter alone).
+  Then decrement `AI+0x64` when `>= 0`, and each of `AI+0x44, 0x54, 0x7C, 0x60, 0x5C, 0x58,
+  0xC4, 0xC8, 0x310` when `>= 0`.
+- `AI+0x2A8 = AI+0x29C`; when `AI+0x9C != 0` and `AI+0xA0 != lw(self+0xC0)` clear both.
+- With `a1 = lhu AI+0x320`: when `AI+0x50 != 0` it becomes 1 iff `a1` is `0x1052` or `0x3029`,
+  and `AI+0xEC` clears when `AI+0x50` fell to 0; when `AI+0x50` was clear it becomes
+  `(a1 == lbu(a1 + 0x254) || a1 == 0x3029)` - the original probes through the low half of
+  `AI+0x320` itself, not through self - and `AI+0xEC` clears.
+- When `lbu(self+0x254)`: `AI+0x54 = 0x28`, `AI+0x64 = -1`, clear `AI+0xF8/0x48/0x44/0x218/
+  0x124/0x144`. When `lbu(self+0x259)` and `AI+0x1C < 3`: `AI+0x7C = 0x1E`.
+- RNG (`fn @ 0x2A2538`) is drawn at most twice: first only when `lbu(context+0x259)` and
+  `AI+0x18 < 2` - if `rand & 0xFFF < lh AI+0x35A` (signed) then `AI+0x8C -= 3`; then always -
+  if `rand & 0xFFF >= lh AI+0x380` and `lw(self+0x6BC) < AI+0x38`: `AI+0x8C -= 3`, the four
+  words at `AI+0x27C` shift up by one (top dropped), `lw(context+0xC0)` is pushed into
+  `AI+0x27C`, and `AI+0x288 = 1` iff the pushed value equals both the old `AI+0x27C` and the
+  old `AI+0x280`. Finally `AI+0x38 = lw(self+0x6BC)`.
+- Tail, when `lbu(self+0x254)` and `lw(0x2A8BF8)` is neither 1 nor 0xA: `AI+0x54 = 0x28`,
+  `AI+0x64 = -1`, `AI+0x48 = AI+0x44 = 0`, then the halfword bumps. The compiler scheduled
+  these bumps across guard branches whose always-run delay slots re-store stale registers, so
+  the final values are: `AI.h356 = (s16(old356+10) < lh 0x358) ? old356+10 : lh 0x358`;
+  `AI.h35A = (s16(old35A+10) < lh 0x35C) ? old35A+10 : lh 0x35C`; and when `AI+0x2B0 > 0`
+  (else the tick returns here) `AI.h364 = (s16(old364+40) < lh 0x366) ? old364+40 : lh 0x366`
+  and `AI.h360 = (s16(old360+20) < lh 0x362) ? old360+20 : lh 0x362`. All comparisons signed.
 - `fn @ 0x1CB5B0(payload)`: when `lw payload+8` has bit `0x00400000` (the original's
   `lui 0x40` - bit 22, not bit 30) bump `AI+0xF4`. When `lbu payload+0x30 == 0` return 0. Else
   `r = fn @ 0x2A2538()` (the SDK LCG, docs/specs/move_setup.md): `AI+0x5C = -1`; `AI+0x8C = lh AI+0x33C
