@@ -1650,3 +1650,39 @@ agent's per the split (Angelo, 2026-12-04).
   zeroing).
 - Next in the AI cluster: the core `0x1C3E60` (needs `0x1CD1A8` for `0x1D34C0`) and the
   behaviour leaves (`0x1CBF50`...`0x1D35C0`).
+
+## 2026-12-05 - J4: move-setup step ported (`0x1A25A8`), Job 4 done
+
+- `t4r::fight::move_setup` (`src/fight/move_setup.cpp`) ports the whole dispatcher: the pickup gate,
+  the clock step (and the `+0x148` hold), the pickup resets, the start frame per class type, the
+  bit-27 height handover, the carried yaw and the 16 facing rules, the position step, the 60-entry
+  reaction-kind table (`0x30A0C0`), the `+0x14C` chain counter and the tail.
+  - Full spec: `docs/specs/move_setup_step.md`. It closes `transitions.md` §11.1 and corrects §6 on
+    class 0x0400 and on the classes above 0x2000.
+  - The ten callees with their own worlds are passed in as `MoveSetupHooks`. The defaults are the
+    ports.
+- Diff tests (`tools/diffharness/diff_move_setup.cpp`), both green:
+  - `fight_move_setup`: 6000 samples. The heavy callees use identical logging stand-ins on both
+    sides. All 16 class types and all 64 kinds are reached; the fewest samples per kind is 34.
+  - `fight_move_setup_e2e`: 3000 samples. Every callee is real (view probe, facing, launch arc,
+    speed, floor, follow and snap fallbacks). Modes 0 and 6 are left out, so the keyframe paths of
+    yaw and follow are not exercised here; each has its own test.
+  - A planted one-entry error in the kind table failed the first test at once.
+- Still callbacks elsewhere: `0x1B5088` (requirement ids) and `0x1C1240` (effects), used by the
+  transition chain. No requirement call is reachable from `0x1A25A8`.
+
+**Next (this agent):** the pickup driver `0x1A6990` and the fighter setup `0x1A16F8` (both call
+`0x1A25A8`; `transitions.md` §6, §8), then `0x1B5088`/`0x1C1240` to retire the callbacks.
+
+## 2026-12-05 - J4: CPU AI batch 5 - queue-adjacent leaves (all green, pushed)
+
+- Ported with diff tests (`fight_ai_*`, 17 tests): `ai_self88_arm` (`0x1CD1A8`),
+  `ai_scan_1400_pick` (`0x1D3468`), `ai_countdown_268` (`0x1D34C0`) and `ai_scan_always_pick`
+  (`0x1CD268`). Facts in `docs/specs/ai.md`.
+- Two more branch-likely traps, both caught by the interpreter: a taken likely branch DOES
+  execute its delay slot (so the `bltzl` clear at `0x1D3504` runs exactly when the count is
+  negative), and a likely branch's target may be the instruction right after the slot - the
+  `0x1CD268` scan gate jumps straight to the scan when `AI+0x18 >= 3`.
+- Next in the AI cluster: `0x1D0C70` (300 B), `0x1CFEE0` (324 B), `0x1CBF50` (408 B),
+  `0x1D1F08` (644 B), `0x1C5F68` (664 B), `0x1D0028` (692 B), then the bigger leaves and the
+  core `0x1C3E60`.
