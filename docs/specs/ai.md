@@ -524,6 +524,19 @@ instructions found the same classes and values, default accept, kNever = {0xFC, 
 delay slot at 0x1C5790 sets to 1 - the default path *accepts*; a scratch simulator that
 misreads that register turns the whole default class into reject.
 
+## Candidate pick `fn @ 0x1C5E68()` (ported batch 12)
+
+Uses the collector above; `buf` is 6 words of the original's stack. Order of operations:
+return the AI address when `lw AI+0xF4 < 0`; return 0 when `!(lw AI+0xF4 < s16(AI+0x346) - 1)`
+or when a rand draw fails `(rand & 0xFFF) < s16(AI+0x34C)`. Collect candidates: with none,
+`AI+0x11C = -1`, `AI+0x120 = 0`, `AI+0xF4 = -1` and return the AI address. Otherwise
+`AI+0xF4++`, read `lw self+0xC0`, draw again, and with `g = lw 0x3569D8` (a second LCG,
+replaced by `g * 5 + 3`) pick `buf[((rand + g) & 0x7FFF) * count >> 15]` - the product is
+computed with `mult` (which also writes LO into rd) and cannot exceed 0x7FFF * 6, so the
+`prod >= 0 ? prod : prod + 0x7FFF` bias is dead code but transcribed. Then `AI+0x100 =
+lw self+0xC0`, `AI+0x11C = lbu(ptr+0x10) + 1`, `AI+0x120 = ptr`, and that `lbu(ptr+0x10) + 1`
+is the return value.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`

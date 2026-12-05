@@ -1958,3 +1958,17 @@ then the core `0x1C3E60`.
   class by pass/fail signature and RNG consumption). `fight_ai` suite now 40/40.
 
 **Next (this agent):** `0x1C5E68` (decoded, needs this collector - ready to port), then `0x1C47E0` (555 lines), then `0x1C5F68` itself; then `0x1D1F08`, `0x1B9898`, `0x1CDF00`, `0x1D05F0`, `0x1D2190`, `0x1CE380`, `0x1CEC80`, `0x1CF5C8`, `0x1C6200`; then the core.
+
+## 2026-12-05 - J4 (AI batch 12c): candidate pick 0x1C5E68 ported
+
+- `src/fight/ai.{h,cpp}`: `ai_candidate_pick_1c5e68` - the consumer of the collector: two
+  gates (`lw AI+0xF4 < s16(AI+0x346)-1`, rand `& 0xFFF < s16(AI+0x34C)`), then
+  `ai_move_candidates_1c56e0` into a 6-word buffer; empty list clears AI+0x11C/0x120 and sets
+  AI+0xF4 = -1, else AI+0xF4++ and a second LCG at global 0x3569D8 (`g*5+3`) picks
+  `buf[((rand+g)&0x7FFF)*count >> 15]`; installs AI+0x100/0x11C/0x120. Spec: `ai.md`
+  "Candidate pick".
+- Diff test `fight_ai_candidate_pick_1c5e68` (seeded list + gates + second-LCG global; the
+  original's buffer lives on its own stack above kRam, so the port's buffer region is
+  restored before the ram compare - the choice is pinned via AI+0x120). `fight_ai` 41/41.
+
+**Next (this agent):** `0x1C47E0` (555 lines; callees 0x1B4FC8/0x1C4458/0x20E038/0x2A2538 all ported), then `0x1C5F68` itself; then `0x1D1F08`, `0x1B9898`, `0x1CDF00`, `0x1D05F0`, `0x1D2190`, `0x1CE380`, `0x1CEC80`, `0x1CF5C8`, `0x1C6200`; then the core.

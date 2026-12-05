@@ -319,6 +319,17 @@ s32 ai_state_pick_1c55f0(std::span<u8> ram, u32 ai, u32 core);
 s32 ai_move_candidates_1c56e0(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 out,
                               ReqEval eval);
 
+// The original's 0x1C5E68(): when lw AI+0xF4 < 0 returns the AI address without doing
+// anything. Then two gates, each returning 0 on failure: lw AI+0xF4 < s16(AI+0x346) - 1, and
+// (rand & 0xFFF) < s16(AI+0x34C). Then collect candidates with ai_move_candidates_1c56e0
+// into buf (the original uses 6 words of stack): with none, AI+0x11C = -1, AI+0x120 = 0,
+// AI+0xF4 = -1 and the AI address is returned. Otherwise AI+0xF4++, draw again, and with
+// g = lw 0x3569D8 (replaced by g * 5 + 3) pick buf[((rand + g) & 0x7FFF) * count >> 15];
+// AI+0x100 = lw self+0xC0, AI+0x11C = lbu(ptr+0x10) + 1, AI+0x120 = ptr, and that same
+// lbu(ptr+0x10) + 1 is returned.
+s32 ai_candidate_pick_1c5e68(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 buf,
+                             ReqEval eval);
+
 // The original's 0x1C3A28(): the per-frame AI tick (globals self/context are parameters).
 // In order: AI+0x4C = ((lw AI+0x320 & 0x205) == 1); when AI+0x84 != 0 and AI+0x64 < 0 copy
 // lbu(payload+0x1D) into AI+0x64 when nonzero; then decrement AI+0x64 when >= 0, and each of

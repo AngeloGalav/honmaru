@@ -538,6 +538,38 @@ s32 ai_move_candidates_1c56e0(std::span<u8> ram, u32 ai, u32 self, u32 core, u32
     }
 }
 
+s32 ai_candidate_pick_1c5e68(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 buf,
+                             ReqEval eval) {
+    const s32 f4 = s32(rd32(ram, ai + 0xF4));
+    if (f4 < 0)
+        return s32(ai);
+    if (!(f4 < s32(s16(rd16(ram, ai + 0x346))) - 1))
+        return 0;
+    if (!(s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x34C)))))
+        return 0;
+    const s32 count = ai_move_candidates_1c56e0(ram, ai, self, core, buf, eval);
+    if (count <= 0) {
+        wr32(ram, ai + 0x11C, 0xFFFFFFFFu);
+        wr32(ram, ai + 0x120, 0);
+        wr32(ram, ai + 0xF4, 0xFFFFFFFFu);
+        return s32(ai);
+    }
+    wr32(ram, ai + 0xF4, u32(f4 + 1));
+    const u32 context = rd32(ram, self + 0xC0);
+    const u32 r = sdk::rand_lcg(ram);
+    wr32(ram, ai + 0x100, context);
+    const u32 g = rd32(ram, 0x3569D8);
+    wr32(ram, 0x3569D8, u32(g * 5u + 3u));
+    // mult writes LO both to HI/LO and to rd: prod = ((rand + g) & 0x7FFF) * count, 32-bit.
+    const s32 prod = s32(u32((r + g) & 0x7FFFu) * u32(count));
+    const s32 biased = prod >= 0 ? prod : prod + 0x7FFF;
+    const u32 ptr = rd32(ram, buf + 4 * u32(biased >> 15));
+    const s32 code = s32(rd8(ram, ptr + 0x10)) + 1;
+    wr32(ram, ai + 0x11C, u32(code));
+    wr32(ram, ai + 0x120, ptr);
+    return code;
+}
+
 s32 ai_queue_fill(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval) {
     s32 count = 0;
     u32 out = kAiQueue;
