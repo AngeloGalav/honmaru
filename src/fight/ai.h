@@ -612,4 +612,86 @@ s32 ai_queue_pick_1cb7e8(std::span<u8> ram, u32 ai, u32 self);
 s32 ai_move_check_1cc0e8(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval,
                          u32 move_id);
 
+// The original's 0x1CA2D8(entry): lw(lw entry+4 + 0x28) & 0x7FFFFFFF & 0x100000 (so 0 or
+// 0x100000). Queue-scan callback.
+s32 ai_entry_test_1ca2d8(ByteSpan ram, u32 entry);
+
+// The original's 0x1CAD60(entry): lw(lw entry+4 + 4) & 0x20000 (0 or 0x20000).
+// Queue-scan callback.
+s32 ai_entry_test_1cad60(ByteSpan ram, u32 entry);
+
+// The original's 0x1CA9C8(entry): with x = lw(lw entry+4 + 8): 0 unless x has bit 16 or
+// (x & 0xFFFF) == 0x51F; else 1 when bit 22 of x is clear (sltiu v0, 1).
+// Queue-scan callback.
+s32 ai_entry_test_1ca9c8(ByteSpan ram, u32 entry);
+
+// The original's 0x1CAA08(entry): like 0x1CA9C8 but also passing when
+// (x & 0xFFFF) == 0x10F. Queue-scan callback.
+s32 ai_entry_test_1caa08(ByteSpan ram, u32 entry);
+
+// The original's 0x1CAA50(entry): 0 unless req_list_has(lw(lw entry+4 + 0xC), 0x55);
+// else 1 when bit 22 of lw(lw entry+4 + 8) is clear. Queue-scan callback.
+s32 ai_entry_test_1caa50(ByteSpan ram, u32 entry);
+
+// The original's 0x1C9FA8(sub, sel): classify the move lhu sub+8 against the state
+// word lw AI+0x32C: pass when (state & 0xFFFF) == 0x7402, else on state bit 10 with
+// 0x412/0x217/0x31F, bit 2 with 0x10F/0x51F; sel 0 then on bit 0 with 0x217 or bit 1
+// with 0x10F, sel 1 on bit 0 with 0x217/0x10F or bit 1 with 0x10F/0x217/0x412.
+// Any other selector returns 0.
+s32 ai_move_state_class_1c9fa8(std::span<u8> ram, u32 ai, u32 sub, u32 sel);
+
+// The original's 0x1CA2F8(entry): pass when lw entry+8's desc word starts 0x8001; else
+// after the lbu sub+0x1D / bit 19 / bit 21 gate, lbu sub+0x30 != 0, no bit 22 in
+// lw sub+8, no bit 17 in lw sub+4, and then ai_flag_hit_1c9f58 or bit 16 set.
+s32 ai_entry_test_1ca2f8(std::span<u8> ram, u32 ai, u32 entry);
+
+// The original's 0x1CA3B8(entry): like 0x1CA2F8 without the desc word: after the same
+// lbu/bit19/bit21 gate, lbu sub+0x30 != 0, lhu(lw sub+8) not 0x412/0x706, no bit 22,
+// no bit 17, then ai_flag_hit_1c9f58 or bit 16 set.
+s32 ai_entry_test_1ca3b8(std::span<u8> ram, u32 ai, u32 entry);
+
+// The original's 0x1CA4B0(entry): 0 when the 0x1A43A0 chain node's s16 +4 is <= 0,
+// lw sub+4 has bit 23, lbu sub+0x30 is 0, lbu sub+0x1D is set, lw sub+8 has bit 22,
+// lbu sub+0x30 >= 12, or lw sub+4 has bit 17; then ai_flag_hit_1c9f58, else 1 when
+// lw sub+4 has bit 16. Queue-scan callback.
+s32 ai_entry_test_1ca4b0(std::span<u8> ram, u32 ai, u32 entry, ReqEval eval);
+
+// The original's 0x1CA590(entry): no bit 17/22, lbu 0x30 set, lbu 0x1D clear, the
+// 0x1A43A0 node's s16 +4 >= 0, no bit 23, ai_flag_hit_1c9f58; then by lw AI+0x32C bits
+// 1/0/2 the move id must differ from 0x412, from 0x412/0x10F, or from 0x412/0x217.
+s32 ai_entry_test_1ca590(std::span<u8> ram, u32 ai, u32 entry, ReqEval eval);
+
+// The original's 0x1CA6B8(entry): 0 unless lw(lw entry+4 + 4) has bit 19 and lbu sub+0x1D
+// is 0; else 1 when bit 17 is clear. Queue-scan callback.
+s32 ai_entry_test_1ca6b8(ByteSpan ram, u32 entry);
+
+// The original's 0x1CA6F0(entry): lbu sub+0x30 set, lbu sub+0x1D clear, no bit 22 in
+// lw sub+8, no bit 17 in lw sub+4, ai_flag_hit_1c9f58, then ai_move_state_class_1c9fa8
+// with selector 1. Queue-scan callback.
+s32 ai_entry_test_1ca6f0(std::span<u8> ram, u32 ai, u32 entry);
+
+// The original's 0x1CA788(entry): like 0x1CA6F0 but also rejecting lhu(lw sub+8) == 0x412.
+s32 ai_entry_test_1ca788(std::span<u8> ram, u32 ai, u32 entry);
+
+// The original's 0x1CA830(entry): lbu sub+0x30 set, no bit 17, the 0x1A43A0 node's
+// s16 +4 >= 0, no bit 23, no bit 22, lbu 0x1D clear, ai_flag_hit_1c9f58; then 1 when
+// lhu(lw entry+8) & 0x3FE0 is zero. Queue-scan callback.
+s32 ai_entry_test_1ca830(std::span<u8> ram, u32 ai, u32 entry, ReqEval eval);
+
+// The original's 0x1CA8F8(entry): 1 when the desc word lhu(lw entry+8) == 0x8001; else
+// lw sub+4 bit 19 set, lw sub+8 has no bits 21/22, and lw sub+4 bit 17 is clear.
+s32 ai_entry_test_1ca8f8(ByteSpan ram, u32 entry);
+
+// The original's 0x1CAD88(entry): 0 when lbu sub+0x30 or lbu sub+0x1D is set or lw sub+4
+// has bit 17; else 1 (the 0x1CAD78 tail is a zero stub). Queue-scan callback.
+s32 ai_entry_test_1cad88(ByteSpan ram, u32 entry);
+
+// The original's 0x1CADE0(entry): 0 unless lbu sub+0x1D is set and lw sub+4 has no bit
+// 17; then 1 when lw sub+4 has bit 19 or lw sub+8 has bit 21. Queue-scan callback.
+s32 ai_entry_test_1cade0(ByteSpan ram, u32 entry);
+
+// The original's 0x1CAE30(entry): 0 unless lbu sub+0x30 is set and (lw sub+4 has bit 19
+// or lw sub+8 has bit 21); else 1 when lw sub+4 bit 17 is clear. Queue-scan callback.
+s32 ai_entry_test_1cae30(ByteSpan ram, u32 entry);
+
 } // namespace t4r::fight

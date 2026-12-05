@@ -2188,3 +2188,21 @@ commits say `J4:`.
 
 **Next (this agent):** job 7 part 3, states 9–0x1E (replay, continue, mode screens), then
 `0x198DD0` and `0x199E08`.
+
+## 2026-12-05 - J4 (AI batch 16b-2): the 0x1CD318 queue-scan callbacks
+
+- All eighteen predicate callbacks `0x1CD318` passes to `0x1CA168`/`0x1CA218` are ported and
+  diff-tested: the bit tests `0x1CA2D8/0x1CAD60/0x1CA6B8/0x1CA8F8/0x1CAD88/0x1CADE0/0x1CAE30`,
+  the id/bit mixes `0x1CA9C8/0x1CAA08/0x1CAA50/0x1CA3B8`, the `0x1CA2F8` family
+  (`0x1CA2F8/0x1CA6F0/0x1CA788`) and the chain-gated `0x1CA4B0/0x1CA590/0x1CA830`, plus the
+  move classifier `0x1C9FA8` (state word `AI+0x32C`, selectors 0/1 inlined by the compiler).
+  Spec section "Queue-scan callback set for 0x1CD318" in `docs/specs/ai.md`.
+- Gotcha found while verifying: branch targets must be recomputed in hex, not guessed -
+  `0x1C9FB4 + 4 + 6*4 = 0x1C9FD0` (the sel-0 body), and a misread there produced a whole
+  wrong reading of `0x1C9FA8`. The interpreter trace (`ee.trace`) against a seeded RAM is the
+  arbiter; `build/re/disasm.s` matched the ROM bytes exactly.
+- `fight_ai` suite: 91 tests, 0 mismatches (18 new `fight_ai_entry_test_*`/`fight_ai_move_state_class_1c9fa8`).
+
+**Next (this agent):** batch 16b-3: `0x1CD318` itself (rand-gated cascade over `AI+0x350..0x382`,
+the callbacks above, `0x1CC0E8` -> `0x1C4458`, inline `rand_pick` on `0x3569D8`); then `0x1CDF00`;
+then `0x1C6200` (+ 0x1B4F08), `0x1D2190`, `0x1D05F0`, `0x1B9898` (+ geometry); then the core `0x1C3E60`.

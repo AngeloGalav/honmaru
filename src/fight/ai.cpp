@@ -5,6 +5,7 @@
 
 #include "fight/demo.h"
 #include "fight/moveset.h"
+#include "fight/requirements.h"
 #include "sdk/cvt.h"
 #include "sdk/rand.h"
 
@@ -2422,6 +2423,276 @@ K: // 0x1CC888: list end.
         wr32(ram, self + 0xB8, fp);
         return s32(s7);
     }
+}
+
+s32 ai_entry_test_1ca2d8(ByteSpan ram, u32 entry) {
+    const u32 sub = rd32(ram, entry + 4);
+    return s32((rd32(ram, sub + 0x28) & 0x7FFFFFFF) & 0x100000);
+}
+
+s32 ai_entry_test_1cad60(ByteSpan ram, u32 entry) {
+    const u32 sub = rd32(ram, entry + 4);
+    return s32(rd32(ram, sub + 4) & 0x20000);
+}
+
+s32 ai_entry_test_1ca9c8(ByteSpan ram, u32 entry) {
+    const u32 sub = rd32(ram, entry + 4);
+    const u32 x = rd32(ram, sub + 8);
+    if ((x & 0x10000) == 0 && (x & 0xFFFF) != 0x51F)
+        return 0;
+    return (x & 0x400000) == 0 ? 1 : 0; // sltiu v0, 1 tests v0 == 0
+}
+
+s32 ai_entry_test_1caa08(ByteSpan ram, u32 entry) {
+    const u32 sub = rd32(ram, entry + 4);
+    const u32 x = rd32(ram, sub + 8);
+    if ((x & 0x10000) == 0 && (x & 0xFFFF) != 0x51F && (x & 0xFFFF) != 0x10F)
+        return 0;
+    return (x & 0x400000) == 0 ? 1 : 0;
+}
+
+s32 ai_entry_test_1caa50(ByteSpan ram, u32 entry) {
+    const u32 sub = rd32(ram, entry + 4);
+    if (req_list_has(ram, rd32(ram, sub + 0xC), 0x55) == 0)
+        return 0;
+    return (rd32(ram, sub + 8) & 0x400000) == 0 ? 1 : 0;
+}
+
+// The original's 0x1C9FA8(sub, sel): classify the move lhu sub+8 against the state
+// word lw AI+0x32C. Both selectors pass when (state & 0xFFFF) == 0x7402, else with
+// state bit 10 on 0x412/0x217/0x31F, else with bit 2 on 0x10F/0x51F; selector 0 then
+// passes on 0x217 (bit 0) or 0x10F (bit 1), selector 1 on 0x217/0x10F (bit 0) or
+// 0x10F/0x217/0x412 (bit 1); anything else returns 0, as does any other selector.
+// The compiler inlined one body per selector (entries 0x1C9FD0 for sel 0, 0x1CA054
+// for sel 1) and shares the bit-2 tail at 0x1CA010.
+s32 ai_move_state_class_1c9fa8(std::span<u8> ram, u32 ai, u32 sub, u32 sel) {
+    const u32 id = rd16(ram, sub + 8);
+    if (sel > 1)
+        return 0;
+    const u32 st = rd32(ram, ai + 0x32C);
+    if ((st & 0xFFFF) == 0x7402)
+        return 1;
+    if (st & 0x400)
+        return (id == 0x412 || id == 0x217 || id == 0x31F) ? 1 : 0;
+    if (st & 4)
+        return (id == 0x10F || id == 0x51F) ? 1 : 0; // shared tail reloads 0x51F
+    if (sel == 0) {
+        if (st & 1)
+            return id == 0x217 ? 1 : 0;
+        if (st & 2)
+            return id == 0x10F ? 1 : 0;
+        return 0;
+    }
+    if (st & 1)
+        return (id == 0x217 || id == 0x10F) ? 1 : 0;
+    if (st & 2)
+        return (id == 0x10F || id == 0x217 || id == 0x412) ? 1 : 0;
+    return 0;
+}
+
+s32 ai_entry_test_1ca2f8(std::span<u8> ram, u32 ai, u32 entry) {
+    const u32 sub = rd32(ram, entry + 4);
+    const u32 desc = rd32(ram, entry + 8);
+    const u32 w4 = rd32(ram, sub + 4);
+    if (rd8(ram, sub + 0x1D) != 0 && (w4 & 0x80000) == 0 &&
+        (rd32(ram, sub + 8) & 0x200000) == 0)
+        return 0;
+    if (rd16(ram, desc) == 0x8001)
+        return 1;
+    if (rd8(ram, sub + 0x30) == 0)
+        return 0;
+    if (rd32(ram, sub + 8) & 0x400000)
+        return 0;
+    if (w4 & 0x20000)
+        return 0;
+    if (ai_flag_hit_1c9f58(ram, sub, rd32(ram, ai + 0x18), 0) != 0)
+        return 1;
+    return (w4 & 0x10000) != 0 ? 1 : 0; // the bnez lands on the epilogue with v0 = 1
+}
+
+s32 ai_entry_test_1ca3b8(std::span<u8> ram, u32 ai, u32 entry) {
+    const u32 sub = rd32(ram, entry + 4);
+    const u32 w4 = rd32(ram, sub + 4);
+    if (rd8(ram, sub + 0x1D) != 0 && (w4 & 0x80000) == 0 &&
+        (rd32(ram, sub + 8) & 0x200000) == 0)
+        return 0;
+    if (rd8(ram, sub + 0x30) == 0)
+        return 0;
+    const u32 w8 = rd32(ram, sub + 8);
+    if ((w8 & 0xFFFF) == 0x412 || (w8 & 0xFFFF) == 0x706)
+        return 0;
+    if (w8 & 0x400000)
+        return 0;
+    if (w4 & 0x20000)
+        return 0;
+    if (ai_flag_hit_1c9f58(ram, sub, rd32(ram, ai + 0x18), 0) != 0)
+        return 1;
+    return (w4 & 0x10000) != 0 ? 1 : 0; // the bnez lands on the epilogue with v0 = 1
+}
+
+s32 ai_entry_test_1ca4b0(std::span<u8> ram, u32 ai, u32 entry, ReqEval eval) {
+    const u32 self = rd32(ram, 0x35617C);
+    const u32 core = rd32(ram, 0x356180);
+    const u32 sub = rd32(ram, entry + 4);
+    const u32 w4 = rd32(ram, sub + 4);
+    const u32 node = ai_req_chain_first_1a43a0(ram, self, core, sub, eval);
+    if (s32(s16(rd16(ram, node + 4))) <= 0)
+        return 0; // blez: only a positive node counter continues the gate
+    if (w4 & 0x800000)
+        return 0;
+    if (rd8(ram, sub + 0x30) == 0)
+        return 0; // v0 is the zero from the earlier delay slot; lbu 0x1D is fallthrough only
+    if (rd8(ram, sub + 0x1D) != 0)
+        return 0;
+    if (rd32(ram, sub + 8) & 0x400000)
+        return 0;
+    if (rd8(ram, sub + 0x30) >= 12)
+        return 0;
+    if (w4 & 0x20000)
+        return 0;
+    if (ai_flag_hit_1c9f58(ram, sub, rd32(ram, ai + 0x18), 0) != 0)
+        return 1;
+    return (w4 & 0x10000) != 0 ? 1 : 0; // here bit 16 set means 1
+}
+
+s32 ai_entry_test_1ca590(std::span<u8> ram, u32 ai, u32 entry, ReqEval eval) {
+    const u32 self = rd32(ram, 0x35617C);
+    const u32 core = rd32(ram, 0x356180);
+    const u32 sub = rd32(ram, entry + 4);
+    if (rd32(ram, sub + 4) & 0x20000)
+        return 0;
+    if (rd32(ram, sub + 8) & 0x400000)
+        return 0;
+    if (rd8(ram, sub + 0x30) == 0)
+        return 0;
+    if (rd8(ram, sub + 0x1D) != 0)
+        return 0;
+    const u32 node = ai_req_chain_first_1a43a0(ram, self, core, sub, eval);
+    if (s32(s16(rd16(ram, node + 4))) < 0)
+        return 0;
+    if (rd32(ram, sub + 4) & 0x800000)
+        return 0;
+    if (ai_flag_hit_1c9f58(ram, sub, rd32(ram, ai + 0x18), 0) == 0)
+        return 0;
+    const u32 st = rd32(ram, ai + 0x32C);
+    const u32 id = rd16(ram, sub + 8);
+    if (st & 2)
+        return id != 0x412 ? 1 : 0;
+    if (st & 1)
+        return (id != 0x412 && id != 0x10F) ? 1 : 0;
+    if (st & 4)
+        return (id != 0x412 && id != 0x217) ? 1 : 0;
+    return 1;
+}
+
+s32 ai_entry_test_1ca6b8(ByteSpan ram, u32 entry) {
+    const u32 sub = rd32(ram, entry + 4);
+    const u32 w4 = rd32(ram, sub + 4);
+    if ((w4 & 0x80000) == 0)
+        return 0;
+    if (rd8(ram, sub + 0x1D) != 0)
+        return 0;
+    return (w4 & 0x20000) == 0 ? 1 : 0;
+}
+
+s32 ai_entry_test_1ca6f0(std::span<u8> ram, u32 ai, u32 entry) {
+    const u32 sub = rd32(ram, entry + 4);
+    if (rd8(ram, sub + 0x30) == 0)
+        return 0;
+    if (rd8(ram, sub + 0x1D) != 0)
+        return 0;
+    if (rd32(ram, sub + 8) & 0x400000)
+        return 0;
+    if (rd32(ram, sub + 4) & 0x20000)
+        return 0;
+    if (ai_flag_hit_1c9f58(ram, sub, rd32(ram, ai + 0x18), 0) == 0)
+        return 0;
+    return ai_move_state_class_1c9fa8(ram, ai, sub, 1) != 0 ? 1 : 0;
+}
+
+s32 ai_entry_test_1ca788(std::span<u8> ram, u32 ai, u32 entry) {
+    const u32 sub = rd32(ram, entry + 4);
+    if (rd8(ram, sub + 0x30) == 0)
+        return 0;
+    if (rd8(ram, sub + 0x1D) != 0)
+        return 0;
+    const u32 w8 = rd32(ram, sub + 8);
+    if ((w8 & 0xFFFF) == 0x412)
+        return 0;
+    if (w8 & 0x400000)
+        return 0;
+    if (rd32(ram, sub + 4) & 0x20000)
+        return 0;
+    if (ai_flag_hit_1c9f58(ram, sub, rd32(ram, ai + 0x18), 0) == 0)
+        return 0;
+    return ai_move_state_class_1c9fa8(ram, ai, sub, 1) != 0 ? 1 : 0;
+}
+
+s32 ai_entry_test_1ca830(std::span<u8> ram, u32 ai, u32 entry, ReqEval eval) {
+    const u32 self = rd32(ram, 0x35617C);
+    const u32 core = rd32(ram, 0x356180);
+    const u32 sub = rd32(ram, entry + 4);
+    if (rd8(ram, sub + 0x30) == 0)
+        return 0;
+    if (rd32(ram, sub + 4) & 0x20000)
+        return 0;
+    const u32 node = ai_req_chain_first_1a43a0(ram, self, core, sub, eval);
+    if (s32(s16(rd16(ram, node + 4))) < 0)
+        return 0;
+    if (rd32(ram, sub + 4) & 0x800000)
+        return 0;
+    if (rd32(ram, sub + 8) & 0x400000)
+        return 0;
+    if (rd8(ram, sub + 0x1D) != 0)
+        return 0;
+    if (ai_flag_hit_1c9f58(ram, sub, rd32(ram, ai + 0x18), 0) == 0)
+        return 0;
+    return (rd16(ram, rd32(ram, entry + 8)) & 0x3FE0) == 0 ? 1 : 0;
+}
+
+s32 ai_entry_test_1ca8f8(ByteSpan ram, u32 entry) {
+    if (rd16(ram, rd32(ram, entry + 8)) == 0x8001)
+        return 1;
+    const u32 sub = rd32(ram, entry + 4);
+    const u32 w4 = rd32(ram, sub + 4);
+    if ((w4 & 0x80000) == 0)
+        return 0;
+    if (rd32(ram, sub + 8) & 0x600000) // lui 0x60 = bits 21 and 22
+        return 0;
+    return (w4 & 0x20000) == 0 ? 1 : 0;
+}
+
+s32 ai_entry_test_1cad88(ByteSpan ram, u32 entry) {
+    const u32 sub = rd32(ram, entry + 4);
+    if (rd8(ram, sub + 0x30) != 0)
+        return 0;
+    if (rd8(ram, sub + 0x1D) != 0)
+        return 0;
+    if (rd32(ram, sub + 4) & 0x20000)
+        return 0;
+    return 1; // 0x1CAD78 is a stub returning 0; sltu zero, 0 = 1
+}
+
+s32 ai_entry_test_1cade0(ByteSpan ram, u32 entry) {
+    const u32 sub = rd32(ram, entry + 4);
+    if (rd8(ram, sub + 0x1D) == 0)
+        return 0;
+    const u32 w4 = rd32(ram, sub + 4);
+    if (w4 & 0x20000)
+        return 0;
+    if ((w4 & 0x80000) != 0 || (rd32(ram, sub + 8) & 0x200000) != 0)
+        return 1;
+    return 0;
+}
+
+s32 ai_entry_test_1cae30(ByteSpan ram, u32 entry) {
+    const u32 sub = rd32(ram, entry + 4);
+    if (rd8(ram, sub + 0x30) == 0)
+        return 0;
+    const u32 w4 = rd32(ram, sub + 4);
+    if ((w4 & 0x80000) == 0 && (rd32(ram, sub + 8) & 0x200000) == 0)
+        return 0;
+    return (w4 & 0x20000) == 0 ? 1 : 0;
 }
 
 } // namespace t4r::fight

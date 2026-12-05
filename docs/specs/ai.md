@@ -830,6 +830,49 @@ restores it. Then repeat the same scan over `lw(rec+0xC)` - with one extra test
 immediately (restoring `self+0xB8` via the `beql` delay slot), and every exit restoring
 `self+0xB8` to its value before the re-point. Return 1 on a pass, 0 otherwise.
 
+## Queue-scan callback set for `0x1CD318` (ported batch 16b-2)
+
+`0x1CD318` scans the move queue with eighteen small predicate callbacks; all are
+ported and diff-tested. With `sub = lw entry+4` unless noted; `w4 = lw sub+4`,
+`w8 = lw sub+8` hold the move-record flags and the move id in the low halfword;
+`b1D = lbu sub+0x1D`, `b30 = lbu sub+0x30`; the flag bits are 16/17/19/21/22/23
+(`lui 0x1/0x2/0x8/0x20/0x40/0x80`); `flag = 0x1C9F58(sub, lw AI+0x18, 0)`;
+`node = 0x1A43A0(lw 0x35617C, lw 0x356180, sub)` (requirement chain, eval via the
+`0x1B5088` callback); `desc = lhu(lw entry+8)`.
+
+Plain bit tests: `0x1CA2D8` = bit 20 of `lw sub+0x28 & 0x7FFFFFFF`; `0x1CAD60` =
+bit 17; `0x1CA6B8` = bit 19 set and `b1D` clear, then bit 17 clear; `0x1CA8F8` =
+`desc == 0x8001`, else bit 19 set, `w8` without bits 21/22 (`lui 0x60`), bit 17
+clear; `0x1CAD88` = `b30` and `b1D` clear and bit 17 clear (its `0x1CAD78` tail is
+a zero stub); `0x1CADE0` = `b1D` set, bit 17 clear, then bit 19 or bit 21 of `w8`;
+`0x1CAE30` = `b30` set, bit 19 or `w8` bit 21, then bit 17 clear.
+
+Id/bit mixes: `0x1CA9C8` = (`w8` bit 16 or low halfword 0x51F) then bit 22 clear;
+`0x1CAA08` = same with 0x51F/0x10F; `0x1CAA50` = `req_list_has(lw sub+0xC, 0x55)`
+then bit 22 clear; `0x1CA3B8` = the `0x1CA2F8` gate without the `desc` test but
+also rejecting low-`w8` 0x412/0x706.
+
+The `0x1CA2F8` family (`0x1CA2F8/0x1CA3B8/0x1CA6F0/0x1CA788`) share the tail:
+`b30 != 0`, bit 22 clear, bit 17 clear, then `flag` (return it) else bit 16 set
+returns 1 (the `bnez` delay slot preloads `v0 = 1`). `0x1CA2F8` first rejects
+`b1D` set with bit 19 clear and `w8` bit 21 clear, and passes outright on
+`desc == 0x8001`; `0x1CA6F0`/`0x1CA788` end with `0x1C9FA8(sub, 1)` instead of the
+bit-16 test (`0x1CA788` also rejects low-`w8` 0x412).
+
+`0x1C9FA8(sub, sel)` classifies the move id against `lw AI+0x32C`: both selectors
+pass on `(state & 0xFFFF) == 0x7402`, else state bit 10 on 0x412/0x217/0x31F, bit
+2 on 0x10F/0x51F; sel 0 then bit 0 on 0x217 or bit 1 on 0x10F; sel 1 bit 0 on
+0x217/0x10F or bit 1 on 0x10F/0x217/0x412; anything else 0. The compiler inlined
+one body per selector (0x1C9FD0, 0x1CA054) sharing the bit-2 tail at 0x1CA010.
+
+Chain-gated tests: `0x1CA4B0` = `node` s16 +4 > 0, else bit 23 clear, `b30 != 0`,
+`b1D` clear, bit 22 clear, `b30 < 12`, bit 17 clear, then `flag` else bit 16;
+`0x1CA590` = bit 17/22 clear, `b30 != 0`, `b1D` clear, node s16 +4 >= 0, bit 23
+clear, `flag` required, then the id must differ from 0x412 (state bit 2), from
+0x412/0x10F (bit 1) or from 0x412/0x217 (bit 4), else 1; `0x1CA830` = `b30 != 0`,
+bit 17 clear, node s16 >= 0, bit 23/22 clear, `b1D` clear, `flag`, then
+`desc & 0x3FE0 == 0`.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`
