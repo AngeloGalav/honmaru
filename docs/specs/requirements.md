@@ -49,7 +49,17 @@ owning entry fires (§5). Ids `0..0x106` are conditions (§3); ids `0x107..0x7ff
 | `fn @ 0x001B5058(fighter)` | zeroes the 17 s16 class cache slots at `fighter+0x1a2` (§3.1) |
 | `fn @ 0x001B4C50(flag, entry)` | stores `u32@0x3560CC = flag`, `u32@0x3560D0 = entry` (look-ahead marker, §3) |
 
-## 3. Condition ids — `fn @ 0x001B5088(req, A, B)` (read; raw checks noted)
+## 3. Condition ids — `fn @ 0x001B5088(req, A, B)` (verified; diff test `fight_req_condition`)
+
+**Verified 2026-12-05** by the port `t4r::fight::req_condition` (`src/fight/conditions.cpp`) and the diff
+test `fight_req_condition` (`tools/diffharness/diff_conditions.cpp`): every id 0..0x106 plus ids with bit
+15 and ids past the table, 80 random states per id, raw `v0` and all RAM below `0x358000` compared,
+0 mismatches. Every non-constant id both passed and failed in the run. The corrections the test forced are
+marked **(corrected)** below.
+
+**Return value (corrected).** The routine returns its raw result, not always 0/1: id 0x1f returns the byte
+`B+0x256`, 0x20 the byte `A+0x259`, 0x55 `B+0xc8 & 4` (0 or 4), 0x5a..0x5c the byte, 0x83 the word
+`u32@0x1CC9CB8`, 0x88/0x89 the demo word, 0xc8 the masked bit, 0xd4 the byte. Callers only test non-zero.
 
 Dispatch (verified): `id & 0x8000` → 1; `id ≥ 0x107` → 0; else jump table `0x0030B270` (263 words).
 `p` = the u16 param; comparisons with p are as below (`(s16)p` where marked; float ids use `float(p)`).
@@ -90,7 +100,7 @@ the save, equal to the position difference):
 | 0x1b / 0x1d | `A+0x210 ≤ p` / `A+0x210 ≥ p` |
 | 0x2d / 0x2e | `(s16)A+0x82 ≥ 0x4001` / `< 0x4001` (B behind / in front of A's 90° line) |
 | 0x2f / 0x30 | `(s16)A+0x80 < 0` / `≥ 0` (side B is on) |
-| 0x31 / 0x32 | `(s16)A+0x82 ≥ p` / `< p` |
+| 0x31 / 0x32 | `(s16)A+0x82 ≥ p` / `< p`, with p **zero-extended** (corrected: p ≥ 0x8000 never passes 0x31) |
 | 0x33 | `(s16)A+0x80 ≥ 0x3fff` |
 | 0x34 | `(s16)A+0x80 < 0` and `(u16)A+0x80 ≤ 0xbfff` |
 | 0x35 | `(s16)A+0x80 ≥ 0x4e38` |
@@ -127,7 +137,7 @@ the save, equal to the position difference):
 | 0x51 / 0x52 | bytes `A+0x2c2..+0x2c5` all zero / not all zero |
 | 0x53 | any of floats `A+0x6b0/+0x6b4/+0x6b8` non-zero |
 | 0x54 | 0x53, and `B+0x261 == 0` and `(B+0xc8 & 4) == 0` |
-| 0x55 / 0x56 | `B+0xc8 & 4` set / clear |
+| 0x55 / 0x56 | `B+0xc8 & 4` set (returns 4) / clear |
 | 0x57 | `B+0xc8 & 4`, `u8 B.rec+0x1d == 0`, and `A+0x20c ≤ p` |
 | 0x58 | `B+0xc8 & 4` and `(s16)A+0x82 ≥ 0x4000` |
 | 0x59 | `B+0x25a ≠ 0` and `B+0x261 == 0` |
@@ -201,7 +211,7 @@ then the bone group of `B.rec+0x2c` with p, §3.7):
 | id | Pass when |
 |---|---|
 | 0x6b / 0x6c | `u32@0x3560CC` == 1 / ≠ 1 (inside / outside the look-ahead walk of `0x1A1BF8`) |
-| 0x6d | outside the look-ahead: 1. Inside: `e = u32@0x3560D0` (the outer entry) must be non-null, `(s16)A+0x94 ≥ e+0x10 − p`, `(s16)A+0x94 ≤ e+0x11`, and `(s16)A+0x14a > 0` |
+| 0x6d | (corrected) `u32@0x3560CC == 0`: 1. Any other value: `e = u32@0x3560D0` (the outer entry) must be non-null, `(s16)A+0x94 ≥ e+0x10 − p`, `(s16)A+0x94 ≤ e+0x11`, and `(s16)A+0x14a > 0` |
 | 0x83 | `u32@0x1CC9CB8` (non-zero) |
 | 0x84 | `fn @ 0x25C520(A) == p` (demo recorder: u16 at `+0x12` of A's node in the list `*(u32@0x357468)+0x1b0`, −1 if absent) |
 | 0x85 | `u16@0x2AE60E == p` |
@@ -228,6 +238,12 @@ then the bone group of `B.rec+0x2c` with p, §3.7):
 
 ### 3.6 Bone heights — ids 0xd7..0xde (read; raw-checked `0x1B6950..0x1B6A64`)
 
+Raw-checked in full and verified by the diff test. The height correction `g = fn @ 0x1AF0F8(A)`
+(`t4r::fight::height_correction`, diff test `fight_height_correction`), with `y = A+0x04`:
+- `A+0x270 ≠ 0`: `v = (A+0x304 + (A+0x2f0 − 6.0)·f32@0x354ED0) + (A+0x308 − (−A+0x300 + A+0x2fc))`,
+  `g = v − y` (corrected: the branch skips the `y − v` step);
+- otherwise: `v = −A+0x2f0 + (A+0x2ec + 6.0)`, `g = (y − v) − y`.
+
 Point and height for bone `k`, with `g = fn @ 0x1AF0F8(A)` (a height correction from `A+0x270/+0x2ec/+0x2f0/
 +0x2fc/+0x300/+0x304/+0x308`) and `floor()` = `fn @ 0x189D18` (stage floor height, `stage_floor.md`):
 
@@ -240,8 +256,8 @@ Point and height for bone `k`, with `g = fn @ 0x1AF0F8(A)` (a height correction 
 | id | k | Pass when |
 |---|---|---|
 | 0xd8 / 0xd9 / 0xda / 0xdb / 0xdc / 0xdd | 0 / 0xc / 8 / 0x14 / 0x10 / 3 | `top − fl ≤ p` and `A+0x644 < 0.0` |
-| 0xd7 | p | `top ≤ fl` (in the third case `top` is `A+0xe04 − A+0x2ec − 6.0 + A+0x2f0 + g`, **read**) |
-| 0xde | p | `n+0x74 ≥ fn @ 0x18A750(n+0x70, 5) − 100.0` (same three point choices, without `g`) |
+| 0xd7 | p | `top ≤ fl`. In the third case (corrected) `top = ((A+0xe04 − A+0x2ec) − 6.0) + A+0x2f0` **without `g`**, and `fl = floor(A+0xe00) + 800.0` |
+| 0xde | p | `fn @ 0x18A750(pt, 5) − 100.0 ≤ pt+4` with `pt` the point of the three choices (the third without +800); `0x18A750` = the lowest surface of collision layer 5 above the point (`stage_floor.md` §"Layer query") |
 
 ### 3.7 Bone groups — `fn @ 0x001B4C60(bytes, p)` (verified, jump table `0x0030B210`)
 

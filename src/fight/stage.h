@@ -13,4 +13,11 @@ namespace t4r::fight {
 // (u32@0x356C08 != 0). Returns PS2 float bits.
 u32 stage_floor_height(ByteSpan ram, u32 point);
 
+// The original's 0x18A750(point, layer): the lowest plane height among the collision polygons of a
+// layer whose x-z outline contains the point. The layer is {s32 count, cell-pointer array} at
+// 0x1B3D770 + 8·layer (the original's 0x213F98); cells and polygons are those of the floor query.
+// Starts from +max float and keeps any lower height; +max while the collision is switched off.
+// Returns PS2 float bits.
+u32 stage_layer_min_height(ByteSpan ram, u32 point, u32 layer);
+
 } // namespace t4r::fight

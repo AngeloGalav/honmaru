@@ -9,6 +9,8 @@ namespace {
 constexpr u32 kCollisionOff = 0x356C08; // u32: non-zero = no floor queries (height 0.0)
 constexpr u32 kScene = 0x1B3D710;       // the stage collision object (the original's 0x213F88)
 constexpr u32 kNoFloor = 0xFF7FFFFF;    // -max float, the starting height
+constexpr u32 kLayers = 0x1B3D770;      // {s32 count, u32 cell-pointer array} per layer (0x213F98)
+constexpr u32 kNoCeiling = 0x7F7FFFFF;  // +max float (u32@0x356BF0), the layer query's start
 constexpr u32 kInsideTolerance = 0x3A83126F; // 0.001
 constexpr u32 kOne = 0x3F800000;
 
@@ -61,7 +63,43 @@ bool polygon_height(ByteSpan ram, u32 point, u32 raw_point, u32 poly, u32& heigh
     return true;
 }
 
+// The polygons of one cell that pass their gates (count 1: the cell's circle only; count >= 2: each
+// polygon's own circle too; the next polygon follows the vertices). better(best, h) keeps h.
+template <class Keep>
+void cell_heights(ByteSpan ram, u32 point, u32 raw, u32 cell, u32& best, Keep better) {
+    if (!in_circle(ram, point, cell))
+        return;
+    const s32 count = s32(rd32(ram, cell + 0x14));
+    u32 h;
+    if (count == 1) {
+        if (polygon_height(ram, point, raw, cell + 0x20, h) && better(best, h))
+            best = h;
+        return;
+    }
+    u32 poly = cell + 0x20;
+    for (s32 left = count; left > 0; left--) {
+        if (in_circle(ram, point, poly) && polygon_height(ram, point, raw, poly, h) && better(best, h))
+            best = h;
+        poly += 0x20 + rd32(ram, poly + 0x1C) * 16;
+    }
+}
+
 } // namespace
+
+u32 stage_layer_min_height(ByteSpan ram, u32 point, u32 layer) {
+    if (rd32(ram, kCollisionOff) != 0)
+        return kNoCeiling;
+    const u32 raw = point;
+    point &= ~15u;
+    u32 best = kNoCeiling;
+    const u32 entry = kLayers + 8 * layer;
+    const s32 count = s32(rd32(ram, entry));
+    const u32 cells = rd32(ram, entry + 4);
+    for (s32 i = 0; i < count; i++)
+        cell_heights(ram, point, raw, rd32(ram, cells + 4 * u32(i)), best,
+                     [](u32 b, u32 h) { return ee::compare(h, b) < 0; });
+    return best;
+}
 
 u32 stage_floor_height(ByteSpan ram, u32 point) {
     if (rd32(ram, kCollisionOff) != 0)
@@ -70,26 +108,8 @@ u32 stage_floor_height(ByteSpan ram, u32 point) {
     point &= ~15u; // the gates load the point as a quadword
     u32 best = kNoFloor;
     // Cells: {+0x00 centre and squared radius, +0x14 polygon count, +0x1C next, +0x20 polygons}.
-    for (u32 cell = rd32(ram, kScene + 0x1C); cell != 0; cell = rd32(ram, cell + 0x1C)) {
-        if (!in_circle(ram, point, cell))
-            continue;
-        const s32 count = s32(rd32(ram, cell + 0x14));
-        u32 h;
-        if (count == 1) {
-            // A single polygon: the cell's circle is its only gate.
-            if (polygon_height(ram, point, raw, cell + 0x20, h) && ee::compare(best, h) < 0)
-                best = h;
-            continue;
-        }
-        // Several polygons, each with its own circle; the next one follows the vertices.
-        u32 poly = cell + 0x20;
-        for (s32 left = count; left > 0; left--) {
-            if (in_circle(ram, point, poly) && polygon_height(ram, point, raw, poly, h) &&
-                ee::compare(best, h) < 0)
-                best = h;
-            poly += 0x20 + rd32(ram, poly + 0x1C) * 16;
-        }
-    }
+    for (u32 cell = rd32(ram, kScene + 0x1C); cell != 0; cell = rd32(ram, cell + 0x1C))
+        cell_heights(ram, point, raw, cell, best, [](u32 b, u32 h) { return ee::compare(b, h) < 0; });
     return best;
 }
 

@@ -76,3 +76,18 @@ product rounded first), in the order below.
   inside only when the fan is also 0. `ny = 0` gives an infinite reciprocal under the PS2 divider. The
   diff test covers both.
 - The launch arc truncates the result to an int (`move_setup.md` step 4).
+
+## Layer query — `fn @ 0x18A750(point, layer)` (verified)
+
+The same cell and polygon test, over one collision layer, keeping the **lowest** height. Read from the raw
+code (`0x18A750..0x18AC60`); **verified** by the diff test `fight_stage_layer_min_height` (3000 synthetic
+scenes, 0 mismatches, 2026-12-05). Port: `t4r::fight::stage_layer_min_height`. Its callers are the
+requirement id 0xde (layer 5), `fn @ 0x1B8C18` and `fn @ 0x218670`.
+
+- Collision off (`u32@0x356C08 ≠ 0`): return the start value at once.
+- Start value `f32@0x356BF0` = `0x7F7FFFFF` (+max float; only read in the program).
+- Layer table: `fn @ 0x213F98(layer)` returns `0x1B3D770 + 8·layer`, a `{s32 count, u32 cells}` pair;
+  `cells` is an array of `count` cell pointers (not the floor's linked list). `count ≤ 0`: no cells.
+- Each cell: the circle gate, then count 1 / count ≥ 2 exactly as in the floor query; count ≤ 0 skips.
+- Inside tolerance `f32@0x3554E0` = 0.001 (the same value as the floor's).
+- Height as in the floor query; keep it when `y < best`.
