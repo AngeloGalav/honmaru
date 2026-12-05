@@ -286,6 +286,28 @@ s32 ai_behavior_1d35c0(std::span<u8> ram, u32 ai);
 // exit clears AI+0x258 and returns 0.
 s32 ai_behavior_1d2cc8(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval);
 
+// The original's 0x1C54B8(): 1 when lhu(lw core+0xC0 + 0x14) (the context's state id) is in
+// {0xCF3F} u [0xCF41, 0xCF53] u {0xCF75} u [0xCF77, 0xCF89].
+bool ai_state_set_1c54b8(std::span<u8> ram, u32 core);
+
+// The original's 0x1C5538(): with x = lhu(lw self+0xC0 + 0x14), 1 when x - 0xCF3F (unsigned)
+// is < 0x47 and in {0, 6, 11, 16, 54, 60, 65, 70} (the ROM table at 0x30BFC0).
+bool ai_state_set_1c5538(std::span<u8> ram, u32 self);
+
+// The original's 0x1C5588(): 0 unless lhu core+0x94 is in [8, 16]; then with
+// x = lhu(lw core+0xC0 + 0x14), 1 when x - 0xCF41 (unsigned) is < 0x49 and in
+// [0,3] u [5,8] u [10,13] u [15,18] u [0x36,0x39] u [0x3B,0x3E] u [0x40,0x43] u
+// [0x45,0x48] (the ROM table at 0x30C0E0).
+bool ai_state_window_1c5588(std::span<u8> ram, u32 core);
+
+// The original's 0x1C55F0(): draws one rand; when (rand & 0xFFF) < s16(AI+0x34A)/2 (rounded
+// toward zero, as the shift sequence does) it consults the state id x = lhu(lw core+0xC0+0x14)
+// through the ROM table at 0x30C210: index x - 0xCF41 in [0, 0x49) picks one of three arms -
+// draw again and return 10/2 (set A), draw again and return 5/1 (set B), or return 0; out of
+// range returns 0. When the first draw fails, draw again: >= 0x28 returns 0, else the bit-0
+// global 0x35601C picks 1 or 2.
+s32 ai_state_pick_1c55f0(std::span<u8> ram, u32 ai, u32 core);
+
 // The original's 0x1C3A28(): the per-frame AI tick (globals self/context are parameters).
 // In order: AI+0x4C = ((lw AI+0x320 & 0x205) == 1); when AI+0x84 != 0 and AI+0x64 < 0 copy
 // lbu(payload+0x1D) into AI+0x64 when nonzero; then decrement AI+0x64 when >= 0, and each of

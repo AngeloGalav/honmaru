@@ -1279,4 +1279,54 @@ s32 ai_behavior_1d2cc8(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval ev
     return 0;
 }
 
+bool ai_state_set_1c54b8(std::span<u8> ram, u32 core) {
+    const u32 x = rd16(ram, rd32(ram, core + 0xC0) + 0x14);
+    if (x <= 0xCF53)
+        return x >= 0xCF41 || x == 0xCF3F;
+    if (x == 0xCF75)
+        return true;
+    if (x < 0xCF75 || x > 0xCF89)
+        return false;
+    return x >= 0xCF77;
+}
+
+bool ai_state_set_1c5538(std::span<u8> ram, u32 self) {
+    const u32 i = rd16(ram, rd32(ram, self + 0xC0) + 0x14) - 0xCF3Fu;
+    if (i >= 0x47u)
+        return false;
+    return i == 0 || i == 6 || i == 11 || i == 16 || i == 54 || i == 60 || i == 65 || i == 70;
+}
+
+bool ai_state_window_1c5588(std::span<u8> ram, u32 core) {
+    if (rd16(ram, core + 0x94) - 8u >= 9u)
+        return false;
+    const u32 i = rd16(ram, rd32(ram, core + 0xC0) + 0x14) - 0xCF41u;
+    if (i >= 0x49u)
+        return false;
+    // The ROM table's 1-entries: four blocks of four at 0 and at 0x36, gaps every fifth.
+    return (i <= 3 || (i >= 5 && i <= 8) || (i >= 10 && i <= 13) || (i >= 15 && i <= 18)) ||
+           (i >= 0x36 && i <= 0x39) || (i >= 0x3B && i <= 0x3E) || (i >= 0x40 && i <= 0x43) ||
+           (i >= 0x45 && i <= 0x48);
+}
+
+s32 ai_state_pick_1c55f0(std::span<u8> ram, u32 ai, u32 core) {
+    const s32 half = s32(s16(rd16(ram, ai + 0x34A))) / 2; // the +sign/>>1 sequence truncates
+    if (s32(sdk::rand_lcg(ram) & 0xFFFu) < half) {
+        const u32 i = rd16(ram, rd32(ram, core + 0xC0) + 0x14) - 0xCF41u;
+        switch (i) {
+        case 0x00: case 0x02: case 0x05: case 0x07: case 0x0A: case 0x0C: case 0x0F: case 0x10:
+        case 0x36: case 0x38: case 0x3B: case 0x3D: case 0x40: case 0x42: case 0x45: case 0x46:
+            return (sdk::rand_lcg(ram) & 0xFFFu) < 0x400u ? 10 : 2;
+        case 0x01: case 0x03: case 0x06: case 0x08: case 0x0B: case 0x0D: case 0x11: case 0x12:
+        case 0x37: case 0x39: case 0x3C: case 0x3E: case 0x41: case 0x43: case 0x47: case 0x48:
+            return (sdk::rand_lcg(ram) & 0xFFFu) < 0x400u ? 5 : 1;
+        default:
+            return 0;
+        }
+    }
+    if ((sdk::rand_lcg(ram) & 0xFFFu) >= 0x28u)
+        return 0;
+    return (rd32(ram, 0x35601C) & 1u) ? 2 : 1;
+}
+
 } // namespace t4r::fight

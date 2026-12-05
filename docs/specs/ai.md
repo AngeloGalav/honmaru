@@ -491,6 +491,23 @@ through `0x1A4460`. Gate and requirements both passing leads to:
 - else fire: `0x1C4548(lhu e+0, lhu e+2, lw AI+0x260)` then `0x1CB5B0(lw AI+0x260, 1)`,
   clear `AI+0x258`, return 1.
 
+## State-id predicates `fn @ 0x1C54B8 / 0x1C5538 / 0x1C5588 / 0x1C55F0` (ported batch 12)
+
+All four test the context state id `x = lhu(lw <core or self>+0xC0 + 0x14)` (the fighter's
+current context header + 0x14). `0x1C54B8` (core) returns 1 for
+`x = {0xCF3F} u [0xCF41,0xCF53] u {0xCF75} u [0xCF77,0xCF89]`. `0x1C5538` (self) is a ROM
+jump table at `0x30BFC0`: 1 iff `(u32)(x - 0xCF3F) < 0x47` and the index is in
+`{0,6,11,16,54,60,65,70}`. `0x1C5588` (core) first requires `lhu core+0x94 in [8,16]`, then
+its table at `0x30C0E0` returns 1 iff `(u32)(x - 0xCF41) < 0x49` and the index is in
+`[0,3]u[5,8]u[10,13]u[15,18]u[0x36,0x39]u[0x3B,0x3E]u[0x40,0x43]u[0x45,0x48]`.
+`0x1C55F0` draws a rand: if `rand & 0xFFF < s16(AI+0x34A)/2` (the shift sequence truncates
+toward zero) it maps `(u32)(x - 0xCF41)` through the table at `0x30C210` - set A redraws and
+returns 10 or 2 (`rand & 0xFFF < 0x400`), set B redraws and returns 5 or 1, everything else
+(including out of range) returns 0; if the first draw fails, a second draw `>= 0x28` returns
+0 else bit 0 of the global `0x35601C` picks 1 or 2. Set A is
+`{0,2,5,7,0xA,0xC,0xF,0x10,0x36,0x38,0x3B,0x3D,0x40,0x42,0x45,0x46}`, set B is
+`{1,3,6,8,0xB,0xD,0x11,0x12,0x37,0x39,0x3C,0x3E,0x41,0x43,0x47,0x48}`.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`

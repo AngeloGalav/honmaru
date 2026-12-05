@@ -1922,3 +1922,21 @@ then the core `0x1C3E60`.
   queue-fill tests). `fight_ai` suite now 34/34.
 
 **Next (this agent):** `0x1C5F68` (167 lines + helpers `0x1C54B8/0x1C5538/0x1C5588/0x1C55F0/0x1C5E68` and the big `0x1C47E0`), then `0x1D1F08`, `0x1B9898`, `0x1CDF00`, `0x1D05F0`, `0x1D2190`, `0x1CE380`, `0x1CEC80`, `0x1CF5C8`, `0x1C6200`; then the core itself. (`0x1D2CC8`'s closure is now fully ported.)
+
+## 2026-12-05 - J4 (AI batch 12a): state-id predicates 0x1C54B8 / 0x1C5538 / 0x1C5588 / 0x1C55F0 ported
+
+- `src/fight/ai.{h,cpp}`: four predicates on the context state id `x = lhu(lw core/self+0xC0
+  + 0x14)`, the small leaves of the `0x1C5F68` subtree: `ai_state_set_1c54b8`,
+  `ai_state_set_1c5538` (ROM table 0x30BFC0), `ai_state_window_1c5588` (window
+  `lhu core+0x94 in [8,16]` + ROM table 0x30C0E0) and `ai_state_pick_1c55f0` (rand gate on
+  `s16(AI+0x34A)/2` + ROM table 0x30C210, returns 0/1/2/5/10). Spec: `ai.md` "State-id
+  predicates".
+- Reading trap: all three jump tables send the out-of-range index to the return-**0** pad,
+  and the `0x30C0E0` table has a second block of 1-entries at indices `0x36..0x48` - a
+  truncated table dump hid it until the diff test caught it. Tables dumped with
+  `build/dumpwords.py <lo> <hi>` (full extent: entries * 4).
+- Diff tests: `fight_ai_state_set_1c54b8`, `fight_ai_state_set_1c5538`,
+  `fight_ai_state_window_1c5588`, `fight_ai_state_pick_1c55f0` (boundary edge tables +
+  random seeds). `fight_ai` suite now 38/38.
+
+**Next (this agent):** the `0x1C5F68` subtree's big pieces: `0x1C56E0` (483 lines, stack-array filler used by `0x1C5E68`), `0x1C5E68`, `0x1C47E0` (555), then `0x1C5F68` itself; then `0x1D1F08`, `0x1B9898`, `0x1CDF00`, `0x1D05F0`, `0x1D2190`, `0x1CE380`, `0x1CEC80`, `0x1CF5C8`, `0x1C6200`; then the core.
