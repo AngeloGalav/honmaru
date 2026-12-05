@@ -86,9 +86,44 @@ Port `t4r::fight::stage_object_height`; diff test `fight_stage_object_height` (4
 lists, height and `out` checked, 0 mismatches, 2026-12-05; the mask constants and the flag bookkeeping
 were mutation-checked).
 
-## 3. To do
+## 3. The bone step `fn @ 0x1873B8(P, A, B, side, bone, flag, f12 = r)` (verified)
 
-- `0x1873B8` (1.1 KB), `0x186D78` (1.6 KB), `0x18B5E8`, then `0x187808` (the body collision).
+One bone's floor and ceiling handling inside the body collision. P, A and B are 16-byte vectors (B may
+be 0; the callers pass bone points), `side` 0/1, `bone` 0..6, r a height offset. Port
+`t4r::fight::body_bone_step` (`src/fight/body.cpp`); diff test `fight_body_bone_step` (6000 synthetic
+stages and states, return value, P, A, B and the whole state area `0x1CE6600..0x1CE6F00` compared,
+0 mismatches, 2026-12-05; seven mutations caught).
+
+**State.** S = `0x1CE6630 + 0x310·side + 0x70·bone` (a push vector at S+0x00, a second at S+0x10, the
+held point x/z at S+0x40/+0x48, the held floor heights S+0x44 (under A) and S+0x4C (under B), the held
+ceiling reference S+0x60, an offset at S+0x50). R = `0x1CE6DA0 + 0x54·side + 0xC·bone` = {flags of the
+object found, floor height, ceiling height}. The near-floor mask `u32@(0x1CE6D60 + 16·side)` and the
+near-ceiling masks `u32@(0x1CE6D80 + 16·side)` (+4: the previous frame's) have one bit per bone. The
+hold distance² `f32@0x357408` and the hold tolerance `f32@0x357404` are set by `0x187808`.
+
+Vector helpers (VU0 macro, each lane rounded like the FPU): `0x1D4CF8` add xyzw, `0x1D4D18` add xyz
+(w from the first operand), `0x1D4D38` sub xyzw, `0x1D4DB8` scale xyzw, `0x1D4F78` dot xyz
+(x·x', then multiply-adds).
+
+1. Q = P with xyz + S+0x50; Q0 = Q; Q = Q + S (xyzw). A' = A + S, B' = B + S (when B ≠ 0).
+2. flag == 0: S+0x10 = S · (−0.3), S = S + S+0x10.
+3. Floor under A': h = `0x18AC68(R, A', 1)` (R+0 = the object's flags), R+4 = h, f = h + r.
+   With D = Q − S+0x40 and `D.x² + D.z² < hold distance²` (two products, one add) the bone is
+   **held**: when `|f − S+0x44| > tolerance`, f = S+0x44 and nothing is stored. Otherwise S+0x40 = Q.x,
+   S+0x48 = Q.z, S+0x44 = f.
+4. `A'.y < f + 28` → near-floor bit. `A'.y < f`: d = f − A'.y; Q.y += d; B'.y += d (B ≠ 0); A'.y += d;
+   S+0x14 = 0; S = (Q − Q0) · 0.4.
+5. B ≠ 0: g = floor(B') + r (`0x189D18`). Held and `|g − S+0x44| > tolerance` (S+0x44, not S+0x4C) →
+   g = S+0x4C; else S+0x4C = g. `B'.y < g + 28` → near-floor bit. `B'.y < g`: d = g − B'.y,
+   S+0x14 = 0, A'.y += d, Q.y += d, S = (Q − Q0) · 0.4.
+6. R+0 has 0x400 (the object is a ceiling-checked one): unless held with `|P.y − S+0x60| ≤ tolerance`,
+   S+0x60 = P.y, c = `0x18A228(A', 1)`, R+8 = c, `A'.y < c + r` → near-ceiling bit. Held within the
+   tolerance: the near-ceiling bit is copied from the previous frame's mask (word +4).
+7. When `|P − Q|² < 1.0` return 0; else P = Q (16 bytes) and return 1.
+
+## 4. To do
+
+- `0x186D78` (1.6 KB), `0x18B5E8`, then `0x187808` (the body collision).
 - The airborne (juggle) state: the launch arc `0x1B1550` is ported (`move_setup.md`); the air-time
   fields `f+0x2EC..0x308` (height correction `0x1AF0F8`) and the per-frame motion `0x1AF168` remain.
 - Ring-out: Tekken 4 stages are closed by walls; whether any out-of-bounds rule exists is **unknown**.

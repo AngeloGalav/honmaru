@@ -2213,7 +2213,11 @@ commits say `J4:`.
   and `fight_stage_object_height` (4000), both green; the layer test is now shared with
   `fight_stage_layer_min_height`.
 
-**Next (this agent):** job 8 part 2, `0x1873B8`, `0x186D78`, `0x18B5E8`, then `0x187808`.
+- Part 2a: the bone step `0x1873B8` (`src/fight/body.cpp`, `juggle_walls.md` §3): per-bone floor and
+  ceiling with held heights and near-floor/ceiling bit masks. Diff test `fight_body_bone_step`
+  (6000) green. The stage queries now also take a point by value (`stage_*_at`, `StagePoint`).
+
+**Next (this agent):** job 8 part 2b, `0x186D78`, `0x18B5E8`, then `0x187808`.
 
 ## 2026-12-05 - J4 (AI batch 16b-2): the 0x1CD318 queue-scan callbacks
 

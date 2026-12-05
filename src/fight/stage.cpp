@@ -16,9 +16,9 @@ constexpr u32 kInsideTolerance = 0x3A83126F; // 0.001
 constexpr u32 kOne = 0x3F800000;
 
 // x-z squared distance from the point to a circle centre, against its squared radius at +0x0C.
-bool in_circle(ByteSpan ram, u32 point, u32 circle) {
-    const u32 dx = ee::sub(rd32(ram, point + 0), rd32(ram, circle + 0));
-    const u32 dz = ee::sub(rd32(ram, point + 8), rd32(ram, circle + 8));
+bool in_circle(ByteSpan ram, const StagePoint& pt, u32 circle) {
+    const u32 dx = ee::sub(pt.x, rd32(ram, circle + 0));
+    const u32 dz = ee::sub(pt.z, rd32(ram, circle + 8));
     const u32 d2 = ee::madd(ee::mul(dx, dx), dz, dz);
     return ee::compare(d2, rd32(ram, circle + 0x0C)) <= 0;
 }
@@ -33,12 +33,12 @@ u32 cross_abs(u32 ax, u32 az, u32 bx, u32 bz, u32 cx, u32 cz) {
 // One polygon {+0x10 normal (x, y, z), +0x1C vertex count, +0x20 vertices (16-byte stride)}: the
 // plane height at the point when its x-z outline contains it (the triangle fan areas from the
 // point equal the polygon's own fan area within 0.1 %).
-bool polygon_height(ByteSpan ram, u32 point, u32 raw_point, u32 poly, u32& height) {
+bool polygon_height(ByteSpan ram, const StagePoint& pt, u32 poly, u32& height) {
     const u32 v = poly + 0x20;
     const s32 n = s32(rd32(ram, poly + 0x1C));
     auto vx = [&](s32 i) { return rd32(ram, v + 16 * u32(i) + 0); };
     auto vz = [&](s32 i) { return rd32(ram, v + 16 * u32(i) + 8); };
-    const u32 px = rd32(ram, point + 0), pz = rd32(ram, point + 8);
+    const u32 px = pt.x, pz = pt.z;
     // The polygon's area: the fan from its last vertex.
     u32 area = 0;
     for (s32 i = 0; i < n - 2; i++)
@@ -58,8 +58,8 @@ bool polygon_height(ByteSpan ram, u32 point, u32 raw_point, u32 poly, u32& heigh
     u32 d = ee::madd(acc, nz, vz(0));
     const u32 inv = ee::div(kOne, ny);
     // (The plane step reads the point through the unaligned pointer.)
-    d = ee::sub(d, ee::mul(nx, rd32(ram, raw_point + 0)));
-    d = ee::sub(d, ee::mul(nz, rd32(ram, raw_point + 8)));
+    d = ee::sub(d, ee::mul(nx, pt.raw_x));
+    d = ee::sub(d, ee::mul(nz, pt.raw_z));
     height = ee::mul(d, inv);
     return true;
 }
@@ -67,19 +67,19 @@ bool polygon_height(ByteSpan ram, u32 point, u32 raw_point, u32 poly, u32& heigh
 // The polygons of one cell that pass their gates (count 1: the cell's circle only; count >= 2: each
 // polygon's own circle too; the next polygon follows the vertices). better(best, h) keeps h.
 template <class Keep>
-void cell_heights(ByteSpan ram, u32 point, u32 raw, u32 cell, u32& best, Keep better) {
-    if (!in_circle(ram, point, cell))
+void cell_heights(ByteSpan ram, const StagePoint& pt, u32 cell, u32& best, Keep better) {
+    if (!in_circle(ram, pt, cell))
         return;
     const s32 count = s32(rd32(ram, cell + 0x14));
     u32 h;
     if (count == 1) {
-        if (polygon_height(ram, point, raw, cell + 0x20, h) && better(best, h))
+        if (polygon_height(ram, pt, cell + 0x20, h) && better(best, h))
             best = h;
         return;
     }
     u32 poly = cell + 0x20;
     for (s32 left = count; left > 0; left--) {
-        if (in_circle(ram, point, poly) && polygon_height(ram, point, raw, poly, h) && better(best, h))
+        if (in_circle(ram, pt, poly) && polygon_height(ram, pt, poly, h) && better(best, h))
             best = h;
         poly += 0x20 + rd32(ram, poly + 0x1C) * 16;
     }
@@ -87,37 +87,33 @@ void cell_heights(ByteSpan ram, u32 point, u32 raw, u32 cell, u32& best, Keep be
 
 } // namespace
 
-u32 stage_layer_min_height(ByteSpan ram, u32 point, u32 layer) {
+u32 stage_layer_min_height_at(ByteSpan ram, const StagePoint& pt, u32 layer) {
     if (rd32(ram, kCollisionOff) != 0)
         return kNoCeiling;
-    const u32 raw = point;
-    point &= ~15u;
     u32 best = kNoCeiling;
     const u32 entry = kLayers + 8 * layer;
     const s32 count = s32(rd32(ram, entry));
     const u32 cells = rd32(ram, entry + 4);
     for (s32 i = 0; i < count; i++)
-        cell_heights(ram, point, raw, rd32(ram, cells + 4 * u32(i)), best,
+        cell_heights(ram, pt, rd32(ram, cells + 4 * u32(i)), best,
                      [](u32 b, u32 h) { return ee::compare(h, b) < 0; });
     return best;
 }
 
-u32 stage_layer_max_height(ByteSpan ram, u32 point, u32 layer) {
+u32 stage_layer_max_height_at(ByteSpan ram, const StagePoint& pt, u32 layer) {
     u32 best = rd32(ram, kLayerFloorStart);
     if (rd32(ram, kCollisionOff) != 0)
         return 0;
-    const u32 raw = point;
-    point &= ~15u;
     const u32 entry = kLayers + 8 * layer;
     const s32 count = s32(rd32(ram, entry));
     const u32 cells = rd32(ram, entry + 4);
     for (s32 i = 0; i < count; i++)
-        cell_heights(ram, point, raw, rd32(ram, cells + 4 * u32(i)), best,
+        cell_heights(ram, pt, rd32(ram, cells + 4 * u32(i)), best,
                      [](u32 b, u32 h) { return ee::compare(b, h) < 0; });
     return best;
 }
 
-u32 stage_object_height(std::span<u8> ram, u32 out, u32 point, u32 mask) {
+u32 stage_object_height_at(std::span<u8> ram, u32 out, const StagePoint& pt, u32 mask) {
     constexpr u32 kHighMask = 0x1B001, kLowOffMask = 0x4002;
     const u32 list = rd32(ram, 0x3579D8); // the original's 0x213F80
     u32 high = rd32(ram, 0x356BF8), low = rd32(ram, 0x356BF4);
@@ -130,8 +126,6 @@ u32 stage_object_height(std::span<u8> ram, u32 out, u32 point, u32 mask) {
         if (mask & kLowOffMask)
             return low;
     }
-    const u32 raw = point;
-    point &= ~15u;
     s32 left = s32(rd32(ram, list + 0x30));
     u32 obj = rd32(ram, list + 0x34);
     const auto keep = [&](u32 h, u32 flags) {
@@ -146,18 +140,18 @@ u32 stage_object_height(std::span<u8> ram, u32 out, u32 point, u32 mask) {
     };
     for (; left > 0; left--, obj += rd32(ram, obj + 0x18)) {
         const u32 flags = rd32(ram, obj + 0x10);
-        if (!(flags & mask) || !in_circle(ram, point, obj))
+        if (!(flags & mask) || !in_circle(ram, pt, obj))
             continue;
         const s32 count = s32(rd32(ram, obj + 0x14));
         u32 h;
         if (count == 1) {
-            if (polygon_height(ram, point, raw, obj + 0x20, h))
+            if (polygon_height(ram, pt, obj + 0x20, h))
                 keep(h, flags);
             continue;
         }
         u32 poly = obj + 0x20;
         for (s32 k = count; k > 0; k--) {
-            if (in_circle(ram, point, poly) && polygon_height(ram, point, raw, poly, h))
+            if (in_circle(ram, pt, poly) && polygon_height(ram, pt, poly, h))
                 keep(h, flags);
             poly += 0x20 + rd32(ram, poly + 0x1C) * 16;
         }
@@ -172,16 +166,30 @@ u32 stage_object_height(std::span<u8> ram, u32 out, u32 point, u32 mask) {
     return low;
 }
 
-u32 stage_floor_height(ByteSpan ram, u32 point) {
+u32 stage_floor_height_at(ByteSpan ram, const StagePoint& pt) {
     if (rd32(ram, kCollisionOff) != 0)
         return 0;
-    const u32 raw = point;
-    point &= ~15u; // the gates load the point as a quadword
     u32 best = kNoFloor;
     // Cells: {+0x00 centre and squared radius, +0x14 polygon count, +0x1C next, +0x20 polygons}.
     for (u32 cell = rd32(ram, kScene + 0x1C); cell != 0; cell = rd32(ram, cell + 0x1C))
-        cell_heights(ram, point, raw, cell, best, [](u32 b, u32 h) { return ee::compare(b, h) < 0; });
+        cell_heights(ram, pt, cell, best, [](u32 b, u32 h) { return ee::compare(b, h) < 0; });
     return best;
+}
+
+StagePoint stage_point(ByteSpan ram, u32 point) {
+    const u32 a = point & ~15u; // the gates load the point as a quadword
+    return {rd32(ram, a + 0), rd32(ram, a + 8), rd32(ram, point + 0), rd32(ram, point + 8)};
+}
+
+u32 stage_floor_height(ByteSpan ram, u32 point) { return stage_floor_height_at(ram, stage_point(ram, point)); }
+u32 stage_layer_min_height(ByteSpan ram, u32 point, u32 layer) {
+    return stage_layer_min_height_at(ram, stage_point(ram, point), layer);
+}
+u32 stage_layer_max_height(ByteSpan ram, u32 point, u32 layer) {
+    return stage_layer_max_height_at(ram, stage_point(ram, point), layer);
+}
+u32 stage_object_height(std::span<u8> ram, u32 out, u32 point, u32 mask) {
+    return stage_object_height_at(ram, out, stage_point(ram, point), mask);
 }
 
 } // namespace t4r::fight

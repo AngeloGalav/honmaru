@@ -7,6 +7,15 @@
 
 namespace t4r::fight {
 
+// A query point: x and z as the gates read them (the 16-byte aligned quad) and as the plane step
+// reads them (through the pointer as given). For an aligned point both pairs are equal.
+struct StagePoint {
+    u32 x, z, raw_x, raw_z;
+};
+
+// The point at an EE address, as the originals read it.
+StagePoint stage_point(ByteSpan ram, u32 point);
+
 // The original's 0x189D18(point): the stage floor height under a world point (x at +0, z at +8 of
 // a 16-byte aligned vector). The highest plane height over the floor polygons whose x-z outline
 // contains the point, starting from -max float; 0.0 while the collision is switched off
@@ -31,5 +40,11 @@ u32 stage_layer_max_height(ByteSpan ram, u32 point, u32 layer);
 // Starts from f32@0x356BF8 (-max) / f32@0x356BF4 (+max). Collision off: out = 0 and 0.0 for the
 // high masks, the low start for masks with 0x4002, else the walk runs anyway.
 u32 stage_object_height(std::span<u8> ram, u32 out, u32 point, u32 mask);
+
+// The same queries on a point given by value (for callers whose point is a local vector).
+u32 stage_floor_height_at(ByteSpan ram, const StagePoint& pt);
+u32 stage_layer_min_height_at(ByteSpan ram, const StagePoint& pt, u32 layer);
+u32 stage_layer_max_height_at(ByteSpan ram, const StagePoint& pt, u32 layer);
+u32 stage_object_height_at(std::span<u8> ram, u32 out, const StagePoint& pt, u32 mask);
 
 } // namespace t4r::fight
