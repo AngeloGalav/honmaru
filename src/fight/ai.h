@@ -6,6 +6,7 @@
 // addresses as arguments (the caller keeps them in sync with the globals).
 
 #include "base/bytes.h"
+#include "fight/requirements.h"
 
 #include <functional>
 
@@ -156,6 +157,20 @@ s32 ai_collect_14c(std::span<u8> ram, u32 ai, u32 self);
 // AI+0x220..; when lbu sub+0x11 < 0x3C raise AI+0x24C to it (unsigned max).
 // AI+0x21C = count, returned.
 s32 ai_collect_220(std::span<u8> ram, u32 ai, u32 self);
+
+// The original's 0x1C8FA8(): fill the action queue at kAiQueue from the move list at
+// lw(lw(AI+0x80)+0xC) (see ai_move_list_walk). Per sub-entry: the frame window lh(self+0x94)
+// must lie within lbu sub+0x10..lbu sub+0x11; the gate value
+// (lhu sub+8 + lh(self+0x40)*0xC00 + 1) & 0xFFFF picks a probability class (the switch table
+// in ai.md - default pass, three never ids, three rand()&0xFFF thresholds, one rand()&0xA0,
+// one rand()&0x70, and 36 ids gated on AI+0x3C4 that draw only when it is set); a passing
+// gate runs the entry's requirement list (the original's 0x1A4460, whose evaluator 0x1B5088
+// is passed as `eval` like the transitions hook - req_condition_pass in the game). An
+// accepted sub-entry stores moveset_record(lhu sub+8) at queue+4 - even when that record's
+// +4 has bit 0x800000 and the entry is then dropped - else the fired halfword clears, the sub
+// pointer lands at queue+8 and the count grows. The walk aborts once 0xB4 are accepted,
+// before the 181st writes anything. `core` is the global 0x356180. Returns the count.
+s32 ai_queue_fill(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval);
 
 // The original's 0x1C3A28(): the per-frame AI tick (globals self/context are parameters).
 // In order: AI+0x4C = ((lw AI+0x320 & 0x205) == 1); when AI+0x84 != 0 and AI+0x64 < 0 copy

@@ -230,6 +230,48 @@ Globals: `0x356178` = AI, `0x35617C` = self, `0x356180` = context. In order:
   `AI+0x220 + 4*n`; when `lbu sub+0x11 < 0x3C` raise `AI+0x24C` to it (unsigned max);
   `AI+0x21C = n`, returned.
 
+## Queue fill `fn @ 0x1C8FA8()` (ported batch 7 as `ai_queue_fill`)
+
+Fills the action queue at `0x365CE0` from the move list; called from `0x1D0C70` and `0x1D0DD0`.
+Globals: `AI = lw 0x356178`, `self = lw 0x35617C`, `core = lw 0x356180` (the AI core's fighter).
+
+1. `self+0x58 = self+0xB8`; walk the move list at `lw(lw AI+0x80)+0xC` exactly like the
+   collectors (`ai_move_list_walk`): plain entry -> the entry itself (count 1); `0x8003` ->
+   sub-array `[self+0x58+0x10C] + lhu entry+8 * 0x14` with `lbu entry+0x12` sub-entries;
+   `0x8000` ends the walk.
+2. Per sub-entry `sub`, in order:
+   - frame window: reject when `lh self+0x94 < lbu sub+0x10` or `lbu sub+0x11 < lh self+0x94`
+     (signed halfword, unsigned bytes).
+   - gate value `v = (lhu sub+8 + lh(self+0x40) * 0xC00 + 1) & 0xFFFF` (the character id
+     scales the move id by 0xC00). The original is a binary-search switch over `v`; the
+     classes (verified by a full 65536-value sweep against the interpreter, and independently
+     by walking the switch tree):
+     - default: pass, no RNG draw.
+     - reject, no RNG draw: `v` in {0xFC, 0x3D61, 0x9D1B}.
+     - pass when `rand() & 0xFFF < 0xCC` (1 draw): 60 values -
+       0xE8-0xEA, 0xCDC-0xCDE, 0x18D2-0x18D4, 0x24DD-0x24DF, 0x2597, 0x2599, 0x259A,
+       0x30EE-0x30F0, 0x3CE1-0x3CE3, 0x48D8-0x48DA, 0x54DD-0x54DF, 0x60D0-0x60D2,
+       0x6CE9-0x6CEE, 0x84D8-0x84DA, 0x90E3-0x90E5, 0x9D07-0x9D09, 0xA8D7-0xA8D9,
+       0xB4DB-0xB4DD, 0xC0F1-0xC0F3, 0xCCD8-0xCCDA, 0xCD72, 0xCD73, 0xCD75.
+     - pass when `rand() & 0xFFF < 0x199` (1 draw): 0x306, 0xF8F, 0x1C04, 0x274C, 0x385F,
+       0x3F34, 0x4B85, 0x5801, 0x6351, 0x6F91, 0x86E5, 0x934C, 0x9F80, 0xAB02, 0xB752,
+       0xC34E, 0xCEE1.
+     - pass when `(rand() & 0xA0) == 0` (1 draw): 0xF7, 0xF8, 0xF9, 0x18A, 0x9D0C, 0x9D19,
+       0x9D1A, 0x9D28, 0xA8F7.
+     - pass when `(rand() & 0x70) != 0` (1 draw): 0x310F.
+     - pass when `lw AI+0x3C4 != 0` and then `rand() & 0xFFF < 0x400` (draw only when
+       `AI+0x3C4` is set): 0x126, 0x138, 0xD3A, 0xD44, 0x1923, 0x193B, 0x251A, 0x252F,
+       0x312F, 0x3147, 0x3D24, 0x3D38, 0x491E, 0x492D, 0x5531, 0x559E, 0x6119, 0x6129,
+       0x6D4F, 0x6D6A, 0x7916, 0x7927, 0x8524, 0x8528, 0x914F, 0x9160, 0x9D44, 0x9D55,
+       0xA914, 0xA91F, 0xB528, 0xB531, 0xC16A, 0xC17A, 0xCD2D, 0xCD40.
+   - a passing gate runs the entry's requirement list `0x1A4460(sub, self, core)` (evaluator
+     `0x1B5088`); failure rejects.
+   - accepted sub-entry: when 180 are already accepted, return the count immediately (the
+     181st writes nothing). Else `rec = 0x1A0250(lhu sub+8)`; store `rec` at `queue+4` even
+     when the entry is then rejected below. When `lw rec+4 & 0x800000 == 0`: clear the fired
+     halfword `queue+0`, store the sub pointer at `queue+8`, count++, `queue += 0xC`.
+3. Return the count.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`

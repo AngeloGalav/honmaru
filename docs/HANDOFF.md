@@ -1735,3 +1735,26 @@ agent's per the split (Angelo, 2026-12-04).
   second loop always starts at index 0, the count is read before the skip test). §11.3 closed.
 
 **Next (this agent):** Job 6, `0x1B5088` (requirement ids) and `0x1C1240` (effects).
+
+## 2026-12-05 - J4 (AI batch 7): queue fill `0x1C8FA8` ported (`ai_queue_fill`)
+
+- `src/fight/ai.{h,cpp}`: `ai_queue_fill` (`0x1C8FA8`) fills the action queue at `0x365CE0`
+  from the move list (`ai_move_list_walk`), per sub-entry: frame window `lh self+0x94` in
+  `lbu sub+0x10..0x11`; gate value `(lhu sub+8 + lh(self+0x40)*0xC00 + 1) & 0xFFFF` picks a
+  probability class - the original's binary-search switch has 126 special values in six
+  classes (60 `rand&0xFFF < 0xCC`, 17 `< 0x199`, 9 `(rand&0xA0)==0`, 1 `(rand&0x70)!=0`,
+  36 gated on `AI+0x3C4` with `< 0x400` drawn only when set, 3 never) and passes otherwise;
+  a passing gate runs `0x1A4460` (the evaluator `0x1B5088` is a `ReqEval` parameter like the
+  transitions hook); accepted entries write `moveset_record` to `queue+4` (even when the
+  record's `+4 & 0x800000` then drops the entry), clear the fired halfword and store the sub
+  pointer, aborting the whole walk at 180 accepted. Spec: `ai.md` "Queue fill".
+- The switch table was extracted by walking the decision tree in the disassembly with a
+  mini-executor and cross-checked against a full 65536-value behavioural probe in the
+  interpreter (nine RNG setups per value) - the two agreed exactly. The committed test
+  `fight_ai_queue_fill_gates` re-runs the full sweep (four probes per value separate all
+  seven classes; return, RNG state and queue bytes compared). `fight_ai_queue_fill` runs the
+  random move-list world with random requirement lists (0x1B5088 stubbed with the
+  requirements tests' predicate). `fight_ai` suite now 25/25.
+
+**Next (this agent):** the two big AI callees `0x1C7130` (~7.8 KB, caller `0x1CBF50`) and the
+leaves `0x1D0C70`/`0x1CFEE0`/`0x1CBF50`, then the core `0x1C3E60`.

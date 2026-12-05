@@ -15,6 +15,7 @@ namespace {
 constexpr u32 kRam = 0x367000;
 constexpr u32 kSelf = 0x2000;
 constexpr u32 kAi = fight::kAiBlockBase; // port 0
+constexpr u32 kAiQueue = fight::kAiQueue;
 
 void compare_all(DiffContext& ctx, const std::vector<u8>& orig, const std::vector<u8>& port) {
     for (u32 i = 0; i < kRam; i++)
@@ -839,6 +840,153 @@ DIFF_TEST(fight_ai_state_id_in_set, "fn_001C50B8 vs t4r::fight::ai_state_id_in_s
         ctx.sample();
         ctx.expect_eq(orig, u64(fight::ai_state_id_in_set(std::span<u8>(port), kSelf)),
                       [&] { return "id=" + std::to_string(id); });
+    }
+}
+
+namespace {
+
+// Stand-in for the requirement evaluator (the original's 0x1B5088), same predicate as the
+// requirements tests: the interpreter runs the HLE stub, the port runs the same predicate.
+bool queue_req_pred(u16 id, u16 param) {
+    if (id & 0x8000)
+        return true;
+    return (u32(id) * 31u + param) % 5u != 0;
+}
+bool queue_req_cb(std::span<u8> ram, u32 req, u32, u32) {
+    return queue_req_pred(rd16(ram, req), rd16(ram, req + 2));
+}
+bool queue_req_true(std::span<u8>, u32, u32, u32) { return true; }
+
+// A requirement list of 0..3 random pairs plus the 0x107 terminator.
+void queue_stub_reqs(Ee& ee, Rng& rng, u32 at) {
+    const int n = int(rng.range(0, 3));
+    for (int j = 0; j < n; j++) {
+        ee.w16(at + 4 * u32(j), u16(rng.range(0, 0x106)));
+        ee.w16(at + 4 * u32(j) + 2, u16(rng.range(0, 0xFFFF)));
+    }
+    ee.w16(at + 4 * u32(n), 0x107);
+}
+
+} // namespace
+
+DIFF_TEST(fight_ai_queue_fill, "fn_001C8FA8 vs t4r::fight::ai_queue_fill") {
+    ctx.ee.hle(
+        0x001B5088,
+        [](Ee& e) {
+            const u32 r = u32(e.a(0));
+            e.set_v0(queue_req_pred(e.r16(r), e.r16(r + 2)) ? 1 : 0);
+        },
+        "req_eval");
+    ctx.iterations = std::min(ctx.iterations, 400);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        ee.w32(0x356178, kAi);
+        ee.w32(0x35617C, kSelf);
+        ee.w32(0x356180, kSelf);
+        seed_move_list(ee, ctx.rng);
+        ee.w16(kSelf + 0x94, u16(ctx.rng.range(0, 0x50)));
+        ee.w32(kAi + 0x3C4, ctx.rng.chance(0.5) ? 0u : u32(ctx.rng.range(1, 3)));
+        // Requirement lists for the four entries and six sub-entries of seed_move_list.
+        for (u32 i = 0; i < 10; i++) {
+            const u32 req = 0x5C00 + 0x20 * i;
+            queue_stub_reqs(ee, ctx.rng, req);
+            ee.w32((i < 4 ? 0x5300u + 0x14 * i : 0x5500u + 0x14 * (i - 4)) + 4, req);
+        }
+        for (u32 i = 0; i < 0x90; i++) // queue garbage so wrong writes show up
+            ee.w32(kAiQueue + 4 * i, u32(ctx.rng.range(0, 0x7FFFFFFF)));
+        std::vector<u8> base(kRam);
+        ee.read_bytes(0, base.data(), kRam);
+        const CallResult r = ee.call(0x001C8FA8, {});
+        std::vector<u8> orig(kRam);
+        ee.read_bytes(0, orig.data(), kRam);
+        std::vector<u8> port = base;
+        ctx.sample();
+        ctx.expect_eq(u64(r.v0.lo),
+                      u64(u32(fight::ai_queue_fill(std::span<u8>(port), kAi, kSelf, kSelf,
+                                                   queue_req_cb))),
+                      [&] { return "return"; });
+        compare_all(ctx, orig, port);
+    }
+    ctx.ee.unhle(0x001B5088);
+}
+
+DIFF_TEST(fight_ai_queue_fill_gates, "fn_001C8FA8 gate table, full 65536-value sweep") {
+    ctx.iterations = 1;
+    ctx.ee.reset();
+    Ee& ee = ctx.ee;
+    // One plain entry whose move id is the sweep value minus one (self+0x40 = 0), window
+    // always open, empty req list; the record table covers every id so a pass writes.
+    const u32 hdr = 0x5000, block = 0x5200, tbl = 0x5300, req = 0x5400;
+    ee.w32(0x356178, kAi);
+    ee.w32(0x35617C, kSelf);
+    ee.w32(0x356180, kSelf);
+    ee.w32(kSelf + 0xB8, hdr);
+    ee.w32(kSelf + 0x54, hdr);
+    ee.w32(kSelf + 0x60, kSelf);
+    ee.w32(kSelf + 0x40, 0);
+    ee.w16(kSelf + 0x94, 0xFF);
+    ee.w32(hdr + 0x11C, 0x5800);
+    ee.w32(hdr + 0x120, 0x10000);
+    ee.w32(kAi + 0x80, block);
+    ee.w32(block + 0xC, tbl);
+    ee.w16(tbl + 0, 0x1234);
+    ee.w32(tbl + 4, req);
+    ee.w16(req, 0x107);
+    ee.w8(tbl + 0x10, 0);
+    ee.w8(tbl + 0x11, 0xFF);
+    ee.w16(tbl + 0x14, 0x8000); // end of the move list
+    ee.w32(0x304B94, 0x4800);
+    // LCG: r = (state*A + B) & 0x7FFFFFFF; solve the state for a wanted first draw.
+    const u64 A = 0x41C64E6Dull, B = 0x3039ull;
+    u64 inv = 1;
+    for (int i = 0; i < 5; i++)
+        inv = inv * (2 - A * inv);
+    inv &= 0xFFFFFFFFull;
+    auto state_for = [&](u32 r) {
+        return u32(((r - B) & 0xFFFFFFFFull) * inv & 0xFFFFFFFFull);
+    };
+    std::vector<u8> img(kRam);
+    ee.read_bytes(0, img.data(), kRam);
+    auto w16i = [&](u32 a, u16 v) { img[a] = u8(v); img[a + 1] = u8(v >> 8); };
+    auto w32i = [&](u32 a, u32 v) {
+        for (int b = 0; b < 4; b++)
+            img[a + b] = u8(v >> (8 * b));
+    };
+    // Four probes separate all seven gate classes by pass/fail signature; the RNG state
+    // compare pins the draw consumption of each class.
+    const u32 draws[4] = {0x000, 0x0D0, 0x0D0, 0x200};
+    const u32 modes[4] = {0, 0, 1, 0};
+    for (u32 h = 0; h <= 0xFFFF; h++) {
+        for (int c = 0; c < 4; c++) {
+            const u16 id = u16(h - 1);
+            const u32 st = state_for(draws[c]);
+            ee.w16(tbl + 8, id);
+            ee.w32(kAi + 0x3C4, modes[c]);
+            ee.w32(0x4858, st);
+            w16i(tbl + 8, id);
+            w32i(kAi + 0x3C4, modes[c]);
+            w32i(0x4858, st);
+            for (u32 i = 0; i < 0x90; i++) {
+                ee.w32(kAiQueue + 4 * i, 0xAAAAAAAAu);
+                w32i(kAiQueue + 4 * i, 0xAAAAAAAAu);
+            }
+            const s32 ours =
+                fight::ai_queue_fill(std::span<u8>(img), kAi, kSelf, kSelf, queue_req_true);
+            const CallResult r = ee.call(0x001C8FA8, {});
+            ctx.sample();
+            ctx.expect_eq(u64(r.v0.lo), u64(u32(ours)),
+                          [&] { return "h=" + std::to_string(h) + " probe " + std::to_string(c); });
+            ctx.expect_eq(u64(ee.r32(0x4858)), u64(rd32(std::span<const u8>(img), 0x4858)),
+                          [&] { return "rng h=" + std::to_string(h); });
+            for (u32 i = 0; i < 0x240 / 4; i++)
+                if (ee.r32(kAiQueue + 4 * i) != rd32(std::span<const u8>(img), kAiQueue + 4 * i)) {
+                    ctx.expect_eq(u64(ee.r32(kAiQueue + 4 * i)),
+                                  u64(rd32(std::span<const u8>(img), kAiQueue + 4 * i)),
+                                  [&] { return "queue h=" + std::to_string(h); });
+                    break;
+                }
+        }
     }
 }
 

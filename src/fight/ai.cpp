@@ -430,6 +430,102 @@ s32 ai_collect_220(std::span<u8> ram, u32 ai, u32 self) {
     return n;
 }
 
+namespace {
+
+// The gate classes of the original's 0x1C8FA8 switch (ai.md "Queue fill"). The original is a
+// binary-search switch over the gate value; the classes say how the move is accepted.
+enum class MoveGate { kAlways, kNever, kLtCC, kLt199, kAndA0, kAnd70, kAi3C4 };
+
+MoveGate ai_move_gate(u16 v) {
+    switch (v) {
+    case 0xE8: case 0xE9: case 0xEA: case 0xCDC: case 0xCDD: case 0xCDE:
+    case 0x18D2: case 0x18D3: case 0x18D4: case 0x24DD: case 0x24DE: case 0x24DF:
+    case 0x2597: case 0x2599: case 0x259A: case 0x30EE: case 0x30EF: case 0x30F0:
+    case 0x3CE1: case 0x3CE2: case 0x3CE3: case 0x48D8: case 0x48D9: case 0x48DA:
+    case 0x54DD: case 0x54DE: case 0x54DF: case 0x60D0: case 0x60D1: case 0x60D2:
+    case 0x6CE9: case 0x6CEA: case 0x6CEB: case 0x6CEC: case 0x6CED: case 0x6CEE:
+    case 0x84D8: case 0x84D9: case 0x84DA: case 0x90E3: case 0x90E4: case 0x90E5:
+    case 0x9D07: case 0x9D08: case 0x9D09: case 0xA8D7: case 0xA8D8: case 0xA8D9:
+    case 0xB4DB: case 0xB4DC: case 0xB4DD: case 0xC0F1: case 0xC0F2: case 0xC0F3:
+    case 0xCCD8: case 0xCCD9: case 0xCCDA: case 0xCD72: case 0xCD73: case 0xCD75:
+        return MoveGate::kLtCC;
+    case 0x126: case 0x138: case 0xD3A: case 0xD44: case 0x1923: case 0x193B:
+    case 0x251A: case 0x252F: case 0x312F: case 0x3147: case 0x3D24: case 0x3D38:
+    case 0x491E: case 0x492D: case 0x5531: case 0x559E: case 0x6119: case 0x6129:
+    case 0x6D4F: case 0x6D6A: case 0x7916: case 0x7927: case 0x8524: case 0x8528:
+    case 0x914F: case 0x9160: case 0x9D44: case 0x9D55: case 0xA914: case 0xA91F:
+    case 0xB528: case 0xB531: case 0xC16A: case 0xC17A: case 0xCD2D: case 0xCD40:
+        return MoveGate::kAi3C4;
+    case 0x306: case 0xF8F: case 0x1C04: case 0x274C: case 0x385F: case 0x3F34:
+    case 0x4B85: case 0x5801: case 0x6351: case 0x6F91: case 0x86E5: case 0x934C:
+    case 0x9F80: case 0xAB02: case 0xB752: case 0xC34E: case 0xCEE1:
+        return MoveGate::kLt199;
+    case 0xF7: case 0xF8: case 0xF9: case 0x18A: case 0x9D0C: case 0x9D19:
+    case 0x9D1A: case 0x9D28: case 0xA8F7:
+        return MoveGate::kAndA0;
+    case 0x310F:
+        return MoveGate::kAnd70;
+    case 0xFC: case 0x3D61: case 0x9D1B:
+        return MoveGate::kNever;
+    default:
+        return MoveGate::kAlways;
+    }
+}
+
+} // namespace
+
+s32 ai_queue_fill(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval) {
+    s32 count = 0;
+    u32 out = kAiQueue;
+    ai_move_list_walk(ram, ai, self, [&](u32 sub) {
+        const s32 frame = s16(rd16(ram, self + 0x94));
+        if (frame < s32(rd8(ram, sub + 0x10)) || s32(rd8(ram, sub + 0x11)) < frame)
+            return false;
+        const u16 gate_v =
+            u16(rd16(ram, sub + 8) + s32(s16(rd16(ram, self + 0x40))) * 0xC00 + 1);
+        bool ok;
+        switch (ai_move_gate(gate_v)) {
+        case MoveGate::kNever:
+            ok = false;
+            break;
+        case MoveGate::kLtCC:
+            ok = (sdk::rand_lcg(ram) & 0xFFFu) < 0xCCu;
+            break;
+        case MoveGate::kLt199:
+            ok = (sdk::rand_lcg(ram) & 0xFFFu) < 0x199u;
+            break;
+        case MoveGate::kAndA0:
+            ok = (sdk::rand_lcg(ram) & 0xA0u) == 0;
+            break;
+        case MoveGate::kAnd70:
+            ok = (sdk::rand_lcg(ram) & 0x70u) != 0;
+            break;
+        case MoveGate::kAi3C4:
+            ok = rd32(ram, ai + 0x3C4) != 0 && (sdk::rand_lcg(ram) & 0xFFFu) < 0x400u;
+            break;
+        case MoveGate::kAlways:
+            ok = true;
+            break;
+        }
+        if (ok && req_list_all(ram, sub, self, core, eval) == 0)
+            ok = false;
+        if (!ok)
+            return false;
+        if (count >= 0xB4)
+            return true; // the original aborts the whole walk at 180 accepted moves
+        const u32 rec = moveset_record(ram, self, rd16(ram, sub + 8));
+        wr32(ram, out + 4, rec); // lands even when the 0x800000 test below drops the entry
+        if ((rd32(ram, rec + 4) & 0x00800000u) == 0) {
+            wr16(ram, out, 0);
+            wr32(ram, out + 8, sub);
+            count++;
+            out += 0xC;
+        }
+        return false;
+    });
+    return count;
+}
+
 void ai_frame_tick(std::span<u8> ram, u32 ai, u32 self, u32 context) {
     const u32 w320 = rd32(ram, ai + 0x320);
     const u32 payload = rd32(ram, ai + 0x84);
