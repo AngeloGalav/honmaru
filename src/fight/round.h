@@ -85,4 +85,15 @@ void round_live(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h = round_def
 // 0x1BE1D0: one tick of the round state machine.
 void round_tick(std::span<u8> ram, const RoundHooks& h = round_default_hooks());
 
+// The original's 0x199C78: +0x6D0 = v on both fighters and on every fighter in the roster; v == 0
+// also clears +0x6D4 on both.
+void round_set_6d0(std::span<u8> ram, u32 v);
+
+// The original's 0x199E08(f, o, action): resets fighter f (o is the opponent) for a new round phase.
+void round_fighter_reset(std::span<u8> ram, u32 f, u32 o, u32 action, const RoundHooks& h);
+
+// The original's 0x198DD0(action): sets up a round phase (counters, timer, both fighters, camera,
+// sound). Actions 0..0x21.
+void round_action(std::span<u8> ram, u32 action, const RoundHooks& h);
+
 } // namespace t4r::fight

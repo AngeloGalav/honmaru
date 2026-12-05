@@ -346,11 +346,97 @@ k = `block+0x1780`, v = `0x1EA650(id, k)`; v ≥ 0 → `0x1EA788(4, id, k, v)` a
 If `0x357840 > 0` and the state is not 0x1C: `0x357840 −= 1`; when it reaches 0, unless (mode 2,
 `G+0x30 == 6` and the human-side fighter has `+0x42 == 0xE`), `0x2248A0(0x10C8, 0, 0x100)` (sound).
 
-## 7. Game-flow actions `fn @ 0x00198DD0(action)` (structure verified; port pending)
+## 7. Game-flow actions `0x198DD0(action)` (verified)
 
-Called with an action id 0..0x21 from the round handlers, `0x19C1B0` (replay), `0x1AB240` and the sub-mode
-handlers. Not per-frame: it sets up a round phase (counters, timer, camera, sound, fighter states via
-`0x199E08`). Its full description is the next section to write (J4 job 7, part 2).
+Called with an action 0..0x21 by the round states, `0x19C1B0` (replay), `0x1AB240` and the sub-mode
+handlers. It sets up a round phase once (counters, timer, both fighters, camera, sound); it is not per frame.
+A = P0 and B = P1 as read on entry. Two jump tables drive it: `0x309D40` (34 entries, the counters) and
+`0x309E60` (34 entries, the fighter resets); a third, `0x309DD0`, and the one at `0x309CF0` lead to the
+same code for every entry (shown below as plain calls). `0x197CC0` always returns 0.
+
+**Helpers.** `0x199C78(v)`: `+0x6D0 = v` on A, on B and on the first `u32@0x3560E0` fighters of the roster
+(`0x1B9E08(0)`, stride 0xF20); v = 0 also clears `+0x6D4` on A and B. `0x19B030(x, y)`: i = `0x3577B8`,
+`0x3577B8 = i + 1`, slot = `0x357DC0 + 4·(i rem 31)`, `slot+0x1CC = x`, `slot+0x248 = y`. `0x1BF2A8(f)`:
+`f+0x534 = 100.0`, the eight 16-byte points at `f+0x4B4` take the three position words `f+0xE00..E08`,
+`0x35784C = 0`.
+
+**Order:**
+
+1. Replay mode → `0x19B068()`; else v = `0x20E090()` and, unless the action is 9, `0x19B030(v,
+   u32@0x3569D8)`. Then `0x19BE08(0, 0)`, `0x2AE618 = 0`, `0x1AA0F0(0)`, `0x35601C = 0`, `0x1D3F10()`,
+   `0x1AA9F0()`.
+2. By action (n = `0x356078`, the rounds played):
+   - 0, 1, 0x1D, 0x20: `0x1BB3A0(act)`, `0x199C78(2)`.
+   - 5: `0x1A72B8()`, then as 4. 4: n += 1; replay mode → `0x19B908(n)`, `0x19BC88()`, `0x19BE08(2, n)`;
+     else `0x19BE08(1, n)`; then the **timer part**.
+   - 6: `0x1A72E8(0)`, then as 7. 7: `0x1A72E8(1)`. 8, 0xA, 0x13, and any action ≥ 0x22: nothing.
+   - 0xF, 0x10, 0x21: timer = `0x1DDE30(u32@0x357D70)`, `0x356074 = 0`, `0x199C78(act == 0x10 ? 0 : 2)`,
+     `0x1BB3A0(act)`, n += 1, `0x19BE08(act == 0x21 ? 1 : 2, n)`.
+   - 0x15: `0x199C78(2)`, `0x20F8A0()`.
+   - Every other action below 0x22: the **timer part**: n += 1 for 0x12, 0x17–0x19; timer `0x356064` =
+     `u32@0x357E08` in replay mode, else `0x1DDE30(u32@0x357D70)`; `0x356074 = 0`; `0x199C78(2)` for
+     0x12, 0x14, 0x17–0x19, else `0x199C78(0)`; `0x1BB3A0(act)`; then 0x17 → `0x1A8F30()`; 0x18 →
+     `0x357D58 = 0` unless the pad fighter's `+0x42 == 0x12`.
+3. `0x35606C = 0`, `0x356070 = 0`, `0x357784 = 1`. Actions 1 and 0xD: B alone, 0 and 0xC: A alone —
+   `0x182430(f)`, `0x253420(f)`, `0x1BF2A8(f)`, `0x253400(f)`. Others: for both fighter slots (P0, P0 +
+   0xF20) `0x182430`, `0x253400`, `0x1BF2A8`, `0x1A7180(f, 1)`, then `0x2533A8()`, `0x233548()`,
+   `0x20D3F8()`. Then `0x216528()`, `0x25DBE8()` for 0x11/0x12, `0x1A74C0(act)`, `0x1A1530()`.
+4. The fighter resets `R(f, o)` = `0x199E08(f, o, act)`. "pair(A first)" = R(A, B), R(B, A), `A+0x19B = 0`,
+   `B+0x19B = 1`; "pair(B first)" = R(B, A), R(A, B), `A+0x19B = 1`, `B+0x19B = 0`. Then `0x1BA508()`
+   unless noted.
+   - 0, 0xC: R(A, B), `A+0x19B = 1`, no `0x1BA508`. 1, 0xD: R(B, A), `B+0x19B = 1`, no `0x1BA508`.
+   - 2: pair(B first). 3: pair(A first). 7, 0xE: pair(A first) when `G+0x2D ≠ 0`. 8: the same on `G+0x2E`.
+   - 0x15: as 8, then `0x1BA508()`, `0x25CED8()`, `0x25FAC8(5)` (no second `0x1BA508`).
+   - 0x14: R(B, A), R(A, B), both `+0x19D` become 1 if 0 else 0, `A+0x19B` = 1 if the new `A+0x19D` is 0.
+   - 0x16: pair(A first) when `A+0x19D ≠ 0`. 0x1A: pair(A first) when `(s16)A+0x40 ≠ 9`. 0x1B: … `≠ 0xE`.
+     0x1E: … `== 9`.
+   - 0x1C, 0x1D (k = 0xE) and 0x1F, 0x20 (k = 0xD): `(s16)A+0x40 == k` → R(B, A), R(A, B); else R(A, B),
+     R(B, A); then `A+0x19B = 1`, `B+0x19B = 1`.
+   - 0xF, 0x21: `0x1A54A0(A, B)`, `0x1A54A0(B, A)`; for A then B: a = `u16 f+0x7C`, `f+0x7E = a`, x =
+     float(s16 a) (the `rem 0xFFFF` changes nothing), x = (x + x)·π / 65535, `f+0xE = a`, x > π → x − 2π,
+     else x < −π → x + 2π, `f+0x20 = x` (single precision, π = `0x40490FDB`). Then R(B, A), R(A, B);
+     F = A if `A+0x19D == 1` else B: `F+0xE += u16@0x2AE60C`, `F+0x7E += u16@0x2AE60C`; `0x1AA198(pad
+     fighter)`.
+   - Every other action (and ≥ 0x22): R(B, A), R(A, B).
+5. `0x197DA8(1)`. Actions 0/1 (f = A for 0, B for 1, o the other): `0x1A25A8(f, o)`, `0x225658(f)`,
+   `0x182430(f)`, `0x216810(2)`. Others: `0x1A4DE0()`, `0x1A6990()`, `0x1A6988(1)`, `0x1A8A78(A, B, act)`
+   for 7 and 8, `0x1A8320()`, `0x2598F8()`, for both slots `0x182430(f)`, `0x1A7180(f, 1)`; replay playing
+   (`0x2DFBBC` = `0x2DFC44`/`0x2DFC84`) → `0x198130(1)` else `0x197EE0(1)`; `0x216810(0)` for 0xF, 0x18,
+   0x19, else `0x216810(2)`; `0x216928(A, B)`, `0x21E890(0x2CA540, 7, A, B, act, 0)`, `0x216BB8()`,
+   `0x1BA7A0()`, `0x25B330(1)`, `0x225898(A, B, 1, n)`, `0x222408()`, `0x225658(A)`, `0x225658(B)`,
+   `0x1C3920()`, `0x1BAE60()`, `0x18CAF8(1)` for 0xF.
+6. Unless the main mode is 6: for both slots `0x18DE48((s16)f+0x3C, 1)`, `0x193A90(f+0xF08, 1)`; then
+   `0x247DE8(A, B)`, `0x247ED8(A, B)`, `0x246CD8(A, B)`. 0x11 → `0x25DCA0()`. 0x12 → `0x25DCA0()` and,
+   when `u32@0x357D5C == 0xD`, `0x25CED8()`, `0x18CAF8(1)`. 0x18 → `0x1AC5B0()`. Last `0x1AC738()`,
+   `0x1B4108()`.
+
+**`0x199E08(f, o, act)`, the fighter reset:**
+
+1. `f+0x60 = f+0x68 = o`; s = `u16 f+0x3E`. `0x1A4CD0`: `f+0x20C = f+0x210 = 0x356060 = 1000.0`.
+   `0x1B0E78`: `f+0xEB8 = f+0xEBA = 0` (16-bit), `f+0xEB4 = 1.0`, `f+0x2D2 = 0x2A2538() rem 60` (signed).
+2. act 0xF → `0x1A7228(f)`, else `0x1A7180(f, 0xA)`. `0x1B2208(f, act)`. `0x1B1188(f, 1)` for act 2, 3,
+   4, 0x12, 0x16, 0x18, else `0x1B1188(f, 0)`.
+3. r = `0x2A2538()`. Saved now: the position words `f+0xE00`, `f+0xE08`, the yaws `f+0xE`, `f+0x7E`.
+   `f+0x2D0 = 0`, `f+0x2E2 = r` (16-bit), `f+0xB8 = f+0x5C = f+0x58 = u32 f+0x54`.
+4. `0x1B2378(f, 1)`, `0x19B0D8(f, act)`, `0x19E700(f)`; `0x19F200(f)` when `f+0x19D == 0` and act is not
+   4, 5 or 0x10; `0x1A16F8(f, o)` (act 0xF: between `0x2AE618 = 1` and `= 0`); `0x19E700(f)`.
+5. The saved x goes to `f+0x0`, `f+0x14`, `f+0xE00`, z to `f+0x8`, `f+0x1C`, `f+0xE08`. The saved yaws go
+   back when act is 7, 8 or 0x15, or `1 ≤ f+0x4C ≤ 7`. `0x1A7F58(f)`. `f+0xDA8` = s ? 100 : −100.
+6. `0x199D88`: `f+0x650/658/654 = 0`, `f+0x630` and the six 16-byte slots at `f+0x5B0` = the 16 bytes at
+   `f+0xE00`, `f+0x6B0/6B8/6B4 = 0`, `0x1BF2A8(f)`, `0x1BF2F0`: `f+0x538..540` = position.
+7. `f+0x4C == 0` → `0x1988C8(f)`; else `f+0x6BC = f+0x6C0 = 0x500000`.
+8. Clears: bytes 0x172, 0x173, 0x175, 0x176, 0x179, 0x17E, 0x180, 0x181, 0x183, 0x184, 0x186, 0x191;
+   `f+0x148 = −1`; halves 0x15A, 0x158; for act 2, 3, 4, 0x16, 0x17, 0x18 also halves 0x2DE, 0x90, 0x92;
+   then half 0x2C6, halves 0x2AC–0x2B0, 0x2BC–0x2CE, 0x2D6–0x2E0, 0x2E4, 0x2E6, 0x27E, 0x286, 0x288, 0x28A,
+   0x298, 0x29A; bytes 0x26F, 0x270, 0x271–0x276, 0x27C, 0x27D, 0x25A, 0x25B, 0x256, 0x257, 0x264, 0x261,
+   0x26C, 0x26D, 0x265, 0x277–0x279, 0x27B, 0x198, 0x199, 0x19C, 0x1A0; words 0x2EC, 0x2F0, 0x2FC, 0x300,
+   0x314, 0xE7C–0xE94 (step 4, not 0xE90); `f+0x19B = 1`.
+9. `0x1A59E0`: bytes 0x254, 0x255, 0x258, 0x259 = 0; two 0x30-byte hit slots at `f+0x544`: word 0 = f,
+   halves 0x24/0x26 and bytes 0x28–0x2F = 0. `f+0x5A4 = f+0x544`. `0x1AEB38(f)`. `0x1B0CB0`: `f+0x630` =
+   the 16 bytes at `f+0xE00`, `f+0x674/678/67C` = `f+0x0/4/8`. `0x1B9478`: `f+0x292 = 0`, `f+0x208 = 0`,
+   bytes 0x280–0x285 and 0x277 = 0.
+10. `f+0x1A1 = 1`; then with `f+0x19D == 1`: `f+0x1A1` = (`G == 7`, `u32@0x2AF1F8 == 0` and `u32@0x2AF248`
+    is 5 or 10) (`0x1AC3F8`); with `f+0x19D == 4` or act 0x15: `f+0x1A1 = 0`.
 
 ## 8. Status
 
@@ -361,4 +447,8 @@ handlers. Not per-frame: it sets up a round phase (counters, timer, camera, soun
   `fight_round_end`, `fight_round_states`.
 - Part 3: every state handler 9–0x1E, `0x1BB840`, `0x1988C8`, `0x19C890`, `0x19ABB0`, `0x19B260`,
   `0x25C068`; diff test `fight_round_later`. The text helpers `0x1BB7B0`/`0x1BB9F0` stay outside calls.
-- To do: `0x198DD0` and `0x199E08`.
+- Part 4: `0x198DD0`, `0x199E08`, `0x199C78` and their small leaves (`0x19B030`, `0x1BF2A8`, `0x1BF2F0`,
+  `0x199D88`, `0x1A4CD0`, `0x1B0E78`, `0x1A59E0`, `0x1B0CB0`, `0x1B9478`, `0x1AC3F8`, the getters), in
+  `src/fight/round_actions.cpp`; diff test `fight_round_action`, and every round test now runs them
+  instead of a stub. Job 7 is complete: the round flow runs ported code down to the presentation, camera,
+  sound and per-fighter subsystems, which stay outside calls.

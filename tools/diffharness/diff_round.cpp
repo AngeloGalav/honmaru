@@ -26,9 +26,9 @@ constexpr u32 kG = 0x2A8BF8;
 // The outside callees and how many integer arguments each takes (0x1EFD20 also takes $f12, logged
 // as a seventh argument).
 const std::map<u32, u32> kOutside = {
-    {0x2248A0, 3}, {0x224A48, 4}, {0x222FE8, 5}, {0x198DD0, 1}, {0x1BC090, 0}, {0x1EB758, 0},
+    {0x2248A0, 3}, {0x224A48, 4}, {0x222FE8, 5}, {0x1BC090, 0}, {0x1EB758, 0},
     {0x224B78, 0}, {0x222F80, 3}, {0x233328, 0}, {0x202930, 0}, {0x22A030, 1}, {0x250C78, 4},
-    {0x1E0578, 1}, {0x2A2A00, 3}, {0x22B330, 1}, {0x1EFD20, 6}, {0x199C78, 1}, {0x2684F0, 2},
+    {0x1E0578, 1}, {0x2A2A00, 3}, {0x22B330, 1}, {0x1EFD20, 6}, {0x2684F0, 2},
     {0x1BB7B0, 0}, {0x2694B0, 2}, {0x19B490, 1}, {0x1E8E28, 1}, {0x1E8A48, 1}, {0x1E9970, 1},
     {0x1BB9F0, 2}, {0x1EC490, 0}, {0x22C2B0, 2}, {0x22BAF8, 6}, {0x2257E0, 2}, {0x19C900, 0},
     {0x1DE050, 0}, {0x269520, 2}, {0x20D420, 1}, {0x233548, 0}, {0x1E2E80, 1}, {0x1E2FF8, 1},
@@ -39,19 +39,34 @@ const std::map<u32, u32> kOutside = {
     {0x19A338, 1}, {0x1AD968, 0}, {0x263DE8, 0}, {0x1E5070, 1}, {0x1E2FA0, 1}, {0x1EC3B0, 1},
     {0x1EAB28, 1}, {0x263338, 0}, {0x1DDE90, 0}, {0x1EA650, 2}, {0x1EA788, 4}, {0x1FBA10, 3},
     {0x1FDAC8, 0},
+    {0x19B068, 0}, {0x20E090, 0}, {0x19BE08, 2}, {0x1AA0F0, 1}, {0x1D3F10, 0}, {0x1AA9F0, 0},
+    {0x1BB3A0, 1}, {0x1A72B8, 0}, {0x19B908, 1}, {0x19BC88, 0}, {0x1A72E8, 1}, {0x1DDE30, 1},
+    {0x20F8A0, 0}, {0x1A8F30, 0}, {0x182430, 1}, {0x253420, 1}, {0x253400, 1}, {0x1A7180, 2},
+    {0x2533A8, 0}, {0x20D3F8, 0}, {0x216528, 0}, {0x25DBE8, 0}, {0x1A74C0, 1}, {0x1A1530, 0},
+    {0x25CED8, 0}, {0x25FAC8, 1}, {0x1A54A0, 2}, {0x1AA198, 1}, {0x1A25A8, 2},
+    {0x225658, 1}, {0x216810, 1}, {0x1A4DE0, 0}, {0x1A6990, 0}, {0x1A6988, 1}, {0x1A8A78, 3},
+    {0x1A8320, 0}, {0x2598F8, 0}, {0x198130, 1}, {0x197EE0, 1}, {0x216928, 2}, {0x216BB8, 0},
+    {0x1BA7A0, 0}, {0x25B330, 1}, {0x225898, 4}, {0x222408, 0}, {0x1C3920, 0}, {0x1BAE60, 0},
+    {0x18CAF8, 1}, {0x18DE48, 2}, {0x193A90, 2}, {0x247DE8, 2}, {0x247ED8, 2}, {0x246CD8, 2},
+    {0x25DCA0, 0}, {0x1AC5B0, 0}, {0x1AC738, 0}, {0x1B4108, 0}, {0x2A2538, 0}, {0x1A7228, 1},
+    {0x1B2208, 2}, {0x1B1188, 2}, {0x1B2378, 2}, {0x19B0D8, 2}, {0x19E700, 1}, {0x19F200, 1},
+    {0x1A16F8, 2}, {0x1A7F58, 1}, {0x1AEB38, 1},
 };
 
 // Callees that also take $f12 (logged after the integer arguments).
 bool takes_f12(u32 addr) { return addr == 0x1EFD20 || addr == 0x251848; }
 
 // Return values come from a table the generator fills, keyed by the callee address.
-constexpr u32 kRet = 0x10800;
+constexpr u32 kRet = 0x1F000;
 
 // Log record: addr, then up to seven arguments. Up to 12 records after a count word. Arguments that
 // point into the original's stack are logged as kRoundStackBuffer.
 u32 log_call(std::span<u8> ram, u32 addr, const u32* args, u32 n) {
+    // 0x22BAF8 prints a format; "%F%C%H%VREPLAY" (0x30B8D8) reads no 6th argument, whatever $t1 holds.
+    if (addr == 0x22BAF8 && n > 5 && args[0] == 0x30B8D8)
+        n = 5;
     const u32 k = rd32(ram, kLog);
-    if (k < 12) {
+    if (k < 256) {
         const u32 e = kLog + 4 + 0x20 * k;
         wr32(ram, e, addr);
         for (u32 i = 0; i < 7; i++) {
@@ -62,7 +77,12 @@ u32 log_call(std::span<u8> ram, u32 addr, const u32* args, u32 n) {
         }
     }
     wr32(ram, kLog, k + 1);
-    return rd32(ram, kRet + 4 * ((addr >> 2) & 0x3F));
+    const u32 ret = rd32(ram, kRet + 4 * ((addr >> 2) & 0x3F));
+    if (addr == 0x1A16F8 && n > 0 && args[0] + 0x80 < ram.size()) { // turns the fighter, as the real one may
+        wr16(ram, args[0] + 0xE, u16(ret));
+        wr16(ram, args[0] + 0x7E, u16(ret >> 16));
+    }
+    return ret;
 }
 
 const fight::RoundHooks kStubs{log_call};
@@ -124,6 +144,19 @@ void gen_fighter(Ee& ee, Rng& r, u32 f) {
     ee.w16(f + 0x9C, u16(r.range(0, 2)));
     ee.w16(f + 0x48, u16(r.range(0, 0x20)));
     ee.w32(f + 0xF08, 0x31000 + 0x200 * u32(r.range(0, 3)));
+    // read by the round actions (0x198DD0, 0x199E08)
+    ee.w16(f + 0x40, u16(r.chance(0.7) ? pick(r, {9, 0xD, 0xE}) : rnd(r)));
+    if (r.chance(0.2))
+        ee.w16(f + 0x42, 0x12);
+    if (r.chance(0.3))
+        ee.w32(f + 0x4C, pick(r, {7, 8, 9, 0xFFFFFFFF}));
+    for (u32 o : {0x0u, 0x4u, 0x8u, 0x54u, 0xE00u, 0xE04u, 0xE08u, 0xE0Cu, 0x6D4u})
+        ee.w32(f + o, rnd(r));
+    for (u32 o : {0xEu, 0x7Eu})
+        ee.w16(f + o, u16(rnd(r)));
+    ee.w16(f + 0x7C, u16(r.chance(0.2) ? pick(r, {0, 0x4000, 0x8000, 0xC000, 0x7FFF, 0x8001, 0xFFFF}) : rnd(r)));
+    if (r.chance(0.2))
+        ee.w8(f + 0x19D, 4);
 }
 
 void gen_world(Ee& ee, Rng& r, u32& a, u32& b) {
@@ -222,12 +255,22 @@ void gen_world(Ee& ee, Rng& r, u32& a, u32& b) {
     ee.w32(0x3560F0, rnd(r));
     ee.w32(0x2DDF20, r.chance(0.6) ? 0x19u : 0u);
     ee.w32(0x1D83E28, r.chance(0.6) ? 9u : 0u);
+    ee.w32(0x3560E0, u32(r.range(0, 2)));
+    ee.w32(0x2A9428, kA);
+    ee.w32(0x2AF1F8, r.chance(0.5) ? 0u : 1u);
+    ee.w32(0x2AF248, pick(r, {5, 10, 0, 7}));
+    ee.w16(0x2AE60C, u16(rnd(r)));
+    ee.w32(0x357D5C, r.chance(0.5) ? 0xDu : rnd(r));
+    ee.w32(0x357E08, rnd(r));
+    ee.w32(0x357D70, rnd(r));
+    ee.w32(0x3577B8, r.chance(0.5) ? u32(r.range(-40, 40)) : rnd(r));
+    ee.w32(0x3569D8, rnd(r));
     ee.w32(kLog, 0);
 }
 
 std::string calls(const std::vector<u8>& m) {
     std::string out;
-    const u32 n = std::min<u32>(rd32(std::span<const u8>(m), kLog), 12);
+    const u32 n = std::min<u32>(rd32(std::span<const u8>(m), kLog), 20);
     for (u32 i = 0; i < n; i++) {
         char t[16];
         snprintf(t, sizeof t, " %X", rd32(std::span<const u8>(m), kLog + 4 + 0x20 * i));
@@ -358,6 +401,22 @@ DIFF_TEST(fight_round_later, "states 9-0x1E (0x1BD038 .. 0x1BE100) through the t
                 ctx.ee.w8(f + 0x272, 0), ctx.ee.w16(f + 0x94, 0xFFFE);
         }
         run_case(ctx, 0x1BE1D0, {}, [&](std::span<u8> ram) { fight::round_tick(ram, kStubs); }, "later", before, orig);
+    }
+    uninstall(ctx.ee);
+}
+
+DIFF_TEST(fight_round_action, "fn_00198DD0 (with 0x199E08, 0x199C78) vs t4r::fight::round_action") {
+    ctx.iterations = std::max(ctx.iterations, 8000);
+    install(ctx.ee);
+    std::vector<u8> before(kImage), orig(kSpan);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        u32 a, b;
+        gen_world(ctx.ee, ctx.rng, a, b);
+        const u32 act = ctx.rng.chance(0.95) ? u32(ctx.rng.range(0, 0x23)) : rnd(ctx.rng);
+        const std::string what = "action " + std::to_string(act);
+        run_case(ctx, 0x198DD0, {act}, [&](std::span<u8> ram) { fight::round_action(ram, act, kStubs); },
+                 what.c_str(), before, orig);
     }
     uninstall(ctx.ee);
 }

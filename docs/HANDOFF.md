@@ -2193,7 +2193,15 @@ commits say `J4:`.
   values from a generated table, sign-extended like a real callee (a zero-extended stub hid a
   `bltz` branch in state 0x15 at first).
 
-**Next (this agent):** job 7 part 4, `0x198DD0` (the game-flow actions) and `0x199E08`.
+- Part 4: the game-flow actions `0x198DD0` with the fighter reset `0x199E08` and `0x199C78`
+  (`src/fight/round_actions.cpp`, spec `round_flow.md` §7). Diff test `fight_round_action` (8000, every
+  action 0..0x23 plus out-of-range ones); the round tests now run the ported actions instead of a
+  stub. The call log in the tests holds 256 calls (an action makes about 80).
+- **Job 7 is done.** The round flow (state machine, timer, round end, match end, replay, continue
+  screens, game-flow actions) is ported; what stays outside are presentation, camera, sound and the
+  per-fighter subsystems the actions call.
+
+**Next (this agent):** job 8, juggle, walls and ring-out (`docs/specs/juggle_walls.md` + diff tests).
 
 ## 2026-12-05 - J4 (AI batch 16b-2): the 0x1CD318 queue-scan callbacks
 

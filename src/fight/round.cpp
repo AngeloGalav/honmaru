@@ -121,14 +121,14 @@ void round_start(std::span<u8> ram, const RoundHooks& h) {
     const u8 s0 = rd8(ram, p(ram, 0) + 0x19D), s1 = rd8(ram, p(ram, 1) + 0x19D);
     if (s0 == 1 && s1 == 0) {
         wr8(ram, kG + 0x14, 1);
-        call(h, ram, 0x198DD0, {rd8(ram, kG + 0x16) ? 2u : 3u});
+        round_action(ram, rd8(ram, kG + 0x16) ? 2u : 3u, h);
         return;
     }
     wr8(ram, kG + 0x14, 0);
     if (s0 == 1 && s1 == 1)
-        call(h, ram, 0x198DD0, {2});
+        round_action(ram, 2, h);
     else
-        call(h, ram, 0x198DD0, {rd8(ram, kG + 0x15) ? 3u : 2u});
+        round_action(ram, rd8(ram, kG + 0x15) ? 3u : 2u, h);
 }
 
 void round_result(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
@@ -281,7 +281,7 @@ u32 button_mask(ByteSpan ram) { return rd32(ram, kReplayMode) ? 0x8F0 : 0x800; }
 
 // Action 4: the round intro starts.
 void to_intro(std::span<u8> ram, const RoundHooks& h) {
-    call(h, ram, 0x198DD0, {4});
+    round_action(ram, 4, h);
     wr32(ram, kRoundPending, 4);
     inc32(ram, kStateFrames);
     call(h, ram, 0x224B78, {});
@@ -327,7 +327,7 @@ void round_state0(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
         call(h, ram, 0x222F80, {0xFFFFFFFF, 0x3C, 0});
         break;
     case 0x17: case 0x1A:
-        call(h, ram, 0x198DD0, {4});
+        round_action(ram, 4, h);
         wr32(ram, kRoundPending, 4);
         wr32(ram, kIntroFlag, 1);
         break;
@@ -362,7 +362,7 @@ void round_state1(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
         to_intro(ram, h);
         return;
     }
-    call(h, ram, 0x198DD0, {3});
+    round_action(ram, 3, h);
     wr32(ram, kRoundPending, 2);
     call(h, ram, 0x224B78, {});
 }
@@ -390,7 +390,7 @@ void round_state2(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
         to_intro(ram, h);
         return;
     }
-    call(h, ram, 0x198DD0, {2});
+    round_action(ram, 2, h);
     wr32(ram, kRoundPending, 1);
     call(h, ram, 0x224B78, {});
 }
@@ -431,7 +431,7 @@ void round_intro(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
     }
     if (rd32(ram, kStateFrames) < 0x97)
         return;
-    call(h, ram, 0x199C78, {2});
+    round_set_6d0(ram, 2);
     if (mode(ram) != 1 && mode(ram) != 0xA)
         call(h, ram, 0x2684F0, {0x2DFBB8, 1});
     wr32(ram, kRoundPending, 5);
@@ -625,14 +625,14 @@ void round_state9(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
         round_reset_health(ram, a, h);
         round_reset_health(ram, b, h);
         wr32(ram, kRoundPending, 0xB);
-        call(h, ram, 0x199C78, {0}); // 0x1BD008
+        round_set_6d0(ram, 0); // 0x1BD008
         wr32(ram, kRoundPending, 0xB);
-        call(h, ram, 0x198DD0, {6});
+        round_action(ram, 6, h);
         return;
     }
     wr32(ram, kRoundPending, 0xA);
     // 0x1BCEA8
-    call(h, ram, 0x199C78, {0});
+    round_set_6d0(ram, 0);
     if (!round_match_over(ram, a, b))
         return;
     call(h, ram, 0x222F80, {0xFFFFFFFF, 0x78, 0});
@@ -645,10 +645,10 @@ void round_state9(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
     if (boss && ((s16(rd16(ram, a + 0x42)) == 0xE && wins(ram, b) < wins(ram, a)) ||
                  (s16(rd16(ram, b + 0x42)) == 0xE && wins(ram, a) < wins(ram, b)))) {
         wr32(ram, kRoundPending, 0x18);
-        call(h, ram, 0x198DD0, {0x1D});
+        round_action(ram, 0x1D, h);
     } else {
         wr32(ram, kRoundPending, 0xA);
-        call(h, ram, 0x198DD0, {7});
+        round_action(ram, 7, h);
     }
 }
 
@@ -786,7 +786,7 @@ void round_state_d(std::span<u8> ram, const RoundHooks& h) {
     wr32(ram, kIntroFlag, 0);
     if (!round_move_done(ram, f) && !(rd32(ram, kPadEdge + 4 * rd16(ram, f + 0x3E)) & 0x800))
         return;
-    call(h, ram, 0x198DD0, {0x17});
+    round_action(ram, 0x17, h);
     wr32(ram, kRoundPending, 0xE);
     call(h, ram, 0x224B78, {});
 }
@@ -840,7 +840,7 @@ void round_state_11(std::span<u8> ram, const RoundHooks& h) {
     if (!press && rd32(ram, kStateFrames) < 0xF1)
         return;
     call(h, ram, 0x224B78, {});
-    call(h, ram, 0x198DD0, {0x12});
+    round_action(ram, 0x12, h);
     wr32(ram, kRoundPending, 0x12);
 }
 
@@ -903,7 +903,7 @@ void round_state_14(std::span<u8> ram, const RoundHooks& h) {
     call(h, ram, 0x1EC3B0, {c});
     wr32(ram, kIntroFlag, 0);
     call(h, ram, 0x1EAB28, {s0});
-    call(h, ram, 0x198DD0, {0x14});
+    round_action(ram, 0x14, h);
     call(h, ram, 0x263338, {});
 }
 
