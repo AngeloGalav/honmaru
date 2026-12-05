@@ -1701,6 +1701,21 @@ agent's per the split (Angelo, 2026-12-04).
   is 20, not 16); a branch target off-by-one in `0x1CD1F0` (three magic ids return 0x8000);
   and the `0x1CBB98` `lbu rec+0x1D` gate only rejects when the byte is set, `lh self+0x40`
   is 0 and the entry rand `fp >= 0xD`.
-- Remaining callees of the AI leaves: `0x1C50B8` (~800 B), `0x1C8FA8` (~2 KB) and `0x1C7130`
-  (~7.8 KB) - disassembly in `build/ai_callees.s` (scratch). Then the leaves
+- `0x1C50B8` ported the same day (`ai_state_id_in_set`, `fight_ai_state_id_in_set` sweeps all
+  65536 state ids green). Remaining callees of the AI leaves: `0x1C8FA8` (~2 KB) and
+  `0x1C7130` (~7.8 KB) - disassembly in `build/ai_callees.s` (scratch). Then the leaves
   `0x1D0C70`/`0x1CFEE0`/`0x1CBF50` and the core `0x1C3E60`.
+
+## 2026-12-05 - Tasks for the other agent (post-Job-4, non-AI, no overlap)
+
+- Own queue (from the Job 4 entry): pickup driver `0x1A6990`, fighter setup `0x1A16F8`,
+  then `0x1B5088`/`0x1C1240` to retire the transition-chain callbacks.
+- Round flow and timer: the game-flow state machine `0x198DD0` (~30 action states, called
+  from the per-state handlers `0x19C1B0`/`0x1AB240`/`0x1BB6D0`...) is mapped as structure
+  only in `main_loop.md`; no spec yet. J4 lists "rounds and timers" as unported.
+- Juggle / wall / ring-out: no spec anywhere; find the routines from the reaction/hittest
+  callers and spec them (the plan's J4 line names them).
+- The J4 acceptance spine: the mode-4 fight handler `0x1DEB40`/`0x26BD88` per-frame
+  subsystem sequence, then the stateful whole-frame comparison from the save-state captures
+  (strategy already written in `main_loop.md` "Next (J4)").
+- Input mapper `0x197590` (first candidate in `main_loop.md`).
