@@ -16,7 +16,14 @@ constexpr u32 kSubRequest = 0x357D48, kIntroFlag = 0x357D58;
 constexpr u32 kPause = 0x3580A0, kPause2 = 0x3580AC;
 constexpr u32 kResultTable = 0x30B998; // 12-byte rows, word 2 = the announcer id
 constexpr u32 kHudFlags = 0x392E70;
+constexpr u32 kReplayMode = 0x2AC868;           // getter 0x19AAA8
+constexpr u32 kPadOn = 0x357D84;                // u32 per port, getter 0x197BF0
+constexpr u32 kPadEdge = 0x356028, kPadEdge2 = 0x356054;
+constexpr u32 kAfterRound = 0x357844;
+constexpr u32 kFloat125 = 0x3FA00000, kFloat2 = 0x40000000;
 constexpr u32 kCarryWinner = 0x309CA8, kCarryTime = 0x309CC8;
+
+bool human(ByteSpan ram, u32 f) { return rd32(ram, f + 0x4C) == 0 && rd8(ram, f + 0x19D) == 0; }
 
 u32 no_call(std::span<u8>, u32, const u32*, u32) { return 0; }
 const RoundHooks kDefault{no_call};
@@ -256,6 +263,217 @@ void round_time_totals(std::span<u8> ram) {
     wr32(ram, 0x3575D8, rd32(ram, 0x3575D8) + t);
 }
 
+u32 round_match_over(ByteSpan ram, u32 a, u32 b) {
+    const u32 r = rd32(ram, kRoundsToWin);
+    return !(rd32(ram, kRoundsPlayed) < rd32(ram, kRoundLimit)) || !below(ram, a, r) || !below(ram, b, r);
+}
+
+u32 round_move_done(ByteSpan ram, u32 f) {
+    const u32 rec = rd32(ram, f + 0xC0);
+    return !(s32(s16(rd16(ram, f + 0x94))) + 1 < s32(rd8(ram, rec + 0x1C))) || rd8(ram, f + 0x272) != 0;
+}
+
+namespace {
+
+u32 button_mask(ByteSpan ram) { return rd32(ram, kReplayMode) ? 0x8F0 : 0x800; }
+
+// Action 4: the round intro starts.
+void to_intro(std::span<u8> ram, const RoundHooks& h) {
+    call(h, ram, 0x198DD0, {4});
+    wr32(ram, kRoundPending, 4);
+    inc32(ram, kStateFrames);
+    call(h, ram, 0x224B78, {});
+}
+
+} // namespace
+
+void round_state0(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
+    const u32 m = button_mask(ram);
+    wr32(ram, kIntroFlag, 0);
+    inc32(ram, kStateFrames);
+    bool go = rd8(ram, a + 0x272) || rd8(ram, b + 0x272);
+    if (!go) {
+        const bool press = (rd32(ram, kPadOn) && (rd32(ram, kPadEdge) & m)) ||
+                           (rd32(ram, kPadOn + 4) && (rd32(ram, kPadEdge + 4) & m));
+        go = press && rd32(ram, kEndAllowed);
+    }
+    if (!go)
+        return;
+    switch (rd32(ram, kRoundState)) {
+    case 0: {
+        call(h, ram, 0x222F80, {0xFFFFFFFF, 0x78, 0});
+        wr32(ram, 0x357D5C, 9);
+        call(h, ram, 0x233328, {});
+        wr32(ram, 0x357780, 0);
+        call(h, ram, 0x202930, {});
+        const u32 p0 = p(ram, 0), p1 = p(ram, 1);
+        wr8(ram, kG + 0x1B, rd8(ram, p0 + 0x19B));
+        wr8(ram, kG + 0x1C, rd8(ram, p1 + 0x19B));
+        wr8(ram, p1 + 0x19B, 0);
+        wr8(ram, p0 + 0x19B, 0);
+        call(h, ram, 0x22A030, {1});
+        call(h, ram, 0x250C78, {0x2D, 0, 0, 0});
+        call(h, ram, 0x1E0578, {0x2D});
+        wr32(ram, kSubRequest, 0x16);
+        break;
+    }
+    case 0x16: case 0x19:
+        wr32(ram, kRoundPending, 0x1D);
+        wr32(ram, kRoundOver, 1);
+        wr8(ram, kG + 0x2D, rd8(ram, kG + 0x29));
+        round_result(ram, a, b, h);
+        call(h, ram, 0x222F80, {0xFFFFFFFF, 0x3C, 0});
+        break;
+    case 0x17: case 0x1A:
+        call(h, ram, 0x198DD0, {4});
+        wr32(ram, kRoundPending, 4);
+        wr32(ram, kIntroFlag, 1);
+        break;
+    default: break;
+    }
+    call(h, ram, 0x224B78, {});
+}
+
+void round_state1(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
+    const u32 m = button_mask(ram);
+    wr8(ram, kG + 0x15, 1);
+    inc32(ram, kStateFrames);
+    bool go = false;
+    if (rd32(ram, kEndAllowed)) {
+        if (round_move_done(ram, a)) {
+            go = true;
+        } else {
+            const bool h0 = human(ram, p(ram, 0));
+            if (h0)
+                go = rd32(ram, kPadEdge) & m;
+            else
+                go = human(ram, p(ram, 1)) && (rd32(ram, kPadEdge + 4) & m);
+            if (!go)
+                go = rd32(ram, kReplayMode) && (rd32(ram, kPadEdge2) & m);
+        }
+    }
+    if (!go)
+        return;
+    const u8 src = rd8(ram, b + 0x19D);
+    const bool intro = rd8(ram, kG + 0x14) || src > 1 || (rd8(ram, kG + 0x16) && (src == 0 || mode(ram) == 4));
+    if (intro) {
+        to_intro(ram, h);
+        return;
+    }
+    call(h, ram, 0x198DD0, {3});
+    wr32(ram, kRoundPending, 2);
+    call(h, ram, 0x224B78, {});
+}
+
+void round_state2(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
+    wr8(ram, kG + 0x16, 1);
+    const u32 m = button_mask(ram);
+    inc32(ram, kStateFrames);
+    if (!rd32(ram, kEndAllowed))
+        return;
+    bool go = round_move_done(ram, b);
+    if (!go) {
+        const bool h1 = human(ram, p(ram, 1));
+        go = h1 && (rd32(ram, kPadEdge + 4) & m);
+        if (!go)
+            go = human(ram, p(ram, 0)) && !h1 && (rd32(ram, kPadEdge) & m);
+        if (!go)
+            go = rd32(ram, kReplayMode) && (rd32(ram, kPadEdge2) & m);
+    }
+    if (!go)
+        return;
+    const u8 src = rd8(ram, a + 0x19D);
+    const bool intro = !rd8(ram, kG + 0x14) || src > 1 || (rd8(ram, kG + 0x15) && (src == 0 || mode(ram) == 4));
+    if (intro) {
+        to_intro(ram, h);
+        return;
+    }
+    call(h, ram, 0x198DD0, {2});
+    wr32(ram, kRoundPending, 1);
+    call(h, ram, 0x224B78, {});
+}
+
+void round_intro(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
+    (void)a, (void)b;
+    if (rd32(ram, kEndAllowed))
+        inc32(ram, kStateFrames);
+    const u32 m = mode(ram);
+    if (m != 1 && m != 0xA && rd32(ram, kMainMode) != 9) {
+        const bool more = rd32(ram, kRoundsPlayed) < rd32(ram, kRoundLimit);
+        if (rd32(ram, kStateFrames) == 8) {
+            if (more) {
+                call(h, ram, 0x2A2A00, {kRoundStackBuffer, 0x30B890, rd32(ram, kRoundsPlayed)});
+                call(h, ram, 0x22B330, {kRoundStackBuffer});
+                call(h, ram, 0x1EFD20, {0xE1, 0xBA, 0xA, 2, kRoundStackBuffer, 0x1E, kFloat125});
+            } else {
+                call(h, ram, 0x1EFD20, {0xAB, 0xBA, 0xA, 2, 0x30B8A0, 0x1E, kFloat125});
+            }
+            call(h, ram, 0x1EFD20, {0xA4, 0xE4, 0xA, 3, 0x356130, 0x1E, kFloat125});
+        }
+        if (rd32(ram, kStateFrames) == 2) {
+            const bool more2 = rd32(ram, kRoundsPlayed) < rd32(ram, kRoundLimit);
+            call(h, ram, 0x2248A0, {1, 0, 0x100});
+            call(h, ram, 0x224A48, {0, more2 ? rd32(ram, kRoundsPlayed) + 0x101 : 0x10C, 1, 0x100});
+        }
+        if (rd32(ram, kStateFrames) == 0x70)
+            call(h, ram, 0x1EFD20, {0xA4, 0xC2, 7, 3, 0x356138, 0x1E, kFloat2});
+        if (rd32(ram, kStateFrames) == 0x78) {
+            call(h, ram, 0x2248A0, {0x10CA, 0, 0x100});
+            if (rd32(ram, kRoundsPlayed) >= 2)
+                call(h, ram, 0x222FE8, {rd32(ram, 0x357788), 0, 1, 0, 0});
+        }
+    }
+    if (rd32(ram, kStateFrames) >= 2) { // 0x199D08(1)
+        wr32(ram, p(ram, 0) + 0x6D0, 1);
+        wr32(ram, p(ram, 1) + 0x6D0, 1);
+    }
+    if (rd32(ram, kStateFrames) < 0x97)
+        return;
+    call(h, ram, 0x199C78, {2});
+    if (mode(ram) != 1 && mode(ram) != 0xA)
+        call(h, ram, 0x2684F0, {0x2DFBB8, 1});
+    wr32(ram, kRoundPending, 5);
+}
+
+void round_end_wait(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
+    const u32 m = mode(ram);
+    if (m == 1 || m == 0xA) {
+        if (rd32(ram, kRoundFrames) == 0x6E)
+            call(h, ram, 0x250C78, {0xC, 0, 0, 0});
+    } else if (rd32(ram, kRoundFrames) == 2 && rd32(ram, kMainMode) != 9) {
+        call(h, ram, 0x1BB7B0, {});
+    }
+    if (s32(rd32(ram, kRoundFrames)) < 0x78)
+        return;
+    if (mode(ram) == 1 || mode(ram) == 0xA) {
+        wr32(ram, kSubRequest, 0x14);
+        return;
+    }
+    u32 k = 4;
+    if (rd32(ram, 0x357598) != 0 && (rd32(ram, kFlags) & 0x1E) != 0) {
+        if (rd32(ram, 0x3575A4) != 0 && round_match_over(ram, a, b))
+            k = 2;
+        else
+            k = rd32(ram, 0x3575A4) != 0 ? 4 : 2;
+    }
+    call(h, ram, 0x2694B0, {a, b});
+    call(h, ram, 0x2684F0, {0x2DFBB8, k});
+    wr32(ram, kRoundPending, 9);
+    wr32(ram, kAfterRound, 1);
+    if (!rd32(ram, kReplayMode))
+        call(h, ram, 0x19B490, {rd32(ram, kRoundsPlayed)});
+    if (!round_match_over(ram, a, b) || rd32(ram, kReplayMode))
+        return;
+    if (rd8(ram, kG + 0x27) == 2) {
+        if (mode(ram) == 3)
+            call(h, ram, 0x1E8E28, {kG});
+        else if (mode(ram) == 0)
+            call(h, ram, 0x1E8A48, {kG});
+    }
+    if (mode(ram) == 6)
+        call(h, ram, 0x1E9970, {kG});
+}
+
 void round_state3(std::span<u8> ram, u32 a, u32 b) {
     wr32(ram, kIntroFlag, 0);
     inc32(ram, kStateFrames);
@@ -295,14 +513,14 @@ void round_tick(std::span<u8> ram, const RoundHooks& h) {
         inc32(ram, kRoundFrames);
     round_health_percent(ram);
     switch (rd32(ram, kRoundState)) {
-    case 0: case 0x16: case 0x17: case 0x19: case 0x1A: call(h, ram, 0x1BC2A8, {a, b}); break;
-    case 1: call(h, ram, 0x1BC4A0, {a, b}); break;
-    case 2: call(h, ram, 0x1BC660, {a, b}); break;
+    case 0: case 0x16: case 0x17: case 0x19: case 0x1A: round_state0(ram, a, b, h); break;
+    case 1: round_state1(ram, a, b, h); break;
+    case 2: round_state2(ram, a, b, h); break;
     case 3: round_state3(ram, a, b); break;
-    case 4: call(h, ram, 0x1BC888, {a, b}); break;
+    case 4: round_intro(ram, a, b, h); break;
     case 5: round_live(ram, a, b, h); break;
     case 6: case 7: wr32(ram, kRoundPending, 8); break; // 0x1BCC10 is empty, 0x1BCC18
-    case 8: call(h, ram, 0x1BCC38, {a, b}); break;
+    case 8: round_end_wait(ram, a, b, h); break;
     case 9: call(h, ram, 0x1BD038, {a, b}); break;
     case 0xA: case 0x18: case 0x1B: call(h, ram, 0x1BD3F0, {a, b}); break;
     case 0xB: call(h, ram, 0x1BD7B0, {a, b}); break;

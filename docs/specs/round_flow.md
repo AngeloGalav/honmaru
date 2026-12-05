@@ -103,6 +103,45 @@ non-zero: `0x356074 = 1`, pending state 6, `u32@0x357D48 = 0x14` (`0x197A18`, th
 
 "Action n" is `0x198DD0(n)` (§7).
 
+## 3a. Before the round: states 0, 1, 2 and the intro, state 4 (verified)
+
+Shared pieces: the button mask m = `0x8F0` when the replay flag `u32@0x2AC868` (getter `0x19AAA8`) is
+set, else `0x800`. A fighter is **pad-driven** when `+0x4C == 0` and `+0x19D == 0`. Pad words:
+`0x356028`/`0x35602C` (ports 0/1) and `0x356054`; `u32@0x357D84 + 4·port` enables a port (getter
+`0x197BF0`). `0x1989C0(f)` ("move done") = 1 when `(s16)f+0x94 + 1 ≥ u8 (f+0xC0)->+0x1C` or `f+0x272 ≠ 0`.
+"Intro" below = action 4, pending state 4, `0x35606C += 1`, `0x224B78()`.
+
+**States 0, 0x16, 0x17, 0x19, 0x1A, `0x1BC2A8(A, B)`:** `u32@0x357D58 = 0`, `0x35606C += 1`. It goes on
+when `A+0x272` or `B+0x272` is set, or when (port 0 enabled and its word & m, or port 1 enabled and its
+word & m) and `u32@0x357D8C ≠ 0`. Then by state: 0 → `0x222F80(−1, 0x78, 0)`, `u32@0x357D5C = 9`,
+`0x233328()`, `u32@0x357780 = 0`, `0x202930()`, `G+0x1B = P0+0x19B`, `G+0x1C = P1+0x19B`, both
+`+0x19B = 0`, `0x22A030(1)`, `0x250C78(0x2D, 0, 0, 0)`, `0x1E0578(0x2D)`, sub-mode request 0x16;
+0x16/0x19 → pending 0x1D, `0x356074 = 1`, `G+0x2D = G+0x29`, `0x1BBC70(A, B)`, `0x222F80(−1, 0x3C, 0)`;
+0x17/0x1A → action 4, pending 4, `u32@0x357D58 = 1`. In every case it ends with `0x224B78()`.
+
+**State 1, `0x1BC4A0(A, B)`:** `G+0x15 = 1`, `0x35606C += 1`. Only while `u32@0x357D8C ≠ 0`, it goes on
+when A's move is done; else when P0 is pad-driven and port 0's word & m; else (P0 not pad-driven) when
+P1 is pad-driven and port 1's word & m; else when the replay flag is set and `0x356054 & m`. Then:
+intro when `G+0x14 ≠ 0`, `B+0x19D > 1`, or `G+0x16 ≠ 0` with `B+0x19D == 0` or the mode 4; otherwise
+action 3, pending 2, `0x224B78()`.
+
+**State 2, `0x1BC660(A, B)`:** `G+0x16 = 1`, `0x35606C += 1`; return when `u32@0x357D8C == 0`. It goes on
+when B's move is done; else P1 pad-driven and port 1's word & m; else P0 pad-driven, P1 not, and port 0's
+word & m; else replay flag and `0x356054 & m`. Then: intro when `G+0x14 == 0`, `A+0x19D > 1`, or
+`G+0x15 ≠ 0` with `A+0x19D == 0` or the mode 4; otherwise action 2, pending 1, `0x224B78()`.
+
+**State 4, the intro, `0x1BC888(A, B)`:** with c = `0x35606C` (after `+= 1` when `u32@0x357D8C ≠ 0`):
+unless the mode is 1 or 0xA or the main mode is 9: at c = 8 the round text (rounds played < round limit:
+formatted by `0x2A2A00` into a stack buffer with the format at `0x30B890` and the rounds-played number,
+measured by `0x22B330`, drawn by `0x1EFD20(0xE1, 0xBA, 0xA, 2, buffer, 0x1E, $f12 = 1.25)`; else
+`0x1EFD20(0xAB, 0xBA, 0xA, 2, 0x30B8A0, 0x1E, 1.25)`), then `0x1EFD20(0xA4, 0xE4, 0xA, 3, 0x356130, 0x1E,
+1.25)`; at c = 2 `0x2248A0(1, 0, 0x100)` and `0x224A48(0, rounds played + 0x101 or, on the last round,
+0x10C, 1, 0x100)`; at c = 0x70 `0x1EFD20(0xA4, 0xC2, 7, 3, 0x356138, 0x1E, 2.0)`; at c = 0x78
+`0x2248A0(0x10CA, 0, 0x100)` and, from the third round on (rounds played ≥ 2), `0x222FE8(u32@0x357788,
+0, 1, 0, 0)`. Then in every mode: c ≥ 2 → `P0+0x6D0 = P1+0x6D0 = 1` (`0x199D08(1)`); c ≥ 0x97 →
+`0x199C78(2)`, `0x2684F0(0x2DFBB8, 1)` unless the mode is 1 or 0xA, and pending state 5 (the round
+starts). The intro thus lasts 0x97 = 151 frames.
+
 ## 4. The live round, state 5 `fn @ 0x1BCB08` (verified)
 
 1. If `u32@0x357D8C ≠ 0`: `0x35606C += 1`.
@@ -185,6 +224,20 @@ value → `f+0x6C4 = f+0x6BC`.
 
 Mode 6: `u32@0x3575DC = G+0x38` and `u32@0x3575D8 += G+0x38`.
 
+### 5.7 State 8, after the round, `0x1BCC38(A, B)`
+
+With t = `0x356100`: modes 1 and 0xA call `0x250C78(0xC, 0, 0, 0)` at t = 0x6E; other modes call
+`0x1BB7B0()` (the result text) at t = 2 unless the main mode is 9. Nothing more while t < 0x78. Then modes
+1/0xA request sub-mode 0x14 and stop. Otherwise: k = 4, except when `u32@0x357598 ≠ 0` and the result
+flags & 0x1E: then k = 2 when `u32@0x3575A4 ≠ 0` and the match is over (`0x1BE540`), else k = 4 if
+`u32@0x3575A4 ≠ 0`, else 2. `0x2694B0(A, B)`, `0x2684F0(0x2DFBB8, k)`, pending state 9,
+`u32@0x357844 = 1`; without the replay flag `0x19B490(rounds played)`. When the match is over and the
+replay flag is clear: with `G+0x27 == 2`, mode 3 → `0x1E8E28(G)`, mode 0 → `0x1E8A48(G)`; mode 6 →
+`0x1E9970(G)`.
+
+`0x1BE540(A, B)` (match over) = rounds played ≥ round limit, or A or B has ≥ R rounds won (the s16 counts
+compared unsigned).
+
 ## 6. The winner voice countdown `fn @ 0x1BB628` (verified)
 
 If `0x357840 > 0` and the state is not 0x1C: `0x357840 −= 1`; when it reaches 0, unless (mode 2,
@@ -198,7 +251,9 @@ handlers. Not per-frame: it sets up a round phase (counters, timer, camera, soun
 
 ## 8. Status
 
-- Ported (part 1): `0x1BB580`, `0x1BB5A8`, `0x1BB5E8`, `0x1BB628`, `0x1BB6D0`, `0x1BC808`, `0x1BCB08`,
-  `0x1BCC18`, `0x1BBC70`, `0x1BBE70`, `0x1BBB28`, `0x1BBC08`, `0x1973E8` (with `0x1972C0`, `0x197328`),
-  `0x26ACA8`, `0x1F0F50`, in `src/fight/round.cpp`; diff test `fight_round_*`.
-- To do: the other state handlers and the tick, then `0x198DD0` and `0x199E08`.
+- Ported: `0x1BB580`, `0x1BB5A8`, `0x1BB5E8`, `0x1BB628`, `0x1BB6D0`, `0x1BC808`, `0x1BCB08`, `0x1BCC18`,
+  `0x1BBC70`, `0x1BBE70`, `0x1BBB28`, `0x1BBC08`, `0x1973E8` (with `0x1972C0`, `0x197328`), `0x26ACA8`,
+  `0x1F0F50`, the tick `0x1BE1D0` (part 1); `0x1BC2A8`, `0x1BC4A0`, `0x1BC660`, `0x1BC888`, `0x1BCC38`,
+  `0x1BE540`, `0x1989C0`, `0x199D08` (part 2). In `src/fight/round.cpp`; diff tests `fight_round_tick`,
+  `fight_round_end`, `fight_round_states`.
+- To do: states 9–0x1E (replay, continue and mode-specific screens), then `0x198DD0` and `0x199E08`.

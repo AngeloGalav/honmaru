@@ -18,6 +18,9 @@ struct RoundHooks {
 // Every outside call does nothing and returns 0.
 const RoundHooks& round_default_hooks();
 
+// Stands for a buffer on the original's stack in an outside call's arguments (the intro's text).
+inline constexpr u32 kRoundStackBuffer = 0x5EC;
+
 inline constexpr u32 kRoundState = 0x357830, kRoundPending = 0x357834, kRoundTimer = 0x356064;
 
 // 0x1BB5A8: each fighter's health percentage (+0x6C8).
@@ -40,6 +43,19 @@ void round_match_result(std::span<u8> ram, u32 a, u32 b);
 void round_carry_health(std::span<u8> ram, u32 a, u32 b);
 // 0x26ACA8: the fight-time totals of mode 6.
 void round_time_totals(std::span<u8> ram);
+// 0x1BE540: 1 when the match is over (the round limit reached, or a fighter has the rounds to win).
+u32 round_match_over(ByteSpan ram, u32 a, u32 b);
+// 0x1989C0: 1 when fighter f's current move is on its last frame or f+0x272 is set.
+u32 round_move_done(ByteSpan ram, u32 f);
+// 0x1BC2A8: states 0, 0x16, 0x17, 0x19, 0x1A (waiting for a button or a finished move).
+void round_state0(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h = round_default_hooks());
+// 0x1BC4A0 / 0x1BC660: states 1 and 2 (the two fighters' entrances).
+void round_state1(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h = round_default_hooks());
+void round_state2(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h = round_default_hooks());
+// 0x1BC888: state 4, the round intro.
+void round_intro(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h = round_default_hooks());
+// 0x1BCC38: state 8, the wait after the round end.
+void round_end_wait(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h = round_default_hooks());
 // 0x1BC808: state 3.
 void round_state3(std::span<u8> ram, u32 a, u32 b);
 // 0x1BCB08: state 5, the live round and its timer.

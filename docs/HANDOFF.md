@@ -2181,5 +2181,10 @@ commits say `J4:`.
   close-win threshold and the mode-1 frame limit are caught; the `0x833` boundary mutation is not
   observable (the table at `0x309CC8` has the same value at indexes 6 and 7).
 
-**Next (this agent):** job 7 part 2, the other state handlers (0–2, 4, 8–0x1E), then `0x198DD0` and
-`0x199E08`.
+- Part 2 (same day): the pre-round states 0–2 (`0x1BC2A8`, `0x1BC4A0`, `0x1BC660`), the intro
+  state 4 (`0x1BC888`, 151 frames, then state 5) and the after-round state 8 (`0x1BCC38`) are ported
+  and wired into the tick; diff test `fight_round_states` (10000, 0 mismatches). Outside calls that
+  take a stack buffer get `kRoundStackBuffer` on both sides.
+
+**Next (this agent):** job 7 part 3, states 9–0x1E (replay, continue, mode screens), then
+`0x198DD0` and `0x199E08`.

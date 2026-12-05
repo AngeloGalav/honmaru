@@ -23,23 +23,31 @@ constexpr u32 kA = 0x20000;
 constexpr u32 kLog = 0x10400;
 constexpr u32 kG = 0x2A8BF8;
 
-// The outside callees and how many integer arguments each takes.
+// The outside callees and how many integer arguments each takes (0x1EFD20 also takes $f12, logged
+// as a seventh argument).
 const std::map<u32, u32> kOutside = {
     {0x2248A0, 3}, {0x224A48, 4}, {0x222FE8, 5}, {0x198DD0, 1}, {0x1BC090, 0}, {0x1EB758, 0},
-    {0x1BC2A8, 2}, {0x1BC4A0, 2}, {0x1BC660, 2}, {0x1BC888, 2}, {0x1BCC38, 2}, {0x1BD038, 2},
-    {0x1BD3F0, 2}, {0x1BD7B0, 2}, {0x1BDAD8, 2}, {0x1BDB80, 2}, {0x1BDD78, 2}, {0x1BDDB0, 2},
-    {0x1BDE40, 2}, {0x1BE018, 2}, {0x1BE060, 2}, {0x1BE100, 2}, {0x1BD968, 2}, {0x1BD900, 2},
-    {0x1BD948, 2},
+    {0x1BD038, 2}, {0x1BD3F0, 2}, {0x1BD7B0, 2}, {0x1BDAD8, 2}, {0x1BDB80, 2}, {0x1BDD78, 2},
+    {0x1BDDB0, 2}, {0x1BDE40, 2}, {0x1BE018, 2}, {0x1BE060, 2}, {0x1BE100, 2}, {0x1BD968, 2},
+    {0x1BD900, 2}, {0x1BD948, 2}, {0x224B78, 0}, {0x222F80, 3}, {0x233328, 0}, {0x202930, 0},
+    {0x22A030, 1}, {0x250C78, 4}, {0x1E0578, 1}, {0x2A2A00, 3}, {0x22B330, 1}, {0x1EFD20, 6},
+    {0x199C78, 1}, {0x2684F0, 2}, {0x1BB7B0, 0}, {0x2694B0, 2}, {0x19B490, 1}, {0x1E8E28, 1},
+    {0x1E8A48, 1}, {0x1E9970, 1},
 };
 
-// Log record: addr, then up to five arguments. Up to 12 records after a count word.
+// Log record: addr, then up to seven arguments. Up to 12 records after a count word. Arguments that
+// point into the original's stack are logged as kRoundStackBuffer.
 u32 log_call(std::span<u8> ram, u32 addr, const u32* args, u32 n) {
     const u32 k = rd32(ram, kLog);
     if (k < 12) {
-        const u32 e = kLog + 4 + 0x18 * k;
+        const u32 e = kLog + 4 + 0x20 * k;
         wr32(ram, e, addr);
-        for (u32 i = 0; i < 5; i++)
-            wr32(ram, e + 4 + 4 * i, i < n ? args[i] : 0);
+        for (u32 i = 0; i < 7; i++) {
+            u32 v = i < n ? args[i] : 0;
+            if (v >= 0x1F00000 && v < 0x2000000)
+                v = fight::kRoundStackBuffer;
+            wr32(ram, e + 4 + 4 * i, v);
+        }
     }
     wr32(ram, kLog, k + 1);
     return 0;
@@ -52,10 +60,13 @@ void install(Ee& ee) {
         ee.hle(
             addr,
             [addr = addr, n = n](Ee& e) {
-                u32 a[5];
+                u32 a[7];
                 for (u32 i = 0; i < n; i++)
                     a[i] = e.g32(4 + int(i));
-                log_call(std::span<u8>(e.host_ptr(0, kSpan), kSpan), addr, a, n);
+                u32 m = n;
+                if (addr == 0x1EFD20)
+                    a[m++] = u32(e.fpr[12]);
+                log_call(std::span<u8>(e.host_ptr(0, kSpan), kSpan), addr, a, m);
                 e.set_v0(0);
             },
             "round_outside");
@@ -91,6 +102,13 @@ void gen_fighter(Ee& ee, Rng& r, u32 f) {
     ee.w8(f + 0x19D, u8(r.chance(0.8) ? r.range(0, 1) : r.range(0, 3)));
     ee.w8(f + 0x272, u8(r.chance(0.8) ? 0 : r.range(1, 255)));
     ee.w16(f + 0x42, u16(r.chance(0.3) ? 0xE : r.range(0, 0x20)));
+    ee.w32(f + 0x4C, r.chance(0.7) ? 0u : u32(r.range(1, 3)));
+    ee.w8(f + 0x19B, u8(rnd(r)));
+    ee.w32(f + 0x6D0, rnd(r));
+    const u32 rec = 0x30000 + 0x40 * u32(r.range(0, 7));
+    ee.w32(f + 0xC0, rec);
+    ee.w8(rec + 0x1C, u8(r.range(0, 40)));
+    ee.w16(f + 0x94, u16(r.chance(0.3) ? s32(ee.r8(rec + 0x1C)) - 1 : r.range(-2, 40)));
 }
 
 void gen_world(Ee& ee, Rng& r, u32& a, u32& b) {
@@ -122,12 +140,23 @@ void gen_world(Ee& ee, Rng& r, u32& a, u32& b) {
                                                 0x833, 0x834})
                       : r.chance(0.7) ? u32(r.range(0, 2400))
                                       : rnd(r));
-    const u32 st = r.chance(0.5) ? pick(r, {3, 5, 6, 7}) : u32(r.range(0, 0x22));
+    const u32 st = r.chance(0.6) ? pick(r, {0, 1, 2, 3, 4, 5, 6, 7, 8, 0x16, 0x17, 0x19, 0x1A}) : u32(r.range(0, 0x22));
     ee.w32(fight::kRoundPending, st);
     ee.w32(fight::kRoundState, rnd(r));
     ee.w32(fight::kRoundTimer, u32(r.chance(0.6) ? r.range(-2, 3) : r.range(-100, 4000)));
-    ee.w32(0x356100, u32(r.range(0, 300)));
-    ee.w32(0x35606C, r.chance(0.3) ? u32(r.range(0x705, 0x70A)) : u32(r.range(0, 300)));
+    ee.w32(0x356100, r.chance(0.5) ? pick(r, {1, 2, 3, 0x6D, 0x6E, 0x77, 0x78, 0x79}) : u32(r.range(-5, 300)));
+    ee.w32(0x35606C, r.chance(0.3)   ? u32(r.range(0x705, 0x70A))
+                     : r.chance(0.6) ? pick(r, {0, 1, 2, 7, 8, 0x6F, 0x70, 0x77, 0x78, 0x96, 0x97, 0x98})
+                                     : u32(r.range(0, 300)));
+    ee.w32(0x2AC868, r.chance(0.8) ? 0u : 1u);
+    ee.w32(0x357D84, r.chance(0.8) ? 1u : 0u);
+    ee.w32(0x357D88, r.chance(0.8) ? 1u : 0u);
+    for (u32 a : {0x356028u, 0x35602Cu, 0x356054u})
+        ee.w32(a, r.chance(0.5) ? 0u : r.chance(0.5) ? pick(r, {0x800, 0x100, 0x80, 0x10}) : rnd(r));
+    ee.w32(0x357598, r.chance(0.5) ? 0u : 1u);
+    ee.w32(0x3575A4, r.chance(0.5) ? 0u : 1u);
+    for (u32 a : {0x357844u, 0x357D5Cu, 0x357780u})
+        ee.w32(a, rnd(r));
     ee.w32(0x356074, rnd(r));
     ee.w32(0x356078, u32(r.range(0, 6)));
     ee.w32(0x356080, r.chance(0.8) ? 0u : 1u);
@@ -221,6 +250,36 @@ DIFF_TEST(fight_round_end, "fn_001BBC70 / 0x1BBE70 / 0x1BBB28 / 0x1973E8 / 0x1BC
             break;
         default:
             run_case(ctx, 0x1BB628, {}, [&](std::span<u8> ram) { fight::round_voice_countdown(ram, kStubs); }, "voice", before, orig);
+            break;
+        }
+    }
+    uninstall(ctx.ee);
+}
+
+DIFF_TEST(fight_round_states, "fn_001BC2A8 / 0x1BC4A0 / 0x1BC660 / 0x1BC888 / 0x1BCC38 vs the port") {
+    ctx.iterations = std::max(ctx.iterations, 5 * 2000);
+    install(ctx.ee);
+    std::vector<u8> before(kSpan), orig(kSpan);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        u32 a, b;
+        gen_world(ctx.ee, ctx.rng, a, b);
+        ctx.ee.w32(fight::kRoundState, pick(ctx.rng, {0, 0x16, 0x17, 0x19, 0x1A, 1, 2, 4, 8}));
+        switch (it % 5) {
+        case 0:
+            run_case(ctx, 0x1BC2A8, {a, b}, [&](std::span<u8> ram) { fight::round_state0(ram, a, b, kStubs); }, "state0", before, orig);
+            break;
+        case 1:
+            run_case(ctx, 0x1BC4A0, {a, b}, [&](std::span<u8> ram) { fight::round_state1(ram, a, b, kStubs); }, "state1", before, orig);
+            break;
+        case 2:
+            run_case(ctx, 0x1BC660, {a, b}, [&](std::span<u8> ram) { fight::round_state2(ram, a, b, kStubs); }, "state2", before, orig);
+            break;
+        case 3:
+            run_case(ctx, 0x1BC888, {a, b}, [&](std::span<u8> ram) { fight::round_intro(ram, a, b, kStubs); }, "intro", before, orig);
+            break;
+        default:
+            run_case(ctx, 0x1BCC38, {a, b}, [&](std::span<u8> ram) { fight::round_end_wait(ram, a, b, kStubs); }, "end_wait", before, orig);
             break;
         }
     }
