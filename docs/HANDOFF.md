@@ -2217,7 +2217,12 @@ commits say `J4:`.
   ceiling with held heights and near-floor/ceiling bit masks. Diff test `fight_body_bone_step`
   (6000) green. The stage queries now also take a point by value (`stage_*_at`, `StagePoint`).
 
-**Next (this agent):** job 8 part 2b, `0x186D78`, `0x18B5E8`, then `0x187808`.
+- Part 2b: the two-bone IK `0x186D78` (`body_two_bone_ik`, `juggle_walls.md` §4): limb bend toward a
+  target, per-character bone lengths at `0x2D8270`. Diff test `fight_body_two_bone_ik` (8000) green.
+  Quirks kept: the cross product's w lane survives into the rotation's row 0, and the lower-bend
+  clamp tests a stale stack word (dead in practice).
+
+**Next (this agent):** job 8 part 2c, `0x18B5E8`, then `0x187808`.
 
 ## 2026-12-05 - J4 (AI batch 16b-2): the 0x1CD318 queue-scan callbacks
 

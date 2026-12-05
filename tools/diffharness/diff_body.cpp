@@ -3,6 +3,7 @@
 
 #include "harness.h"
 
+#include <cmath>
 #include <vector>
 
 #include "base/ee_float.h"
@@ -129,6 +130,131 @@ DIFF_TEST(fight_body_bone_step, "fn_001873B8 vs t4r::fight::body_bone_step") {
         moved += orig != 0;
     }
     ctx.note("moved " + std::to_string(moved));
+}
+
+namespace {
+
+// A random rotation (rows) with a translation in row 3, as host floats.
+void random_frame(Rng& r, float m[16], float spread) {
+    float q[4];
+    float n = 0;
+    for (float& v : q) {
+        v = r.uniform(-1, 1);
+        n += v * v;
+    }
+    n = std::sqrt(n);
+    for (float& v : q)
+        v /= n;
+    const float w = q[0], x = q[1], y = q[2], z = q[3];
+    const float rot[9] = {1 - 2 * (y * y + z * z), 2 * (x * y + w * z),     2 * (x * z - w * y),
+                          2 * (x * y - w * z),     1 - 2 * (x * x + z * z), 2 * (y * z + w * x),
+                          2 * (x * z + w * y),     2 * (y * z - w * x),     1 - 2 * (x * x + y * y)};
+    for (int i = 0; i < 3; i++) {
+        for (int k = 0; k < 3; k++)
+            m[4 * i + k] = rot[3 * i + k];
+        m[4 * i + 3] = 0;
+    }
+    for (int k = 0; k < 3; k++)
+        m[12 + k] = r.uniform(-spread, spread);
+    m[15] = 1;
+}
+
+} // namespace
+
+DIFF_TEST(fight_body_two_bone_ik, "fn_00186D78 vs t4r::fight::body_two_bone_ik") {
+    ctx.iterations = std::max(ctx.iterations, 8000);
+    std::vector<u8> ram(0x400000);
+    constexpr u32 X = 0x30000, M = 0x30040, N = 0x30080, T = 0x300C0;
+    int reach = 0, far = 0, near = 0, flat = 0, aligned = 0;
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        Rng& r = ctx.rng;
+        auto f = [](float v) { return t4r::ee::from_host(v); };
+        float x[16], m[16], n[16];
+        const bool ident = r.chance(0.5);
+        random_frame(r, x, 200);
+        if (ident)
+            for (int i = 0; i < 16; i++)
+                x[i] = (i % 5 == 0) ? 1.0f : 0.0f;
+        random_frame(r, m, 30);
+        random_frame(r, n, 30);
+        if (r.chance(0.04)) // a degenerate upper frame: V vanishes
+            for (int i = 0; i < 8; i++)
+                m[i] = 0;
+        for (int i = 0; i < 16; i++) {
+            if (r.chance(0.02))
+                m[i] = r.uniform(-2, 2);
+            if (r.chance(0.02))
+                n[i] = r.uniform(-2, 2);
+        }
+        const float a = r.chance(0.1) ? 0.0f : r.uniform(5, 60);
+        const float b = r.chance(0.3) ? a + r.uniform(-0.01f, 0.01f) : r.uniform(5, 60);
+        // The target, as an offset from M's origin in X's frame.
+        float d[3];
+        const int kind = int(r.range(0, 9));
+        if (kind == 0) { // on top of M's origin
+            for (float& v : d)
+                v = r.chance(0.5) ? 0.0f : r.uniform(-0.001f, 0.001f);
+        } else if (kind == 1) { // along the upper bone's current axis (the cross product vanishes)
+            const float ct = 1.0f, k = r.uniform(-1.5f, 1.5f) * (a + b);
+            (void)ct;
+            for (int i = 0; i < 3; i++)
+                d[i] = k * m[i];
+        } else {
+            const float len = (kind == 2) ? r.uniform(1.0f, 1.2f) * (a + b) : r.uniform(0, 1.05f) * (a + b);
+            float u[3], nn = 0;
+            for (float& v : u) {
+                v = r.uniform(-1, 1);
+                nn += v * v;
+            }
+            nn = std::sqrt(nn) + 1e-6f;
+            for (int i = 0; i < 3; i++)
+                d[i] = u[i] / nn * len;
+        }
+        float t[4] = {x[12], x[13], x[14], r.uniform(-2, 2)};
+        for (int i = 0; i < 3; i++)
+            for (int k = 0; k < 3; k++)
+                t[k] += (m[12 + i] + d[i]) * x[4 * i + k];
+        for (int i = 0; i < 16; i++) {
+            ee.w32(X + 4 * i, f(x[i]));
+            ee.w32(M + 4 * i, f(m[i]));
+            ee.w32(N + 4 * i, f(n[i]));
+        }
+        for (int k = 0; k < 4; k++)
+            ee.w32(T + 4 * k, f(t[k]));
+        std::fill(ram.begin(), ram.end(), u8(0));
+        ee.read_bytes(X, ram.data() + X, 0x100);
+        const u32 flag = r.chance(0.5) ? 1u : 0u;
+        ee.call(0x186D78, {Arg::integer(X), Arg::integer(M), Arg::integer(N), Arg::integer(T), Arg::integer(flag),
+                           Arg::fbits(f(a)), Arg::fbits(f(b))});
+        fight::body_two_bone_ik(ram, X, M, N, T, flag, f(a), f(b));
+        for (u32 k = 0; k < 0x100; k += 4) {
+            const u32 o = ee.r32(X + k), p = rd32(ram, X + k);
+            if (o != p) {
+                ctx.expect_eq(u64(o), u64(p), [&] {
+                    char s[96];
+                    snprintf(s, sizeof s, "word @0x%X (kind %d flag %u a %g b %g)", X + k, kind, flag, a, b);
+                    return std::string(s);
+                });
+                break;
+            }
+        }
+        const float dl = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        if (dl * dl < 1e-5f)
+            flat++;
+        else if (kind == 1)
+            aligned++;
+        else if (dl >= a + b)
+            far++;
+        else if (dl <= std::fabs(a - b))
+            near++;
+        else
+            reach++;
+    }
+    ctx.note("reachable " + std::to_string(reach) + ", beyond " + std::to_string(far) + ", within |a-b| " +
+             std::to_string(near) + ", on the origin " + std::to_string(flat) + ", along the bone " +
+             std::to_string(aligned));
 }
 
 } // namespace t4r::diff

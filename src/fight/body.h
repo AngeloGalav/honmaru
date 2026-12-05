@@ -15,4 +15,10 @@ namespace t4r::fight {
 // (and P = the corrected point), else 0.
 u32 body_bone_step(std::span<u8> ram, u32 P, u32 A, u32 B, u32 side, u32 bone, u32 flag, u32 r);
 
+// The original's 0x186D78(X, M, N, T, flag, f12 = a, f13 = b): two-bone IK. X, M and N are 4x4
+// row matrices (the parent, the upper and the lower bone), T a 16-byte target, a and b the bone
+// lengths, flag the bend side. Rewrites M (rows 0..3) and N (rows 0..2, then rows 0..3 when the
+// target is reachable).
+void body_two_bone_ik(std::span<u8> ram, u32 X, u32 M, u32 N, u32 T, u32 flag, u32 a, u32 b);
+
 } // namespace t4r::fight

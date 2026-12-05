@@ -121,9 +121,64 @@ Vector helpers (VU0 macro, each lane rounded like the FPU): `0x1D4CF8` add xyzw,
    tolerance: the near-ceiling bit is copied from the previous frame's mask (word +4).
 7. When `|P − Q|² < 1.0` return 0; else P = Q (16 bytes) and return 1.
 
-## 4. To do
+## 4. Two-bone IK `fn @ 0x186D78(X, M, N, T, flag, f12 = a, f13 = b)` (verified)
 
-- `0x186D78` (1.6 KB), `0x18B5E8`, then `0x187808` (the body collision).
+Bends a two-bone limb so the end reaches T. X, M and N are 4×4 row matrices (rows 0..2 the axes,
+row 3 the origin): the parent, the upper and the lower bone. a and b are the bone lengths. The four
+callers in `0x187808`/`0x18BF5C` read them from the per-character table `0x2D8270` (0x14 bytes per
+character: legs at +0/+4, arms at +8/+0xC). `flag` picks the bend side (1 for the legs' first pair of
+calls, 0 for the second). There is no return value. Port `t4r::fight::body_two_bone_ik`; diff test
+`fight_body_two_bone_ik` (8000 random frames and targets, X/M/N/T compared, 0 mismatches, 2026-12-05).
+Eight mutations were run and five caught. The three that survived are equivalent on reachable inputs,
+as noted below.
+
+Matrix helpers: `0x1D59D8` sets identity. `0x1D57C0(dst, B, A)` gives `dst row i = Σk A[i][k] · B row k`;
+each product is rounded, then accumulated with multiply-adds, and all eight rows are read before any is
+written. `0x186CB8(out, X, T)` puts the target in X's frame: t = T − X3,
+`out.k = (t.x·Xk.x + t.y·Xk.y) + t.z·Xk.z`, `out.w = 1`. The ε is `f32@0x355B34`/`0x355B38` = 1e-5.
+
+1. L = `0x186CB8(X, T)`. θ = `atan2f(−N[0].y, N[0].x)`. Δ = a² − b².
+   W = M1 · (b·sin θ) and V = M0 · (b·cos θ + a) − W, all four lanes (cosf is called first).
+2. The start frame R (identity first):
+   - when V·V < ε: flag ? (R0 = M1, R1 = −M0) : (R0 = −M1, R1 = M0);
+   - otherwise R0 = V with xyz · (1/√(V·V)) (w kept), and R1.xyz = M2 × R0 (w 0).
+   - R2 = M2. R3 = (0,0,0,1).
+3. D = L − M3, d² = D·D.
+   - **d² < ε:** M rows 0..2 = R0..R2, N rows 0..2 = R0..R2, dist = 0.
+   - **Otherwise** dist = √d². Dn = D·(1/dist). C = R0 × Dn: xyz from the products, **w = W.w** (the slot
+     still holds W).
+     - C·C < ε: M rows 0..2 = R0..R2.
+     - Otherwise: s = √(C·C), c = R0·Dn, Cn = C·(1/s) (all four lanes), E = Cn·(1 − c). The axis-angle
+       matrix Rot has rows:
+       - row 0: (Cx·Ex + c, Cx·Ey + Cz·s, Cz·Ex − Cy·s, **Cn.w**);
+       - row 1: (Cx·Ey − Cz·s, Cy·Ey + c, Cy·Ez + Cx·s, 0);
+       - row 2: (Cz·Ex + Cy·s, Cy·Ez − Cx·s, Cz·Ez + c, 0);
+       - row 3: M3.
+
+       Row 0's w comes from `0x1D4D98`, which multiplies only x, y and z of a stored copy of Cn. Then
+       M = R · Rot (all four rows).
+     - Both branches: N rows 0..2 = identity (row 3 is kept).
+4. a + b ≤ dist: done. dist ≤ |a − b|: N rows 0 and 1 are negated (all four lanes); done.
+5. Upper bend: cα = (d² + Δ) / (2dist · a).
+   - cα > 1: (1, 0).
+   - cα < −1: (−1, 0).
+   - Otherwise sα = √(1 − cα²).
+
+   flag negates sα. M = Zα · M, with Zα = rows (cα, sα, 0, 0), (−sα, cα, 0, 0), then identity.
+6. Lower bend: cβ = (d² − Δ) / (2dist · b).
+   - cβ > 1: (1, 0).
+   - Otherwise, **when the stack word left by step 3 is < −1** (that word is c, or C.y when C·C < ε):
+     (−1, 0). The original tests that stale word, not cβ. Past step 4 neither value can be below −1,
+     so this branch is dead in practice, and the mutation that tests cβ instead is not detected
+     (inferred equivalent).
+   - Otherwise sβ = √(1 − cβ²) (√ of |x|).
+
+   flag negates sβ. With s' = sα·cβ + cα·sβ and c' = cα·cβ − sα·sβ, N = Zβ · N, where Zβ = rows
+   (c', −s', 0, 0), (s', c', 0, 0), then identity.
+
+## 5. To do
+
+- `0x18B5E8`, then `0x187808` (the body collision).
 - The airborne (juggle) state: the launch arc `0x1B1550` is ported (`move_setup.md`); the air-time
   fields `f+0x2EC..0x308` (height correction `0x1AF0F8`) and the per-frame motion `0x1AF168` remain.
 - Ring-out: Tekken 4 stages are closed by walls; whether any out-of-bounds rule exists is **unknown**.
