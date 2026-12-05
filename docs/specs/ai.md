@@ -5,7 +5,7 @@ fighter: the per-fighter input glue `fn @ 0x19F200` calls `fn @ 0x1C3A08` instea
 pad when `lbu fighter+0x19D` selects CPU, and feeds the resulting `state`/`edge` words to the
 input writer `fn @ 0x19DA48` (docs/specs/requirements.md §4.1).
 
-Status: entry chain, state block, action queue and the small leaves verified; the core
+Status: entry chain, state block, action queue and the small leaves verified and ported; the core
 `fn @ 0x1C3E60` and its behaviour callees are being mapped.
 
 ## Entry chain (verified)
@@ -36,8 +36,14 @@ Status: entry chain, state block, action queue and the small leaves verified; th
 | 0x10 | u16 | direction-sequence step |
 | 0x3C | u32 | copy of `lh self+0x94` (`0x1C3E60`) |
 | 0x40 | u32 | cleared every frame (`0x1C3E60`) |
-| 0x64, 0x68 | s32 | countdowns; `0x64` rearms from `lbu [AI+0x84]+0x1D` (`0x1C3A28`); gates of `0x1D0C38` (below) |
-| 0x78, 0x84, 0x8C, 0x298 | - | read by the behaviour leaves (`0x1CD268`, `0x1D3468`); meaning unknown |
+| 0x44, 0x48, 0x54 | s32 | timer triple: `0x1C3458(v)` sets `0x44 = v`, `0x48 = 0`, `0x54 = v + 0x28`; `0x1CB5B0` clears `0x44`/`0x48` and sets `0x54 = 0x28`; `0x1C3A28` counts them down |
+| 0x5C, 0x60, 0x64 | s32 | countdowns set to -1 by `0x1CB5B0` (`0x60` only when `> 0`); `0x64` rearms from `lbu [AI+0x84]+0x1D` (`0x1C3A28`) |
+| 0x68 | s32 | countdown; gate of `0x1D0C38` (below) |
+| 0x78, 0x298 | - | read by the behaviour leaves (`0x1CD268`, `0x1D3468`); meaning unknown |
+| 0x84 | u32 | last fired action's payload pointer (written by `0x1C4548`) |
+| 0x8C | s32 | `0x1CB5B0`: `lh AI+0x33C + lh(AI+0x33C + 2*((r&3)+1))` with `r = fn @ 0x2A2538()` |
+| 0xF4 | s32 | counter: `++` in `0x1CB5B0` when the payload's `lw +8` has bit `0x00400000` |
+| 0x33C..0x344 | s16[5] | base + deltas read by `0x1CB5B0` for `AI+0x8C` |
 | 0xA4 | s32 | action-queue count (below) |
 | 0xA8 | s32 | fired count: `0x1CA168` adds its count; `0x1CB720` picks `idx < this` |
 | 0xAC, 0xB0 | u32 | registered callback pointers used by the twins `0x1D2860` / `0x1D2958` |
@@ -57,7 +63,7 @@ Status: entry chain, state block, action queue and the small leaves verified; th
 - `fn @ 0x1CB650(p)` (ported): the index of the `(p+1)`-th entry (of `AI+0xA4`) whose fired
   halfword is `> 0` (signed); scans up from 0 when `(lhu AI+4 & 1) == lw AI+0`, down from
   `AI+0xA4-1` otherwise; -1 when fewer qualify. Reads only.
-- `fn @ 0x1CB720()` (decoded, not yet ported): if `AI+0xA8 <= 0` return -1. Else
+- `fn @ 0x1CB720()` (ported): if `AI+0xA8 <= 0` return -1. Else
   `state = 0x3569D8`, `0x3569D8 = state*5 + 3`, `r = (fn @ 0x2A2538() + state) & 0x7FFF`,
   `p = AI+0xA8 * r` (32-bit mult), `p = p >= 0 ? p : p + 0x7FFF`, `idx = fn @ 0x1CB650(p >> 15)`.
   If `idx < 0` return idx. Entry `e = 0x365CE0 + 12*idx`: `fn @ 0x1C4548(lhu [e+8]+0, lhu [e+8]+2,
@@ -82,6 +88,44 @@ Status: entry chain, state block, action queue and the small leaves verified; th
   `t = --AI+0x26C`; if `t != -1`: return 0, but when `t < 0` also `AI+0x268 = 0` and return 1.
   When `t == -1`: `r = fn @ 0x1CD1A8()`; `r == 0` -> return 0; else `AI.h6 = r`; if `r < 0`
   `AI+0x268 = 0` and return 1, else return 0.
+
+## Direction install, fire and notify (verified 2026-12-05, ported)
+
+- `fn @ 0x1C4458(seq)` - install a scripted direction sequence: `AI.h10 = 1`;
+  `limit = lhu seq+2`, `base = lw seq+4` (the `lw` rides the `bne` delay slot, so it runs on both
+  paths); `AI+0xC = (limit == 1 ? 0 : seq)` - a one-entry sequence is applied now and not kept.
+  Then the shared entry tail below applies the entry at `base`; returns 0.
+- Shared entry tail (also the body of `0x1C46D0`): `code` = highest set bit among bits 1..9 of
+  `lhu base` (none -> 0); bits from `lhu base+2`: `((f&1) << 7) | (f&2 ? 0x10) | (f&4 ? 0x40) |
+  (f&8 ? 0x20)` - bits 2 and 3 are tested with the `bnel ..., +1` idiom: a branch-likely whose
+  delay slot holds the `ori`, so the OR runs only when the bit is set. `AI.h6 = lhu(0x30C4D0 +
+  2*code) | bits`.
+- `fn @ 0x1C3458(v)`: `AI+0x54 = v + 0x28`, `AI+0x48 = 0`, `AI+0x44 = v`; returns the AI block
+  (its `v0` is the global reloaded).
+- `fn @ 0x1C4548(id, flags, payload)` - fire one queued action (`id16 = id & 0xFFFF`,
+  `flags16 = flags & 0xFFFF`, both via `andi` before anything else):
+  - `id16 == 0x8001` / `0x8002` (the `addiu 0x7FFF`/`sltu < 2` wrap trick): install the sequence
+    at `&0x356190` / `&0x356198` (header: `lhu +2` limit, `lw +4` entry base).
+  - `id16 > 0x8004` (`sltu` against `0x8004`): install the sequence at
+    `lw(lw(self+0x58) + 0x12C) + 8*id16 - 0x40028` (the `lui 0xFFFB`/`ori 0xFFD8` constant is
+    `-0x40028`, so the header is `tablebase + 8*(id - 0x8005)`).
+    Both install paths then `AI+0x84 = payload` and return -1.
+  - Otherwise the button word: `code = 9` when `id16 & 0x200` (bit 9 peeled off in front), else
+    the highest set bit among bits 1..8 (the original scans the u16 bit table at `0x30C4F0`
+    downward), 0 when none; word = `lhu(0x30C508 + 2*code)` - a copy of the d-pad table at
+    `0x30C4D0` - OR-ed with the staging words: for each of `flags` bits 0..3 set (walked through
+    a shift register), OR in `lhu(0x356188 + 2*i)`. `word &= 0xFFFF`; `AI.h6 = word`,
+    `AI+0x84 = payload`; returns the word.
+- `fn @ 0x1CB5B0(payload)`: when `lw payload+8` has bit `0x00400000` (the original's
+  `lui 0x40` - bit 22, not bit 30) bump `AI+0xF4`. When `lbu payload+0x30 == 0` return 0. Else
+  `r = fn @ 0x2A2538()` (the SDK LCG, docs/specs/move_setup.md): `AI+0x5C = -1`; `AI+0x8C = lh AI+0x33C
+  + lh(AI+0x33C + 2*((r&3)+1))`; `AI+0x60 = -1` when currently `> 0`; `AI+0x64 = -1`;
+  `AI+0x54 = 0x28`; `AI+0x48 = 0`; `AI+0x44 = 0`; return the AI block address.
+- `fn @ 0x1CB720()` (queue pick, ported): `count = AI+0xA8`; `<= 0` -> -1. `r = fn @ 0x2A2538()`
+  first, then `state = 0x3569D8`, `0x3569D8 = state*5 + 3`, `rp = (r + state) & 0x7FFF`,
+  `p = count * rp` (the R5900 `mult` writes `rd` = low 32 bits), `p < 0` -> `p += 0x7FFF`,
+  `idx = fn @ 0x1CB650(p >> 15)`; `< 0` -> -1. Entry `e = 0x365CE0 + 12*idx`:
+  `fn @ 0x1C4548(lhu [e+8], lhu [e+8]+2, lw e+4)` then `fn @ 0x1CB5B0(lw e+4)`; return idx.
 
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
