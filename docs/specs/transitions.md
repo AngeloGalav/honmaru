@@ -362,8 +362,8 @@ All runs start from `mid_fight2` with P1 patched to pad input (`fighter+0x19d = 
 
 ## 11. Open
 
-1. The paths from `0x1A280C` to `0x1A2CF8` in the pickup, and the class types 0x2400..0x3C00 after
-   `0x1A3000` (part of the `0x1A25A8` spec).
+1. ~~The paths from `0x1A280C` to `0x1A2CF8` in the pickup, and the class types 0x2400..0x3C00 after
+   `0x1A3000`.~~ Closed 2026-12-05: the whole routine is in `move_setup_step.md` (ported, diff-tested).
 2. Meanings: `F+0x254`/`+0x255` (hit taken / take the human's header), `A+0x180` (0/1/2), `+0x257`,
    `+0x26c/+0x26d`, `+0x278/+0x279` consumers, the special mode `u32@0x2DFBBC`, and when `0x199C28` runs.
 3. `fn @ 0x1AA0E0/0x1AA100/0x1AA360/0x1AA3C0` in the setup (§8) and `fn @ 0x1A1820` in the throw pickup.
