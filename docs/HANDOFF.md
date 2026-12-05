@@ -1687,3 +1687,20 @@ agent's per the split (Angelo, 2026-12-04).
   first: `0x1C50B8`, `0x1C8FA8`, `0x1CD1F0`, `0x1CBA60`, `0x1CBB98`, `0x1CBD98`, `0x1C7130`
   (disassembly pulled into `build/ai_batch6.s`, scratch). Then the bigger leaves and the core
   `0x1C3E60`.
+
+## 2026-12-05 - J4: CPU AI batch 6 - move-list collectors (all green, pushed)
+
+- Ported with diff tests (`fight_ai_*`, now 22 tests): `ai_self88_arm_2` (`0x1CD1F0`),
+  `ai_move_flag_test` (`0x1C9F58`), `ai_collect_12c` (`0x1CBA60`), `ai_collect_14c`
+  (`0x1CBB98`) and `ai_collect_220` (`0x1CBD98`), plus the shared move-list walk. Facts in
+  `docs/specs/ai.md`.
+- **R5900 quirk, now recorded**: `mult` also writes `rd = LO` (the interpreter has modeled it
+  all along, `ee.cpp` case 0x18). Three "compiler dead mults" in this batch were live because
+  of it - always check the rd field of a `mult` before calling it dead.
+- Three more misreads caught by the interpreter: `lui 0x10` is `0x00100000` (the collect bit
+  is 20, not 16); a branch target off-by-one in `0x1CD1F0` (three magic ids return 0x8000);
+  and the `0x1CBB98` `lbu rec+0x1D` gate only rejects when the byte is set, `lh self+0x40`
+  is 0 and the entry rand `fp >= 0xD`.
+- Remaining callees of the AI leaves: `0x1C50B8` (~800 B), `0x1C8FA8` (~2 KB) and `0x1C7130`
+  (~7.8 KB) - disassembly in `build/ai_callees.s` (scratch). Then the leaves
+  `0x1D0C70`/`0x1CFEE0`/`0x1CBF50` and the core `0x1C3E60`.
