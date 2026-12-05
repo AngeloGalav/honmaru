@@ -873,6 +873,72 @@ clear, `flag` required, then the id must differ from 0x412 (state bit 2), from
 bit 17 clear, node s16 >= 0, bit 23/22 clear, `b1D` clear, `flag`, then
 `desc & 0x3FE0 == 0`.
 
+## Move request `fn @ 0x1CD318(entry)` (ported batch 16b-3)
+
+`ai_move_request_1cd318(ram, entry, eval)`: the AI's per-frame "should I start a move" decision.
+`a0` is a signed entry id kept in `s3`; the return is a scan count, `-1` (a decision was taken
+elsewhere) or `0`. Globals read through `gp`: AI `0x356178`, self `0x35617C`, core `0x356180`,
+the installed direction sequence slot `0x3561A0`, and the second LCG state `0x3569D8`.
+
+Opening gates, in order:
+
+- `AI+0x13C != 0` cancels the queue through the `0x1CA2D8` callback, then reloads AI.
+- `AI+0xB8 < 0x1A` or `AI+0x94 >= 0` or `AI+0x90 != 0` skips the timer re-arm; otherwise
+  `AI+0x94 = AI+0x298 - ((rand & 7) + 4)`, clamped up to 3.
+- `AI+0x94 > 0` returns 0 (the `0x1CD3B8` delay slot zeroes `v0`, not the timer value).
+- `AI+0xDC` or `AI+0xE4` set forces `s3 = -1`.
+- With `AI+0xB8 >= 0x1A` a `rand & 0xFFF` draw against the rounded half of `s16(AI+0x380)`
+  also forces `s3 = -1`; otherwise `v0 = AI+0xBC` and `v0 - 1 >= 0x13` or a second draw
+  against `s16(AI+0x380)` does the same.
+- `0x1CD450`: a draw under `s16(AI+0x382)` with `core+0x261` set and the state halfword
+  `AI+0x32C != 0x7402` may set `AI+0x8C = -1` when the context frame (`core+0x94`) sits in
+  the `[rec+0x1D, rec+0x1E]` window, `s16(self+0x82) < 0x4001` and `AI+0x18 == 2`.
+- `0x1CD4D8`: the `0x8049` pair test (`0x1C2D38`) with `AI+0x18 < 3` and a draw under
+  `s16(AI+0x35A)` lowers `AI+0x8C` by 2.
+- `0x1CD528`: `AI+0xE4` is cleared unless `AI+0x32C & 0x605`, or `u64(core+0x260) &
+  0xFF00000000FF00`, or `AI+0x298 < 10`.
+- `AI+0x294 == 0` or `AI+0xC0 != 0` jumps to the `0x7402` block; `AI+0x74 != 0` returns 0.
+
+The main branch (`0x1CD5A8`) sets `s1 = -1`, then `s1 = entry` when a draw under
+`s16(AI+0x380)` lands and `s16(self+0x82) < 0x4001`; with a large `self+0x82` an extra
+`rand & 7 == 0` runs a `0x1CAD60` scan first. Otherwise `0x1CD5FC` picks on `rand & 0xFFF`:
+`< 0x334` scan `0x1CAA50`; `< 0x3AF` the direction pick `0x1D2AE0` and `-1`; `< 0x6E2` scan
+`0x1CA9C8`; `< 0x75D` with `AI+0x320` odd scan `0x1CACC8`; `< 0x829` scan `0x1CAD48`; with
+`AI+0x18` in `[2,3]` and `< 0x9C3` install the `0x3561A0` direction sequence and return -1;
+else scan `0x1CAA08`. The result is `s2 >= 0 ? s2 : -1`.
+
+The `0x7402` block (`0x1CD6F4`) runs when `lhu(AI+0x32C) == 0x7402` and a draw under
+`s16(AI+0x376)` with `AI+0x32C` bit 1 clear. `AI+0x18 < 2` scans nothing; `2..3` scans
+`0x1CAD30` or `0x1CACF8` on `rand & 0xF`; `>= 4` scans `0x1CAD30` and calls
+`0x1C3440(0xFA, 2)` on a hit. Then `AI+0x18 >= 4` returns 0, `AI+0x2BC` returns the count, a
+draw under `s16(AI+0x380)` returns it, else `AI+0x8C = -1` and a `core+0x261`/`rand & 0x3F`
+pair may add a `0x1CC0E8` move check.
+
+The `AI+0x60` path (`0x1CD868`) scans `0x1CAE30` and clears `AI+0x60` to -1 on a hit. The
+`0x1CD890`/`0x1CD8F4` pair routes on `AI+0x2A0`/`AI+0x29C`/`AI+0xC0`/`AI+0x2AC` to
+`0x1CB4F0`, or to a `0x1CA3B8`/`0x1CA2F8` scan chosen by `AI+0x32C` bit 0.
+
+The tail (`0x1CD97C`) walks the per-character direction table at `0x30BDD0 + 0x10 *
+s16(self+0x40)`: entries are 16 B, the walk stops on a negative `s16(entry)` and each step
+compares `s16(entry + AI+0x3C4 * 2)` against a draw; a survivor runs `0x1CC0E8` on
+`s16(entry+0xA)` and, on success, installs `entry+0xC`, sets `AI+0x144 = 1` (the `jal rand`
+delay slot stores the pre-call value) and `AI+0x58 = (rand & 0xF) + 0x1C`, returning -1.
+Otherwise the cascade continues: `0x1CACC8` on `rand & 0x3F < 0xA`; `0x1CA8F8`/`0x1CA6F0` on
+`rand & 0x3F < 0x20`; `0x1CACC8` plus `AI+0x8C = -1`/`AI+0x5C = 0x12` on a rare draw;
+`0x1CA590` under `s16(AI+0x352)`; `0x1CA4B0` under `s16(AI+0x354)`; `0x1CA3B8` on `AI+0x32C`
+bit 0; `0x1CA830` + `0x1CA8F8` on `rand & 0x3F < 0xA`.
+
+The last resort uses the second LCG at `0x3569D8`: `t = ((rand + state) & 0x7FFF) << shift`,
+`state = state * 5 + 3`, value `(s3 < t ? t : t + 0x7FFF) >> 15` with `s3 = -1` here. Under
+`self+0x261 == 0` and `AI+0x60 < 0` a value `< 0x200` scans `0x1CADE0`, sets `AI+0x60 = 4`
+(the `jal rand` delay slot again) and, on a hit, sums three shift-2 draws into `AI+0x60 + 1`
+and adds a `0x1CA8F8` scan. Otherwise the shift-12 value picks `0x1CAD88` (`< 0xA`) or
+`0x1CA2F8`, plus a `0x1CA8F8` scan.
+
+Two delay-slot traps found while matching: the `bgtz` at `0x1CD3B8` returns 0 (its slot zeroes
+`v0`), and the `jal` at `0x1CD870` takes `0x1CAE30` (`lui 0x1D` + `addiu -0x51D0`), not the
+`0x1CAD30` used by the neighbouring scans.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`

@@ -2695,4 +2695,388 @@ s32 ai_entry_test_1cae30(ByteSpan ram, u32 entry) {
     return (w4 & 0x20000) == 0 ? 1 : 0;
 }
 
+s32 ai_entry_test_1cacf8(ByteSpan ram, u32 entry) {
+    const u32 sub = rd32(ram, entry + 4);
+    if ((rd32(ram, sub + 8) & 0x10000) == 0)
+        return 0;
+    if (rd8(ram, sub + 0x1D) != 0)
+        return 0;
+    return rd8(ram, sub + 0x30) == 0 ? 1 : 0;
+}
+
+// The original's 0x1CD318(entry): the move-request cascade the queue behaviours call.
+// Reads the AI block from 0x356178, self from 0x35617C and the core from 0x356180.
+// s3 starts as `entry` and becomes -1 at several gates (it is the left side of the
+// inline LCG compares, where -1 makes the compare always pick the shifted value).
+// Every rand gate draws from the game LCG (sdk::rand_lcg); the tail drives the second
+// LCG at 0x3569D8 (new state = state * 5 + 3, value = ((r + state) & 0x7FFF) << shift,
+// then (s3 < v ? v : v + 0x7FFF) >> 15). Returns a queue-scan count or a small status
+// (-1/0) that the callers store in AI+0x5C/0x60.
+s32 ai_move_request_1cd318(std::span<u8> ram, u32 entry, ReqEval eval) {
+    const auto AI = [&] { return rd32(ram, 0x356178); };
+    const auto SELF = [&] { return rd32(ram, 0x35617C); };
+    const auto CORE = [&] { return rd32(ram, 0x356180); };
+    const auto rnd = [&] { return s32(sdk::rand_lcg(ram)); };
+    const auto scan = [&](const std::function<s32(u32, u32)> &cb) {
+        return ai_queue_scan(ram, AI(), cb);
+    };
+    const auto cb_1ca2d8 = [&](u32 e) { return ai_entry_test_1ca2d8(ram, e); };
+    using ScanCb = std::function<s32(u32, u32)>;
+    const ScanCb cb_1ca2f8 = [&](u32 e, u32) { return ai_entry_test_1ca2f8(ram, AI(), e); };
+    const ScanCb cb_1ca3b8 = [&](u32 e, u32) { return ai_entry_test_1ca3b8(ram, AI(), e); };
+    const ScanCb cb_1ca4b0 = [&](u32 e, u32) { return ai_entry_test_1ca4b0(ram, AI(), e, eval); };
+    const ScanCb cb_1ca590 = [&](u32 e, u32) { return ai_entry_test_1ca590(ram, AI(), e, eval); };
+    const ScanCb cb_1ca6b8 = [&](u32 e, u32) { return ai_entry_test_1ca6b8(ram, e); };
+    const ScanCb cb_1ca6f0 = [&](u32 e, u32) { return ai_entry_test_1ca6f0(ram, AI(), e); };
+    const ScanCb cb_1ca788 = [&](u32 e, u32) { return ai_entry_test_1ca788(ram, AI(), e); };
+    const ScanCb cb_1ca830 = [&](u32 e, u32) { return ai_entry_test_1ca830(ram, AI(), e, eval); };
+    const ScanCb cb_1ca8f8 = [&](u32 e, u32) { return ai_entry_test_1ca8f8(ram, e); };
+    const ScanCb cb_1ca9c8 = [&](u32 e, u32) { return ai_entry_test_1ca9c8(ram, e); };
+    const ScanCb cb_1caa08 = [&](u32 e, u32) { return ai_entry_test_1caa08(ram, e); };
+    const ScanCb cb_1caa50 = [&](u32 e, u32) { return ai_entry_test_1caa50(ram, e); };
+    const ScanCb cb_1cacc8 = [&](u32 e, u32) { return ai_entry_test_1cacc8(ram, e); };
+    const ScanCb cb_1cacf8 = [&](u32 e, u32) { return ai_entry_test_1cacf8(ram, e); };
+    const ScanCb cb_1cad30 = [&](u32 e, u32) { return ai_entry_test_1cad30(ram, e); };
+    const ScanCb cb_1cad48 = [&](u32 e, u32) { return ai_entry_test_1cad48(ram, e); };
+    const ScanCb cb_1cad60 = [&](u32 e, u32) { return ai_entry_test_1cad60(ram, e); };
+    const ScanCb cb_1cad88 = [&](u32 e, u32) { return ai_entry_test_1cad88(ram, e); };
+    const ScanCb cb_1cade0 = [&](u32 e, u32) { return ai_entry_test_1cade0(ram, e); };
+    const ScanCb cb_1cae30 = [&](u32 e, u32) { return ai_entry_test_1cae30(ram, e); };
+
+    s32 s3 = s32(entry), s2 = 0, s1 = 0, s0 = 0, v0 = 0, v1 = 0;
+    u32 a1 = AI();
+
+    if (rd32(ram, a1 + 0x13C) != 0) {
+        ai_queue_cancel(ram, a1, cb_1ca2d8);
+        a1 = AI(); // the reload at 0x1CD350
+    }
+    // 0x1CD354: the AI+0x94 timer gate.
+    if (s32(rd32(ram, a1 + 0xB8)) < 0x1A) {
+        v0 = s32(rd32(ram, a1 + 0x94)); // the delay slot at 0x1CD360 runs either way
+        goto L3B8;
+    }
+    if ((v0 = s32(rd32(ram, a1 + 0x94))) >= 0)
+        goto L3B8;
+    if (rd32(ram, a1 + 0x90) != 0) {
+        v0 = s32(rd32(ram, a1 + 0x94)); // the bnel delay slot at 0x1CD374
+        goto L3B8;
+    }
+    {
+        const u32 ai = AI(); // the reload at 0x1CD380
+        const s32 t = s32(rd32(ram, ai + 0x298)) - ((rnd() & 7) + 4);
+        wr32(ram, ai + 0x94, u32(t)); // the delay slot at 0x1CD39C runs either way
+        if (t < 4)
+            wr32(ram, ai + 0x94, 3);
+        a1 = ai;
+        v0 = s32(rd32(ram, a1 + 0x94));
+    }
+L3B8: // 0x1CD3B8: a positive timer value ends the call with 0.
+    if (v0 > 0)
+        return 0; // the delay slot at 0x1CD3BC zeroes v0 before the return
+    if (rd32(ram, a1 + 0xDC) != 0) {
+        s3 = -1; // the bnel delay slot at 0x1CD3C8
+        goto L450;
+    }
+    if (rd32(ram, a1 + 0xE4) != 0) {
+        s3 = -1;
+        goto L450;
+    }
+    if (s32(rd32(ram, a1 + 0xB8)) < 0x1A) {
+        v0 = s32(rd32(ram, a1 + 0xBC)); // the delay slot at 0x1CD3E4
+        goto L420;
+    }
+    {
+        const s32 r = rnd();
+        a1 = AI(); // 0x1CD3F0
+        const u32 h = rd16(ram, a1 + 0x380);
+        const s32 half = (s32(s16(h)) + s32((h >> 15) & 1)) >> 1;
+        if (s32(r & 0xFFF) >= half) {
+            s3 = -1;
+            goto L450;
+        }
+        v0 = s32(rd32(ram, a1 + 0xBC));
+    }
+L420: // 0x1CD420: AI+0xBC in [1, 0x13] and a rand & 0xFFF < s16(AI+0x380).
+    if (u32(v0 - 1) >= 0x13u)
+        goto L450;
+    if (s32(rnd() & 0xFFF) >= s32(s16(rd16(ram, AI() + 0x380)))) {
+        s3 = -1;
+        goto L450;
+    }
+L450: // 0x1CD450: the rand gate on AI+0x382, then the context frame window.
+    v0 = rnd() & 0xFFF;
+    a1 = CORE(); // the delay slot at 0x1CD46C runs either way
+    if (v0 < s32(s16(rd16(ram, AI() + 0x382))) && rd8(ram, a1 + 0x261) != 0 &&
+        rd16(ram, AI() + 0x32C) != 0x7402) {
+        const u32 rec = rd32(ram, a1 + 0xC0);
+        const s32 frame = s32(s16(rd16(ram, a1 + 0x94)));
+        const s32 lo = s32(rd8(ram, rec + 0x1D));
+        const s32 hi = s32(rd8(ram, rec + 0x1E));
+        if (!(frame < lo + ((hi - lo) >> 1)) && !(hi < frame) &&
+            s32(s16(rd16(ram, SELF() + 0x82))) < 0x4001 && rd32(ram, AI() + 0x18) == 2)
+            wr32(ram, AI() + 0x8C, u32(-1));
+    }
+L4D8: // 0x1CD4D8: the 0x8049 context pair may lower AI+0x8C by 2.
+    if (ai_context_pair_hit_1c2d38(ram, CORE()) != 0 && s32(rd32(ram, AI() + 0x18)) < 3 &&
+        s32(rnd() & 0xFFF) < s32(s16(rd16(ram, AI() + 0x35A))))
+        wr32(ram, AI() + 0x8C, rd32(ram, AI() + 0x8C) - 2);
+    v0 = s32(rd32(ram, AI() + 0x32C));
+L528: // 0x1CD528: the 0x605/0xFF00000000FF00/0x298 flag clears AI+0xE4.
+    {
+        bool flag = true;
+        if ((u32(v0) & 0x605u) == 0) {
+            flag = false;
+            if ((rd64(ram, CORE() + 0x260) & 0xFF00000000FF00ull) != 0)
+                flag = true;
+            else if (s32(rd32(ram, AI() + 0x298)) < 10)
+                flag = true;
+        }
+        if (flag)
+            wr32(ram, AI() + 0xE4, 0);
+        v0 = s32(rd32(ram, AI() + 0x294));
+    }
+    if (v0 == 0) {
+        v1 = rd16(ram, AI() + 0x32C); // the beql delay slot at 0x1CD57C
+        goto L6F4;
+    }
+    if (rd32(ram, AI() + 0xC0) != 0) {
+        v1 = rd16(ram, AI() + 0x32C); // the bnel delay slot at 0x1CD588
+        goto L6F4;
+    }
+    if (rd32(ram, AI() + 0x74) != 0)
+        return 0; // s0 = 0 and s2 = 0 on this exit
+    {
+        const s32 r = rnd();
+        s1 = -1;
+        const bool g = s32(r & 0xFFF) < s32(s16(rd16(ram, AI() + 0x380)));
+        if (s32(s16(rd16(ram, SELF() + 0x82))) < 0x4001) {
+            if (g)
+                s1 = s3; // the movn delay slot at 0x1CD5CC runs either way
+            goto L5FC;
+        }
+        if (g)
+            s1 = s3;
+        if ((rnd() & 7) != 0)
+            goto L5FC;
+        s0 = scan(cb_1cad60);
+        s2 = s0; // the delay slot at 0x1CD5F8 runs either way
+        if (s0 > 0)
+            goto L6E4;
+    }
+L5FC: // 0x1CD5FC: the rand & 0xFFF selector over the queue-scan callbacks.
+    s2 = s0; // the delay slot at 0x1CD600
+    if (s1 >= 0)
+        goto L6E4;
+    {
+        const s32 a0r = rnd() & 0xFFF;
+        if (a0r < 0x334)
+            s0 = s2 = scan(cb_1caa50);
+        else if (a0r < 0x3AF) {
+            ai_direction_pick_1d2ae0(ram, AI(), SELF(), CORE(), rnd() & 1);
+            s2 = -1;
+            goto L6E4;
+        } else if (a0r < 0x6E2)
+            s0 = s2 = scan(cb_1ca9c8);
+        else if (a0r < 0x75D && ((rd32(ram, AI() + 0x320) ^ 1) & 1) != 0)
+            s0 = s2 = scan(cb_1cacc8);
+        else if (a0r < 0x829)
+            s0 = s2 = scan(cb_1cad48);
+        else if (u32(rd32(ram, AI() + 0x18) - 2) < 2 && a0r < 0x9C3) {
+            ai_install_direction(ram, AI(), 0x3561A0);
+            s2 = -1;
+            goto L6E4;
+        } else
+            s0 = s2 = scan(cb_1caa08);
+    }
+L6E4: // 0x1CD6E4.
+    return s2 >= 0 ? s2 : -1;
+L6F4: // 0x1CD6F4: the 0x7402 state block; v1 = lhu(AI+0x32C).
+    if (v1 != 0x7402) {
+        v0 = s32(rd32(ram, AI() + 0x60));
+        goto L868;
+    }
+    if (s32(rnd() & 0xFFF) >= s32(s16(rd16(ram, AI() + 0x376))) ||
+        (rd32(ram, AI() + 0x32C) & 2) != 0) {
+        v0 = s32(rd32(ram, AI() + 0x60));
+        goto L868;
+    }
+    s0 = 0;
+    if (s32(rd32(ram, AI() + 0x18)) < 3) {
+        if (s32(rd32(ram, AI() + 0x18)) >= 2)
+            s0 = scan((rnd() & 0xF) != 0 ? cb_1cad30 : cb_1cacf8);
+        goto L7D0;
+    }
+    if (s32(rd32(ram, AI() + 0x2C)) < 0x33 && (rnd() & 7) == 0)
+        s0 = scan(cb_1cad30);
+    else {
+        s0 = scan(cb_1cad30);
+        if (s0 > 0)
+            ai_set_target_1c3440(ram, AI(), 0xFA, 2);
+    }
+L7D0: // 0x1CD7D0.
+    if (s32(rd32(ram, AI() + 0x18)) >= 4)
+        return 0;
+    s2 = s0;
+    if (rd32(ram, AI() + 0x2BC) != 0)
+        return s2;
+    if (s32(rnd() & 0xFFF) < s32(s16(rd16(ram, AI() + 0x380))))
+        return s2;
+    wr32(ram, AI() + 0x8C, u32(-1));
+    if (rd8(ram, CORE() + 0x261) == 0 && s32(rnd() & 0x3F) < 0x20 &&
+        rd32(ram, AI() + 0xB4) == 0)
+        s0 += scan(cb_1ca788);
+    else
+        s0 += scan(cb_1ca6f0);
+    return s0;
+L868: // 0x1CD868: v0 = lw(AI+0x60).
+    if (v0 < 0)
+        goto L890;
+    s2 = scan(cb_1cae30); // the jal at 0x1CD870 takes 0x1CAE30 (lui 0x1D + addiu -0x51D0)
+    if (s2 > 0)
+        wr32(ram, AI() + 0x60, u32(-1));
+    return s2;
+L890: // 0x1CD890.
+    if (rd32(ram, AI() + 0x2A0) == 0) {
+        v0 = s32(rd32(ram, AI() + 0x29C));
+        goto L8F4;
+    }
+    if (rd32(ram, AI() + 0xDC) != 0)
+        goto L940;
+    if (s32(rnd() & 0xFFF) < s32(s16(rd16(ram, AI() + 0x35A))))
+        goto L940;
+    if (s3 > 0)
+        return s2;
+    return scan((rd32(ram, AI() + 0x32C) & 1) != 0 ? cb_1ca3b8 : cb_1ca2f8);
+L8F4: // 0x1CD8F4: v0 = lw(AI+0x29C).
+    if (rd32(ram, AI() + 0xC0) != 0 || (v0 == 0 && rd32(ram, AI() + 0x2AC) == 0))
+        goto L97C;
+    if (rd32(ram, AI() + 0xDC) != 0)
+        goto L940;
+    if (s32(rnd() & 0xFFF) < s32(s16(rd16(ram, AI() + 0x35A))))
+        goto L950;
+    if (s3 > 0)
+        return s2;
+    return scan((rd32(ram, AI() + 0x32C) & 1) != 0 ? cb_1ca3b8 : cb_1ca2f8);
+L940: // 0x1CD940.
+    return ai_queue_scan_1cb4f0(ram, AI(), eval);
+L950: // 0x1CD950.
+    if (s3 > 0)
+        return s2;
+    return scan((rd32(ram, AI() + 0x32C) & 1) != 0 ? cb_1ca3b8 : cb_1ca2f8);
+L97C: // 0x1CD97C.
+    if (s3 > 0) {
+        if (s32(rd32(ram, AI() + 0x18)) >= 3)
+            return 0;
+        if (s32(rnd() & 0xFFF) < 4 && ((rd32(ram, AI() + 0x320) ^ 1) & 1) != 0) {
+            s2 = scan(cb_1cacc8);
+            if (s2 > 0)
+                return s2;
+        }
+        return 0;
+    }
+    if ((v0 = s32(rd32(ram, AI() + 0x5C))) >= 0) {
+        s2 = scan(cb_1ca6b8);
+        wr32(ram, AI() + 0x5C, u32(-1));
+        return s2;
+    }
+    if (rd32(ram, AI() + 0xE4) != 0 ||
+        s32(rnd() & 0xFFF) < s32(s16(rd16(ram, AI() + 0x350)))) {
+        s2 = ai_queue_scan_1cb440(ram, AI(), eval);
+        if (s2 != 0)
+            return s2;
+    }
+    {
+        // 0x1CDA4C: the per-character direction table at 0x30BDD0 + 0x10 * s16(self+0x40).
+        const u32 tbl = 0x0030BDD0u + (u32(s32(s16(rd16(ram, SELF() + 0x40)))) << 4);
+        s0 = rd32(ram, tbl + 0xC);
+        bool installed = false;
+        if (s32(rd32(ram, AI() + 0x58)) < 0 && s0 != 0 && rd32(ram, AI() + 0x74) == 0 &&
+            ((rd32(ram, AI() + 0x320) ^ 1) & 1) != 0 &&
+            rd16(ram, rd32(ram, SELF() + 0xC0) + 0x14) != rd16(ram, s0 + 0xA) &&
+            s32(s16(rd16(ram, SELF() + 0x82))) < 0x2001 && rd8(ram, SELF() + 0x261) == 0 &&
+            s32(rd32(ram, AI() + 0x18)) < 3 && rd32(ram, AI() + 0x294) == 0) {
+            for (;;) {
+                const s32 r = rnd() & 0xFFF;
+                if (s32(s16(rd16(ram, s0 + rd32(ram, AI() + 0x3C4) * 2))) >= r)
+                    break; // the move-check exit at 0x1CDB24
+                s0 += 0x10;
+                if (s32(s16(rd16(ram, s0))) >= 0)
+                    continue;
+                goto table_done; // the negative halfword ends the walk at 0x1CDB18
+            }
+            if (ai_move_check_1cc0e8(ram, AI(), SELF(), CORE(), eval,
+                                     rd16(ram, s0 + 0xA)) != 0) {
+                ai_install_direction(ram, AI(), rd32(ram, s0 + 0xC));
+                wr32(ram, AI() + 0x144, 1); // the jal delay slot stores the 1
+                wr32(ram, AI() + 0x58, u32((rnd() & 0xF) + 0x1C));
+                installed = true;
+            }
+        }
+        if (installed)
+            return -1;
+    }
+table_done: // 0x1CDB70.
+    if (s32(rd32(ram, AI() + 0x18)) < 3 && s32(rnd() & 0x3F) < 0xA &&
+        rd8(ram, SELF() + 0x261) == 0 && ((rd32(ram, AI() + 0x320) ^ 1) & 1) != 0)
+        return scan(cb_1cacc8);
+    if (s32(rnd() & 0x3F) < 0x20)
+        return scan((rnd() & 1) != 0 ? cb_1ca8f8 : cb_1ca6f0);
+    if (s32(rd32(ram, AI() + 0x5C)) >= 0 && s32(rd32(ram, AI() + 0x60)) >= 0 &&
+        ((rd32(ram, AI() + 0x320) ^ 1) & 1) != 0 && rd8(ram, SELF() + 0x261) == 0 &&
+        s32(rnd() & 0xFFF) < 0x198) {
+        s2 = scan(cb_1cacc8);
+        if (s2 > 0 && rd32(ram, AI() + 0x3C4) != 0) {
+            wr32(ram, AI() + 0x8C, u32(-1));
+            wr32(ram, AI() + 0x5C, 0x12);
+            return s2;
+        }
+    }
+    if (s32(rnd() & 0xFFF) < s32(s16(rd16(ram, AI() + 0x352))))
+        return scan(cb_1ca590);
+    if (s32(rnd() & 0xFFF) < s32(s16(rd16(ram, AI() + 0x354))))
+        return scan(cb_1ca4b0);
+    if ((rd32(ram, AI() + 0x32C) & 1) != 0 &&
+        s32(rnd() & 0xFFF) >= s32(s16(rd16(ram, AI() + 0x380))))
+        return scan(cb_1ca3b8);
+    if (s32(rnd() & 0x3F) < 0xA) {
+        s2 = scan(cb_1ca830);
+        s2 += scan(cb_1ca8f8);
+        return s2;
+    }
+    // 0x1CDD38: the second-LCG tail. s3 = -1 makes every movn pick the shifted value.
+    if (rd8(ram, SELF() + 0x261) == 0 && s32(rd32(ram, AI() + 0x60)) < 0) {
+        const s32 r = rnd();
+        s3 = -1;
+        const s32 st = s32(rd32(ram, 0x3569D8));
+        const s32 t = ((r + st) & 0x7FFF) << 12;
+        wr32(ram, 0x3569D8, u32(st * 5 + 3));
+        if ((((s3 < t) ? t : t + 0x7FFF) >> 15) < 0x200) {
+            s2 = scan(cb_1cade0);
+            if (s2 > 0) {
+                wr32(ram, AI() + 0x60, 4); // the jal delay slot stores the 4
+                s32 acc = 0;
+                for (int i = 0; i < 3; ++i) {
+                    const s32 st2 = s32(rd32(ram, 0x3569D8));
+                    const s32 t2 = ((rnd() + st2) & 0x7FFF) << 2;
+                    wr32(ram, 0x3569D8, u32(st2 * 5 + 3));
+                    acc += ((s3 < t2) ? t2 : t2 + 0x7FFF) >> 15;
+                }
+                wr32(ram, AI() + 0x60, u32(acc + 1));
+                s2 += scan(cb_1ca8f8);
+                return s2;
+            }
+        }
+    }
+    {
+        const s32 r = rnd();
+        const s32 st = s32(rd32(ram, 0x3569D8));
+        const s32 t = ((r + st) & 0x7FFF) << 12;
+        wr32(ram, 0x3569D8, u32(st * 5 + 3));
+        const s32 g = ((s32(-1) < t) ? t : t + 0x7FFF) >> 15;
+        s2 = scan(g < 0xA ? cb_1cad88 : cb_1ca2f8);
+        s2 += scan(cb_1ca8f8);
+        return s2;
+    }
+}
+
 } // namespace t4r::fight

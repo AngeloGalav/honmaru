@@ -2212,3 +2212,24 @@ commits say `J4:`.
 **Next (this agent):** batch 16b-3: `0x1CD318` itself (rand-gated cascade over `AI+0x350..0x382`,
 the callbacks above, `0x1CC0E8` -> `0x1C4458`, inline `rand_pick` on `0x3569D8`); then `0x1CDF00`;
 then `0x1C6200` (+ 0x1B4F08), `0x1D2190`, `0x1D05F0`, `0x1B9898` (+ geometry); then the core `0x1C3E60`.
+
+## 2026-12-05 - J4 (AI batch 16b-3): the move request `0x1CD318`
+
+- `0x1CD318` (the AI move-request decision, ~370 C lines, goto style like `ai_move_check_1cc0e8`) is
+  ported as `t4r::fight::ai_move_request_1cd318(ram, entry, eval)` and diff-tested
+  (`fight_ai_move_request_1cd318`, 500 samples, 0 mismatches, full-RAM compare - the rand state at
+  `0x304B94+0x58` and the second LCG state at `0x3569D8` are inside the compared window). Also
+  ported the last callback `0x1CACF8` (`ai_entry_test_1cacf8`). Spec section
+  "Move request fn @ 0x1CD318(entry)" in `docs/specs/ai.md`.
+- Facts: gp globals AI `0x356178` / self `0x35617C` / core `0x356180`, direction slot `0x3561A0`,
+  second LCG at `0x3569D8` (`state*5+3`, value `((rand+state)&0x7FFF)<<shift` then
+  `(s3<t ? t : t+0x7FFF)>>15`); the per-character direction table `0x30BDD0 + 0x10*s16(self+0x40)`;
+  the scan callbacks are `lui 0x1D` + signed `addiu` (the `jal` at `0x1CD870` takes `0x1CAE30`, not
+  `0x1CAD30`); the `bgtz` at `0x1CD3B8` returns 0 (delay slot zeroes `v0`); `jal rand` delay-slot
+  stores write the pre-call value (`AI+0x144 = 1`, `AI+0x60 = 4`).
+- `fight_ai` suite: 92 tests, 0 mismatches.
+
+**Next (this agent):** `0x1CDF00` (230 lines, callees all ported; disasm in `build/f_001cdf00.s`),
+then `0x1C6200` (helper `0x1B4F08` = `x<0x6F ? lhu(0x2B0AC8+2x) : 13`), `0x1D2190` (needs
+`0x1D2A50`, `0x1D1360`, `0x1D2BB8`), `0x1D05F0` (needs `0x1D02E0`, `0x1CA0E0`), `0x1B9898` (+
+geometry); then the core `0x1C3E60`.

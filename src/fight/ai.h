@@ -694,4 +694,19 @@ s32 ai_entry_test_1cade0(ByteSpan ram, u32 entry);
 // or lw sub+8 has bit 21); else 1 when lw sub+4 bit 17 is clear. Queue-scan callback.
 s32 ai_entry_test_1cae30(ByteSpan ram, u32 entry);
 
+// The original's 0x1CACF8(entry): 1 when lw(lw entry+4 + 8) has bit 16, lbu(lw entry+4 +
+// 0x1D) is 0 and lbu(lw entry+4 + 0x30) is 0. Queue-scan callback.
+s32 ai_entry_test_1cacf8(ByteSpan ram, u32 entry);
+
+// The original's 0x1CD318(entry): the move-request cascade. Reads the AI block from
+// 0x356178, self from 0x35617C and the core from 0x356180; `entry` (s3) is the compare
+// value of the inline second-LCG gates and becomes -1 at several early gates. Cancels
+// the queue through the 0x1CA2D8 callback when lw AI+0x13C != 0, runs the AI+0x94 timer
+// block, a chain of rand gates on the AI+0x350..0x382 thresholds, then the queue-scan
+// cascade over the ported callbacks (with ai_direction_pick_1d2ae0, ai_install_direction
+// and the 0x30BDD0 per-character direction table walk feeding ai_move_check_1cc0e8).
+// Returns a scan count or a small status; side effects hit AI+0x58/0x5C/0x60/0x8C/0x94/
+// 0xE4/0x144 and the second LCG state at 0x3569D8.
+s32 ai_move_request_1cd318(std::span<u8> ram, u32 entry, ReqEval eval);
+
 } // namespace t4r::fight
