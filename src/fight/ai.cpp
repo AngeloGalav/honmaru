@@ -1,5 +1,7 @@
 #include "fight/ai.h"
 
+#include "sdk/rand.h"
+
 namespace t4r::fight {
 
 s32 ai_round_gate(ByteSpan ram, u32 self) {
@@ -56,18 +58,7 @@ s32 ai_queue_nth_fired(ByteSpan ram, u32 ai, s32 p) {
     return -1;
 }
 
-s32 ai_step_direction(std::span<u8> ram, u32 ai) {
-    const u32 seq = rd32(ram, ai + 0xC);
-    if (seq == 0)
-        return 0;
-    const u16 step = rd16(ram, ai + 0x10);
-    wr16(ram, ai + 0x10, u16(step + 1));
-    // The original compares the NEW counter (sign-extended halfword) against the limit, while
-    // the entry offset uses the old counter times 4.
-    if (s32(int16_t(u16(step + 1))) >= s32(rd16(ram, seq + 2)))
-        wr32(ram, ai + 0xC, 0);
-    const s32 off = s32(int16_t(step)) * 4; // the original's sll 16 / sra 14
-    const u32 entry = rd32(ram, seq + 4) + u32(off);
+void ai_direction_entry_word(std::span<u8> ram, u32 ai, u32 entry) {
     const u16 dir = rd16(ram, entry);
     u32 code = (dir & 0x2) != 0 ? 1 : 0; // the movn chain: the highest set bit 1..9 wins
     if (dir & 0x4)
@@ -90,13 +81,132 @@ s32 ai_step_direction(std::span<u8> ram, u32 ai) {
     u32 bits = (flags & 1) << 7;
     if (flags & 2)
         bits |= 0x10;
+    // The original tests bits 2 and 3 with `bnel ..., +1` whose delay slot holds the OR: a
+    // branch-likely skips its delay slot when not taken, so the OR rides the bit.
     if (flags & 4)
         bits |= 0x40;
     if (flags & 8)
         bits |= 0x20;
     bits |= rd16(ram, 0x30C4D0 + code * 2);
     wr16(ram, ai + 6, u16(bits));
+}
+
+s32 ai_step_direction(std::span<u8> ram, u32 ai) {
+    const u32 seq = rd32(ram, ai + 0xC);
+    if (seq == 0)
+        return 0;
+    const u16 step = rd16(ram, ai + 0x10);
+    wr16(ram, ai + 0x10, u16(step + 1));
+    const u16 limit = rd16(ram, seq + 2);
+    const u32 base = rd32(ram, seq + 4); // the original reads it before the store below
+    // The original compares the NEW counter (sign-extended halfword) against the limit, while
+    // the entry offset uses the old counter times 4.
+    if (s32(int16_t(u16(step + 1))) >= s32(limit))
+        wr32(ram, ai + 0xC, 0);
+    const s32 off = s32(int16_t(step)) * 4; // the original's sll 16 / sra 14
+    ai_direction_entry_word(ram, ai, base + u32(off));
     return 1;
+}
+
+s32 ai_install_direction(std::span<u8> ram, u32 ai, u32 seq) {
+    wr16(ram, ai + 0x10, 1);
+    const u16 limit = rd16(ram, seq + 2);
+    const u32 base = rd32(ram, seq + 4); // the lw rides the bne delay slot: read before the store
+    // The original branches on != : a one-entry sequence is fully applied now and not kept,
+    // anything longer is installed at AI+0xC for ai_step_direction to walk.
+    wr32(ram, ai + 0xC, limit == 1 ? 0 : seq);
+    ai_direction_entry_word(ram, ai, base);
+    return 0;
+}
+
+u32 ai_set_timer_44(std::span<u8> ram, u32 ai, s32 v) {
+    wr32(ram, ai + 0x54, u32(v + 0x28));
+    wr32(ram, ai + 0x48, 0);
+    wr32(ram, ai + 0x44, u32(v));
+    return ai; // the original's v0 is the AI block address it loaded from the global
+}
+
+s32 ai_fire_action(std::span<u8> ram, u32 ai, u32 self, u32 id, u32 flags, u32 payload) {
+    const u32 id16 = id & 0xFFFF;
+    const u32 flags16 = flags & 0xFFFF; // the andi rides the beqz delay slot: always runs
+    if (((id16 + 0x7FFF) & 0xFFFF) < 2) { // id16 0x8001 / 0x8002
+        ai_install_direction(ram, ai, id16 == 0x8001 ? 0x356190 : 0x356198);
+        wr32(ram, ai + 0x84, payload);
+        return -1;
+    }
+    if (id16 > 0x8004) {
+        // The original's lui 0xFFFB / ori 0xFFD8 is -0x40028: the sequence header is
+        // tablebase + 8*(id - 0x8005).
+        const u32 seq = rd32(ram, rd32(ram, self + 0x58) + 0x12C) + (id16 * 8 - 0x40028);
+        ai_install_direction(ram, ai, seq);
+        wr32(ram, ai + 0x84, payload);
+        return -1;
+    }
+    // The button word: the original scans the bit table at 0x30C4F0 (u16 1<<i) from i = 8 down
+    // (bit 9 peeled off in front) and looks the d-pad word up at 0x30C508 + 2*i - the same
+    // table as 0x30C4D0. No bit hit reads 0x30C508[0] = 0.
+    u32 code = 0;
+    if (id16 & 0x200) {
+        code = 9;
+    } else {
+        for (u32 i = 8; i >= 1; --i)
+            if (id16 & (1u << i)) {
+                code = i;
+                break;
+            }
+    }
+    u32 word = rd16(ram, 0x30C508 + 2 * code);
+    // The staging: the original walks flags bits 0..3 through a shift register (a1/t0), and
+    // each set bit ORs the halfword at 0x356188 + 2*i.
+    u32 stage = 0;
+    for (u32 i = 0; i < 4; ++i)
+        if ((flags16 >> i) & 1)
+            stage |= rd16(ram, 0x356188 + 2 * i);
+    word |= stage;
+    word &= 0xFFFF;
+    wr16(ram, ai + 6, u16(word));
+    wr32(ram, ai + 0x84, payload);
+    return s32(word);
+}
+
+s32 ai_action_notify(std::span<u8> ram, u32 ai, u32 payload) {
+    if (rd32(ram, payload + 8) & 0x00400000) // the original's lui 0x40 mask: bit 22
+        wr32(ram, ai + 0xF4, rd32(ram, ai + 0xF4) + 1);
+    if (rd8(ram, payload + 0x30) == 0)
+        return 0;
+    const u32 r = sdk::rand_lcg(ram);
+    const s32 base = s16(rd16(ram, ai + 0x33C));
+    const s32 delta = s16(rd16(ram, ai + 0x33C + 2 * ((r & 3) + 1)));
+    wr32(ram, ai + 0x5C, 0xFFFFFFFF);
+    wr32(ram, ai + 0x8C, u32(base + delta));
+    if (s32(rd32(ram, ai + 0x60)) > 0)
+        wr32(ram, ai + 0x60, 0xFFFFFFFF);
+    wr32(ram, ai + 0x64, 0xFFFFFFFF);
+    wr32(ram, ai + 0x54, 0x28);
+    wr32(ram, ai + 0x48, 0);
+    wr32(ram, ai + 0x44, 0);
+    return s32(ai);
+}
+
+s32 ai_queue_pick(std::span<u8> ram, u32 ai, u32 self) {
+    const s32 count = s32(rd32(ram, ai + 0xA8));
+    if (count <= 0)
+        return -1;
+    const u32 r = sdk::rand_lcg(ram); // drawn before the state word is read
+    const u32 state = rd32(ram, 0x3569D8);
+    wr32(ram, 0x3569D8, state * 5 + 3);
+    const s32 rp = s32((r + state) & 0x7FFF);
+    const s32 prod = s32(u32(count) * u32(rp)); // the R5900 mult writes rd = low 32 bits
+    const s32 p = prod >= 0 ? prod : prod + 0x7FFF;
+    const s32 idx = ai_queue_nth_fired(ram, ai, p >> 15);
+    if (idx < 0)
+        return -1;
+    const u32 e = kAiQueue + 12 * u32(idx);
+    const u32 desc = rd32(ram, e + 8);
+    const u32 payload = rd32(ram, e + 4);
+    ai_fire_action(ram, ai, self, rd16(ram, desc), rd16(ram, desc + 2), payload);
+    ai_action_notify(ram, ai, payload);
+    return idx;
 }
 
 } // namespace t4r::fight

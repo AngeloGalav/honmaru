@@ -43,11 +43,49 @@ s32 ai_queue_nth_fired(ByteSpan ram, u32 ai, s32 p);
 // The original's 0x1C46D0: advance the scripted direction sequence at AI+0xC (a struct: u16
 // entry limit at +2, entry base word at +4; entries are halfword pairs: direction bits, flags).
 // Increments the u16 step at AI+0x10 first, clears AI+0xC once the new step (sign-extended
-// halfword) reaches the limit, then maps the entry at base + 4*old_step: the highest set bit
+// halfword) reaches the limit, then maps the entry at base + 4*old_step (see
+// ai_direction_entry_word). Returns 0 (touching nothing) when AI+0xC is null, else 1.
+s32 ai_step_direction(std::span<u8> ram, u32 ai);
+
+// The entry mapping shared by 0x1C46D0 and 0x1C4458: from the halfword pair at `entry` (the
+// direction halfword, then the flags halfword) build the button word - the highest set bit
 // among bits 1..9 of the direction halfword picks the d-pad word from the table at 0x30C4D0
 // (index = bit number), and flags bit 0 -> 0x80, bit 1 -> | 0x10, bit 2 -> | 0x40, bit 3 ->
-// | 0x20 are OR-ed on top. The result lands at AI+0x6.
-// Returns 0 (touching nothing) when AI+0xC is null, else 1.
-s32 ai_step_direction(std::span<u8> ram, u32 ai);
+// | 0x20 are OR-ed on top - and store it at AI+0x6.
+void ai_direction_entry_word(std::span<u8> ram, u32 ai, u32 entry);
+
+// The original's 0x1C4458: install a direction sequence - AI+0x10 = 1, and AI+0xC = seq unless
+// its entry limit is 1 (a one-entry sequence is applied now and not kept); then apply the entry
+// at lw(seq+4) immediately (see ai_direction_entry_word). Returns 0.
+s32 ai_install_direction(std::span<u8> ram, u32 ai, u32 seq);
+
+// The original's 0x1C3458: arm the AI+0x44 timer - AI+0x54 = v + 0x28, AI+0x48 = 0,
+// AI+0x44 = v. Returns the AI address (the original's v0).
+u32 ai_set_timer_44(std::span<u8> ram, u32 ai, s32 v);
+
+// The original's 0x1C4548(id, flags, payload): fire a queued action, with id and flags taken
+// as halfwords (the originals mask both):
+// - id 0x8001 / 0x8002 install the direction sequence header living at the global address
+//   0x356190 / 0x356198 (limit and entry base read from those words);
+// - id > 0x8004 installs the sequence at lw(lw(self+0x58) + 0x12C) + 8*id - 0x40028;
+//   those paths store payload at AI+0x84 and return -1;
+// - otherwise the button word is the d-pad word (table copy at 0x30C508, same contents as
+//   0x30C4D0) for the highest set bit among bits 1..9 of id (0 when none), OR-ed with the
+//   staging word - for each of flags bits 0..3 set, the OR of the halfword at
+//   0x356188 + 2*i. The word lands at AI+0x6, payload at AI+0x84; returns the word.
+s32 ai_fire_action(std::span<u8> ram, u32 ai, u32 self, u32 id, u32 flags, u32 payload);
+
+// The original's 0x1CB5B0(payload): when lw(payload+8) has bit 0x00400000, bump AI+0xF4. When
+// lbu(payload+0x30) == 0 return 0. Else draw the RNG, set AI+0x5C = -1, AI+0x8C = lh(AI+0x33C)
+// + lh(AI+0x33C + 2*((rng & 3) + 1)), clear AI+0x60 to -1 when it was > 0, then AI+0x64 = -1,
+// AI+0x54 = 0x28, AI+0x48 = 0, AI+0x44 = 0. Returns the AI address (the original's v0).
+s32 ai_action_notify(std::span<u8> ram, u32 ai, u32 payload);
+
+// The original's 0x1CB720(): pick a random fired queue entry and fire it. -1 when AI+0xA8 <= 0
+// or the pick fails; else advance 0x3569D8 = state*5 + 3, draw the RNG, p = count * ((rng +
+// state) & 0x7FFF) with the negative fixup, idx = ai_queue_nth_fired(p >> 15), then for entry
+// e = 0x365CE0 + 12*idx call ai_fire_action(lhu[e+8], lhu[e+8]+2, lw e+4) and
+// ai_action_notify(lw e+4); return idx.
+s32 ai_queue_pick(std::span<u8> ram, u32 ai, u32 self);
 
 } // namespace t4r::fight
