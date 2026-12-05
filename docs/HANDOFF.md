@@ -2322,3 +2322,25 @@ geometry); then the core `0x1C3E60`.
 **Next (this agent):** `0x1C6200` (helper `0x1B4F08` = `x<0x6F ? lhu(0x2B0AC8+2x) : 13`),
 `0x1D2190` (needs `0x1D2A50`, `0x1D1360`, `0x1D2BB8`), `0x1D05F0` (needs `0x1D02E0`,
 `0x1CA0E0`), `0x1B9898` (+ geometry); then the core `0x1C3E60`.
+
+## 2026-12-05 - J4 (job 9, part 1): the fight frame spine ported and whole-frame verified
+
+- `src/fight/frame.{h,cpp}`: the sub-mode 13 handler `0x1DFE80`, the frame `0x19AA48`, the head
+  `0x19A3E8`, the movement phase `0x19A460`, the wrapper `0x19A790` and the hit phase `0x19A7B0`, as call
+  sequences. Every callee goes through `FrameHooks` (with the calling spine routine). Spec:
+  `docs/specs/frame_spine.md`.
+- Whole-frame diff test `fight_frame_spine` (`tools/diffharness/diff_frame.cpp`): the original
+  `0x1DFE80` runs against the port's spine (hooks call the originals), with whole RAM compared every
+  frame. It needs `T4R_FIGHT_STATE` (an EE RAM image from the user's save state) and skips without it.
+  **0 differing words over 5000 frames** on both mid-fight images, reaching the round end (`0x1E8B08`).
+- Two things the comparison needs (both in the spec):
+  - Each hooked call runs at the original's stack depth (new `Ee::stack_top`), because subsystems store
+    stack addresses.
+  - `0x269248`'s message has unwritten padding bytes that carry stale stack in the original, so the test
+    zeroes that buffer in both runs.
+- The paths play = 0, closing, demo and fade are not reached from these images (verified by reading
+  only).
+
+**Next (this agent):** swap the ported subsystems into the whole-frame test (`0x25C028`, `0x215E60`,
+`0x1BE1D0` round tick, `0x1A6990` pickup, `0x1A67B0` transitions), so each is checked in real fight
+context. Nested original calls must run at the right depth.

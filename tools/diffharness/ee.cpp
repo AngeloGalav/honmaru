@@ -246,7 +246,7 @@ CallResult Ee::call(u32 address, const std::vector<Arg>& args, u64 max_instructi
     }
     gpr[0] = {};
     gpr[28].lo = gp_;
-    gpr[29].lo = kStackTop;
+    gpr[29].lo = stack_top;
     gpr[31].lo = kReturnAddr;
     pc = address;
     npc = address + 4;

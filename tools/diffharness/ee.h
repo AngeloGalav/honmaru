@@ -126,6 +126,7 @@ public:
     bool syscall_nop = false;
     std::vector<u32> call_stack; // callees entered by jal/jalr and not yet returned (debugging aid) // syscalls return 0 instead of trapping (whole-frame replays)
     bool protect_text = true; // trap on stores into .text (catches runaway pointers)
+    u32 stack_top = kStackTop; // $sp at the start of call() (whole-frame tests set the original's depth)
     u32 cop0_random = 0;      // what mfc0 of COP0 Random (register 1) reads
 
     // ---- memory -------------------------------------------------------
