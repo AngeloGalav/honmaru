@@ -8,6 +8,12 @@
 
 namespace t4r::fight {
 
+// A call the wall push makes outside itself (the broad phase 0x1952B0, given as (0, x, z, radius);
+// the wall-hit reaction 0x1B7838(f, hook)). addr is the original's entry point.
+struct WallHooks {
+    u32 (*call)(std::span<u8> ram, u32 addr, const u32* args, u32 n);
+};
+
 // The original's 0x1873B8(P, A, B, side, bone, flag, r): one bone's floor/ceiling step. P, A and
 // B are 16-byte vectors (B may be 0); r is a height offset (float bits). Keeps its state in the
 // per-side, per-bone tables at 0x1CE6630 (0x70 bytes) and 0x1CE6DA0 (0xC bytes) and sets the bone's
@@ -32,5 +38,11 @@ void body_layer_clamp(std::span<u8> ram, u32 p0, u32 p1);
 // fields f+0x208/0x280/0x290/0x292/0x294 are updated when the fighter faces the wall, and 1 is
 // returned; otherwise 0.
 u32 wall_segment_push(std::span<u8> ram, u32 f, u32 rec, u32 out, u32 i);
+
+// The original's 0x1B8450(f, p, out, i, f12 = r), with 0x1B7B58 inlined: body point i (p now,
+// f+0x5B0+16i last frame) pushed out of every wall of the broad phase's list, pass after pass until
+// none moves it (at most 100); out = the result. Then f+0x290 = the wall angle. Returns 1 when any
+// pass moved the point.
+u32 wall_point_push(std::span<u8> ram, u32 f, u32 p, u32 out, u32 i, u32 r, const WallHooks& h);
 
 } // namespace t4r::fight

@@ -549,4 +549,63 @@ u32 wall_segment_push(std::span<u8> ram, u32 f, u32 rec, u32 out, u32 i) {
     return 1;
 }
 
+u32 wall_point_push(std::span<u8> ram, u32 f, u32 p, u32 out, u32 i, u32 r, const WallHooks& h) {
+    store(ram, out, load(ram, p));
+    const V4 prev = load(ram, f + 0x5B0 + 16 * i), P = load(ram, p);
+    const V4 v = sub4(prev, P);
+    const u32 dist = ee::sqrt(ee::add(ee::mul(v.v[0], v.v[0]), ee::mul(v.v[2], v.v[2])));
+    u32 rad = ee::add(dist, ee::mul(r, kHalf));
+    if (lt(rad, r))
+        rad = r;
+    // The broad phase (0x1952B0) gathers the wall objects whose circles meet this one into the list
+    // at 0x2C5600 (pointers 8 bytes apart, the end at u32@0x2C5DF8).
+    const u32 q[4] = {0, ee::mul(ee::add(prev.v[0], P.v[0]), kHalf), ee::mul(ee::add(prev.v[2], P.v[2]), kHalf), rad};
+    h.call(ram, 0x1952B0, q, 4);
+
+    u32 any = 0;
+    for (u32 pass = 0; pass < 100; pass++) {
+        bool moved = false;
+        for (u32 e = 0x2C5600; e != rd32(ram, 0x2C5DF8); e += 8) {
+            const u32 obj = rd32(ram, e), type = rd32(ram, obj + 0x40), hook = rd32(ram, obj + 0x58);
+            bool hit = false;
+            if (type == 3 || type == 9) {
+                const u32 list = rd32(ram, obj + 0x44);
+                const s32 n = s32(rd32(ram, type == 3 ? list + 0x10 : list));
+                u32 rec = type == 3 ? list + 0x20 : list + 0x10;
+                for (s32 k = 0; k < n; k++, rec += 0x50) {
+                    const bool b = wall_segment_push(ram, f, rec, out, i) != 0;
+                    moved |= b;
+                    hit |= b;
+                }
+            }
+            if (hit && hook != 0 && rd32(ram, hook + 0x6C) != 0) {
+                const u32 a[2] = {f, hook};
+                h.call(ram, 0x1B7838, a, 2); // the wall-hit reaction
+                // 0x1B7B58: a hit with strength sets +0x194 (and +0x277 the first time).
+                s32 st = ee::to_int(ee::mul(ee::from_int(s16(rd16(ram, f + 0x152))), 0x3FC00000));
+                const s32 floor = rd16(ram, f + 0x166);
+                if (st < floor)
+                    st = floor;
+                if (st != 0) {
+                    if (ram[f + 0x194] == 0)
+                        ram[f + 0x277] = 1;
+                    ram[f + 0x194] = 1;
+                }
+            }
+        }
+        if (!moved)
+            break;
+        any = 1;
+    }
+    // The wall angle: the only one, or halfway along the shorter arc between the first two.
+    if (s16(rd16(ram, f + 0x292)) < 2) {
+        wr16(ram, f + 0x290, rd16(ram, f + 0x294));
+    } else {
+        const u16 a = rd16(ram, f + 0x294), b = rd16(ram, f + 0x296);
+        const u16 ab = u16(a - b), ba = u16(b - a);
+        wr16(ram, f + 0x290, ab < ba ? u16(a - (ab >> 1)) : u16(b - (ba >> 1)));
+    }
+    return any;
+}
+
 } // namespace t4r::fight

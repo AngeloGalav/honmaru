@@ -431,4 +431,174 @@ DIFF_TEST(fight_wall_segment_push, "fn_001B7BB0 vs t4r::fight::wall_segment_push
              " with the wall already listed)");
 }
 
+namespace {
+
+constexpr u32 kWallLog = 0x10400, kWallCount = 0x103F0;
+
+// The outside calls of the wall push, on both sides: a log of (addr, 4 args); the broad phase sets
+// the list's end from the count the test chose.
+u32 wall_log(std::span<u8> ram, u32 addr, const u32* args, u32 n) {
+    const u32 k = rd32(ram, kWallLog);
+    if (k < 64) {
+        const u32 e = kWallLog + 4 + 0x14 * k;
+        wr32(ram, e, addr);
+        for (u32 j = 0; j < 4; j++)
+            wr32(ram, e + 4 + 4 * j, j < n ? args[j] : 0);
+    }
+    wr32(ram, kWallLog, k + 1);
+    if (addr == 0x1952B0)
+        wr32(ram, 0x2C5DF8, 0x2C5600 + 8 * rd32(ram, kWallCount));
+    return 0;
+}
+const fight::WallHooks kWallStubs{wall_log};
+
+void wall_install(Ee& ee) {
+    ee.hle(
+        0x1952B0,
+        [](Ee& e) {
+            const u32 q = e.g32(5);
+            const u32 a[4] = {e.g32(4), e.r32(q + 0x30), e.r32(q + 0x38), e.r32(q + 0x40)};
+            wall_log(std::span<u8>(e.host_ptr(0, 0x2000000), 0x2000000), 0x1952B0, a, 4);
+            e.set_v0(0);
+        },
+        "wall_broad_phase");
+    ee.hle(
+        0x1B7838,
+        [](Ee& e) {
+            const u32 a[2] = {e.g32(4), e.g32(5)};
+            wall_log(std::span<u8>(e.host_ptr(0, 0x2000000), 0x2000000), 0x1B7838, a, 2);
+            e.set_v0(0);
+        },
+        "wall_hit_reaction");
+}
+
+// A vertical wall quad record (0x50 bytes) around (wx, wz), at angle phi, with half length L.
+void wall_quad(Ee& ee, Rng& r, u32 rec, float wx, float wz, float phi, float L) {
+    auto f = [](float v) { return t4r::ee::from_host(v); };
+    const float dx = std::cos(phi), dz = std::sin(phi), y0 = r.uniform(-50, 50), y1 = y0 + r.uniform(100, 400);
+    float cs[4][3] = {{wx - L * dx, y0, wz - L * dz}, {wx + L * dx, y0, wz + L * dz}, {wx + L * dx, y1, wz + L * dz},
+                      {wx - L * dx, y1, wz - L * dz}};
+    if (r.chance(0.5))
+        std::swap(cs[1], cs[3]);
+    for (u32 k = 0; k < 4; k++) {
+        ee.w32(rec + 16 * k + 0, f(cs[k][0]));
+        ee.w32(rec + 16 * k + 4, f(cs[k][1]));
+        ee.w32(rec + 16 * k + 8, f(cs[k][2]));
+        ee.w32(rec + 16 * k + 12, f(1.0f));
+    }
+    const float sg = r.chance(0.5) ? 1.0f : -1.0f;
+    ee.w32(rec + 0x40, f(-dz * sg));
+    ee.w32(rec + 0x44, 0);
+    ee.w32(rec + 0x48, f(dx * sg));
+    ee.w32(rec + 0x4C, 0);
+}
+
+} // namespace
+
+DIFF_TEST(fight_wall_point_push, "fn_001B8450 vs t4r::fight::wall_point_push") {
+    ctx.iterations = std::max(ctx.iterations, 6000);
+    std::vector<u8> ram(0x2000000);
+    constexpr u32 F = 0x2A95B0, kP = 0x30000, kOut = 0x30010, kObjs = 0x50000, kLists = 0x60000;
+    int any = 0, hooks = 0, passes2 = 0;
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        Rng& r = ctx.rng;
+        wall_install(ee);
+        auto f = [](float v) { return t4r::ee::from_host(v); };
+        const u32 i = u32(r.range(0, 5));
+        for (u32 k = 0; k < 6; k++)
+            ee.w32(0x2AFD58 + 4 * k, f(k == 5 ? 225.0f : 150.0f));
+        ee.w32(0x3560D8, 0x7F7FFFFF);
+        ee.w32(0x3560DC, 0xFF7FFFFF);
+        // The point and its last position, and walls around it (a corner of two walls half the time).
+        const float px = r.uniform(-500, 500), pz = r.uniform(-500, 500);
+        ee.w32(kP + 0, f(px));
+        ee.w32(kP + 4, f(r.uniform(0, 200)));
+        ee.w32(kP + 8, f(pz));
+        ee.w32(kP + 12, f(1.0f));
+        const float mx = r.uniform(-150, 150), mz = r.uniform(-150, 150);
+        ee.w32(F + 0x5B0 + 16 * i + 0, f(px + mx));
+        ee.w32(F + 0x5B0 + 16 * i + 4, f(r.uniform(0, 200)));
+        ee.w32(F + 0x5B0 + 16 * i + 8, f(pz + mz));
+        ee.w32(F + 0x5B0 + 16 * i + 12, f(1.0f));
+        const u32 nobj = u32(r.range(0, 4));
+        u32 lp = kLists;
+        for (u32 o = 0; o < nobj; o++) {
+            const u32 obj = kObjs + 0x100 * o;
+            ee.w32(0x2C5600 + 8 * o, obj);
+            const u32 type = r.chance(0.8) ? (r.chance(0.5) ? 3u : 9u) : u32(r.range(0, 12));
+            ee.w32(obj + 0x40, type);
+            ee.w32(obj + 0x44, lp);
+            const u32 hook = r.chance(0.3) ? 0u : obj + 0x80;
+            ee.w32(obj + 0x58, hook);
+            ee.w32(obj + 0x80 + 0x6C, r.chance(0.2) ? 0u : 1u);
+            const s32 n = r.chance(0.1) ? s32(r.range(-1, 0)) : s32(r.range(1, 3));
+            ee.w32(type == 3 ? lp + 0x10 : lp, u32(n));
+            u32 rec = type == 3 ? lp + 0x20 : lp + 0x10;
+            for (s32 k = 0; k < std::max(n, 0); k++, rec += 0x50) {
+                const float phi = r.chance(0.3) ? float(r.range(0, 3)) * 1.5707964f : r.uniform(-3.2f, 3.2f);
+                const float off = r.uniform(-120, 120);
+                wall_quad(ee, r, rec, px + off * -std::sin(phi), pz + off * std::cos(phi), phi, r.uniform(80, 600));
+            }
+            lp = rec + 0x40;
+        }
+        ee.w32(kWallCount, nobj);
+        ee.w32(0x2C5DF8, 0x2C5600);
+        // The fighter's wall-hit fields and the inputs of 0x1B7B58.
+        ee.w32(F + 0x20, f(r.uniform(-4, 4)));
+        ee.w16(F + 0x152, u16(r.chance(0.4) ? 0 : r.range(-3, 40)));
+        ee.w16(F + 0x14C, r.chance(0.7) ? 0 : 1);
+        ee.w8(F + 0x170, u8(r.range(0, 12)));
+        ee.w16(F + 0x2B4, u16(r.range(0, 0xFFFF)));
+        ee.w16(F + 0x166, u16(r.chance(0.5) ? 0 : r.range(0, 30)));
+        ee.w8(F + 0x194, r.chance(0.5) ? 0 : 1);
+        ee.w8(F + 0x277, 0);
+        ee.w32(F + 0x208, f(r.uniform(0, 1.2f)));
+        ee.w16(F + 0x292, u16(r.range(0, 3)));
+        for (u32 k = 0; k < 4; k++)
+            ee.w16(F + 0x294 + 2 * k, u16(r.range(0, 0xFFFF)));
+        if (r.chance(0.1)) // two walls exactly half a turn apart
+            ee.w16(F + 0x296, u16(ee.r16(F + 0x294) + 0x8000));
+        for (u32 k = 0; k < 3; k += 2)
+            ee.w32(F + 0xE00 + 4 * k, f(t4r::ee::to_host(ee.r32(kP + 4 * k)) + r.uniform(-60, 60)));
+        ee.w32(F + 0xE0C, f(1.0f));
+        const u32 rr = f(i == 5 ? 225.0f : 150.0f);
+
+        std::fill(ram.begin(), ram.end(), u8(0));
+        const std::pair<u32, u32> regions[] = {{kP, 0x20}, {F, 0xF20}, {0x2AFD40, 0x40}, {0x3560D0, 0x10}, {kObjs, 0x400},
+                                               {kLists, 0x1000}, {0x2C5600, 0x800}, {kWallCount, 0x10}};
+        for (auto [at, len] : regions)
+            ee.read_bytes(at, ram.data() + at, len);
+        const u32 orig = u32(ee.call(0x1B8450, {Arg::integer(F), Arg::integer(kP), Arg::integer(kOut), Arg::integer(i),
+                                                Arg::fbits(rr)})
+                                 .v0.lo);
+        const u32 ours = fight::wall_point_push(ram, F, kP, kOut, i, rr, kWallStubs);
+        ctx.expect_eq(orig, ours, [] { return std::string("return"); });
+        for (auto [at, len] : {std::pair<u32, u32>{kP, 0x20}, {F, 0xF20}, {kWallLog, 0x200}, {0x2C5DF8, 4}}) {
+            for (u32 k = 0; k < len; k += 4) {
+                const u32 o = ee.r32(at + k), m = rd32(ram, at + k);
+                if (o != m) {
+                    ctx.expect_eq(u64(o), u64(m), [&] {
+                        char t[64];
+                        snprintf(t, sizeof t, "word @0x%X (point %u, %u objects)", at + k, i, nobj);
+                        return std::string(t);
+                    });
+                    break;
+                }
+            }
+        }
+        any += orig != 0;
+        u32 nh = 0;
+        for (u32 k = 0; k < std::min(rd32(ram, kWallLog), 64u); k++)
+            nh += rd32(ram, kWallLog + 4 + 0x14 * k) == 0x1B7838;
+        hooks += nh != 0;
+        passes2 += nh > 1;
+        ee.unhle(0x1952B0);
+        ee.unhle(0x1B7838);
+    }
+    ctx.note("pushed " + std::to_string(any) + ", wall-hit reactions " + std::to_string(hooks) + " (several " +
+             std::to_string(passes2) + ")");
+}
+
 } // namespace t4r::diff

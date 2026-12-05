@@ -2230,8 +2230,11 @@ commits say `J4:`.
   point against one wall quad, with the wall-hit records (angle list, side flags, strength). Diff
   test `fight_wall_segment_push` (8000) green.
 
-**Next (this agent):** job 8 part 3c, `0x1B8450` (the walk over the wall world, with `0x1952B0` and the
-hit hooks), then `0x1B8798`, `0x1B8C88`.
+- Part 3c: `0x1B8450` (`wall_point_push`, §5.3): one body point against the wall world, pass after
+  pass; the broad phase `0x1952B0` and the wall-hit reaction `0x1B7838` are hooks for now. Diff test
+  `fight_wall_point_push` (6000) green.
+
+**Next (this agent):** job 8 part 3d, the solver `0x1B8798` and the push application `0x1B8C88`.
 
 ## 2026-12-05 - J4 (AI batch 16b-2): the 0x1CD318 queue-scan callbacks
 

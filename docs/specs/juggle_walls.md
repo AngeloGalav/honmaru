@@ -270,10 +270,49 @@ Steps:
      kept on a tie. When the result equals w, `f+0x290 = A`.
 9. `*out = X`; return 1.
 
+### 5.3 `fn @ 0x1B8450(f, p, out, i, f12 = r)`: one body point against the wall world (verified)
+
+Port `t4r::fight::wall_point_push`, with `0x1B7B58` inlined. The broad phase `0x1952B0` and the wall-hit
+reaction `0x1B7838` go through `WallHooks`. Diff test `fight_wall_point_push`: 6000 synthetic wall
+worlds of 0–4 objects (types 3, 9 and others, 0–3 quads each), both outside calls stubbed and logged on
+both sides; `out`, the fighter, the log and the list end compared; 0 mismatches, 2026-12-05. Nine
+mutations caught.
+
+1. `*out = *p`. With prev = `f+0x5B0+16i` and v = prev − p: dist = √(v.x² + v.z²), and the query
+   radius is ρ = dist + r·0.5, or r when that is smaller.
+2. The broad phase `0x1952B0(0, q)`, where q is a matrix whose translation is the midpoint
+   ((prev.x + p.x)·0.5, 0, (prev.z + p.z)·0.5) and with `q+0x40` = ρ and `q+0x70` = 2:
+   - It empties the list at `0x2C5600`: count `u32@0x2C5E14` = 0, end `u32@0x2C5DF8` = `0x2C5600`, and
+     stores the midpoint at `0x2C5E00`.
+   - It calls handler 2 of the table at `0x2C5040` (`0x1962A0`, a grid query over the scene of
+     `0x2C6E88`).
+   - `0x1951C8` then walks the scene's objects (`+0x3C` count, `+0x40` array, 0x80 bytes each). It adds
+     each object with bit 1 of `+0x5C` whose x-z circle (`+0x60`/`+0x68`, radius `+0x6C`) meets the
+     query circle: `√(dx² + dz²) − radius − ρ ≤ 0`.
+   - Adding is done by `0x206618`: no duplicates, at most 255 entries, 8 bytes per entry,
+     `object+0x54` = its slot.
+
+   This part is **not ported yet**.
+3. Up to 100 passes; a pass that moves nothing ends the loop. Each pass walks the list from
+   `0x2C5600` to the end pointer, 8 bytes per entry, taking the first word as the object. Of the
+   object's type `+0x40` (jump table `0x30B690`), only types 3 and 9 hold walls:
+   - type 3: list = `+0x44`, s32 count at list+0x10, quads from list+0x20;
+   - type 9: count at list+0, quads from list+0x10.
+
+   Each quad (0x50 bytes) goes through `0x1B7BB0(f, quad, out, i)`. When any quad of the object pushed,
+   the object's `+0x58` hook is non-zero and `hook+0x6C ≠ 0`, the step calls `0x1B7838(f, hook)` and then
+   `0x1B7B58(f)`. `0x1B7B58` computes s = max(trunc(s16 `f+0x152` · 1.5), u16 `f+0x166`) (signed);
+   when s ≠ 0, `f+0x277 = 1` if `f+0x194` was 0, and then `f+0x194 = 1`.
+4. The wall angle `f+0x290`:
+   - `s16 f+0x292 < 2`: it is `f+0x294`.
+   - Otherwise, with a = `f+0x294`, b = `f+0x296`, ab = u16(a − b) and ba = u16(b − a): ab < ba → a − ab/2,
+     else b − ba/2 (u16, so a tie goes to b).
+5. It returns 1 when any pass moved the point.
+
 ## 6. To do
 
-- The wall push: `0x1952B0`, `0x1B8450` (with the hit hooks `0x1B7838`/`0x1B7B58`), `0x1B8798`,
-  `0x1B8C88` (§5).
+- The wall push: `0x1B8798`, `0x1B8C88` (§5); the broad phase `0x1952B0` (`0x1962A0`, `0x1951C8`) and the
+  wall-hit reaction `0x1B7838`.
 - `0x18B5E8` (5.4 KB, head/eye aim and arm IK; presentation-side) and `0x187808` (the per-bone body
   collision).
 - The airborne (juggle) state: the launch arc `0x1B1550` is ported (`move_setup.md`); the air-time
