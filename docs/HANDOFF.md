@@ -1615,3 +1615,19 @@ agent's per the split (Angelo, 2026-12-04).
 - Decoded but not yet ported: `0x1CB720` (random fired-entry pick; needs `0x1CB650` done +
   `0x1C4548`/`0x1CB5B0`), `0x1D34C0` (needs `0x1CD1A8`), the twins `0x1D2860`/`0x1D2958`
   (probability-gated callbacks at `AI+0xAC`/`AI+0xB0`), `0x1C3A28`.
+
+## 2026-12-05 - J4: CPU AI batch 3 - the fire cluster (all green, pushed)
+
+- Ported with diff tests (`fight_ai_*`, 11 tests, 800 samples each): `ai_direction_entry_word`
+  (the shared entry tail of `0x1C46D0`), `ai_install_direction` (`0x1C4458` - `limit == 1`
+  applies the entry without keeping the sequence), `ai_set_timer_44` (`0x1C3458`),
+  `ai_fire_action` (`0x1C4548`), `ai_action_notify` (`0x1CB5B0`) and `ai_queue_pick`
+  (`0x1CB720`). Facts in `docs/specs/ai.md`.
+- Two decoding traps found only by differential testing (the interpreter was right both times):
+  the `lui 0xFFFB`/`ori 0xFFD8` table constant is `-0x40028` (header = `tablebase +
+  8*(id-0x8005)`), and `0x1CB5B0`'s payload test is `lui 0x40` = bit `0x00400000`, not bit 30.
+  The `bnel ..., +1` idiom (branch-likely with the OR in its delay slot) means the OR rides the
+  tested bit.
+- Harness note: `--dump addr:len` only prints rows for full 16-byte lines (len must be >= 16).
+- Next in the AI cluster: the twins `0x1D2860`/`0x1D2958` and the per-frame tick `0x1C3A28`
+  (both fully transcribed), then the core `0x1C3E60` and the behaviour leaves.
