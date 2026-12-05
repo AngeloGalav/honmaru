@@ -2160,3 +2160,26 @@ then the core `0x1C3E60`.
 **Next (this agent):** batch 16b-2: `0x1CD318` (its helpers 0x1CB4F0/0x1CB440/0x1C3440/
 0x1C2D38/0x1CC0E8 are all ported now); then `0x1CDF00`; then `0x1C6200` (+ 0x1B4F08),
 `0x1D2190`, `0x1D05F0`, `0x1B9898` (+ geometry cluster); then the core `0x1C3E60`.
+
+## 2026-12-05 - J4 (job 7, part 1): round flow, the live round and the round timer
+
+Angelo's numbered jobs (5, 6, 7, …) are sub-jobs of milestone J4, not milestones J5/J6. The two job-6
+commits `e018dbd` and `a871d0d` carry a wrong `J6:` prefix (pushed, not rewritten); from here on
+commits say `J4:`.
+
+- Spec `docs/specs/round_flow.md`: the round state machine is **`0x1BE1D0`** (called every frame from
+  `0x19A3E8`), state `0x357830` / pending `0x357834`, 31 states through the table `0x30B8F0`.
+  `0x198DD0` is not per-frame: it is the game-flow *action* the handlers call at round transitions.
+  The **round timer** is `0x356064`, counted down in state 5 (`0x1BCB08`); the round ends on a KO,
+  a double KO or the timer reaching 0, giving the result flags (`0x1BBC70`), the score in fighter
+  `+0x8E`/`+0x90` (`0x1BBE70`), the match result in `G+0x2C..0x2E` (`0x1BBB28`) and the health
+  carried to the next round (`0x1973E8`).
+- Port `src/fight/round.{h,cpp}`: the tick and states 3, 5, 6, 7 plus the round-end routines; the
+  other state handlers, `0x198DD0` and the presentation calls go through `RoundHooks::call`
+  (addr + integer args).
+- Diff tests `fight_round_tick` (6000) and `fight_round_end` (14000): 0 mismatches. Mutations of the
+  close-win threshold and the mode-1 frame limit are caught; the `0x833` boundary mutation is not
+  observable (the table at `0x309CC8` has the same value at indexes 6 and 7).
+
+**Next (this agent):** job 7 part 2, the other state handlers (0–2, 4, 8–0x1E), then `0x198DD0` and
+`0x199E08`.

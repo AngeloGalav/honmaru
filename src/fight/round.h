@@ -1,0 +1,50 @@
+#pragma once
+
+// Round flow and the round timer (J4 job 7): the per-frame round state machine and the round-end
+// bookkeeping. Facts in docs/specs/round_flow.md. Like the other ports it works on a byte image of EE
+// RAM indexed by EE address.
+
+#include "base/bytes.h"
+
+namespace t4r::fight {
+
+// A call the round logic makes outside itself: sound, announcer, HUD text, camera, the sub-mode
+// handlers, and the routines not ported yet (the game-flow actions 0x198DD0, the other state handlers).
+// addr is the original's entry point, args its integer arguments in order; the result is its v0.
+struct RoundHooks {
+    u32 (*call)(std::span<u8> ram, u32 addr, const u32* args, u32 n);
+};
+
+// Every outside call does nothing and returns 0.
+const RoundHooks& round_default_hooks();
+
+inline constexpr u32 kRoundState = 0x357830, kRoundPending = 0x357834, kRoundTimer = 0x356064;
+
+// 0x1BB5A8: each fighter's health percentage (+0x6C8).
+void round_health_percent(std::span<u8> ram);
+// 0x1BB5E8: the result code of the round flags (0 KO, 1 time-out, 2 double KO, 3 perfect, 4 close win).
+u32 round_result_code(ByteSpan ram);
+// 0x1BBC08: the tie-break winner index.
+u32 round_tie_break(ByteSpan ram);
+// 0x1BB628: the winner-voice countdown.
+void round_voice_countdown(std::span<u8> ram, const RoundHooks& h = round_default_hooks());
+// 0x1BB6D0: the round start, picking game-flow action 2 or 3.
+void round_start(std::span<u8> ram, const RoundHooks& h = round_default_hooks());
+// 0x1BBC70: the round result flags (0x357838).
+void round_result(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h = round_default_hooks());
+// 0x1BBE70: the score (rounds won, result marks), then the match result when it is decided.
+void round_score(std::span<u8> ram, u32 a, u32 b);
+// 0x1BBB28: the match result bytes.
+void round_match_result(std::span<u8> ram, u32 a, u32 b);
+// 0x1973E8: the health each fighter carries to the next round (+0x6C4).
+void round_carry_health(std::span<u8> ram, u32 a, u32 b);
+// 0x26ACA8: the fight-time totals of mode 6.
+void round_time_totals(std::span<u8> ram);
+// 0x1BC808: state 3.
+void round_state3(std::span<u8> ram, u32 a, u32 b);
+// 0x1BCB08: state 5, the live round and its timer.
+void round_live(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h = round_default_hooks());
+// 0x1BE1D0: one tick of the round state machine.
+void round_tick(std::span<u8> ram, const RoundHooks& h = round_default_hooks());
+
+} // namespace t4r::fight
