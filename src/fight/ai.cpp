@@ -472,6 +472,32 @@ MoveGate ai_move_gate(u16 v) {
     }
 }
 
+// Evaluate the gate class of the sub-entry's gate value
+// `(lhu sub+8 + lh(self+0x40) * 0xC00 + 1) & 0xFFFF`, drawing as the class says. Shared by
+// the two queue fills (0x1C8FA8 and 0x1C7130), whose switch trees are identical (verified by
+// walking all four copies of 0x1C7130 against the 0x1C8FA8 table).
+bool move_gate_pass(std::span<u8> ram, u32 ai, u32 self, u32 sub) {
+    const u16 v =
+        u16(rd16(ram, sub + 8) + s32(s16(rd16(ram, self + 0x40))) * 0xC00 + 1);
+    switch (ai_move_gate(v)) {
+    case MoveGate::kNever:
+        return false;
+    case MoveGate::kLtCC:
+        return (sdk::rand_lcg(ram) & 0xFFFu) < 0xCCu;
+    case MoveGate::kLt199:
+        return (sdk::rand_lcg(ram) & 0xFFFu) < 0x199u;
+    case MoveGate::kAndA0:
+        return (sdk::rand_lcg(ram) & 0xA0u) == 0;
+    case MoveGate::kAnd70:
+        return (sdk::rand_lcg(ram) & 0x70u) != 0;
+    case MoveGate::kAi3C4:
+        return rd32(ram, ai + 0x3C4) != 0 && (sdk::rand_lcg(ram) & 0xFFFu) < 0x400u;
+    case MoveGate::kAlways:
+        return true;
+    }
+    return true;
+}
+
 } // namespace
 
 s32 ai_queue_fill(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval) {
@@ -524,6 +550,184 @@ s32 ai_queue_fill(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval) {
         return false;
     });
     return count;
+}
+
+s32 ai_queue_cancel(std::span<u8> ram, u32 ai, const std::function<s32(u32 entry)>& cb) {
+    s32 fired = 0;
+    u32 entry = kAiQueue;
+    // The original re-reads AI+0xA4 after every round.
+    for (s32 i = 0; i < s32(rd32(ram, ai + 0xA4)); i++) {
+        if (s32(s16(rd16(ram, entry))) >= 0 && cb(entry) != 0) {
+            const s32 old = s32(s16(rd16(ram, entry)));
+            wr16(ram, entry, 0xFFFFu);
+            if (old > 0)
+                fired++;
+        }
+        entry += 0xC;
+    }
+    wr32(ram, ai + 0xA8, rd32(ram, ai + 0xA8) - u32(fired));
+    return fired;
+}
+
+s32 ai_queue_fill_2(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval,
+                    const std::function<s32(u32 entry)>& cancel) {
+    // Drawn once here: while nonzero, the first accepted sub-entry whose record equals
+    // lw AI+0x88 is skipped once and the value clears.
+    u32 skip = sdk::rand_lcg(ram) & 7u;
+    wr32(ram, self + 0x58, rd32(ram, self + 0xB8));
+    u32 out = kAiQueue;
+    s32 count = 0;
+
+    // Store one accepted sub-entry; true means the queue was already full (180) and the
+    // walk aborts. The record lands at queue+4 even when the 0x80000000 test drops it.
+    auto accept = [&](u32 sub) -> bool {
+        if (count >= 0xB4)
+            return true;
+        const u32 rec = moveset_record(ram, self, rd16(ram, sub + 8));
+        wr32(ram, out + 4, rec);
+        if ((rd32(ram, rec + 4) & 0x80000000u) != 0)
+            return false;
+        if (skip != 0 && rec == rd32(ram, ai + 0x88)) {
+            skip = 0;
+            return false;
+        }
+        wr16(ram, out, 0);
+        count++;
+        wr32(ram, out + 8, sub);
+        out += 0xC;
+        return false;
+    };
+    // Frame-window variant (first list): gate then requirement list, like ai_queue_fill.
+    auto check_frame = [&](u32 sub) -> bool {
+        const s32 frame = s16(rd16(ram, self + 0x94));
+        if (frame < s32(rd8(ram, sub + 0x10)) || s32(rd8(ram, sub + 0x11)) < frame)
+            return false;
+        return move_gate_pass(ram, ai, self, sub) &&
+               req_list_all(ram, sub, self, core, eval) != 0;
+    };
+    // Chained-list variant: lbu sub+0x10 < 2 replaces the frame window.
+    auto check_flag = [&](u32 sub) -> bool {
+        if (rd8(ram, sub + 0x10) >= 2)
+            return false;
+        return move_gate_pass(ram, ai, self, sub) &&
+               req_list_all(ram, sub, self, core, eval) != 0;
+    };
+
+    // Walk one entry table; *term gets the 0x8000 terminator entry. True when the queue
+    // filled up.
+    auto walk = [&](u32 table, bool frame_window, u32* term) -> bool {
+        u32 entry = table;
+        while (rd16(ram, entry) != 0x8000) {
+            if (rd16(ram, entry) == 0x8003) {
+                const u32 base = rd32(ram, rd32(ram, self + 0x58) + 0x10C) +
+                                 0x14 * rd16(ram, entry + 8);
+                const u32 nsub = rd8(ram, entry + 0x12);
+                for (u32 i = 0; i < nsub; i++) {
+                    const u32 sub = base + 0x14 * i;
+                    if ((frame_window ? check_frame(sub) : check_flag(sub)) && accept(sub))
+                        return true;
+                }
+            } else if ((frame_window ? check_frame(entry) : check_flag(entry)) &&
+                       accept(entry)) {
+                return true;
+            }
+            entry += 0x14;
+        }
+        *term = entry;
+        return false;
+    };
+
+    u32 term = 0;
+    if (!walk(rd32(ram, rd32(ram, ai + 0x80) + 0xC), true, &term)) {
+        // The terminator entry can chain a second list: its +8 move id maps to a record
+        // whose own list is scanned when the frame lies in the terminator's +0x10..+0x11
+        // window and the record is not lw self+0xC0.
+        const s32 frame = s16(rd16(ram, self + 0x94));
+        if (!(frame < s32(rd8(ram, term + 0x10)) || s32(rd8(ram, term + 0x11)) < frame)) {
+            const u32 rec = moveset_record(ram, self, rd16(ram, term + 8));
+            if (rec != rd32(ram, self + 0xC0)) {
+                const u32 saved = rd32(ram, self + 0xB8);
+                if ((rd16(ram, term + 8) & 0x8000u) != 0) {
+                    wr32(ram, self + 0xB8, rd32(ram, self + 0x54));
+                    wr32(ram, self + 0x58, rd32(ram, self + 0x54));
+                } else {
+                    wr32(ram, self + 0x58, saved);
+                }
+                u32 term2 = 0;
+                walk(rd32(ram, rec + 0xC), false, &term2);
+                wr32(ram, self + 0xB8, saved);
+            }
+        }
+    }
+    if (rd32(ram, ai + 0xB4) != 0) {
+        wr32(ram, ai + 0xA4, u32(count));
+        count -= ai_queue_cancel(ram, ai, cancel);
+    }
+    return count;
+}
+
+s32 ai_collect_and_fill(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval,
+                        const std::function<s32(u32 entry)>& cancel) {
+    s32 ret = 0;
+    wr32(ram, ai + 0xA8, 0);
+    wr32(ram, ai + 0xA4, 0);
+    if (rd32(ram, ai + 0x14) != 0) {
+        wr32(ram, ai + 0x80, rd32(ram, self + 0xC0));
+        wr32(ram, ai + 0x258, 0);
+        wr32(ram, ai + 0x70, u32(s16(rd16(ram, self + 0x94))));
+        wr32(ram, ai + 0x26C, 0);
+        wr32(ram, ai + 0x268, 0);
+        if (s32(rd32(ram, ai + 0x124)) > 0) {
+            if (ai_collect_12c(ram, ai, self) > 0) {
+                ret = 1;
+                wr16(ram, ai + 6, rd16(ram, ai + 8) & 0xF000u);
+            } else {
+                wr32(ram, ai + 0x124, 0);
+                wr32(ram, ai + 0x128, 0);
+            }
+        } else if (s32(rd32(ram, ai + 0x144)) > 0) {
+            if (ai_collect_14c(ram, ai, self) > 0) {
+                ret = 1;
+                wr16(ram, ai + 6, rd16(ram, ai + 8) & 0xF000u);
+            } else {
+                wr32(ram, ai + 0x144, 0);
+                wr32(ram, ai + 0x148, 0);
+            }
+        } else if (rd32(ram, ai + 0x78) == 0) {
+            if (rd8(ram, rd32(ram, self + 0xC0) + 0x30) == 0) {
+                wr32(ram, ai + 0xF8, 0);
+                wr32(ram, ai + 0x21C, 0);
+                wr32(ram, ai + 0x148, 0);
+                wr32(ram, ai + 0x128, 0);
+                wr32(ram, ai + 0x218, 0);
+                wr32(ram, ai + 0x144, 0);
+                wr32(ram, ai + 0x124, 0);
+            } else if (ai_collect_220(ram, ai, self) > 0) {
+                ret = 1;
+                wr32(ram, ai + 0x218, rd32(ram, ai + 0x218) + 1);
+                wr16(ram, ai + 6, rd16(ram, ai + 8) & 0xF000u);
+            } else {
+                wr32(ram, ai + 0x218, 0);
+                wr32(ram, ai + 0x21C, 0);
+            }
+        }
+    }
+    // The original stores lh self+0x94 into AI+0x70 in the fill call's delay slot, before
+    // the call runs; the fill's return lands in AI+0xA4 through the plain bnez's delay slot
+    // (so always).
+    wr32(ram, ai + 0x70, u32(s16(rd16(ram, self + 0x94))));
+    const s32 filled = ai_queue_fill_2(ram, ai, self, core, eval, cancel);
+    wr32(ram, ai + 0xA4, u32(filled));
+    if (s32(rd32(ram, ai + 0x34)) < 0xDD)
+        return ret;
+    if (ai_queue_scan(ram, ai, [](u32, u32) { return 1; }) <= 0)
+        return ret;
+    // lw AI+0x430 in {3, 4} with lw AI+0x18 > 0 returns the leaf result; every other
+    // combination runs ai_queue_pick and returns 1.
+    if ((rd32(ram, ai + 0x430) - 3u) < 2u && s32(rd32(ram, ai + 0x18)) > 0)
+        return ret;
+    ai_queue_pick(ram, ai, self);
+    return 1;
 }
 
 namespace {

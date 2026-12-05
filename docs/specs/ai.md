@@ -374,6 +374,61 @@ Globals `AI = *0x356178`, `self = *0x35617C`, `core = *0x356180`. Returns 0/1 in
   - `0x1CA8F8`: `lhu S == 0x8001` -> 1; else `w = lw P+4`: 0 when `w & 0x80000 == 0` or
     `lw P+8 & 0x600000`; else `w & 0x20000 == 0`.
 
+## Second queue fill `fn @ 0x1C7130()` and leaf `fn @ 0x1CBF50()` (ported batch 10)
+
+`fn @ 0x1CBF50()` is the AI core's collect-and-fill leaf (only caller `0x1C3E60`), and its fill step
+is `fn @ 0x1C7130()` (only caller `0x1CBF50`). Ported as `ai_collect_and_fill` / `ai_queue_fill_2`.
+
+### `fn @ 0x1CA218(cb)` - queue cancel walk (ported as `ai_queue_cancel`)
+
+Walk the first `lw AI+0xA4` queue entries (the count is re-read every round), skipping entries
+whose fired halfword is negative. For the others call `cb(entry)`; on a nonzero result write -1 to
+the halfword and count the entries whose old value was > 0. Subtract the count from `lw AI+0xA8`
+and return it. The original calls the code pointer stored at `AI+0xB4`; the game's own callback is
+`fn @ 0x1CA2D0` (a two-instruction leaf returning 1).
+
+### `fn @ 0x1C7130()` - second queue fill (ported as `ai_queue_fill_2`)
+
+Draw `r = rand() & 7` first: while `r` is nonzero, the first accepted sub-entry whose record equals
+`lw AI+0x88` is skipped once and `r` clears. Then walk the entry table at `lw(lw AI+0x80)+0xC`
+like `ai_queue_fill` - same frame window (`lh self+0x94` within `lbu sub+0x10..0x11`), same gate
+classes (the gate value `(lhu sub+8 + lh(self+0x40)*0xC00 + 1) & 0xFFFF` runs the same switch
+trees; all four copies in this function were walked and match the `ai_move_gate` table), same
+requirement list `0x1A4460(sub, self, core)` - and store accepted sub-entries at the queue:
+`queue+4 = moveset_record(lhu sub+8)` lands always, and the entry is kept unless
+`lw rec+4 & 0x80000000` drops it; a keep clears the fired halfword, stores `queue+8 = sub` and
+advances by 0xC. 180 kept entries abort the walk (in the first table the chained list is then
+skipped).
+
+Chained list: when the table's `0x8000` terminator itself passes the frame window at its
+`+0x10..+0x11` and `moveset_record(lhu term+8)` differs from `lw self+0xC0`, the record's own list
+at `lw rec+0xC` is scanned next, with `lbu sub+0x10 < 2` replacing the frame-window rule (gate and
+requirement rules unchanged). Before that scan, when the terminator's move id has bit `0x8000`,
+`self+0xB8` and `self+0x58` point at `lw self+0x54`; otherwise only `self+0x58` is set back to the
+old `self+0xB8` (saved at `[sp+4]` on entry to the swap). Exit restores `self+0xB8` from that save.
+
+At exit, when `lw AI+0xB4 != 0`: store the count into `AI+0xA4` and subtract
+`0x1CA218(lw AI+0xB4)`'s return; return the count.
+
+### `fn @ 0x1CBF50()` - collect-and-fill leaf (ported as `ai_collect_and_fill`)
+
+Clear `AI+0xA8` and `AI+0xA4`. When `lw AI+0x14 == 0` skip straight to the fill. Otherwise arm
+`AI+0x80 = lw self+0xC0`, `AI+0x70 = lh self+0x94` and zero `AI+0x258/0x26C/0x268`, then run one
+collector:
+
+- `lw AI+0x124 > 0` -> `0x1CBA60` (`ai_collect_12c`); a result <= 0 clears `AI+0x124/0x128`.
+- else `lw AI+0x144 > 0` -> `0x1CBB98` (`ai_collect_14c`); a result <= 0 clears `AI+0x144/0x148`.
+- else `lw AI+0x78 != 0` -> no collector runs.
+- else `lbu [self+0xC0]+0x30 == 0` -> clear `AI+0xF8/0x21C/0x148/0x128/0x218/0x144/0x124`;
+  else `0x1CBD98` (`ai_collect_220`): a result > 0 raises `AI+0x218` by 1, a result <= 0 clears
+  `AI+0x218/0x21C`.
+
+A positive collector result sets the return to 1 and `AI+6 = lhu AI+8 & 0xF000`. Then
+`AI+0x70 = lh self+0x94` (the fill call's delay slot) and `AI+0xA4 =` the `0x1C7130()` return. If
+`lw AI+0x34 < 0xDD` return the leaf result. Otherwise scan the queue with the always-1 callback
+`0x1CA2D0`; a count of 0 returns the leaf result; `lw AI+0x430` in {3, 4} with `lw AI+0x18 > 0`
+returns the leaf result; anything else runs `0x1CB720` (`ai_queue_pick`) and returns 1.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`

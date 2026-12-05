@@ -1844,3 +1844,31 @@ with its big callee `0x1C7130` (1951 lines), then the core `0x1C3E60`.
 
 **Next (this agent):** `0x1CBF50` (103 lines) with its big callee `0x1C7130` (1951 lines),
 then the core `0x1C3E60`.
+
+## 2026-12-05 - J4 (AI batch 10): second queue fill and collect leaf ported (`ai_queue_fill_2`, `ai_queue_cancel`, `ai_collect_and_fill`)
+
+- `src/fight/ai.{h,cpp}`: `ai_queue_cancel` (`0x1CA218`) - the fired-flag cancel walk over
+  `AI+0xA4` entries through the `AI+0xB4` code pointer, subtracting from `AI+0xA8`.
+  `ai_queue_fill_2` (`0x1C7130`) - the second fill: `rand() & 7` skip-once rule against
+  `lw AI+0x88`, the same frame window / gate classes / req list as `ai_queue_fill` (all four
+  gate trees were walked and match the `ai_move_gate` table, so the port shares one helper),
+  and the chained list: the table's `0x8000` terminator can hand off to
+  `lw moveset_record(lhu term+8)+0xC` when it passes its own frame window and names a record
+  other than `lw self+0xC0`, with `lbu sub+0x10 < 2` replacing the frame window there and
+  the `self+0xB8`/`self+0x58` swap for ids with bit `0x8000` (restored at exit).
+  `ai_collect_and_fill` (`0x1CBF50`) - the core's collect-and-fill leaf: collector choice
+  `0x124` -> `0x144` -> (`0x78 != 0`: none) -> context byte `[self+0xC0]+0x30` / `ai_collect_220`,
+  then the fill, then the scan tail gated on `lw AI+0x34 >= 0xDD` and `lw AI+0x430` in {3, 4}.
+  Spec: `ai.md` "Second queue fill and leaf".
+- Traps the interpreter caught: `AI+0x70` gets `lh self+0x94` in the fill call's delay slot
+  (never the fill's return); `AI+0xA4 =` fill return lands through a **plain** `bnez` delay
+  slot, so on every path - a likely-branch misread here starved the scan of entries and hid
+  the `AI+0x430` in {3, 4} gate in the tail; the interpreter also refuses `jalr` targets
+  outside `.text`, so the tests use the game's own constant-1 leaf `0x1CA2D0` as the
+  `AI+0xB4` pointer instead of a RAM stub.
+- Diff tests: `fight_ai_queue_fill_2` (move-list world plus a chained table at `0x5700` with
+  a group entry, terminator swap sometimes via the `0x8000` indirection, cancel pointer half
+  the time) and `fight_ai_collect_and_fill` (collector timers and context byte random, both
+  `AI+0x34` sides, `AI+0x430` 0..5). `fight_ai` suite now 31/31.
+
+**Next (this agent):** the AI core `0x1C3E60` (384 lines, disasm in `build/ai_core.s`).

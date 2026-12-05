@@ -212,6 +212,42 @@ s32 ai_move_list_has_req(std::span<u8> ram, u32 self, u32 id);
 // the 0x1CA2F8/0x1CA478/0x1CA8F8 callbacks and runs ai_queue_pick. Facts: docs/specs/ai.md.
 s32 ai_frame_decide(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval);
 
+// The original's 0x1CA218(cb): walk the first `lw AI+0xA4` queue entries (re-read each round),
+// skipping entries whose fired halfword is negative; call cb(entry) on the others and, when it
+// returns nonzero, write -1 to the halfword and count the entries whose old value was above
+// zero. AI+0xA8 -= count; return count. The original calls the code pointer stored at
+// AI+0xB4; the caller checks that field and passes the pointed-to routine as `cb`.
+s32 ai_queue_cancel(std::span<u8> ram, u32 ai, const std::function<s32(u32 entry)>& cb);
+
+// The original's 0x1C7130(): the second queue fill. Draws r = rand() & 7 first (while r is
+// nonzero the first accepted sub-entry whose record equals lw AI+0x88 is skipped once and r
+// clears), then walks the move list at lw(lw AI+0x80)+0xC like ai_queue_fill (same frame
+// window, same gate classes, same requirement list) and stores accepted sub-entries at
+// kAiQueue (queue+4 = moveset_record(lhu sub+8) always; the entry lands when lw rec+4 has no
+// bit 0x80000000, with the fired halfword cleared). Aborts at 180 stored. When the entry
+// table's 0x8000 terminator itself passes the frame window and its +8 move id maps to a
+// record other than lw self+0xC0, the record's own list at lw rec+0xC is scanned next - with
+// the rule lbu sub+0x10 < 2 instead of the frame window - after pointing self+0xB8 at
+// lw self+0x54 when the id has bit 0x8000 (self+0xB8 is restored afterwards). At exit, when
+// lw AI+0xB4 != 0: AI+0xA4 = count, then count -= ai_queue_cancel(cancel). Returns count.
+s32 ai_queue_fill_2(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval,
+                    const std::function<s32(u32 entry)>& cancel);
+
+// The original's 0x1CBF50(): the core's collect-and-fill leaf. Clears AI+0xA8/0xA4; when
+// lw AI+0x14 != 0 arms AI+0x80/0x70/0x258/0x26C/0x268 from self and runs one collector:
+// lw AI+0x124 > 0 -> ai_collect_12c, else lw AI+0x144 > 0 -> ai_collect_14c, else (lw AI+0x78
+// == 0) the context byte lbu [self+0xC0]+0x30 == 0 clears AI+0xF8/0x21C/0x148/0x128/0x218/
+// 0x144/0x124, else ai_collect_220 (raising AI+0x218 on a count, clearing 0x218/0x21C on 0).
+// A nonzero collector result sets the return to 1 and AI+6 = lhu AI+8 & 0xF000; a zero one
+// clears the pair of timer words it consumed (0x124/0x128, 0x144/0x148). lw AI+0x78 != 0
+// runs no collector at all. Then AI+0x70 = lh self+0x94 (before the fill) and
+// AI+0xA4 = ai_queue_fill_2's return; lw AI+0x34 < 0xDD returns the leaf result; else a
+// queue scan with the always-1 callback 0x1CA2D0, and on a count: lw AI+0x430 in {3, 4}
+// with lw AI+0x18 > 0 returns the leaf result, anything else runs ai_queue_pick and
+// returns 1.
+s32 ai_collect_and_fill(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval,
+                        const std::function<s32(u32 entry)>& cancel);
+
 // The original's 0x1C3A28(): the per-frame AI tick (globals self/context are parameters).
 // In order: AI+0x4C = ((lw AI+0x320 & 0x205) == 1); when AI+0x84 != 0 and AI+0x64 < 0 copy
 // lbu(payload+0x1D) into AI+0x64 when nonzero; then decrement AI+0x64 when >= 0, and each of
