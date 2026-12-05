@@ -123,6 +123,11 @@ s32 ai_scan_always_pick(std::span<u8> ram, u32 ai, u32 self);
 // returning 0x8000 when lw AI+0x330 is one of 0x217 / 0x31F / 0x412, else 0xC000.
 u32 ai_self88_arm_2(std::span<u8> ram, u32 ai, u32 self);
 
+// The original's 0x1C50B8(): 1 when lhu(lw(self+0xC0)+0x14) (the context state id) is one of
+// 75 ids, else 0. The original is a binary-search switch over exactly this set (verified by a
+// full 65536-id sweep against the interpreter).
+u32 ai_state_id_in_set(std::span<u8> ram, u32 self);
+
 // The original's 0x1C9F58(record, idx, extra): the difficulty-class flag test. flags = lw record+8
 // with the low half cleared; when flags & 0x1C0000 == 0 it gains 0xC0000; return 1 when
 // flags & lw(0x2B4F00 + 4*(idx + 6*extra)) is nonzero (idx is the AI level, lw AI+0x18, 0..5

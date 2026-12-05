@@ -199,6 +199,14 @@ Globals: `0x356178` = AI, `0x35617C` = self, `0x356180` = context. In order:
 - `fn @ 0x1CD1F0()` (ported as `ai_self88_arm_2`): like `0x1CD1A8` (arm when `lh self+0x88 == 0`,
   same arms) but returns `0x8000` when `lw AI+0x330` is one of `0x217 / 0x31F / 0x412`, else
   `0xC000`.
+- `fn @ 0x1C50B8()` (ported as `ai_state_id_in_set`): a pure predicate on the context state id
+  `lhu(lw(self+0xC0)+0x14)` - returns 1 for exactly 75 ids and 0 for everything else (the
+  original is a binary-search switch; the port keeps the sorted set and the diff test sweeps
+  all 65536 ids). The set is 37 pairs `{b, b+1}` plus the lone `0xAA9F`, with
+  `b in {0x3F0, 0x3F4, 0x103D, 0x1041, 0x1CB0, 0x1CB4, 0x295C, 0x2960, 0x38CF, 0x38D3,
+  0x404E, 0x4052, 0x4C34, 0x4C38, 0x589D, 0x58A1, 0x63F7, 0x63FB, 0x7068, 0x706C, 0x7BA1,
+  0x7BA5, 0x8790, 0x8794, 0x93E8, 0x93EC, 0xA031, 0xA035, 0xAA9D, 0xABA9, 0xABAD, 0xB7F0,
+  0xB7F4, 0xC408, 0xC40C, 0xCFCD, 0xCFD1}`.
 - `fn @ 0x1C9F58(rec, idx, extra)` (ported as `ai_move_flag_test`): `flags = lw rec+8 &
   0xFFFF0000`; when `flags & 0x1C0000 == 0` it gains `0xC0000`; return `(flags &
   lw(0x2B4F00 + 4*(idx + 6*extra))) != 0`. The table at `0x2B4F00` holds per-AI-level class

@@ -822,4 +822,24 @@ DIFF_TEST(fight_ai_collect_220, "fn_001CBD98 vs t4r::fight::ai_collect_220") {
     }
 }
 
+DIFF_TEST(fight_ai_state_id_in_set, "fn_001C50B8 vs t4r::fight::ai_state_id_in_set") {
+    ctx.iterations = 1;
+    ctx.ee.reset();
+    Ee& ee = ctx.ee;
+    ee.w32(0x35617C, kSelf);
+    ee.w32(kSelf + 0xC0, 0x4000);
+    // Full-domain sweep: the original is a pure predicate on the state id, so every id is run.
+    std::vector<u8> port(kRam);
+    ee.read_bytes(0, port.data(), kRam);
+    for (u32 id = 0; id <= 0xFFFF; id++) {
+        ee.w16(0x4014, u16(id));
+        port[0x4014] = u8(id);
+        port[0x4015] = u8(id >> 8);
+        const u64 orig = ee.call(0x001C50B8, {}).v0.lo;
+        ctx.sample();
+        ctx.expect_eq(orig, u64(fight::ai_state_id_in_set(std::span<u8>(port), kSelf)),
+                      [&] { return "id=" + std::to_string(id); });
+    }
+}
+
 } // namespace t4r::diff
