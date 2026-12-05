@@ -1441,4 +1441,29 @@ DIFF_TEST(fight_ai_behavior_1d0028, "fn_001D0028 vs t4r::fight::ai_behavior_1d00
     }
 }
 
+DIFF_TEST(fight_ai_behavior_1d35c0, "fn_001D35C0 vs t4r::fight::ai_behavior_1d35c0") {
+    ctx.iterations = std::min(ctx.iterations, 400);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        ee.w32(0x356178, kAi);
+        ee.w32(0x304B94, 0x4800);
+        ee.w32(0x4858, u32(ctx.rng.range(0, 0x7FFFFFFF))); // the LCG state
+        ee.w32(kAi + 0xC4, ctx.rng.chance(0.5) ? u32(ctx.rng.range(-5, 0))
+                                               : u32(ctx.rng.range(0, 5)));
+        ee.w32(kAi + 0xAC, ctx.rng.chance(0.5) ? 0u : u32(ctx.rng.range(1, 5)));
+        ee.w16(kAi + 0x374, u16(ctx.rng.range(0, 0x1000)));
+        std::vector<u8> base(kRam);
+        ee.read_bytes(0, base.data(), kRam);
+        const CallResult r = ee.call(0x001D35C0, {});
+        std::vector<u8> orig(kRam);
+        ee.read_bytes(0, orig.data(), kRam);
+        std::vector<u8> port = base;
+        ctx.sample();
+        ctx.expect_eq(u64(r.v0.lo), u64(u32(fight::ai_behavior_1d35c0(std::span<u8>(port), kAi))),
+                      [&] { return "return"; });
+        compare_all(ctx, orig, port);
+    }
+}
+
 } // namespace t4r::diff

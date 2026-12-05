@@ -1891,3 +1891,14 @@ then the core `0x1C3E60`.
   with the LCG started at 0). `fight_ai` suite now 32/32.
 
 **Next (this agent):** the remaining core callees, small first: `0x1D35C0`, then `0x1C5F68`, `0x1D1F08`, `0x1B9898`, `0x1CDF00`, `0x1D05F0`, `0x1D2190`, `0x1D2CC8`, `0x1CE380`, `0x1CEC80`, `0x1CF5C8`, `0x1C6200`; then the core itself. (`0x1D3468`, `0x1D34C0`, `0x1CD268` and `0x25C028` were already ported in earlier batches.)
+
+## 2026-12-05 - J4 (AI batch 11b): behaviour leaf 0x1D35C0 ported (`ai_behavior_1d35c0`)
+
+- `src/fight/ai.{h,cpp}`: `ai_behavior_1d35c0` (`0x1D35C0`) - gates on `lw AI+0xC4 < 0` and
+  `lw AI+0xAC != 0`, draws one rand (`lh AI+0x374` gate), then calls the constant -1 leaf
+  `0x1C2D58`; the result mapping therefore always returns 0 and the queue-pick / button-store
+  arms behind it are dead code. Spec: `ai.md` "Behaviour leaf fn @ 0x1D35C0".
+- Diff test: `fight_ai_behavior_1d35c0` (both gate sides, random LCG state; the RAM compare
+  catches the rand state advance). `fight_ai` suite now 33/33.
+
+**Next (this agent):** `0x1C5F68` (167 lines, jump tables + a 556-line helper `0x1C47E0`), then `0x1D1F08`, `0x1B9898`, and the rest of the core callees.

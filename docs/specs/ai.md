@@ -462,6 +462,17 @@ fails, or when `rand & 0xFFF < lh AI+0x380` passes. Otherwise `0x1C3458(8)`
 - `lw AI+0x1C >= 3`: `AI+6 = 0x2000`, return 1.
 - else a final rand: `AI+6 = (rand & 1) ? 0x8000 : 0x2000`, return 1.
 
+## Behaviour leaf `fn @ 0x1D35C0()` (ported batch 11)
+
+The core's behaviour code `0x16` leaf. Returns 0 when `lw AI+0xC4 >= 0` or
+`lw AI+0xAC == 0`. Else it draws one rand (compared `rand & 0xFFF < lh AI+0x374`) and calls
+`0x1C2D58`, whose only instruction pair makes it return -1 (its sole caller is this leaf).
+The result mapping then always takes the -1 arm (`0x1D363C` falls through) to the `s0 = 0`
+exit: the `-2` arm (`0x1D369C`), the `-3` arm that reaches the `lw AI+0xA8 > 0` queue pick
+`0x1CB720` (`0x1D364C`), and the store block reached by `v1 >= 0` or other negatives
+(`0x1D3670`: `AI+6 = v1`, with `0x1C3458(0x10)` when `v1` is `0x2000`/`0x8000`) are dead
+code. Observable effect: the rand draw and a 0 return.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`

@@ -1235,4 +1235,15 @@ s32 ai_behavior_1d0028(std::span<u8> ram, u32 ai, u32 self, u32 core) {
     return 1;
 }
 
+s32 ai_behavior_1d35c0(std::span<u8> ram, u32 ai) {
+    if (s32(rd32(ram, ai + 0xC4)) >= 0)
+        return 0;
+    if (rd32(ram, ai + 0xAC) == 0)
+        return 0;
+    // The draw at 0x1D35E8 feeds the rand & 0xFFF < lh AI+0x374 gate; the comparison only
+    // selects among arms of the mapping below the constant -1 leaf, all of which return 0.
+    sdk::rand_lcg(ram);
+    return 0;
+}
+
 } // namespace t4r::fight

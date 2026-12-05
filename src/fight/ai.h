@@ -266,6 +266,14 @@ s32 ai_collect_and_fill(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval e
 // else lw AI+0x1C >= 3 gives AI+6 = 0x2000, and a final rand & 1 picks 0x8000 or 0x2000.
 s32 ai_behavior_1d0028(std::span<u8> ram, u32 ai, u32 self, u32 core);
 
+// The original's 0x1D35C0(): behavior leaf 0x16 of the AI core. Returns 0 when
+// lw AI+0xC4 >= 0 or lw AI+0xAC == 0; else draws one rand (the gate compares
+// rand & 0xFFF < lh AI+0x374) and calls the constant -1 leaf 0x1C2D58. That leaf makes the
+// result mapping always take the -1 arm to the return-0 exit, so the queue-pick and the
+// AI+6 button stores behind it (the -2/-3 arms and the v1 store/timer block) are dead code:
+// the leaf's whole observable effect is the rand draw and a 0 return.
+s32 ai_behavior_1d35c0(std::span<u8> ram, u32 ai);
+
 // The original's 0x1C3A28(): the per-frame AI tick (globals self/context are parameters).
 // In order: AI+0x4C = ((lw AI+0x320 & 0x205) == 1); when AI+0x84 != 0 and AI+0x64 < 0 copy
 // lbu(payload+0x1D) into AI+0x64 when nonzero; then decrement AI+0x64 when >= 0, and each of
