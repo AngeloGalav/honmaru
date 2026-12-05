@@ -652,6 +652,41 @@ s16 +4 must be > 0. Flag hit (0x1C9F58): mask = `lw sub+8 & 0xFFFF0000`, or-ed w
 0xC0000 when bits 18..20 are clear; 1 iff mask meets `lw(0x2B4F00 + 4 * idx + 0x18 *
 sel)`. 0x1D1EE8 is the plain queue scan (0x1CA168) with the 0x1CAAA8 callback.
 
+## Queue-side behaviour `fn @ 0x1D1F08()` (ported batch 15)
+
+Reads the globals AI = `lw 0x356178`, self = `lw 0x35617C`, core = `lw 0x356180`. Gates,
+in order of execution:
+
+1. Demo (`0x25C028`): return 0 when `lh AI+0x428 >= 0x1C71` and `lw AI+0x42C == 0`, or
+   when `lh core+0x14C != 0`.
+2. `lhu self+0x2E4 < 0x5A` and `0x1B3F80(self) == 0` → return 0.
+3. `0x1C53C8(core)` runs (return 0 on 0) unless `lw AI+0x29C != 0` with `lw AI+0x2B0 >= 0`
+   and `lw AI+0x1C < 4` (the `beqz 0x29C` jumps *to* the call).
+4. During a demo, `0x1C5470(core) != 0` → return 0.
+5. With `lw AI+0xDC == 0` a draw `rand & 0xFFF < lh AI+0x360` must hold; else the tail.
+6. `lw AI+0x298` must be in [2, 0x1E); else the tail. Then `0x1D1EE8 > 0` and
+   `0x1CB720 >= 0` → return 1; else the tail.
+
+Tail (`0x1D2034`): unless `lw AI+0x74 == 0` with the `0x1D0DA0` gate holding, and
+(`lw AI+0xE8 != 0` or a draw `rand & 0xFFF < lh AI+0x364`) making `lh core+0x82 < 0x5000`
+or `0x1C5088()` hold — the `0x1C5088()` gate decides between the queue path and the rand
+path. Queue path: `s0 = 0x1CAFC0()`; return 1 when `s0 > 0` and `0x1CB720 >= 0`, or when
+`s0 != 0` and `lw AI+0x3C4 < 3`; else `sh AI+6 = 0x1CD1A8()` and return 1. Rand path:
+a draw `rand & 0xFFF < lh AI+0x35E`, `lw AI+0x298` in {9,10,11}, `lh self+0x82 < 0x4000`
+and bit 22 of `lw AI+0x320` clear (`lui 0x40` is bit 22); else 0. Then `lw AI+0x1C < 2`
+→ 1; else `0x1D2AE0(-1)`, `lw AI+0x8C -= 10` and return 1 (the branch skips the `v0 = 0`
+delay slot, so v0 keeps the 1 loaded before the decrement).
+
+`0x1B3F80(self)` (scripted/self check): 1 when the mode getter `0x197A28` (`lw 0x357D44`)
+is 0x13, the game flow `0x1BB590` (`lw 0x357830`) is 0x15, `lw 0x3577F8 == self`, or
+`lw(blk + 0x68) == self` with blk = `lw 0x2A9420` unless `lbu(blk + 0x19D)` is set, then
+`lw 0x2A9424`. The loop over `0x3577F8` checks only index 0: `a0` starts at 0 and the
+`blez` after `a0 += 1` exits the loop.
+
+`0x1C5088()` takes no argument: self comes from `lw 0x35617C`; with
+x = `lhu(lw self+0xC0 + 0x14)` it returns 0 when x > 0xAA9F, else `x > 0xAA9C` — so 1
+only for x in {0xAA9D, 0xAA9E}.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`

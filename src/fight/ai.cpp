@@ -1765,4 +1765,99 @@ s32 ai_queue_scan_1d1ee8(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval 
     });
 }
 
+s32 ai_self_scripted_1b3f80(std::span<u8> ram, u32 self) {
+    // The original's callees 0x197A28 / 0x1BB590 are plain global getters.
+    if (rd32(ram, 0x357D44) == 0x13)
+        return 1;
+    if (rd32(ram, 0x357830) == 0x15)
+        return 1;
+    if (rd32(ram, 0x3577F8) == self)
+        return 1;
+    // The block is lw 0x2A9420 when its byte 0x19D is 0, else lw 0x2A9424.
+    const u32 g = rd32(ram, 0x2A9420);
+    const u32 blk = rd8(ram, g + 0x19Du) != 0 ? rd32(ram, 0x2A9424) : g;
+    return rd32(ram, blk + 0x68u) == self ? 1 : 0;
+}
+
+s32 ai_context_gate_1c5088(std::span<u8> ram) {
+    // The original reads self from the global 0x35617C, it takes no argument.
+    const u32 self = rd32(ram, 0x35617C);
+    const u32 x = rd16(ram, rd32(ram, self + 0xC0) + 0x14);
+    if (x > 0xAA9Fu)
+        return 0;
+    return x > 0xAA9Cu ? 1 : 0;
+}
+
+static s32 ai_tail_1d1f08(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval);
+static s32 ai_rand_1d1f08(std::span<u8> ram, u32 ai, u32 self, u32 core);
+
+s32 ai_behavior_1d1f08(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval) {
+    if (demo_active(ram)) {
+        if (s32(s16(rd16(ram, ai + 0x428))) >= 0x1C71 && rd32(ram, ai + 0x42C) == 0)
+            return 0;
+        if (s16(rd16(ram, core + 0x14C)) != 0)
+            return 0;
+    }
+    if (rd16(ram, self + 0x2E4) < 0x5Au && ai_self_scripted_1b3f80(ram, self) == 0)
+        return 0;
+    // 0x1C53C8 runs unless AI+0x29C != 0 with AI+0x2B0 >= 0 and lw AI+0x1C < 4.
+    if ((rd32(ram, ai + 0x29C) == 0 || s32(rd32(ram, ai + 0x2B0)) < 0 ||
+         s32(rd32(ram, ai + 0x1C)) >= 4) &&
+        ai_state_set_1c53c8(ram, core) == 0)
+        return 0;
+    if (demo_active(ram) && ai_state_set_1c5470(ram, core) != 0)
+        return 0;
+    if (rd32(ram, ai + 0xDC) == 0 &&
+        !(s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x360)))))
+        return ai_tail_1d1f08(ram, ai, self, core, eval);
+    const s32 n298 = s32(rd32(ram, ai + 0x298));
+    if (n298 < 2 || n298 >= 0x1E)
+        return ai_tail_1d1f08(ram, ai, self, core, eval);
+    if (ai_queue_scan_1d1ee8(ram, ai, self, core, eval) > 0 &&
+        ai_queue_pick(ram, ai, self) >= 0)
+        return 1;
+    return ai_tail_1d1f08(ram, ai, self, core, eval);
+}
+
+static s32 ai_tail_1d1f08(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval) {
+    // 0x1D2034: unless lw AI+0x74 is 0 with the mode gate holding and (AI+0xE8 set or the
+    // rand under lh AI+0x364) and lh core+0x82 >= 0x5000, the 0x1C5088 gate decides
+    // between the queue behaviour and the 0x1D20EC tail.
+    bool to_queue = true;
+    if (rd32(ram, ai + 0x74) == 0 && ai_mode_gate_1d0da0(ram, ai) != 0) {
+        const bool rand_ok = rd32(ram, ai + 0xE8) != 0 ||
+                             s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x364)));
+        if (rand_ok)
+            to_queue = s32(s16(rd16(ram, core + 0x82))) < 0x5000 ||
+                       ai_context_gate_1c5088(ram) != 0;
+        else
+            to_queue = ai_context_gate_1c5088(ram) != 0;
+    } else {
+        to_queue = ai_context_gate_1c5088(ram) != 0;
+    }
+    if (!to_queue)
+        return ai_rand_1d1f08(ram, ai, self, core);
+    const s32 s0 = ai_queue_behaviour_1cafc0(ram, ai, self, core);
+    if (s0 > 0 && ai_queue_pick(ram, ai, self) >= 0)
+        return 1;
+    if (s0 != 0 && s32(rd32(ram, ai + 0x3C4)) < 3)
+        return 1;
+    wr16(ram, ai + 6, u16(ai_self88_arm(ram, ai, self)));
+    return 1;
+}
+
+static s32 ai_rand_1d1f08(std::span<u8> ram, u32 ai, u32 self, u32 core) {
+    if (!(s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x35E)))))
+        return 0;
+    const u32 n298 = rd32(ram, ai + 0x298);
+    if (n298 - 9u >= 3u || s32(s16(rd16(ram, self + 0x82))) >= 0x4000 ||
+        (rd32(ram, ai + 0x320) & 0x00400000u) != 0) // the original's lui 0x40: bit 22
+        return 0;
+    if (s32(rd32(ram, ai + 0x1C)) < 2)
+        return 1;
+    ai_direction_pick_1d2ae0(ram, ai, self, core, -1);
+    wr32(ram, ai + 0x8C, rd32(ram, ai + 0x8C) - 10u);
+    return 1; // the branch skips the v0 = 0: v0 keeps the 1 loaded before the decrement
+}
+
 } // namespace t4r::fight

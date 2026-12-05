@@ -457,4 +457,27 @@ s32 ai_entry_test_1caaa8(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 entr
 // the count.
 s32 ai_queue_scan_1d1ee8(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval);
 
+// The original's 0x1B3F80(self): 1 when the mode getter 0x197A28 (lw 0x357D44) is 0x13,
+// the game flow 0x1BB590 (lw 0x357830) is 0x15, lw 0x3577F8 == self, or lw(blk + 0x68) ==
+// self with blk = lw 0x2A9420 when its byte 0x19D is 0, else lw 0x2A9424.
+s32 ai_self_scripted_1b3f80(std::span<u8> ram, u32 self);
+
+// The original's 0x1C5088(): reads self from the global 0x35617C and returns 1 iff
+// x = lhu(lw self+0xC0 + 0x14) is 0xAA9D or 0xAA9E.
+s32 ai_context_gate_1c5088(std::span<u8> ram);
+
+// The original's 0x1D1F08(): the queue-side fight-AI behaviour. Demo gate (AI+0x428
+// 0x1C71/0x42C, core+0x14C), the scripted-self gate 0x1B3F80 on lhu self+0x2E4 < 0x5A,
+// the 0x1C53C8 state gate (return 0 when it fails) unless AI+0x29C != 0 with AI+0x2B0 >= 0
+// and lw AI+0x1C < 4, and the 0x1C5470 gate during a demo. Then with lw AI+0xDC == 0 a draw
+// must be < lh AI+0x360; lw AI+0x298 must be in [2, 0x1E) for the 0x1D1EE8 scan +
+// ai_queue_pick (return 1 on success). Else the tail: unless lw AI+0x74 == 0 with the
+// 0x1D0DA0 gate holding and (AI+0xE8 != 0 or a draw < lh AI+0x364) and lh core+0x82 <
+// 0x5000, the 0x1C5088 gate decides; the queue behaviour 0x1CAFC0 then decides (pick on
+// a positive count, 1 when its count != 0 and lw AI+0x3C4 < 3, else arm 0x1CD1A8 into
+// AI+6 and return 1). The 0x1C5088-false tail: a draw < lh AI+0x35E, lw AI+0x298 in
+// {9,10,11}, lh self+0x82 < 0x4000 and bit 22 of lw AI+0x320 clear, else 0; then 1 when
+// lw AI+0x1C < 2, else the direction pick 0x1D2AE0(-1), lw AI+0x8C -= 10 and 1.
+s32 ai_behavior_1d1f08(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval);
+
 } // namespace t4r::fight

@@ -2051,3 +2051,21 @@ then the core `0x1C3E60`.
 **Next (this agent):** `0x1D1F08` itself (167 lines; all callees now ported); then
 `0x1B9898`, `0x1CDF00`, `0x1D05F0`, `0x1D2190`, `0x1CE380`, `0x1CEC80`, `0x1CF5C8`,
 `0x1C6200`; then the core `0x1C3E60`.
+
+## 2026-12-05 - J4 (AI batch 15b): 0x1D1F08 queue-side behaviour (+ 0x1B3F80, 0x1C5088)
+
+- `src/fight/ai.{h,cpp}`: `ai_behavior_1d1f08` (the queue-side behaviour: demo gates,
+  scripted-self gate, 0x1C53C8/0x1C5470 state gates, rand-gated scan+pick, the
+  0x1D2034 tail with the 0x1C5088 decision and the rand path ending in 0x1D2AE0(-1) and
+  `lw AI+0x8C -= 10`), plus leaves `ai_self_scripted_1b3f80` and `ai_context_gate_1c5088`
+  (reads self from the global 0x35617C, no argument). Spec: `ai.md` "Queue-side
+  behaviour".
+- Reading traps fixed: `beqz lw AI+0x29C` jumps *to* the 0x1C53C8 call (the state gate is
+  skipped only when 0x29C != 0 with 0x2B0 >= 0 and lw AI+0x1C < 4); `lui 0x40` at
+  0x1D2130 is bit 22, not bit 6; the rand path returns 1 (the branch skips the `v0 = 0`
+  delay slot); the 0x1B3F80 loop checks only index 0 of 0x3577F8.
+- Diff tests: `fight_ai_self_scripted_1b3f80`, `fight_ai_context_gate_1c5088`,
+  `fight_ai_behavior_1d1f08` (HLE for 0x1B5088). `fight_ai` 56/56.
+
+**Next (this agent):** `0x1B9898` (886 lines); then `0x1CDF00`, `0x1D05F0`, `0x1D2190`,
+`0x1CE380`, `0x1CEC80`, `0x1CF5C8`, `0x1C6200`; then the core `0x1C3E60`.
