@@ -274,6 +274,18 @@ s32 ai_behavior_1d0028(std::span<u8> ram, u32 ai, u32 self, u32 core);
 // the leaf's whole observable effect is the rand draw and a 0 return.
 s32 ai_behavior_1d35c0(std::span<u8> ram, u32 ai);
 
+// The original's 0x1D2CC8(): behavior leaf 0x15 of the AI core, the "queued special" leaf.
+// Returns 0 when lw AI+0x258 < 1. The entry at lw AI+0x25C has the queue sub-entry layout:
+// frame window lbu entry+0x10/+0x11 around lh self+0x94 (fail: clear AI+0x258, return 0),
+// gate halfword entry+8 through the shared ai_move_gate classes (move_gate_pass), then the
+// requirement list at entry+4 (req_list_all). If both pass: lh self+0x82 must be < 0x2000
+// (fail: clear AI+0x258, return 0); the move record of lhu(entry+8) must have
+// lbu rec+0x30 == 0 or <= lw AI+0x298 (else clear AI+0x258, return 0); lh self+0x94 <
+// lw AI+0x264 returns 1 without firing; else fire ai_fire_action(lhu entry+0, lhu entry+2,
+// lw AI+0x260), ai_action_notify(lw AI+0x260), clear AI+0x258 and return 1. Every other
+// exit clears AI+0x258 and returns 0.
+s32 ai_behavior_1d2cc8(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval);
+
 // The original's 0x1C3A28(): the per-frame AI tick (globals self/context are parameters).
 // In order: AI+0x4C = ((lw AI+0x320 & 0x205) == 1); when AI+0x84 != 0 and AI+0x64 < 0 copy
 // lbu(payload+0x1D) into AI+0x64 when nonzero; then decrement AI+0x64 when >= 0, and each of

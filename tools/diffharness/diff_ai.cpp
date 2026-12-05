@@ -1466,4 +1466,84 @@ DIFF_TEST(fight_ai_behavior_1d35c0, "fn_001D35C0 vs t4r::fight::ai_behavior_1d35
     }
 }
 
+DIFF_TEST(fight_ai_behavior_1d2cc8, "fn_001D2CC8 vs t4r::fight::ai_behavior_1d2cc8") {
+    ctx.ee.hle(
+        0x001B5088,
+        [](Ee& e) {
+            const u32 r = u32(e.a(0));
+            e.set_v0(queue_req_pred(e.r16(r), e.r16(r + 2)) ? 1 : 0);
+        },
+        "req_eval");
+    ctx.iterations = std::min(ctx.iterations, 400);
+    // One representative gate value per class (always, ltCC, ai3C4, lt199, andA0, and70,
+    // never) so every leaf of the switch tree is walked deterministically first.
+    const u16 gate_vals[] = {0x5000, 0xE8, 0x126, 0x306, 0x310F, 0xFC, 0xCD75};
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const u32 hdr = 0x5000, entry = 0x5300, reqs = 0x5400, payload = 0x5600,
+                  recs = 0x5800;
+        ee.w32(0x356178, kAi);
+        ee.w32(0x35617C, kSelf);
+        ee.w32(0x356180, kSelf);
+        ee.w32(0x304B94, 0x4800);
+        ee.w32(0x4858, u32(ctx.rng.range(0, 0x7FFFFFFF))); // the LCG state
+        ee.w32(kAi + 0x258, u32(ctx.rng.range(-1, 5)));
+        ee.w32(kAi + 0x25C, entry);
+        ee.w16(entry + 0, u16(ctx.rng.range(1, 0x7FFF))); // fire id
+        ee.w16(entry + 2, u16(ctx.rng.range(0, 0xF)));    // fire flags
+        ee.w32(entry + 4, reqs);
+        const bool det = it < 7;
+        const u32 mult = (det || it > 8) ? 0u : u32(ctx.rng.range(0, 3));
+        const u16 gate = det ? gate_vals[size_t(it)]
+                             : (it > 8 ? u16(ctx.rng.range(0, 0x3FF)) : u16(0x5000));
+        const u16 entry8 = u16(gate - mult * 0xC00u - 1u);
+        ee.w16(kSelf + 0x40, u16(mult));
+        ee.w16(entry + 8, entry8); // gate value = entry8 + mult * 0xC00 + 1 = gate
+        ee.w8(recs + u32(entry8) * 0x34 + 0x30, u8(ctx.rng.range(0, 3))); // lbu rec+0x30
+        ee.w8(entry + 0x10, u8(ctx.rng.chance(0.7) ? 0 : ctx.rng.range(1, 3)));
+        ee.w8(entry + 0x11, u8(ctx.rng.range(0, 0x50)));
+        queue_stub_reqs(ee, ctx.rng, reqs);
+        ee.w32(kSelf + 0xB8, hdr);
+        ee.w32(kSelf + 0x54, hdr);
+        ee.w32(kSelf + 0x60, kSelf);
+        ee.w32(hdr + 0x11C, recs);
+        ee.w32(hdr + 0x120, 0x10000); // every id resolves in the own header
+        ee.w32(kAi + 0x298, u32(ctx.rng.range(0, 4)));
+        ee.w32(kAi + 0x264, u32(ctx.rng.range(0, 0x60)));
+        ee.w32(kAi + 0x3C4, ctx.rng.chance(0.5) ? 0u : u32(ctx.rng.range(1, 3)));
+        ee.w32(kAi + 0x260, payload);
+        ee.w32(payload + 8, ctx.rng.chance(0.5) ? 0x00400000u : u32(ctx.rng.range(0, 0xFFFF)));
+        ee.w8(payload + 0x30, u8(ctx.rng.range(0, 2)));
+        ee.w16(kAi + 0x33C, u16(ctx.rng.range(0, 0x64)));
+        ee.w16(kAi + 0x33E, u16(ctx.rng.range(0, 0x64)));
+        ee.w16(kSelf + 0x94, u16(ctx.rng.range(0, 0x50)));
+        ee.w16(kSelf + 0x82,
+               u16(ctx.rng.chance(0.5) ? ctx.rng.range(0, 0x1FFF) : ctx.rng.range(0x2000, 0x7FFF)));
+        if (it == 7 || it == 8) { // force the fire path (7) and the frame-early return 1 (8)
+            ee.w32(kAi + 0x258, 1);
+            ee.w8(entry + 0x10, 0);
+            ee.w8(entry + 0x11, 0xFF);
+            ee.w16(reqs, 0x107); // empty requirement list
+            ee.w16(kSelf + 0x82, 0);
+            ee.w8(recs + u32(entry8) * 0x34 + 0x30, 0);
+            ee.w16(kSelf + 0x94, 0x40);
+            ee.w32(kAi + 0x264, it == 7 ? 0x10u : 0x50u);
+        }
+        std::vector<u8> base(kRam);
+        ee.read_bytes(0, base.data(), kRam);
+        const CallResult r = ee.call(0x001D2CC8, {});
+        std::vector<u8> orig(kRam);
+        ee.read_bytes(0, orig.data(), kRam);
+        std::vector<u8> port = base;
+        ctx.sample();
+        ctx.expect_eq(u64(r.v0.lo),
+                      u64(u32(fight::ai_behavior_1d2cc8(std::span<u8>(port), kAi, kSelf, kSelf,
+                                                        queue_req_cb))),
+                      [&] { return "return"; });
+        compare_all(ctx, orig, port);
+    }
+    ctx.ee.unhle(0x001B5088);
+}
+
 } // namespace t4r::diff

@@ -473,6 +473,24 @@ exit: the `-2` arm (`0x1D369C`), the `-3` arm that reaches the `lw AI+0xA8 > 0` 
 (`0x1D3670`: `AI+6 = v1`, with `0x1C3458(0x10)` when `v1` is `0x2000`/`0x8000`) are dead
 code. Observable effect: the rand draw and a 0 return.
 
+## Behaviour leaf `fn @ 0x1D2CC8()` (ported batch 11)
+
+The core's behaviour code `0x15` leaf, the queued-special fire. Reads `lw AI+0x258` as an
+armed flag: `< 1` returns 0 without touching anything. The entry at `lw AI+0x25C` uses the
+queue sub-entry layout: frame window `lbu entry+0x10 <= lh self+0x94 <= lbu entry+0x11`
+(fail: clear `AI+0x258`, return 0); the gate halfword
+`(lhu entry+8 + lh self+0x40 * 0xC00 + 1) & 0xFFFF` runs the **same gate table as the queue
+fills** (`ai_move_gate`: walked value-by-value with a simulator of the switch tree, all
+65536 values agree with the `0x1C8FA8` table); then the requirement list at `lw entry+4`
+through `0x1A4460`. Gate and requirements both passing leads to:
+
+- `lh self+0x82 >= 0x2000` → clear `AI+0x258`, return 0;
+- the move record of `lhu (lw AI+0x25C)+8`: `lbu rec+0x30` must be 0 or `<= lw AI+0x298`,
+  else clear `AI+0x258`, return 0;
+- `lh self+0x94 < lw AI+0x264` → return 1 **without firing and without clearing** `AI+0x258`;
+- else fire: `0x1C4548(lhu e+0, lhu e+2, lw AI+0x260)` then `0x1CB5B0(lw AI+0x260, 1)`,
+  clear `AI+0x258`, return 1.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`

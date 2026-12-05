@@ -1902,3 +1902,23 @@ then the core `0x1C3E60`.
   catches the rand state advance). `fight_ai` suite now 33/33.
 
 **Next (this agent):** `0x1C5F68` (167 lines, jump tables + a 556-line helper `0x1C47E0`), then `0x1D1F08`, `0x1B9898`, and the rest of the core callees.
+
+## 2026-12-05 - J4 (AI batch 11c): behaviour leaf 0x1D2CC8 ported (`ai_behavior_1d2cc8`)
+
+- `src/fight/ai.{h,cpp}`: `ai_behavior_1d2cc8` (`0x1D2CC8`) - the core's behaviour code `0x15`
+  queued-special leaf. Armed flag `lw AI+0x258`; frame window, gate and requirement gates on
+  the entry at `lw AI+0x25C` (queue sub-entry layout); then the `lh self+0x82 < 0x2000`,
+  `lbu rec+0x30` vs `lw AI+0x298` and `lh self+0x94 < lw AI+0x264` checks, the
+  `ai_fire_action`/`ai_action_notify` fire with payload `lw AI+0x260`, and the `AI+0x258`
+  clear rules (the frame-early `return 1` keeps the flag). Spec: `ai.md` "Behaviour leaf
+  fn @ 0x1D2CC8".
+- Key finding: the leaf's 490-line switch tree over `(lhu entry+8 + lh self+0x40 * 0xC00 + 1)
+  & 0xFFFF` is **the same gate table as the queue fills** (`ai_move_gate`). Proved by a
+  scratch mini-interpreter (`build/simtree.py`) that walks the tree's raw words for all
+  65536 gate values - every class matches the `0x1C8FA8` table, so the port reuses
+  `move_gate_pass`.
+- Diff test: `fight_ai_behavior_1d2cc8` (7 deterministic gate-class iterations, forced fire
+  and frame-early-return iterations, random seeds elsewhere; req evaluator HLE'd as in the
+  queue-fill tests). `fight_ai` suite now 34/34.
+
+**Next (this agent):** `0x1C5F68` (167 lines + helpers `0x1C54B8/0x1C5538/0x1C5588/0x1C55F0/0x1C5E68` and the big `0x1C47E0`), then `0x1D1F08`, `0x1B9898`, `0x1CDF00`, `0x1D05F0`, `0x1D2190`, `0x1CE380`, `0x1CEC80`, `0x1CF5C8`, `0x1C6200`; then the core itself. (`0x1D2CC8`'s closure is now fully ported.)

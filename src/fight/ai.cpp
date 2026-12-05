@@ -1246,4 +1246,37 @@ s32 ai_behavior_1d35c0(std::span<u8> ram, u32 ai) {
     return 0;
 }
 
+s32 ai_behavior_1d2cc8(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval) {
+    if (s32(rd32(ram, ai + 0x258)) < 1)
+        return 0;
+    const u32 entry = rd32(ram, ai + 0x25C);
+    const s32 frame = s16(rd16(ram, self + 0x94));
+    if (frame < s32(rd8(ram, entry + 0x10)) || s32(rd8(ram, entry + 0x11)) < frame) {
+        wr32(ram, ai + 0x258, 0);
+        return 0;
+    }
+    // The switch tree over (lhu entry+8 + lh self+0x40 * 0xC00 + 1) & 0xFFFF is the same
+    // gate table as the queue fills (walked value-by-value against ai_move_gate), so the
+    // shared helper applies; then the entry's requirement list gates the same way.
+    if (move_gate_pass(ram, ai, self, entry) && req_list_all(ram, entry, self, core, eval)) {
+        if (s32(s16(rd16(ram, self + 0x82))) >= 0x2000) {
+            wr32(ram, ai + 0x258, 0);
+            return 0;
+        }
+        const u32 rec = moveset_record(ram, self, rd16(ram, rd32(ram, ai + 0x25C) + 8));
+        const u32 sub = rd8(ram, rec + 0x30);
+        if (sub == 0 || s32(sub) <= s32(rd32(ram, ai + 0x298))) {
+            if (frame < s32(rd32(ram, ai + 0x264)))
+                return 1; // fires nothing, keeps AI+0x258
+            const u32 e = rd32(ram, ai + 0x25C);
+            ai_fire_action(ram, ai, self, rd16(ram, e), rd16(ram, e + 2), rd32(ram, ai + 0x260));
+            ai_action_notify(ram, ai, rd32(ram, ai + 0x260));
+            wr32(ram, ai + 0x258, 0);
+            return 1;
+        }
+    }
+    wr32(ram, ai + 0x258, 0);
+    return 0;
+}
+
 } // namespace t4r::fight
