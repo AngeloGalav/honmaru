@@ -45,4 +45,10 @@ u32 wall_segment_push(std::span<u8> ram, u32 f, u32 rec, u32 out, u32 i);
 // pass moved the point.
 u32 wall_point_push(std::span<u8> ram, u32 f, u32 p, u32 out, u32 i, u32 r, const WallHooks& h);
 
+// The original's 0x1B8798(f), with 0x1B9478 and 0x1AD788 inlined: the wall push of the body. Six
+// skeleton points (bones u32[6]@0x2AFD40) pushed out of the walls point after point, every point
+// following each push, pass after pass (at most 100); f+0x5B0 = the six points, f+0x650 = the x-z
+// push of the first.
+void body_wall_push(std::span<u8> ram, u32 f, const WallHooks& h);
+
 } // namespace t4r::fight

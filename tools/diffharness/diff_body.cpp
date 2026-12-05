@@ -601,4 +601,110 @@ DIFF_TEST(fight_wall_point_push, "fn_001B8450 vs t4r::fight::wall_point_push") {
              std::to_string(passes2) + ")");
 }
 
+DIFF_TEST(fight_body_wall_push, "fn_001B8798 vs t4r::fight::body_wall_push") {
+    ctx.iterations = std::max(ctx.iterations, 3000);
+    std::vector<u8> ram(0x2000000);
+    constexpr u32 F = 0x2A95B0, kMot = 0x70000, kSkel = 0x71000, kObjs = 0x50000, kLists = 0x60000;
+    static constexpr u32 kBones[6] = {0, 0x14, 0x10, 0xC, 8, 3};
+    int pushed = 0, skipped = 0;
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        Rng& r = ctx.rng;
+        wall_install(ee);
+        auto f = [](float v) { return t4r::ee::from_host(v); };
+        for (u32 k = 0; k < 6; k++) {
+            ee.w32(0x2AFD40 + 4 * k, kBones[k]);
+            ee.w32(0x2AFD58 + 4 * k, f(k == 5 ? 225.0f : 150.0f));
+        }
+        ee.w32(0x3560D8, 0x7F7FFFFF);
+        ee.w32(0x3560DC, 0xFF7FFFFF);
+        ee.w32(F + 0xF08, kMot);
+        ee.w32(kMot + 0x18C, kSkel);
+        // The body: six points around a centre; last frame's points shifted by one motion.
+        const float cx = r.uniform(-400, 400), cz = r.uniform(-400, 400);
+        const float mx = r.uniform(-120, 120), mz = r.uniform(-120, 120);
+        for (u32 k = 0; k < 6; k++) {
+            const u32 node = kSkel + kBones[k] * 0x90 + 0x70;
+            const float x = cx + r.uniform(-40, 40), y = r.uniform(0, 180), z = cz + r.uniform(-40, 40);
+            ee.w32(node + 0, f(x));
+            ee.w32(node + 4, f(y));
+            ee.w32(node + 8, f(z));
+            ee.w32(node + 12, f(1.0f));
+            ee.w32(F + 0x5B0 + 16 * k + 0, f(x + mx + r.uniform(-5, 5)));
+            ee.w32(F + 0x5B0 + 16 * k + 4, f(y));
+            ee.w32(F + 0x5B0 + 16 * k + 8, f(z + mz + r.uniform(-5, 5)));
+            ee.w32(F + 0x5B0 + 16 * k + 12, f(1.0f));
+        }
+        const u32 nobj = u32(r.range(0, 3));
+        u32 lp = kLists;
+        for (u32 o = 0; o < nobj; o++) {
+            const u32 obj = kObjs + 0x100 * o;
+            ee.w32(0x2C5600 + 8 * o, obj);
+            const u32 type = r.chance(0.9) ? (r.chance(0.5) ? 3u : 9u) : 0u;
+            ee.w32(obj + 0x40, type);
+            ee.w32(obj + 0x44, lp);
+            ee.w32(obj + 0x58, r.chance(0.3) ? 0u : obj + 0x80);
+            ee.w32(obj + 0x80 + 0x6C, r.chance(0.2) ? 0u : 1u);
+            const s32 n = s32(r.range(1, 2));
+            ee.w32(type == 3 ? lp + 0x10 : lp, u32(n));
+            u32 rec = type == 3 ? lp + 0x20 : lp + 0x10;
+            for (s32 k = 0; k < n; k++, rec += 0x50) {
+                const float phi = r.chance(0.4) ? float(r.range(0, 3)) * 1.5707964f : r.uniform(-3.2f, 3.2f);
+                const float off = r.uniform(-150, 150);
+                wall_quad(ee, r, rec, cx + off * -std::sin(phi), cz + off * std::cos(phi), phi, r.uniform(100, 600));
+            }
+            lp = rec + 0x40;
+        }
+        ee.w32(kWallCount, nobj);
+        ee.w32(0x2C5DF8, 0x2C5600);
+        ee.w32(F + 0x20, f(r.uniform(-4, 4)));
+        ee.w16(F + 0x152, u16(r.chance(0.4) ? 0 : r.range(0, 40)));
+        ee.w16(F + 0x14C, r.chance(0.6) ? 0 : 1);
+        ee.w16(F + 0x9C, u16(r.range(0, 2)));
+        ee.w16(F + 0x168, 0);
+        ee.w16(F + 0x2B4, u16(r.range(0, 0xFFFF)));
+        for (u32 k = 0; k < 6; k++)
+            ee.w8(F + 0x280 + k, u8(r.range(0, 15)));
+        ee.w32(F + 0x208, f(0.5f));
+        ee.w16(F + 0x292, 2);
+        ee.w32(F + 0x650, f(9.0f));
+        ee.w32(F + 0xE00, f(cx));
+        ee.w32(F + 0xE08, f(cz));
+        ee.w32(F + 0xE0C, f(1.0f));
+        ee.w32(0x2A8BF8, r.chance(0.7) ? 0u : 7u);
+        ee.w32(0x2AE618, u32(r.range(0, 1)));
+        ee.w32(0x2AE61C, u32(r.range(0, 1)));
+        ee.w32(0x2AF140, r.chance(0.7) ? 0u : 1u);
+
+        std::fill(ram.begin(), ram.end(), u8(0));
+        const std::pair<u32, u32> regions[] = {{F, 0xF20}, {0x2AFD40, 0x40}, {0x3560D0, 0x10}, {kObjs, 0x400},
+                                               {kLists, 0x1000}, {0x2C5600, 0x800}, {kWallCount, 0x10}, {kMot, 0x200},
+                                               {kSkel, 0xC00}, {0x2A8BF8, 4}, {0x2AE618, 8}, {0x2AF140, 4}};
+        for (auto [at, len] : regions)
+            ee.read_bytes(at, ram.data() + at, len);
+        ee.call(0x1B8798, {Arg::integer(F)}, 200'000'000);
+        fight::body_wall_push(ram, F, kWallStubs);
+        for (auto [at, len] : {std::pair<u32, u32>{F, 0xF20}, {kWallLog, 0x400}}) {
+            for (u32 k = 0; k < len; k += 4) {
+                const u32 o = ee.r32(at + k), m = rd32(ram, at + k);
+                if (o != m) {
+                    ctx.expect_eq(u64(o), u64(m), [&] {
+                        char t[64];
+                        snprintf(t, sizeof t, "word @0x%X (%u objects)", at + k, nobj);
+                        return std::string(t);
+                    });
+                    break;
+                }
+            }
+        }
+        ctx.expect_eq(0, 0, [] { return std::string(); });
+        pushed += rd32(ram, F + 0x650) != 0 || rd32(ram, F + 0x658) != 0;
+        skipped += rd32(ram, F + 0x650) == f(9.0f);
+        ee.unhle(0x1952B0);
+        ee.unhle(0x1B7838);
+    }
+    ctx.note("pushed " + std::to_string(pushed) + ", skipped (mode 7) " + std::to_string(skipped));
+}
+
 } // namespace t4r::diff

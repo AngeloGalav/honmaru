@@ -2234,7 +2234,11 @@ commits say `J4:`.
   pass; the broad phase `0x1952B0` and the wall-hit reaction `0x1B7838` are hooks for now. Diff test
   `fight_wall_point_push` (6000) green.
 
-**Next (this agent):** job 8 part 3d, the solver `0x1B8798` and the push application `0x1B8C88`.
+- Part 3d: the solver `0x1B8798` (`body_wall_push`, §5.4): six skeleton points pushed out of the
+  walls, every point following each push, up to 100 passes; result in `f+0x5B0` and `f+0x650`. Diff
+  test `fight_body_wall_push` (3000) green.
+
+**Next (this agent):** job 8 part 3e, the push application `0x1B8C88`, then the broad phase `0x1952B0`.
 
 ## 2026-12-05 - J4 (AI batch 16b-2): the 0x1CD318 queue-scan callbacks
 

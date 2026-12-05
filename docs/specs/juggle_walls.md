@@ -309,9 +309,32 @@ mutations caught.
      else b − ba/2 (u16, so a tie goes to b).
 5. It returns 1 when any pass moved the point.
 
+### 5.4 `fn @ 0x1B8798(f)`: the body's wall push (verified)
+
+Port `t4r::fight::body_wall_push`, with `0x1B9478` and `0x1AD788` inlined. Diff test `fight_body_wall_push`:
+3000 synthetic skeletons and wall worlds, outside calls stubbed as in §5.3, the fighter and the call log
+compared, 0 mismatches, 2026-12-05. Five mutations caught.
+
+1. `0x1B9478(f)` clears this frame's wall-hit fields: `f+0x292` (u16), `f+0x208` (f32), the six bytes
+   `f+0x280..0x285`, and `f+0x277`.
+2. The six points: bone k = `u32@(0x2AFD40 + 4k)`, point = the quad at `skel + 0x90·bone + 0x70` with
+   `skel = *(*(f+0xF08) + 0x18C)`. A copy of the starting points is kept.
+3. Stage mode `u32@0x2A8BF8 == 7` with `0x1AD788()` true ends here: `f+0x5B0` and `f+0x650` are left
+   as they were. `0x1AD788()` is (`u32@0x2AE618 ≠ 0` and `u32@0x2AE61C == 0`) or `u32@0x2AF140 ≠ 0`.
+4. Up to 100 passes, each over the points k = 0..5:
+   - out = `0x1B8450(f, point k, ·, k, f32@(0x2AFD58 + 4k))`;
+   - d = out − point k, with y = w = 0;
+   - **all six points** += d, the pushed one included.
+
+   A pass where no call returned 1 ends the loop.
+5. When any call returned 1: `f+0x168 = 1` if `s16 f+0x14C ≠ 0` and `s16 f+0x9C ≠ 1`; the push is
+   point 0 − its start. Otherwise the push is 0.
+6. `f+0x5B0 + 16k` = the six points. `f+0x650` = the push with y = w = 0; that is the x-z wall push that
+   `0x1B8C88` applies.
+
 ## 6. To do
 
-- The wall push: `0x1B8798`, `0x1B8C88` (§5); the broad phase `0x1952B0` (`0x1962A0`, `0x1951C8`) and the
+- The wall push: `0x1B8C88` (§5); the broad phase `0x1952B0` (`0x1962A0`, `0x1951C8`) and the
   wall-hit reaction `0x1B7838`.
 - `0x18B5E8` (5.4 KB, head/eye aim and arm IK; presentation-side) and `0x187808` (the per-bone body
   collision).

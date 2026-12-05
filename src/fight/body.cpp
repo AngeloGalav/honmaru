@@ -436,8 +436,11 @@ s32 angle_units(u32 a) {
 
 } // namespace
 
-u32 wall_segment_push(std::span<u8> ram, u32 f, u32 rec, u32 out, u32 i) {
-    V4 P = load(ram, out), Q = load(ram, f + 0x5B0 + 16 * i);
+namespace {
+
+// 0x1B7BB0 on a point held by value (out in, the pushed point out).
+u32 segment_push(std::span<u8> ram, u32 f, u32 rec, V4& out, u32 i) {
+    V4 P = out, Q = load(ram, f + 0x5B0 + 16 * i);
     P.v[1] = kHundred;
     Q.v[1] = kHundred;
     const V4 nr = load(ram, rec + 0x40);
@@ -545,13 +548,25 @@ u32 wall_segment_push(std::span<u8> ram, u32 f, u32 rec, u32 out, u32 i) {
         if (ee::compare(m, w) == 0)
             wr16(ram, f + 0x290, u16(s4));
     }
-    store(ram, out, X);
+    out = X;
     return 1;
 }
 
-u32 wall_point_push(std::span<u8> ram, u32 f, u32 p, u32 out, u32 i, u32 r, const WallHooks& h) {
-    store(ram, out, load(ram, p));
-    const V4 prev = load(ram, f + 0x5B0 + 16 * i), P = load(ram, p);
+} // namespace
+
+u32 wall_segment_push(std::span<u8> ram, u32 f, u32 rec, u32 out, u32 i) {
+    V4 pt = load(ram, out);
+    const u32 r = segment_push(ram, f, rec, pt, i);
+    if (r)
+        store(ram, out, pt);
+    return r;
+}
+
+namespace {
+
+u32 point_push(std::span<u8> ram, u32 f, const V4& P, V4& out, u32 i, u32 r, const WallHooks& h) {
+    out = P;
+    const V4 prev = load(ram, f + 0x5B0 + 16 * i);
     const V4 v = sub4(prev, P);
     const u32 dist = ee::sqrt(ee::add(ee::mul(v.v[0], v.v[0]), ee::mul(v.v[2], v.v[2])));
     u32 rad = ee::add(dist, ee::mul(r, kHalf));
@@ -573,7 +588,7 @@ u32 wall_point_push(std::span<u8> ram, u32 f, u32 p, u32 out, u32 i, u32 r, cons
                 const s32 n = s32(rd32(ram, type == 3 ? list + 0x10 : list));
                 u32 rec = type == 3 ? list + 0x20 : list + 0x10;
                 for (s32 k = 0; k < n; k++, rec += 0x50) {
-                    const bool b = wall_segment_push(ram, f, rec, out, i) != 0;
+                    const bool b = segment_push(ram, f, rec, out, i) != 0;
                     moved |= b;
                     hit |= b;
                 }
@@ -606,6 +621,59 @@ u32 wall_point_push(std::span<u8> ram, u32 f, u32 p, u32 out, u32 i, u32 r, cons
         wr16(ram, f + 0x290, ab < ba ? u16(a - (ab >> 1)) : u16(b - (ba >> 1)));
     }
     return any;
+}
+
+} // namespace
+
+u32 wall_point_push(std::span<u8> ram, u32 f, u32 p, u32 out, u32 i, u32 r, const WallHooks& h) {
+    V4 o;
+    const u32 v = point_push(ram, f, load(ram, p), o, i, r, h);
+    store(ram, out, o);
+    return v;
+}
+
+void body_wall_push(std::span<u8> ram, u32 f, const WallHooks& h) {
+    // 0x1B9478: this frame's wall-hit fields start clear.
+    wr16(ram, f + 0x292, 0);
+    wr32(ram, f + 0x208, 0);
+    for (u32 k = 0; k < 6; k++)
+        ram[f + 0x280 + k] = 0;
+    ram[f + 0x277] = 0;
+    const u32 skel = rd32(ram, rd32(ram, f + 0xF08) + 0x18C);
+    V4 pt[6], start[6];
+    for (u32 k = 0; k < 6; k++)
+        pt[k] = start[k] = load(ram, skel + rd32(ram, 0x2AFD40 + 4 * k) * 0x90 + 0x70);
+    // 0x1AD788 on stage mode 7: no wall push at all.
+    if (rd32(ram, 0x2A8BF8) == 7 &&
+        ((rd32(ram, 0x2AE618) != 0 && rd32(ram, 0x2AE61C) == 0) || rd32(ram, 0x2AF140) != 0))
+        return;
+    bool any = false;
+    for (u32 pass = 0; pass < 100; pass++) {
+        bool moved = false;
+        for (u32 k = 0; k < 6; k++) {
+            V4 out;
+            if (point_push(ram, f, pt[k], out, k, rd32(ram, kWallRadii + 4 * k), h))
+                moved = any = true;
+            V4 d = sub4(out, pt[k]);
+            d.v[1] = 0;
+            d.v[3] = 0;
+            for (V4& q : pt) // every point follows the one pushed
+                q = add4(q, d);
+        }
+        if (!moved)
+            break;
+    }
+    V4 push{};
+    if (any) {
+        if (rd16(ram, f + 0x14C) != 0 && rd16(ram, f + 0x9C) != 1)
+            wr16(ram, f + 0x168, 1);
+        push = sub4(pt[0], start[0]);
+    }
+    for (u32 k = 0; k < 6; k++)
+        store(ram, f + 0x5B0 + 16 * k, pt[k]);
+    push.v[1] = 0;
+    push.v[3] = 0;
+    store(ram, f + 0x650, push);
 }
 
 } // namespace t4r::fight
