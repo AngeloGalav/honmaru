@@ -2000,3 +2000,18 @@ then the core `0x1C3E60`.
   out of the predicate sets, req bias, seeded pick/select inputs). `fight_ai` 43/43.
 
 **Next (this agent):** `0x1D1F08` (subtree 746 lines, incl. `0x1CAFC0` 289); then `0x1B9898`, `0x1CDF00`, `0x1D05F0`, `0x1D2190`, `0x1CE380`, `0x1CEC80`, `0x1CF5C8`, `0x1C6200`; then the core `0x1C3E60` itself.
+
+## 2026-12-05 - J4 (AI batch 13): direction/context leaves for the 0x1D1F08 subtree
+
+- `src/fight/ai.{h,cpp}`: `ai_state_set_1c53c8`, `ai_state_set_1c5470` (context state-id
+  sets), `ai_mode_gate_1d0da0` (AI+0x328/0x2A0 gate), `ai_context_count_1d3528` (counts the
+  20 AI+0x2C0 slots equal to the current context, gated on demo/mode and context+0x30),
+  `ai_direction_pick_1d2ae0` (side-flag decision + install of the 0x30C520 sequences).
+  Spec: `ai.md` "Direction and context helpers".
+- Reading traps: the 0x1D2AE0 distance path needs AI+0x40C **and** AI+0x410 both zero; the
+  function returns -1 (v0 from the AI+0x64 store), and callers pass param only -1/0/1.
+- Diff tests `fight_ai_state_set_1c53c8`/`_1c5470` (full 65536-id sweeps),
+  `fight_ai_mode_gate_1d0da0`, `fight_ai_context_count_1d3528`,
+  `fight_ai_direction_pick_1d2ae0`. `fight_ai` 48/48.
+
+**Next (this agent):** `0x1CAFC0` (289 lines) then `0x1D1F08` itself; then `0x1B9898`, `0x1CDF00`, `0x1D05F0`, `0x1D2190`, `0x1CE380`, `0x1CEC80`, `0x1CF5C8`, `0x1C6200`; then the core `0x1C3E60`.

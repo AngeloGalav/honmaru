@@ -308,6 +308,32 @@ bool ai_state_window_1c5588(std::span<u8> ram, u32 core);
 // global 0x35601C picks 1 or 2.
 s32 ai_state_pick_1c55f0(std::span<u8> ram, u32 ai, u32 core);
 
+// The original's 0x1C53C8(): 1 iff the context state id lhu(lw core+0xC0 + 0x14) is 0xB4 or
+// 0xB7.
+s32 ai_state_set_1c53c8(std::span<u8> ram, u32 core);
+
+// The original's 0x1C5470(): 1 iff the context state id lhu(lw core+0xC0 + 0x14) is one of
+// {0xA95F, 0xA95B, 0xA95E, 0x9DD6, 0x9DD4}.
+s32 ai_state_set_1c5470(std::span<u8> ram, u32 core);
+
+// The original's 0x1D0DA0(): with u16 AI+0x328 neither 0 nor 0x607 returns 1; else 1 iff
+// lw AI+0x2A0 > 0.
+s32 ai_mode_gate_1d0da0(std::span<u8> ram, u32 ai);
+
+// The original's 0x1D3528(): 0 while a demo plays or the global lw 0x2A8BF8 is 7 or 8; else
+// the count of the 20 words at AI+0x2C0 that equal lw core+0xC0, but only when
+// lbu(lw core+0xC0 + 0x30) != 0 (else 0).
+s32 ai_context_count_1d3528(std::span<u8> ram, u32 ai, u32 core);
+
+// The original's 0x1D2AE0(param): with param == -1 it decides a side flag: when lw
+// AI+0x40C != 0 or lw AI+0x410 != 0 it is !(s16(AI+0x41C) < s16(AI+0x41E)); else it is 0 when
+// u32(u16(core+0x80) - 0x101) < 0x7EFF, 1 when ((u16(core+0x80) + 0x7FFF) & 0xFFFF) <
+// 0x7EFE, else bit 4 of a rand draw; the flag is flipped when lw core+0xDA8 < lw
+// self+0xDA8. Any other param is used as the flag as-is (callers pass 0 or 1). Then
+// ai_install_direction(flag * 8 + 0x30C520), AI+0x64 = -1, AI+0x54 = 0x28, AI+0x48 =
+// AI+0x44 = 0. Returns -1 (the v0 left by the AI+0x64 store).
+s32 ai_direction_pick_1d2ae0(std::span<u8> ram, u32 ai, u32 self, u32 core, s32 param);
+
 // The original's 0x1C56E0(): writes lw self+0x58 = lw self+0xB8, then walks the sub-entry
 // list at lw(lw self+0xC0 + 0xC), collecting into out (one word each) the sub-entry
 // pointers that pass the gate and whose requirements hold; returns the count. A 0x8000 entry

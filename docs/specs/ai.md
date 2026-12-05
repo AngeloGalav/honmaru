@@ -575,6 +575,28 @@ The queued-move behaviour the core calls first. With `s16(self+0x14C) == 0` and 
 Reading trap: the equality test in the first branch is `bnel` - a likely branch - so the
 `sh AI+6, 0` in its delay slot runs only on the not-equal path.
 
+## Direction and context helpers (0x1D1F08 subtree, batch 13)
+
+- `0x1C53C8()`: 1 iff the context state id `lhu(lw core+0xC0 + 0x14)` is 0xB4 or 0xB7.
+- `0x1C5470()`: 1 iff that state id is one of {0xA95F, 0xA95B, 0xA95E, 0x9DD6, 0x9DD4}.
+- `0x1D0DA0()`: 1 when `u16 AI+0x328` is neither 0 nor 0x607; else 1 iff `lw AI+0x2A0 > 0`.
+- `0x1D3528()`: 0 while a demo plays (`0x25C028`) or the global `lw 0x2A8BF8` is 7 or 8;
+  else the count of the 20 words at AI+0x2C0 equal to `lw core+0xC0`, but only when
+  `lbu(lw core+0xC0 + 0x30) != 0` (else 0).
+- `0x1D2AE0(param)`: with `param == -1` it decides a side flag: when `lw AI+0x40C != 0`
+  **or** `lw AI+0x410 != 0` the flag is `!(s16(AI+0x41C) < s16(AI+0x41E))`; when both are 0
+  it is 0 when `u32(u16(core+0x80) - 0x101) < 0x7EFF`, else 1 when
+  `((u16(core+0x80) + 0x7FFF) & 0xFFFF) < 0x7EFE`, else bit 4 of a rand draw. The flag is
+  flipped when `lw core+0xDA8 < lw self+0xDA8`. Any other param is the flag as-is (callers
+  pass 0 or 1; larger values land inside the table and crash, so they never occur). Then it
+  installs the direction sequence at `0x30C520 + 8 * flag` (two headers, limit 9, entry
+  bases 0x30C7D0 / 0x30C7F8), sets AI+0x64 = -1, AI+0x54 = 0x28, AI+0x48 = AI+0x44 = 0 and
+  returns -1 (the v0 left by the AI+0x64 store).
+
+Reading trap: the face-distance path of `0x1D2AE0` runs only when **both** AI+0x40C and
+AI+0x410 are zero - the `bnez` on 0x40C and the `beqz` on 0x410 merge into the shared
+0x41C/0x41E comparison block.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`

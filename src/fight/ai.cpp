@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "fight/demo.h"
 #include "fight/moveset.h"
 #include "sdk/rand.h"
 
@@ -1538,6 +1539,65 @@ s32 ai_state_pick_1c55f0(std::span<u8> ram, u32 ai, u32 core) {
     if ((sdk::rand_lcg(ram) & 0xFFFu) >= 0x28u)
         return 0;
     return (rd32(ram, 0x35601C) & 1u) ? 2 : 1;
+}
+
+s32 ai_state_set_1c53c8(std::span<u8> ram, u32 core) {
+    const u16 x = rd16(ram, rd32(ram, core + 0xC0) + 0x14);
+    return x == 0xB4 || x == 0xB7;
+}
+
+s32 ai_state_set_1c5470(std::span<u8> ram, u32 core) {
+    const u16 x = rd16(ram, rd32(ram, core + 0xC0) + 0x14);
+    return x == 0xA95F || x == 0xA95B || x == 0xA95E || x == 0x9DD6 || x == 0x9DD4;
+}
+
+s32 ai_mode_gate_1d0da0(std::span<u8> ram, u32 ai) {
+    const u16 mode = rd16(ram, ai + 0x328);
+    if (mode != 0 && mode != 0x607)
+        return 1;
+    return s32(rd32(ram, ai + 0x2A0)) > 0 ? 1 : 0;
+}
+
+s32 ai_context_count_1d3528(std::span<u8> ram, u32 ai, u32 core) {
+    if (demo_active(ram))
+        return 0;
+    const u32 mode = rd32(ram, 0x2A8BF8);
+    if (mode == 7 || mode == 8)
+        return 0;
+    const u32 context = rd32(ram, core + 0xC0);
+    if (rd8(ram, context + 0x30) == 0)
+        return 0;
+    s32 count = 0;
+    for (s32 i = 0; i < 0x14; i++)
+        if (rd32(ram, ai + 0x2C0 + 4 * u32(i)) == context)
+            count++;
+    return count;
+}
+
+s32 ai_direction_pick_1d2ae0(std::span<u8> ram, u32 ai, u32 self, u32 core, s32 param) {
+    if (param == -1) {
+        const s32 self_dist = s32(rd32(ram, self + 0xDA8));
+        const s32 core_dist = s32(rd32(ram, core + 0xDA8));
+        const u32 dist16 = rd16(ram, core + 0x80);
+        if (rd32(ram, ai + 0x40C) != 0 || rd32(ram, ai + 0x410) != 0) {
+            param = s32(s16(rd16(ram, ai + 0x41C))) < s32(s16(rd16(ram, ai + 0x41E))) ? 0 : 1;
+        } else if (u32(dist16 - 0x101u) >= 0x7EFFu) {
+            if (u32((dist16 + 0x7FFFu) & 0xFFFFu) < 0x7EFEu)
+                param = 1;
+            else
+                param = s32((sdk::rand_lcg(ram) >> 4) & 1u);
+        } else {
+            param = 0;
+        }
+        if (core_dist < self_dist)
+            param = 1 - param;
+    }
+    ai_install_direction(ram, ai, u32(param) * 8u + 0x30C520u);
+    wr32(ram, ai + 0x64, 0xFFFFFFFFu);
+    wr32(ram, ai + 0x54, 0x28);
+    wr32(ram, ai + 0x48, 0);
+    wr32(ram, ai + 0x44, 0);
+    return -1; // the original leaves v0 = -1 from the AI+0x64 store
 }
 
 } // namespace t4r::fight
