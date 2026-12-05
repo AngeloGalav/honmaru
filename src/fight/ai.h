@@ -119,6 +119,39 @@ s32 ai_countdown_268(std::span<u8> ram, u32 ai, u32 self);
 // AI+0x8C = -1 when the pick succeeds. Returns 1 in every surviving case.
 s32 ai_scan_always_pick(std::span<u8> ram, u32 ai, u32 self);
 
+// The original's 0x1CD1F0(): like ai_self88_arm (arm when lh(self+0x88) == 0, same arms) but
+// returning 0x8000 when lw AI+0x330 is one of 0x217 / 0x31F / 0x412, else 0xC000.
+u32 ai_self88_arm_2(std::span<u8> ram, u32 ai, u32 self);
+
+// The original's 0x1C9F58(record, idx, extra): the difficulty-class flag test. flags = lw record+8
+// with the low half cleared; when flags & 0x1C0000 == 0 it gains 0xC0000; return 1 when
+// flags & lw(0x2B4F00 + 4*(idx + 6*extra)) is nonzero (idx is the AI level, lw AI+0x18, 0..5
+// in play). The original's third argument rides the R5900 mult-writes-rd quirk into the index;
+// the only caller passes 0.
+u32 ai_move_flag_test(std::span<u8> ram, u32 record, u32 idx, u32 extra);
+
+// The original's 0x1CBA60(): set self+0x58 = self+0xB8, then walk the move list at
+// lw(lw(AI+0x80)+0xC) (see ai_move_list_walk) and store up to 4 sub-entry pointers whose
+// record has bit 0x100000 of lw record+0x28 into AI+0x12C..; AI+0x128 = count, returned.
+s32 ai_collect_12c(std::span<u8> ram, u32 ai, u32 self);
+
+// The original's 0x1CBB98(): draw fp = rand() & 0xFFF first, then walk the same move list and
+// store up to 0x30 sub-entry pointers into AI+0x14C.. when their record passes, in order:
+// (lw AI+0x294 != 0 and lw rec+8 & 0x400000) reject; else when neither lw rec+8 & 0x200000
+// nor lw rec+4 & 0x80000 is set: reject unless lw rec+8 & 0x400000 and a fresh
+// rand() & 0xFFF < lh AI+0x34E (signed); reject when lw rec+4 & 0x20000; reject when
+// lbu rec+0x1D != 0, lh(self+0x40) == 0 and fp >= 0xD; reject when
+// ai_move_flag_test(rec, lw AI+0x18) is 0. AI+0x148 = count, returned.
+s32 ai_collect_14c(std::span<u8> ram, u32 ai, u32 self);
+
+// The original's 0x1CBD98(): when lw AI+0x214 != 0 clear it and return 0 (nothing else
+// written). Else clear AI+0x24C and walk the same move list, keeping sub-entries with
+// lbu sub+0x10 == 1 and lbu sub+0x11 == lbu sub+0x12; a record with lw rec+0x28 bit 0x100000
+// is dropped when rand() & 0xFFF < lh AI+0x380 (signed). Store up to 10 pointers into
+// AI+0x220..; when lbu sub+0x11 < 0x3C raise AI+0x24C to it (unsigned max).
+// AI+0x21C = count, returned.
+s32 ai_collect_220(std::span<u8> ram, u32 ai, u32 self);
+
 // The original's 0x1C3A28(): the per-frame AI tick (globals self/context are parameters).
 // In order: AI+0x4C = ((lw AI+0x320 & 0x205) == 1); when AI+0x84 != 0 and AI+0x64 < 0 copy
 // lbu(payload+0x1D) into AI+0x64 when nonzero; then decrement AI+0x64 when >= 0, and each of

@@ -1,5 +1,6 @@
 #include "fight/ai.h"
 
+#include "fight/moveset.h"
 #include "sdk/rand.h"
 
 namespace t4r::fight {
@@ -290,6 +291,120 @@ s32 ai_scan_always_pick(std::span<u8> ram, u32 ai, u32 self) {
             wr32(ram, ai + 0x8C, 0xFFFFFFFFu);
     }
     return 1;
+}
+
+namespace {
+
+// The walk shared by the three collectors (0x1CBA60/0x1CBB98/0x1CBD98): self+0x58 =
+// self+0xB8, then the entry list at lw(lw(AI+0x80)+0xC): stride 0x14, u16 id at +0, 0x8000
+// terminates. An id of 0x8003 expands to lbu(entry+0x12) sub-entries at
+// lw(lw(self+0x58)+0x10C) + lhu(entry+8) (stride 0x14); any other id is a single sub-entry,
+// the entry itself. visit(sub) returns true when the collector is full and the walk stops.
+template <class F>
+void ai_move_list_walk(std::span<u8> ram, u32 ai, u32 self, F&& visit) {
+    wr32(ram, self + 0x58, rd32(ram, self + 0xB8));
+    u32 entry = rd32(ram, rd32(ram, ai + 0x80) + 0xC);
+    while (rd16(ram, entry) != 0x8000) {
+        u32 sub = entry;
+        u32 count = 1;
+        if (rd16(ram, entry) == 0x8003) {
+            count = rd8(ram, entry + 0x12);
+            // The +8 field is a sub-entry index: the original's mult writes rd = LO on the
+            // R5900, so the byte offset is lhu(entry+8) * 0x14.
+            sub = rd32(ram, rd32(ram, self + 0x58) + 0x10C) + 0x14 * rd16(ram, entry + 8);
+        }
+        for (u32 i = 0; i < count; i++)
+            if (visit(sub + 0x14 * i))
+                return;
+        entry += 0x14;
+    }
+}
+
+} // namespace
+
+u32 ai_self88_arm_2(std::span<u8> ram, u32 ai, u32 self) {
+    if (s16(rd16(ram, self + 0x88)) != 0)
+        return 0;
+    wr32(ram, ai + 0x54, 0x28);
+    wr32(ram, ai + 0x64, 0xFFFFFFFFu);
+    wr32(ram, ai + 0x48, 0);
+    wr32(ram, ai + 0x44, 0);
+    const u32 w330 = rd32(ram, ai + 0x330);
+    return (w330 == 0x217u || w330 == 0x31Fu || w330 == 0x412u) ? 0x8000u : 0xC000u;
+}
+
+u32 ai_move_flag_test(std::span<u8> ram, u32 record, u32 idx, u32 extra) {
+    u32 flags = rd32(ram, record + 8) & 0xFFFF0000u;
+    if ((flags & 0x001C0000u) == 0)
+        flags |= 0x000C0000u;
+    // The original's mult a2, a0 (rd = a0) zeroes a0 when a2 == 0 (R5900 mult writes rd):
+    // the table index is idx + 6*extra.
+    return (flags & rd32(ram, 0x2B4F00 + 4 * (idx + 6 * extra))) != 0 ? 1 : 0;
+}
+
+s32 ai_collect_12c(std::span<u8> ram, u32 ai, u32 self) {
+    s32 n = 0;
+    ai_move_list_walk(ram, ai, self, [&](u32 sub) {
+        const u32 rec = moveset_record(ram, self, rd16(ram, sub + 8));
+        if ((rd32(ram, rec + 0x28) & 0x00100000u) == 0)
+            return false;
+        wr32(ram, ai + 0x12C + 4 * u32(n), sub);
+        return ++n == 4;
+    });
+    wr32(ram, ai + 0x128, u32(n));
+    return n;
+}
+
+s32 ai_collect_14c(std::span<u8> ram, u32 ai, u32 self) {
+    const u32 fp = sdk::rand_lcg(ram) & 0xFFFu;
+    s32 n = 0;
+    ai_move_list_walk(ram, ai, self, [&](u32 sub) {
+        const u32 rec = moveset_record(ram, self, rd16(ram, sub + 8));
+        const u32 f8 = rd32(ram, rec + 8), f4 = rd32(ram, rec + 4);
+        if (rd32(ram, ai + 0x294) != 0 && (f8 & 0x00400000u) != 0)
+            return false;
+        if ((f8 & 0x00200000u) == 0 && (f4 & 0x00080000u) == 0) {
+            if ((f8 & 0x00400000u) == 0)
+                return false;
+            if (s32(sdk::rand_lcg(ram) & 0xFFFu) >= s32(s16(rd16(ram, ai + 0x34E))))
+                return false;
+        }
+        if ((f4 & 0x00020000u) != 0)
+            return false;
+        // The lbu gate only rejects when the byte is set, lh(self+0x40) is 0 and fp >= 0xD;
+        // a zero byte lands on the a0 = 1 path and still reaches the flag test.
+        if (rd8(ram, rec + 0x1D) != 0 && s16(rd16(ram, self + 0x40)) == 0 && fp >= 0xD)
+            return false;
+        if (ai_move_flag_test(ram, rec, rd32(ram, ai + 0x18), 0) == 0)
+            return false;
+        wr32(ram, ai + 0x14C + 4 * u32(n), sub);
+        return ++n == 0x30;
+    });
+    wr32(ram, ai + 0x148, u32(n));
+    return n;
+}
+
+s32 ai_collect_220(std::span<u8> ram, u32 ai, u32 self) {
+    if (rd32(ram, ai + 0x214) != 0) {
+        wr32(ram, ai + 0x214, 0);
+        return 0;
+    }
+    wr32(ram, ai + 0x24C, 0);
+    s32 n = 0;
+    ai_move_list_walk(ram, ai, self, [&](u32 sub) {
+        if (rd8(ram, sub + 0x10) != 1 || rd8(ram, sub + 0x11) != rd8(ram, sub + 0x12))
+            return false;
+        const u32 rec = moveset_record(ram, self, rd16(ram, sub + 8));
+        if ((rd32(ram, rec + 0x28) & 0x00100000u) != 0 &&
+            s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x380))))
+            return false;
+        wr32(ram, ai + 0x220 + 4 * u32(n), sub);
+        if (rd8(ram, sub + 0x11) < 0x3Cu && rd32(ram, ai + 0x24C) < rd8(ram, sub + 0x11))
+            wr32(ram, ai + 0x24C, rd8(ram, sub + 0x11));
+        return ++n == 10;
+    });
+    wr32(ram, ai + 0x21C, u32(n));
+    return n;
 }
 
 void ai_frame_tick(std::span<u8> ram, u32 ai, u32 self, u32 context) {
