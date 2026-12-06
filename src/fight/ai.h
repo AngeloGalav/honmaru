@@ -224,7 +224,7 @@ s32 ai_queue_cancel(std::span<u8> ram, u32 ai, const std::function<s32(u32 entry
 // clears), then walks the move list at lw(lw AI+0x80)+0xC like ai_queue_fill (same frame
 // window, same gate classes, same requirement list) and stores accepted sub-entries at
 // kAiQueue (queue+4 = moveset_record(lhu sub+8) always; the entry lands when lw rec+4 has no
-// bit 0x80000000, with the fired halfword cleared). Aborts at 180 stored. When the entry
+// bit 0x00800000, with the fired halfword cleared). Aborts at 180 stored. When the entry
 // table's 0x8000 terminator itself passes the frame window and its +8 move id maps to a
 // record other than lw self+0xC0, the record's own list at lw rec+0xC is scanned next - with
 // the rule lbu sub+0x10 < 2 instead of the frame window - after pointing self+0xB8 at

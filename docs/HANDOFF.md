@@ -2645,3 +2645,27 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   fight_ai suite 102 pass; full suite 211 pass; `check_tree` and `check_program_code` clean.
 - **Next (this agent):** J4 acceptance check with the AI core in the spine; `0x1B7838` and
   `0x18B5E8` belong to the other agent's batches.
+
+## 2026-12-07 - J4 (AI batch 20c): queue-fill bit-23 fix; the spine's 5000-frame runs pass with the AI leaf
+- **The regression.** With the batch 20b AI core leaf, `mid_fight2_mem` failed at 5000 frames
+  (707 differing words, first bad frame 119); `mid_fight_mem` passed. Excluding the leaf passed,
+  so the bug was inside the AI core port. `T4R_AI_DIFF` localised it to AI call 120: the port
+  drew 22 rand, the original 23 - one extra draw in the queue fill (a gate class that draws),
+  one missing in the notify (different payload: the queue entries were shifted by one).
+- **Root cause.** `ai_queue_fill_2`'s accept tested `lw rec+4 & 0x80000000`; the original's
+  `lui $v1, 0x80` at `0x1C8EF8` is **0x00800000 (bit 23)**, not bit 31 - the same trap the
+  `0x1CAAA8` entry test already documents in ai.md. The live record `0x13EC15C` held
+  `0x00A00842`: bit 23 set, so the original stored the record at `queue+4` and dropped the
+  entry; the port counted it, shifting every later entry by one. The notify then fired a
+  different payload (`0x13D9F14` vs `0x13D9B6C`, `lbu +0x30` 0 vs nonzero) and the rand streams
+  diverged from there. Found with `T4R_AI_TRACE`/`T4R_AI_WATCH` (queue slot `0x365D38`, record
+  word `0x13EC15C`) and a temporary interpreter probe on the `bnel` at `0x1C8F08`.
+- **Fix.** `src/fight/ai.cpp` accept now tests `& 0x00800000u`; ai.h and ai.md corrected.
+- **Test teeth.** `seed_move_list` now seeds bit `0x00800000` in the records' `+4` word (30% of
+  samples) - the old seeding never set it, which is why the synthetic `fight_ai_queue_fill_2`
+  test missed the bug. With the wrong mask the test now fails; with the fix, fight_ai 102 pass.
+- **Verified.** `mid_fight2_mem` 5000 frames PASS; `mid_fight_mem` 5000 PASS; `air_mem` 400
+  PASS; all nine fight captures 300 frames PASS; fight_ai suite 102 pass; full suite 211 pass;
+  interpreter selftest 34 pass; `check_tree` and `check_program_code` clean.
+- **Next (this agent):** J4 acceptance check with the AI core in the spine; `0x1B7838` and
+  `0x18B5E8` belong to the other agent's batches.

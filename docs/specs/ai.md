@@ -396,7 +396,8 @@ classes (the gate value `(lhu sub+8 + lh(self+0x40)*0xC00 + 1) & 0xFFFF` runs th
 trees; all four copies in this function were walked and match the `ai_move_gate` table), same
 requirement list `0x1A4460(sub, self, core)` - and store accepted sub-entries at the queue:
 `queue+4 = moveset_record(lhu sub+8)` lands always, and the entry is kept unless
-`lw rec+4 & 0x80000000` drops it; a keep clears the fired halfword, stores `queue+8 = sub` and
+`lw rec+4 & 0x00800000` drops it (the original's `lui $v1, 0x80` is bit 23, not bit 31);
+a keep clears the fired halfword, stores `queue+8 = sub` and
 advances by 0xC. 180 kept entries abort the walk (in the first table the chained list is then
 skipped).
 

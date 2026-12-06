@@ -662,8 +662,11 @@ void seed_move_list(Ee& ee, Rng& rng) {
     ee.w32(kAi + 0x80, block);
     ee.w32(block + 0xC, tbl);
     for (u32 i = 0; i < 8; i++) {
+        // Bit 0x00800000 is the queue fills' drop test (the original's lui 0x80 is bit 23,
+        // not bit 31 - the mid_fight2 spine regression); seed it so the drop path runs.
         const u32 f4 = u32(rng.range(0, 0xFFFF) | (rng.chance(0.4) ? 0x000A0000 : 0) |
-                            (rng.chance(0.3) ? 0x00080000 : 0) | (rng.chance(0.3) ? 0x00020000 : 0));
+                            (rng.chance(0.3) ? 0x00080000 : 0) | (rng.chance(0.3) ? 0x00020000 : 0) |
+                            (rng.chance(0.3) ? 0x00800000 : 0));
         ee.w32(recs + 0x34 * i + 0x04, f4);
         // f8: bits 0x400000/0x200000 plus a difficulty class in the 0x1C0000 zone (or 0).
         const u32 cls = rng.chance(0.7) ? u32(rng.range(1, 7) << 18) : 0u;

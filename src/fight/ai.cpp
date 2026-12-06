@@ -800,13 +800,14 @@ s32 ai_queue_fill_2(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval,
     s32 count = 0;
 
     // Store one accepted sub-entry; true means the queue was already full (180) and the
-    // walk aborts. The record lands at queue+4 even when the 0x80000000 test drops it.
+    // walk aborts. The record lands at queue+4 even when the 0x00800000 test drops it
+    // (the original's lui $v1,0x80 = 0x00800000, bit 23, not bit 31).
     auto accept = [&](u32 sub) -> bool {
         if (count >= 0xB4)
             return true;
         const u32 rec = moveset_record(ram, self, rd16(ram, sub + 8));
         wr32(ram, out + 4, rec);
-        if ((rd32(ram, rec + 4) & 0x80000000u) != 0)
+        if ((rd32(ram, rec + 4) & 0x00800000u) != 0)
             return false;
         if (skip != 0 && rec == rd32(ram, ai + 0x88)) {
             skip = 0;

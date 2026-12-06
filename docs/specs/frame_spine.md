@@ -181,8 +181,10 @@ The test caught two harness errors while this was set up:
 A planted early return in the pickup, transition, round tick or facing port fails every frame.
 
 **Result:** with everything swapped in, 0 differing words over 5000 frames on each of the three images.
-With the AI core leaf in, 0 differing words over 300 frames on each of the nine fight captures
-(verified 2026-12-06). A planted `+1` in the AI core's tick fails every attract frame.
+With the AI core leaf in, 0 differing words over 300 frames on each of the nine fight captures, and
+(verified 2026-12-07, after the `ai_queue_fill_2` bit-23 fix in ai.md "Second queue fill", which a 5000-frame
+`mid_fight2` run caught) 0 differing words over 5000 frames on each of the two mid-fight images and
+over 400 on the juggle image. A planted `+1` in the AI core's tick fails every attract frame.
 `T4R_FRAME_SWAPS=none T4R_FRAME_LEAVES=0` runs the bare spine.
 
 ### 6.2 Round-transition, KO, replay and attract captures (verified 2026-12-06)
