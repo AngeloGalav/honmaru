@@ -1435,3 +1435,58 @@ Related entry points elsewhere: `fn @ 0x1C3920 -> 0x1C3478` (1188 B) is called f
 per-fighter step `fn @ 0x198DD0`; `fn @ 0x1C3A08` is also called from `fn @ 0x19F200` only.
 The behaviour leaves call `fn @ 0x1CA168` (queue scan, callback arg) and `fn @ 0x1CB720`
 (queue pick) - e.g. `0x1CD268`, `0x1D3468`.
+
+## AI wall scan `fn @ 0x1B9898(self, ai)` (ported batch 19, `t4r::fight::ai_wall_scan`)
+
+Called from the AI core at `0x1C3EE8`. Fills the AI's "wall seen in direction *d*" map.
+
+- Clears `AI+0x3CC..0x408` (16 words, two blocks of 8) and `AI+0x414` (verified `0x1B98A4`
+  `0x1B9958`).
+- Broad phase (`0x1B995C..0x1B99A8`): identity matrix at `sp+0x80` (`0x1D59D8`), row 3
+  overwritten with `(f32 SELF+0xE00, 0, f32 SELF+0xE08, 1.0)`, copied to the query
+  (`0x1D5990`), `q+0x40 = 4000.0`, `q+0x70 = 2`, then `0x1952B0(0, q)` - the ported
+  `scene_circle_query` at radius 4000 around the fighter's `+0xE00` position.
+- Two radii `s7`: `rho = f32@0x355040 = 1500.0` (`s7 = 0`) or `4000.0` (`s7 = 1`)
+  (verified `0x1B99D4/0x1B99F4`: the `bnez` at `0x1B99CC` skips the 1500 load when `s7 != 0`).
+  Per `s7` the matrix at `sp+0xE0` is rebuilt as the Y rotation of `f32 SELF+0x20`
+  (`0x1D6918`), and the record `sp+0xC0 = (0, 0, rho, 1.0)` (`memset` `0x2A23C4` then the
+  stores). Per direction `s5` the centre `sp+0xD0 = rot * (0,0,rho,1) + SELF+0xE00`
+  (`0x1D5750`, `0x1D4CF8`).
+- Record walk, `fp` from the hit list head `0x2C5600` to `u32@0x2C5DF8` (8-byte entries):
+  `id = lw obj+0x40`; a jump table at `0x30B6C0` (11 words) sends only `id = 3` to
+  `0x1B9A6C` and `id = 9` to `0x1B9ACC`; every other `id < 0xB` and all `id >= 0xB` go to
+  the tail. Type 3: sublist `lw obj+0x44`, count `lw sub+0x10`, entries from `sub+0x20`;
+  type 9: count `lw sub+0x0`, entries from `sub+0x10`; stride `0x50`. Each entry goes to
+  `0x1B96E8(SELF+0xE00, centre, entry)` and the raw result is stored at
+  `AI+0x3CC + s7*0x20 + s5*4`; a non-zero result breaks the entry loop.
+- Tail `0x1B9B24` (runs after every record): with `s5 = s7 = 0`, if `lw AI+0x3CC != 0` and
+  `s6 = lw obj+0x58 != 0` and `lw s6+0x6C != 0`, store 1 at `AI+0x414` (the `beql` at
+  `0x1B9B44` only zeroes `v1` when taken, so the store keeps `v1 = AI`; verified by trace).
+  Then if `lw (AI+0x3CC + s7*0x20 + s5*4) != 0` the direction is done; otherwise `fp += 8`
+  and the walk continues (empty list or spent list: advance directly, `0x1B9A30/0x1B9B88`).
+- Advance `0x1B9B98`: `s5++`, compose the matrix with `f32@0x355044 = -pi/4` (`0x1D5C60`);
+  after `s5 = 8` the next `s7`. Returns 0.
+
+## Wall entry test `fn @ 0x1B96E8(pos, center, entry)` (ported batch 19, `t4r::fight::wall_entry_test`)
+
+1 when the entry's quad is seen from `center` along the line from `pos`. Both positions are
+copied to the stack with their y overwritten by `100.0` (`0x1B9778/0x1B9780`), so the line is
+level. The entry (0x50 B): plane point `+0x00` (corner 0), corners `+0x10..0x30`, normal data
+`+0x40` - the plane normal is `normalize(-(x), 0, -(z))` (`+0x44` zeroed, `+0x4C = 1.0` in
+the `jal` delay slot).
+
+- Gate 1 `0x1B97E4`: `f = dot(n, E0-pos) * dot(n, E0-center)` (both dots with `n.y = 0`);
+  `c.le.s f, 0` at `0x1B97E8`, `bc1f` at `0x1B97F0` to `0x1B9864` - a failing gate returns
+  `s4 = 0` (the `daddu v0, s4` at `0x1B9864`; the `sltu` at `0x1B9860` belongs to the
+  inside-quad path only).
+- Gate 2 `0x1B9824`: `dir = normalize(center - pos)` (`0x1D4E90` leaves its rsqrt in `v0`,
+  but the `bc1t` at `0x1B982C` runs the delay slot `daddu v0, s4` = 0 before jumping to the
+  epilogue) - a line square to the normal returns 0.
+- Then `0x1B7678(out, n, E0, center, pos)` (the ported `intersect`, `p` passed in `t0` via
+  the delay slot at `0x1B984C`) and `0x1B74F8(entry, n, out)` (the ported `inside_quad`);
+  returns `0 < result`. So the function returns only 0 or 1.
+
+Diff tests: `fight_ai_wall_scan_1b9898` (synthetic loose-object scenes with structured walls
+on the eight directions, `d = 0` walls for the gate boundary, and noise entries; whole-RAM
+compare) and `fight_ai_wall_entry_1b96e8`. Noise normals keep x or z non-zero so the atan2
+wrapper's unported errno path (docs/specs/sdk_libm.md) is never fed `(0, 0)`.

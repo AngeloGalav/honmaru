@@ -822,4 +822,103 @@ void rot_y_offset(u32 a, const u32 (&v)[4], u32 (&out)[4]) {
         out[i] = r.v[i];
 }
 
+namespace {
+
+// 0x1B96E8 with the position and the query centre held by value (the original reads them from
+// the caller's stack and raises both to height 100.0, so the line between them is level).
+// The entry is a 0x50-byte record: plane point +0x00 (also corner 0), corners +0x10..0x30,
+// normal data +0x40 (x and z, negated; y dropped). The plane gate needs the two half-space
+// products of the entry point, as seen from the position and from the centre, to have
+// opposite signs; a failing gate returns 0, and so does a line exactly square to the normal
+// (the branch to the return runs the $v0 = 0 delay slot). Then the line from the position
+// through the centre must meet the entry's plane inside the entry's quad.
+u32 entry_visible(std::span<u8> ram, V4 P, V4 Q, u32 entry) {
+    constexpr u32 kHeight = 0x42C80000; // 100.0
+    P.v[1] = kHeight;
+    Q.v[1] = kHeight;
+    const V4 E0 = load(ram, entry);
+    const V4 nr = load(ram, entry + 0x40);
+    const V4 N = normalize3({{ee::neg(nr.v[0]), 0, ee::neg(nr.v[2]), kOne}});
+    const u32 f = ee::mul(dot3(N, sub4(E0, P)), dot3(N, sub4(E0, Q)));
+    if (!le(f, 0))
+        return 0;
+    const V4 Dn = normalize3(sub4(Q, P));
+    if (ee::compare(dot3(N, Dn), 0) == 0)
+        return 0;
+    V4 Nn = N;
+    const V4 X = intersect(Nn, E0, Q, P); // N is normalised a second time here, as in the original
+    const V4 E[4] = {E0, load(ram, entry + 0x10), load(ram, entry + 0x20), load(ram, entry + 0x30)};
+    return inside_quad(E, Nn, X) ? 1 : 0;
+}
+
+// 0x1D5C60 on a matrix held by value: compose a Y rotation onto each row.
+Mat rot_y_compose_m(const Mat& m, u32 A) {
+    const auto [s, c] = sdk::vu0_sincos(A);
+    const u32 cz = ee::add(0, c), ns = ee::sub(0, s);
+    Mat r = m;
+    for (u32 row = 0; row < 4; row++) {
+        r[row].v[0] = ee::madd(ee::mul(s, m[row].v[2]), c, m[row].v[0]);
+        r[row].v[2] = ee::madd(ee::mul(cz, m[row].v[2]), ns, m[row].v[0]);
+    }
+    return r;
+}
+
+} // namespace
+
+u32 wall_entry_test(std::span<u8> ram, u32 pos, u32 center, u32 entry) {
+    return entry_visible(ram, load(ram, pos), load(ram, center), entry);
+}
+
+// The original's 0x1B9898(self, ai): the AI's wall scan.
+u32 ai_wall_scan(std::span<u8> ram, u32 self, u32 ai) {
+    constexpr u32 kNear = 0x44BB8000;  // 1500.0 (f32@0x355040)
+    constexpr u32 kFar = 0x457A0000;   // 4000.0
+    constexpr u32 kStep = 0xBF490FDB;  // -pi/4 (f32@0x355044)
+    for (u32 s7 = 0; s7 < 2; s7++)
+        for (u32 s5 = 0; s5 < 8; s5++)
+            wr32(ram, ai + 0x3CC + 0x20 * s7 + 4 * s5, 0);
+    wr32(ram, ai + 0x414, 0);
+    const V4 pos = load(ram, self + 0xE00);
+    const u32 facing = rd32(ram, self + 0x20);
+    const u32 t[4] = {pos.v[0], 0, pos.v[2], kOne};
+    scene_circle_query(ram, 0, t, kFar);
+    for (u32 s7 = 0; s7 < 2; s7++) {
+        const u32 rho = s7 == 0 ? kNear : kFar;
+        Mat rot = rot_y2(facing);
+        for (u32 s5 = 0; s5 < 8; s5++) {
+            const V4 centre = add4(vec_mat(rot, {{0, 0, rho, kOne}}), pos);
+            const u32 slot = ai + 0x3CC + 0x20 * s7 + 4 * s5;
+            for (u32 fp = kHitList;; fp += 8) {
+                if (fp == rd32(ram, kHitEnd))
+                    break; // the list is spent: next direction
+                const u32 obj = rd32(ram, fp);
+                const u32 owner = rd32(ram, obj + 0x58);
+                const u32 id = rd32(ram, obj + 0x40);
+                if (id == 3 || id == 9) {
+                    const u32 sub = rd32(ram, obj + 0x44);
+                    const s32 count = s32(rd32(ram, id == 3 ? sub + 0x10 : sub));
+                    const u32 base = id == 3 ? sub + 0x20 : sub + 0x10;
+                    for (s32 i = 0; i < count; i++) {
+                        const u32 hit = entry_visible(ram, pos, centre, base + 0x50 * u32(i));
+                        wr32(ram, slot, hit);
+                        if (hit != 0)
+                            break;
+                    }
+                }
+                // The tail: a hit in the first direction of the first radius marks AI+0x414
+                // with 1 when the record's +0x58 owner has a non-zero +0x6C (the beql's delay
+                // slot only runs when s6 is null, so the store keeps ctxB as its base). A
+                // filled slot moves to the next direction; an empty one keeps scanning.
+                if (s5 == 0 && s7 == 0 && rd32(ram, slot) != 0 && owner != 0 &&
+                    rd32(ram, owner + 0x6C) != 0)
+                    wr32(ram, ai + 0x414, 1);
+                if (rd32(ram, slot) != 0)
+                    break;
+            }
+            rot = rot_y_compose_m(rot, kStep);
+        }
+    }
+    return 0;
+}
+
 } // namespace t4r::fight

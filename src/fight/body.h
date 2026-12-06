@@ -66,4 +66,23 @@ void scene_circle_query(std::span<u8> ram, u32 scene, const u32 (&t)[4], u32 rho
 // v) in a row: out = v rotated about y by a, minus v.
 void rot_y_offset(u32 a, const u32 (&v)[4], u32 (&out)[4]);
 
+// The original's 0x1B96E8(pos, center, entry): 1 when the wall entry is seen from `center`
+// as the line from `pos`, else 0. Both positions are first raised to height 100.0, so the
+// line is level. The entry is a 0x50-byte record: plane point +0x00 (corner 0), corners
+// +0x10..0x30, normal data +0x40 (x and z, negated, y dropped). The two half-space products
+// of the plane point from pos and from center must have opposite signs, and the line must
+// meet the plane inside the entry's quad; a line exactly square to the normal counts as not
+// seen.
+u32 wall_entry_test(std::span<u8> ram, u32 pos, u32 center, u32 entry);
+
+// The original's 0x1B9898(self, ai): the AI's wall scan. Clears AI+0x3CC..0x408 and
+// AI+0x414, runs the broad phase as a circle of radius 4000 at the fighter's position
+// (SELF+0xE00), then for two radii (1500 and 4000) and eight directions 45 degrees apart
+// from the facing (float SELF+0x20) walks the listed records: entries of records of type 3
+// and 9 (stride 0x50) are tested from the direction point, the first hit stored at
+// AI+0x3CC + s7*0x20 + s5*4; while a slot stays empty the walk moves to the next record.
+// A hit in the first direction of the first radius also writes 1 to AI+0x414 when the
+// record's +0x58 owner has a non-zero +0x6C. Returns 0.
+u32 ai_wall_scan(std::span<u8> ram, u32 self, u32 ai);
+
 } // namespace t4r::fight

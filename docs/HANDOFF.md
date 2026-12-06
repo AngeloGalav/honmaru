@@ -2517,3 +2517,29 @@ outside call.
 **Next (this agent):** the wall-hit reaction `0x1B7838`, then `0x18B5E8`, or a new save state for the
 round transition when Angelo can capture one.
 
+
+## 2026-12-06 - J4 (AI batch 19): the AI wall scan `0x1B9898` + entry test `0x1B96E8`
+
+- **`0x1B9898(self, ai)`** → `fight::ai_wall_scan` and **`0x1B96E8(pos, center, entry)`** →
+  `fight::wall_entry_test` (`src/fight/body.cpp`; `ai.md`, two new sections). The AI core calls
+  it at `0x1C3EE8`. It runs the broad phase as a 4000-circle at `SELF+0xE00`, then for two
+  radii (1500/4000) and eight 45-degree directions from the facing walks the hit list: type 3
+  and 9 records' entries (stride `0x50`) are tested from the direction point, the raw result
+  stored at `AI+0x3CC + s7*0x20 + s5*4`, and the walk moves to the next record while the slot
+  stays empty. Reuses the smart agent's `intersect`/`inside_quad`/`project` (`0x1B7678`/
+  `0x1B74F8`/`0x1B73F8`, already ported) and `scene_circle_query`.
+- **Traps found while decoding** (each verified by trace or probe):
+  - `0x1B96E8` returns only 0/1: the gate-1 `bc1f` lands on `daddu v0, s4` (`s4 = 0`), and the
+    gate-2 `bc1t` runs its delay slot `daddu v0, s4` before the epilogue - the rsqrt that
+    `0x1D4E90` leaves in `v0` is overwritten.
+  - the `AI+0x414` mark: the `beql` at `0x1B9B44` zeroes `v1` only when taken, so the store
+    keeps base `AI` - it writes 1 to `AI+0x414`, not to absolute `0x414`.
+  - both positions are raised to height 100.0 inside `0x1B96E8`, so the sight line is level.
+  - the record walk continues to the next list entry while the current slot is empty (it does
+    not stop after the first record).
+- **Verified.** `fight_ai_wall_scan_1b9898` (400 iters, whole-RAM, 326 with a filled slot, 103
+  with the `AI+0x414` mark) and `fight_ai_wall_entry_1b96e8` (600 iters, 67 non-zero) pass;
+  6 planted mutants all caught (height raise, gate `le`→`lt`, mark to absolute `0x414`, rho
+  swap, gate-2 return, tail break-after-first-record). fight_ai suite 101 tests; full suite
+  210 pass. Test seeds keep noise normals non-degenerate (the atan2 errno write is not ported).
+- **Next (this agent):** the AI core `0x1C3E60` and its unmapped leaves.
