@@ -77,15 +77,28 @@ u32 depth(u32 from) {
     }
 }
 
-u32 run_original(u32 sp_depth, u32 addr, const u32* args, u32 n);
+u32 run_original(u32 sp_depth, u32 addr, const u32* args, u32 n, bool last_is_f12 = false);
 
 // The ported subsystems swapped in for the originals (T4R_FRAME_SWAPS: "all" (default), "none", or a comma
 // list of hex addresses). Their own outside calls run the originals, nested below their frame.
 std::set<u32> s_swaps;
 u32 s_depth = 0; // the stack depth of the hooked call being replaced
 
+// The round's outside calls run at 0x1BE1D0's depth (frame 0x30). The intro 0x1BC888 (frame 0x70,
+// jumped to from 0x1BE1D0) passes a text buffer at its own sp, which the port writes as
+// kRoundStackBuffer: such calls get the real address and run below the intro's frame. 0x1EFD20 and
+// 0x251848 take $f12 after their integer arguments.
 u32 round_outside(std::span<u8>, u32 addr, const u32* args, u32 n) {
-    return run_original(s_depth + 0x30, addr, args, n); // 0x1BE1D0's frame
+    u32 depth = s_depth + 0x30;
+    u32 a[8];
+    for (u32 i = 0; i < n && i < 8; i++) {
+        a[i] = args[i];
+        if (a[i] == fight::kRoundStackBuffer && (addr == 0x2A2A00 || addr == 0x22B330 || addr == 0x1EFD20)) {
+            depth = s_depth + 0x30 + 0x70;
+            a[i] = Ee::kStackTop - depth;
+        }
+    }
+    return run_original(depth, addr, a, n, addr == 0x1EFD20 || addr == 0x251848);
 }
 
 // A routine's frame size: the addiu $sp, $sp, -size among its first instructions.
@@ -309,10 +322,10 @@ u32 call_original(std::span<u8> ram, u32 from, u32 addr, const u32* args, u32 n)
     return run_original(depth(from), addr, args, n);
 }
 
-u32 run_original(u32 sp_depth, u32 addr, const u32* args, u32 n) {
+u32 run_original(u32 sp_depth, u32 addr, const u32* args, u32 n, bool last_is_f12) {
     std::vector<Arg> a;
     for (u32 i = 0; i < n; i++)
-        a.push_back(Arg::integer(s64(s32(args[i]))));
+        a.push_back(last_is_f12 && i + 1 == n ? Arg::fbits(args[i]) : Arg::integer(s64(s32(args[i]))));
     ++s_calls;
     if (s_seen)
         ++(*s_seen)[addr];

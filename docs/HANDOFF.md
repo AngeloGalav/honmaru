@@ -2543,3 +2543,24 @@ round transition when Angelo can capture one.
   swap, gate-2 return, tail break-after-first-record). fight_ai suite 101 tests; full suite
   210 pass. Test seeds keep noise normals non-degenerate (the atan2 errno write is not ported).
 - **Next (this agent):** the AI core `0x1C3E60` and its unmapped leaves.
+
+## 2026-12-06 - J4 (job 9): round-transition, KO, replay and attract captures
+
+- Angelo captured ten save states in `saves/` (gitignored): two round intros, three KOs, a time-out, the
+  replay, the "you win" screen, a pre-match loading screen and the attract fight. The EE RAM images
+  are in `build/cap/` (`p2s.py raw … eeMemory.bin`).
+- **Verified:** `fight_frame_spine` with every port swapped in, 3000 frames from each of the nine
+  in-fight captures, gives 0 differing words. The three earlier images still pass (300 frames).
+  `frame_spine.md` §6.2 lists the paths each one reaches.
+  - Newly covered: the round intro `0x1BC888`, closing (replay), the KO, the time-out and the
+    final-round ends.
+- **Harness fix** (`diff_frame.cpp`, caught by the round-intro captures):
+  - The round tick's outside calls now pass `$f12` as a float for `0x1EFD20`/`0x251848`.
+  - The intro's text-buffer placeholder now maps to the intro's own stack frame.
+  - The port was right; the test was feeding the originals wrong arguments.
+- **Still not reached:**
+  - play = 0;
+  - demo playback (game mode 9). The attract fight is mode 1, not 9.
+  - the round-end entries other than 0, which are keyed by game mode. Every match was mode 0.
+
+  Covering these needs captures from other menu modes. Which mode sets which `C+0` is unknown.

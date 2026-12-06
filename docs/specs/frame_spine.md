@@ -178,11 +178,38 @@ A planted early return in the pickup, transition, round tick or facing port fail
 **Result:** with everything swapped in, 0 differing words over 5000 frames on each of the three images.
 `T4R_FRAME_SWAPS=none T4R_FRAME_LEAVES=0` runs the bare spine.
 
+### 6.2 Round-transition, KO, replay and attract captures (verified 2026-12-06)
+
+Nine more save states from Angelo (three human-vs-CPU matches, game mode `u32 C+0 = 0`, plus the
+attract fight, `C+0 = 1` with both fighters CPU). Their EE RAM is extracted with `tools/pcsx2_state/p2s.py
+raw <state> eeMemory.bin build/cap/<name>_mem.bin`. Each runs 3000 frames with every port swapped in:
+0 differing words on all nine.
+
+| Capture | Paths reached in 3000 frames (beyond the mid-fight ones) |
+| --- | --- |
+| round 1 / round 2 intro | the round intro `0x1BC888` ("ROUND n", "FIGHT!" text draws) |
+| KO (round 1, match end), time-out | the round end, handler `0x1E8B08` on ~2750 frames |
+| replay | **closing** (`0x2693F0`, `0x2692E8` every frame) |
+| "you win" screen | the round end, one fighter's hit-phase call only |
+| attract fight | `0x250C78` once (fade request); the round never ends in 3000 frames |
+
+The round-intro captures caught a harness error (not a port error): the hook for the round tick's outside
+calls passed `$f12` (the 7th argument of `0x1EFD20` and `0x251848`) as an integer, and the intro's text
+buffer placeholder `kRoundStackBuffer` as a raw address. The hook now passes `$f12` as a float and maps
+the placeholder to the intro's own `sp` (0x1BE1D0's frame 0x30 + 0x1BC888's frame 0x70), running those
+calls below it.
+
+Still not reached: play = 0, the demo-playback path (`0x25C028`, game mode 9 with `u32@0x357D38 = 4`; the
+attract fight is mode 1, not 9), and the round-end entries other than 0 (keyed by the game mode `C+0`;
+every match was mode 0). The sub-mode loader capture (`loading_screen_before_match_match2`, sub-mode 7)
+is outside this test's scope.
+
 ## 7. Unknown / to do
 
 - The callees' roles are mostly inferred from their names in other specs. Several are ported
   (`0x1A6990` pickup, `0x25C028` demo, `0x1BB590`, …); the rest are the remaining J4 work.
 - Each new port joins §6.1's lists (a spine swap or a leaf) so it is checked in real fight context.
-- Paths not reached from the three images: play = 0, closing, demo, the round fade, and the round-end
-  entries other than 0. A save state at a round transition or in a demo would cover them.
+- Paths not reached from the twelve images (§6.2): play = 0, the demo-playback path (game mode 9), and the
+  round-end entries other than 0 (other game modes). Which menu mode sets which `C+0` value is unknown
+  beyond 0 (the human-vs-CPU matches) and 1 (the attract fight).
 - Whether the game reads back the unwritten record bytes of §4.1 (the round object's event log) is unknown.
