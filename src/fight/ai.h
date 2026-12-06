@@ -687,6 +687,11 @@ s32 ai_entry_test_1ca8f8(ByteSpan ram, u32 entry);
 // has bit 17; else 1 (the 0x1CAD78 tail is a zero stub). Queue-scan callback.
 s32 ai_entry_test_1cad88(ByteSpan ram, u32 entry);
 
+// The original's 0x1CAC38(entry): 1 when lbu sub+0x30 is set and lw sub+4 has bit 0 and no
+// bit 17 (the 0x1C9F58 flag test it then runs is discarded, both arms returning 1). Else 0.
+// Queue-scan callback.
+s32 ai_entry_test_1cac38(std::span<u8> ram, u32 ai, u32 entry);
+
 // The original's 0x1CADE0(entry): 0 unless lbu sub+0x1D is set and lw sub+4 has no bit
 // 17; then 1 when lw sub+4 has bit 19 or lw sub+8 has bit 21. Queue-scan callback.
 s32 ai_entry_test_1cade0(ByteSpan ram, u32 entry);
@@ -734,5 +739,34 @@ s32 ai_behavior_1cdf00(std::span<u8> ram, ReqEval eval);
 // AI+0x2B4/0x2BC, the behaviour flags AI+0x68..0x90/0xC0/0xE8/0xF0/0x294/0x298 and the demo
 // aim words AI+0x428/0x42A. Always returns 0 (the core's bnez after the call never fires).
 s32 ai_frame_update_1c6200(std::span<u8> ram);
+
+// The original's 0x1C53F8(): 1 iff the opponent context state id lhu(lw core+0xC0 + 0x14) is
+// one of {0x13C, 0x13D, 0xB7, 0x163, 0x9E0E, 0x9E0F, 0x91B3, 0x91B4, 0x3D70, 0x3D71, 0x3685}.
+u32 ai_state_set_1c53f8(std::span<u8> ram, u32 core);
+
+// The original's 0x1CA0E0(param): returns 0 unless lw AI+0x29C != 0, the timer uint
+// sdk::fptoui_sat(f32 global 0x357858) < 0xB87, s16 core+0x82 < 0x5000 and lw AI+0x90 == 0;
+// else ai_move_flag_test(lw core+0xC0, lw AI+0x1C, param).
+u32 ai_flag_test_1ca0e0(std::span<u8> ram, u32 ai, u32 core, u32 param);
+
+// The original's 0x1D2A50(): arm the idle timers - AI+0x64 = -1, AI+0x54 = 0x28, AI+0x48 = 0,
+// AI+0x44 = 0 - and return 0 when ((lhu AI+4 & 1) ^ lw AI) == 0, else 0x2000.
+u32 ai_arm_idle_1d2a50(std::span<u8> ram, u32 ai);
+
+// The original's 0x1D1360(): the fight-AI state pick, the dispatcher selector 0..10 for
+// 0x1D2190 (see the spec section "State pick"). Demo and scripted gates, the 0x1C53C8/
+// 0x1C5470 state gates, the AI+0xF0 staging (selectors 2/4/5/7/8/9), the 0x298 behaviour
+// windows with the 0x1CA0E0 rand gates, the 58-id opponent-state tree, the 0x1D0DA0 watch
+// block arming AI+0xE8, the AI+0x288 draws and the 0x412 tail.
+s32 ai_state_pick_1d1360(std::span<u8> ram, u32 ai, u32 self, u32 core);
+
+// The original's 0x1D2190(): the fight-AI dispatcher. v = ai_state_pick_1d1360; v >= 11
+// returns 0; else a jump table on v (0/3 -> the shared tail only, 1 -> the 0x1CA4B0/0x1CAB78/
+// 0x1CAAA8 queue scans, 2 -> the 0x1CAFC0 behaviour, 4 -> the AI+0xF0 machine with the
+// 0x30C460 pick table and the 0x30C4B0 switch, 5 -> the direction pick with AI+0x8C -= 10,
+// 6/7 -> zero-stub scans, 8/9 -> the 0x30BDD0 direction installs, 10 -> the 0x1CACC8 scan).
+// The shared tail returns the staged flag and, when the scan count is positive, fires a random
+// queue entry (0x1CB720) and arms the idle timers on success.
+s32 ai_fight_dispatch_1d2190(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval);
 
 } // namespace t4r::fight

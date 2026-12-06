@@ -2398,3 +2398,36 @@ whole-frame swaps.
 
 **Next (this agent):** `0x1D2190` (needs `0x1D2A50`, `0x1D1360`, `0x1D2BB8`), `0x1D05F0`
 (needs `0x1D02E0`, `0x1CA0E0`), `0x1B9898` (+ geometry); then the core `0x1C3E60`.
+
+## 2026-12-06 - J4 (AI batch 17b): the state pick `0x1D1360` and the fight dispatcher `0x1D2190`
+
+- `0x1D1360` (the selector the dispatcher switches on) is ported as
+  `t4r::fight::ai_state_pick_1d1360(ram)` and `0x1D2190` as
+  `t4r::fight::ai_fight_dispatch_1d2190(ram, aiCallback)` (the `0x1B5088` queue fire runs
+  through a callback; the test HLEs it). Both diff-tested (`fight_ai_state_pick_1d1360`,
+  `fight_ai_fight_dispatch_1d2190`, 600 samples each, 0 mismatches, full-RAM compare).
+  Specs: "State pick fn @ 0x1D1360()", "Fight dispatcher fn @ 0x1D2190()", "Helpers".
+- Helpers ported with them: `0x1C53F8` (state-id set), `0x1CA0E0` (difficulty flag test),
+  `0x1D2A50` (arm the idle timers), `0x1CAC38` (queue-scan callback).
+- The first pass had three semantic bugs, all caught by the diff test and fixed:
+  - `lui 0x40` is **bit 22** (`0x00400000`), not bit 30 - the `AI+0x328`/`AI+0x320` masks at
+    `0x1D1718`, `0x1D1A84`, `0x1D1E50` and dispatcher case 4 all used the wrong bit.
+  - `0x1CA0E0` returns 0 when `lw AI+0x29C == 0` (the `beqz` jumps over everything); the
+    first port ran the flag test with a fallback record instead.
+  - the demo gate at `0x1D136C`: both arms converge at `0x1D1398`, so the `s16 CORE+0x14C`
+    check runs on every demo frame, not only the `AI+0x428 < 0x1C71` arm.
+  - `0x1D14A0` draw skip: skipped only when `AI+0x330` is outside {0x607, 0x706}, bit 22...
+    bit 21 of `AI+0x32C` is clear and the state id != 0x6DB9 (the first port had the bit
+    polarity inverted).
+  - `0x1D1E2C`: when `s16 SELF+0x82 >= 0x4000` the continue flag at `0x1D1E5C` is the
+    leftover `a0 = lw AI+0x27C`, not the `AI+0x320 & 0x00400000` test.
+- The 58-id binary-search tree (`0x1D1734..0x1D1A50`) was extracted by running every 16-bit
+  id through the original in the interpreter; the port keeps a sorted array + binary search.
+- Test teeth: planted mutations (tree-gate mask, case-4 mask) each failed the tests; the
+  dispatcher seed needed a bias block (negative `AI+0xC8`, `AI+0xF0` in [3,8], `AI+0x2BC=0`)
+  to reach the F0 machine at all, and a terminated req-chain list at the HLE'd sub+0x18 so
+  the `0x1A43A0` walk inside the queue fire terminates.
+- `fight_ai` suite: 96 tests; full suite 201 tests, 0 mismatches. Both guards clean.
+
+**Next (this agent):** `0x1D05F0` (needs `0x1D02E0`, `0x1D2BB8`), `0x1B9898` (+ geometry);
+then the core `0x1C3E60`.

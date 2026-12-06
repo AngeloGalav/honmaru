@@ -2686,6 +2686,19 @@ s32 ai_entry_test_1cad88(ByteSpan ram, u32 entry) {
     return 1; // 0x1CAD78 is a stub returning 0; sltu zero, 0 = 1
 }
 
+s32 ai_entry_test_1cac38(std::span<u8> ram, u32 ai, u32 entry) {
+    const u32 sub = rd32(ram, entry + 4);
+    if (rd8(ram, sub + 0x30) == 0)
+        return 0;
+    const u32 w4 = rd32(ram, sub + 4);
+    if ((w4 & 1u) == 0 || (w4 & 0x00020000u) != 0)
+        return 0;
+    // The difficulty flag test runs but both arms return 1 (0x1C9F58 gives 0/1 and the bnez
+    // picks v0 or the addiu 1), so its result is discarded.
+    ai_move_flag_test(ram, sub, rd32(ram, ai + 0x18), 0);
+    return 1;
+}
+
 s32 ai_entry_test_1cade0(ByteSpan ram, u32 entry) {
     const u32 sub = rd32(ram, entry + 4);
     if (rd8(ram, sub + 0x1D) == 0)
@@ -3564,6 +3577,579 @@ s32 ai_frame_update_1c6200(std::span<u8> ram) {
     wr16(ram, AI + 0x42A, 0);
     wr16(ram, AI + 0x428, 0);
     return 0;
+}
+
+u32 ai_state_set_1c53f8(std::span<u8> ram, u32 core) {
+    const u32 id = rd16(ram, rd32(ram, core + 0xC0) + 0x14);
+    if (id - 0x13Cu < 2u)
+        return 1;
+    static constexpr u32 kIds[] = {0xB7u,   0x163u,  0x9E0Eu, 0x9E0Fu, 0x91B3u, 0x91B4u,
+                                   0x3D70u, 0x3D71u, 0x3685u};
+    for (const u32 v : kIds)
+        if (id == v)
+            return 1;
+    return 0;
+}
+
+u32 ai_flag_test_1ca0e0(std::span<u8> ram, u32 ai, u32 core, u32 param) {
+    // 0x1CA0FC: with lw AI+0x29C clear, or the timer at/over 0xB87, or lh core+0x82 at or
+    // over 0x5000, or lw AI+0x90 set, the function returns 0 without testing anything.
+    if (rd32(ram, ai + 0x29C) == 0 || sdk::fptoui_sat(rd32(ram, 0x357858)) >= 0xB87u ||
+        s32(s16(rd16(ram, core + 0x82))) >= 0x5000 || rd32(ram, ai + 0x90) != 0)
+        return 0;
+    return ai_move_flag_test(ram, rd32(ram, core + 0xC0), rd32(ram, ai + 0x1C), param);
+}
+
+u32 ai_arm_idle_1d2a50(std::span<u8> ram, u32 ai) {
+    const u32 v = ((rd16(ram, ai + 4) & 1u) ^ rd32(ram, ai)) == 0u ? 0u : 0x2000u;
+    wr32(ram, ai + 0x64, 0xFFFFFFFFu);
+    wr32(ram, ai + 0x54, 0x28);
+    wr32(ram, ai + 0x48, 0);
+    wr32(ram, ai + 0x44, 0);
+    return v;
+}
+
+namespace {
+
+// The 58 opponent context state ids for which the binary-search tree at 0x1D1734..0x1D1A50
+// of 0x1D1360 returns 1 (extracted by running every 16-bit id through the tree). Sorted.
+constexpr u16 kStateIdSet_1d1360[] = {
+    0x0135, 0x014D, 0x014E, 0x037E, 0x0D53, 0x0D54, 0x0FD4, 0x194C, 0x194D, 0x1C46,
+    0x2549, 0x254A, 0x28E3, 0x315B, 0x315C, 0x3899, 0x3D55, 0x3D56, 0x3FE4, 0x493E,
+    0x493F, 0x4BC2, 0x555C, 0x555D, 0x5839, 0x613E, 0x613F, 0x6394, 0x6D58, 0x6DA9,
+    0x6DAA, 0x6FFA, 0x7933, 0x7934, 0x7B3B, 0x8537, 0x8538, 0x871F, 0x916F, 0x9170,
+    0x9382, 0x9D64, 0x9D65, 0x9FB7, 0xA91C, 0xA93E, 0xA93F, 0xAB36, 0xB53F, 0xB540,
+    0xB78A, 0xC1BF, 0xC1C0, 0xC3A3, 0xCD5A, 0xCD5B, 0xCF22, 0xCF23,
+};
+
+// The per-character row of the table at 0x30BDD0 (16 bytes per character id).
+u32 char_row_30bdd0(std::span<u8> ram, u32 self, u32 off) {
+    return rd32(ram, 0x30BDD0u + (u32(s32(s16(rd16(ram, self + 0x40)))) << 4) + off);
+}
+
+} // namespace
+
+s32 ai_state_pick_1d1360(std::span<u8> ram, u32 ai, u32 self, u32 core) {
+    // 0x1D136C: the demo gate (the 0x1C6200 pair, but the < test picks the 0x42C check).
+    // Both arms converge at 0x1D1398, so the core+0x14C check runs for every demo frame.
+    if (demo_active(ram)) {
+        if (s32(s16(rd16(ram, ai + 0x428))) >= 0x1C71 && rd32(ram, ai + 0x42C) == 0)
+            return 0;
+        if (s16(rd16(ram, core + 0x14C)) != 0)
+            return 0;
+    }
+    if (rd16(ram, self + 0x2E4) < 0x5Au && ai_self_scripted_1b3f80(ram, self) == 0)
+        return 0;
+
+    // 0x1D13C8: the state gates. With lw AI+0x2B0 < 0 and lw AI+0xC0 == 0 the 0x1C53C8 gate
+    // is skipped and AI+0x94 decides; otherwise a failing 0x1C53C8 needs a demo and the
+    // 0x1C5470 gate, or the pick is 0.
+    u32 v0;
+    if (s32(rd32(ram, ai + 0x2B0)) < 0 && rd32(ram, ai + 0xC0) == 0) {
+        v0 = rd32(ram, ai + 0x94); // the beql delay slot reloads AI+0x94
+        goto L1414;
+    }
+    if (ai_state_set_1c53c8(ram, core) != 0) {
+        v0 = rd32(ram, ai + 0x94);
+        goto L1414;
+    }
+    if (demo_active(ram) == 0)
+        return 0;
+    if (ai_state_set_1c5470(ram, core) == 0)
+        return 0;
+    v0 = rd32(ram, ai + 0x94);
+L1414:
+    if (v0 != 0) {
+        v0 = rd32(ram, ai + 0xF0);
+        goto L1430;
+    }
+    if (rd32(ram, ai + 0x74) != 0) {
+        v0 = rd32(ram, ai + 0xF0);
+        goto L1430;
+    }
+    return 2;
+L1430:
+    if (v0 == 0) {
+        if (rd32(ram, ai + 0x29C) == 0)
+            return 0;
+        if (s32(rd32(ram, ai + 0x1C)) >= 4)
+            return 0;
+    }
+    // 0x1D1454: the opponent stance decides whether AI+0xF0 becomes 2.
+    {
+        const u32 opp = rd32(ram, core + 0xC0);
+        if ((rd8(ram, opp + 0x30) != 0 &&
+             s32(rd8(ram, opp + 0x31)) < s32(s16(rd16(ram, core + 0x94)))) ||
+            s16(rd16(ram, core + 0x88)) == 2) {
+            wr32(ram, ai + 0xF0, 2);
+            v0 = 2;
+        } else {
+            v0 = rd32(ram, ai + 0xF0);
+        }
+    }
+    if (v0 != 0) {
+        v0 = rd32(ram, ai + 0xC8);
+        goto L1504;
+    }
+    // 0x1D14A0: states 0x607/0x706, bit 21 of AI+0x32C or the 0x6DB9 state id all take the
+    // draw; only with all three clear is the rand draw at 0x1D14DC skipped.
+    {
+        const u32 st = rd32(ram, ai + 0x330);
+        if (st != 0x607u && st != 0x706u && (rd32(ram, ai + 0x32C) & 0x00200000u) == 0 &&
+            rd16(ram, rd32(ram, core + 0xC0) + 0x14) != 0x6DB9u) {
+            v0 = rd32(ram, ai + 0xC8);
+            goto L1504;
+        }
+    }
+    if (s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x374))))
+        wr32(ram, ai + 0xF0, 1);
+    v0 = rd32(ram, ai + 0xC8);
+L1504:
+    if (s32(v0) >= 0) {
+        v0 = rd32(ram, ai + 0x298);
+        goto L1528;
+    }
+    if (rd32(ram, ai + 0xF0) == 2) {
+        v0 = rd32(ram, ai + 0x298);
+        goto L1528;
+    }
+    if (rd32(ram, ai + 0xF0) != 0)
+        return 4;
+    v0 = rd32(ram, ai + 0x298);
+L1528:
+    if ((v0 - 8u) < 2u) {
+        // 0x1D1534: with AI+0x324 and lbu self+0x261 clear, the 0x30BDD0 row word 0 gates a
+        // passing 0x1CA0E0 rand test that returns 6.
+        if (rd32(ram, ai + 0x324) == 0 && rd8(ram, self + 0x261) == 0 &&
+            char_row_30bdd0(ram, self, 0) != 0 && rd8(ram, core + 0x261) == 0 &&
+            ai_flag_test_1ca0e0(ram, ai, core, 0) != 0 &&
+            s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x394))))
+            return 6;
+    }
+    if (s16(rd16(ram, self + 0x40)) != 9) {
+        v0 = rd32(ram, ai + 0x298);
+        goto L1628;
+    }
+    // 0x1D15C0: character 9 needs lw AI+0x298 in [0x16, 0x1B) with AI+0x324 and
+    // lbu self+0x261 clear, then the same 0x1CA0E0 rand gate.
+    {
+        const s32 n = s32(rd32(ram, ai + 0x298));
+        if (n >= 0x1B || n < 0x16 || rd32(ram, ai + 0x324) != 0 ||
+            rd8(ram, self + 0x261) != 0) {
+            v0 = rd32(ram, ai + 0x298);
+            goto L1628;
+        }
+        if (ai_flag_test_1ca0e0(ram, ai, core, 0) != 0 &&
+            s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x394))))
+            return 7;
+        v0 = rd32(ram, ai + 0x298);
+    }
+L1628:
+    // 0x1D1628: lw AI+0x298 in [4, 0xB) with AI+0x324, both +0x261 bytes clear and a passing
+    // 0x1CA0E0 rand gate selects on the state: the 0x412/0x217/0x607/0x706 set checks the
+    // 0x30BDD0 row word 4 (return 8), state 0x10F checks word 8 (return 9).
+    if ((v0 - 4u) < 7u && rd32(ram, ai + 0x324) == 0 && rd8(ram, self + 0x261) == 0 &&
+        rd8(ram, core + 0x261) == 0 && ai_flag_test_1ca0e0(ram, ai, core, 0) != 0 &&
+        s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x394)))) {
+        u32 st = rd32(ram, ai + 0x330);
+        if (st == 0x412u || st == 0x217u || st == 0x607u || st == 0x706u) {
+            if (char_row_30bdd0(ram, self, 4) != 0)
+                return 8;
+            st = rd32(ram, ai + 0x330);
+        }
+        if (st == 0x10Fu && char_row_30bdd0(ram, self, 8) != 0)
+            return 9;
+    }
+    v0 = rd32(ram, ai + 0x328);
+    if ((v0 & 0x00400000u) != 0) {
+        // 0x1D172C: the binary-search tree over the opponent context state id.
+        if (std::binary_search(std::begin(kStateIdSet_1d1360), std::end(kStateIdSet_1d1360),
+                               rd16(ram, rd32(ram, core + 0xC0) + 0x14)) &&
+            s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x374))))
+            return 1;
+        v0 = rd32(ram, ai + 0x328);
+    }
+    // 0x1D1A84: bit 22 with lw AI+0x298 < 0x1E arms AI+0xE8 = 2 on a passing draw.
+    if ((v0 & 0x00400000u) != 0 && s32(rd32(ram, ai + 0x298)) < 0x1E &&
+        s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x398)))) {
+        wr32(ram, ai + 0xE8, 2);
+        return 2;
+    }
+    // 0x1D1AC4: the watch block.
+    if (ai_mode_gate_1d0da0(ram, ai) != 0) {
+        if (rd32(ram, ai + 0x90) != 0)
+            return 0;
+        if (rd32(ram, ai + 0x74) != 0)
+            return 0;
+        if (rd32(ram, ai + 0xE8) != 0)
+            return 2;
+        if (s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x356)))) {
+            wr32(ram, ai + 0xE8, 5);
+            return 2;
+        }
+        if (ai_context_count_1d3528(ram, ai, core) >= s32(s16(rd16(ram, ai + 0x3A8))) &&
+            s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x3AA)))) {
+            wr32(ram, ai + 0xE8, 5);
+            return 2;
+        }
+        if (s32(rd32(ram, ai + 0x2A0)) >= 0x1F &&
+            s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x358)))) {
+            wr32(ram, ai + 0xE8, 5);
+            return 2;
+        }
+    }
+    // 0x1D1B9C/0x1D1C18: two demo-gated blocks whose guard - bit 31 of
+    // (lw(lw core+0xC0 + 0x28) & 0x7FFFFFFF) - is always clear, so the bodies never run in
+    // the original. Ported for fidelity (0x197B18 is the plain getter lw 0x357D68).
+    if (demo_active(ram)) {
+        const u32 x = rd32(ram, rd32(ram, core + 0xC0) + 0x28);
+        if (((x & 0x7FFFFFFFu) & 0x80000000u) != 0 && ai_state_set_1c53f8(ram, core) != 0) {
+            sdk::rand_lcg(ram);
+            const u32 g = rd32(ram, 0x357D68);
+            const u32 d = 17u - g;
+            if ((d == 0 ? g : g % d) == 0 && rd32(ram, 0x357D68) != 0) // divu: hi = g on d == 0
+                return 2;
+        }
+    }
+    if (demo_active(ram)) {
+        const u32 x = rd32(ram, rd32(ram, core + 0xC0) + 0x28);
+        if (((x & 0x7FFFFFFFu) & 0x80000000u) != 0 && ai_state_set_1c53f8(ram, core) == 0) {
+            sdk::rand_lcg(ram);
+            const u32 s0 = rd32(ram, 0x357D68);
+            if (u32(6 - s32(s0)) < 4) {
+                if ((s0 & 3u) == 0 && rd32(ram, 0x357D68) != 0)
+                    return 2;
+            } else {
+                const u32 d = u32(6 - s32(rd32(ram, 0x357D68)));
+                if ((d == 0 ? s0 : s0 % d) == 0 && rd32(ram, 0x357D68) != 0)
+                    return 2;
+            }
+        }
+    }
+    // 0x1D1CB8: the AI+0x288 draws.
+    if (s32(rd32(ram, ai + 0x94)) >= 9 && (sdk::rand_lcg(ram) & 0x1Fu) == 0)
+        return 1;
+    if (rd32(ram, ai + 0x288) != 0 && (sdk::rand_lcg(ram) & 0xFu) == 0)
+        return 1;
+    // 0x1D1D00: rand % 2 + 5 - lw AI+0x3C4 < ai_context_count_1d3528.
+    {
+        const s32 cnt = ai_context_count_1d3528(ram, ai, core);
+        const s32 r = s32(sdk::rand_lcg(ram));
+        const s32 rem = r - (((r + (r >> 31)) >> 1) << 1); // r mod 2
+        if (rem + 5 - s32(rd32(ram, ai + 0x3C4)) < cnt)
+            return 1;
+    }
+    // 0x1D1D40: the 0x27C mirror test, then the rand-gated 0x35C/0x35A checks.
+    v0 = rd32(ram, ai + 0xC0);
+    if (rd32(ram, core + 0xC0) == rd32(ram, ai + 0x27C) && v0 == 0 &&
+        s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x35C))))
+        return 1;
+    if (v0 != 0) {
+        v0 = rd32(ram, ai + 0x2A0);
+        goto L1DD4;
+    }
+    if (s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x35A)))) {
+        if (rd32(ram, ai + 0x330) != 0x412u)
+            return 1;
+        if ((sdk::rand_lcg(ram) & 0x3Fu) == 0)
+            return 0xA;
+        return 1;
+    }
+    v0 = rd32(ram, ai + 0x2A0);
+L1DD4:
+    if (s32(v0) < 0x1F) {
+        v0 = rd32(ram, ai + 0x298);
+        goto L1E2C;
+    }
+    if (s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x35C)))) {
+        if (rd32(ram, ai + 0x330) != 0x412u)
+            return 1;
+        if ((sdk::rand_lcg(ram) & 0x3Fu) == 0)
+            return 0xA;
+        return 1;
+    }
+    v0 = rd32(ram, ai + 0x298);
+L1E2C:
+    // 0x1D1E2C: the 0x412 tail.
+    if ((v0 - 9u) >= 3u)
+        return 0;
+    // a0 reaches 0x1D1E5C as lw AI+0x27C when the lh self+0x82 test fails (the delay slot
+    // at 0x1D1E48 only reloads v1); with lh self+0x82 < 0x4000 it is the cleared bit 22 of
+    // lw AI+0x320.
+    {
+        const bool go = s32(s16(rd16(ram, self + 0x82))) < 0x4000
+                            ? (rd32(ram, ai + 0x320) & 0x00400000u) == 0
+                            : rd32(ram, ai + 0x27C) != 0;
+        if (!go)
+            return 0;
+    }
+    if (rd32(ram, ai + 0x1C) != 2)
+        return 0;
+    if (((rd32(ram, ai + 0x320) ^ 1u) & 1u) == 0)
+        return 0;
+    if (rd8(ram, self + 0x261) != 0)
+        return 0;
+    if (rd32(ram, ai + 0x74) != 0)
+        return 0;
+    if (rd32(ram, ai + 0x330) != 0x412u)
+        return 0;
+    if (s32(sdk::rand_lcg(ram) & 0xFFFu) < s32(s16(rd16(ram, ai + 0x35E))))
+        return 5;
+    return 0;
+}
+
+namespace {
+
+// The AI+0xF0 machine of case 4 (0x1D2384..0x1D2770). `s0` is the fptoui_sat value of the
+// f32 global 0x357858; character 4 (s16 core+0x40 == 4) re-keys it by -0x15E. F0 in {1,2}
+// or F0-1 >= 8 returns 0; F0-1 >= 2 with s0 >= 0xB87 clears AI+6/AI+0xF0 and returns 1.
+// The cases re-test s0 < 0xB87 (e.g. the slti at 0x1D2490) but the gate above makes those
+// tests always true, so their false arms are unreachable and not ported.
+s32 ai_f0_machine_1d2190(std::span<u8> ram, u32 ai, u32 self, u32 core, s32 s0, ReqEval eval) {
+    using ScanCb = std::function<s32(u32, u32)>;
+    const ScanCb cb_1ca3b8 = [&](u32 e, u32) { return ai_entry_test_1ca3b8(ram, ai, e); };
+    const ScanCb cb_1cad48 = [&](u32 e, u32) { return ai_entry_test_1cad48(ram, e); };
+    const ScanCb cb_zero = [](u32, u32) { return 0; }; // 0x1CAD78
+
+    if ((s16(rd16(ram, core + 0x40)) ^ 4) == 0)
+        s0 -= 0x15E;
+    const u32 f0m1 = rd32(ram, ai + 0xF0) - 1u;
+    if (f0m1 < 2u)
+        return 0;
+    if (s0 >= 0xB87) {
+        wr16(ram, ai + 6, 0);
+        wr32(ram, ai + 0xF0, 0);
+        return 1;
+    }
+    switch (f0m1) {
+    case 2: { // 0x1D23EC: arm the idle timers, then the stance/state split.
+        wr32(ram, ai + 0x54, 0x28);
+        wr32(ram, ai + 0x48, 0);
+        wr32(ram, ai + 0x44, 0);
+        wr32(ram, ai + 0x64, 0xFFFFFFFFu);
+        const u32 opp = rd32(ram, core + 0xC0);
+        if (rd8(ram, opp + 0x30) != 0 &&
+            s32(rd8(ram, opp + 0x31)) < s32(s16(rd16(ram, core + 0x94))))
+            return 0;
+        const s32 n298 = s32(rd32(ram, ai + 0x298));
+        if (n298 < 9) {
+            wr16(ram, ai + 6, s32(s16(rd16(ram, core + 0x82))) < 0x4000 ? 0x8000 : 0);
+            return 1;
+        }
+        if (n298 < 0x1D) {
+            if (s32(rd32(ram, ai + 0x18)) >= 3) {
+                if (!(s32(s16(rd16(ram, core + 0x82))) < 0x4000))
+                    return 0;
+                wr16(ram, ai + 6, 0x8000);
+                wr32(ram, ai + 0xF0, 4);
+                return 1;
+            }
+            if (ai_queue_scan(ram, ai, cb_1ca3b8) <= 0)
+                return 1;
+            wr32(ram, ai + 0x8C, 0xFFFFFFFFu);
+            return 0;
+        }
+        if (s32(rd32(ram, ai + 0x18)) < 3)
+            return ai_queue_scan(ram, ai, cb_1ca3b8) > 0 ? 0 : 1;
+        wr16(ram, ai + 6, u16(ai_arm_idle_1d2a50(ram, ai))); // the sh runs before the draw
+        wr32(ram, ai + 0x8C, sdk::rand_lcg(ram) & 0xFu);
+        return 1;
+    }
+    case 3: { // 0x1D2514: arm the idle timers, then the frame/AI+0x1C gate.
+        wr32(ram, ai + 0x64, 0xFFFFFFFFu);
+        wr32(ram, ai + 0x54, 0x28);
+        wr32(ram, ai + 0x48, 0);
+        wr32(ram, ai + 0x44, 0);
+        if (!(s32(s16(rd16(ram, core + 0x82))) < 0x4001 ||
+              s32(rd32(ram, ai + 0x1C)) < 2)) {
+            wr16(ram, ai + 6, 0x2000);
+            return 1;
+        }
+        if (s32(rd32(ram, ai + 0x298)) < 9 || s32(rd32(ram, ai + 0x18)) >= 2) {
+            ai_install_direction(ram, ai, 0x356198);
+            return 1;
+        }
+        if (ai_queue_scan(ram, ai, cb_1ca3b8) <= 0)
+            return 1;
+        wr32(ram, ai + 0x8C, 0xFFFFFFFFu);
+        return 0;
+    }
+    case 4: { // 0x1D25C4: the bit-22/rand-7 guard, then the direction pick.
+        if ((rd32(ram, ai + 0x320) & 0x00400000u) != 0) {
+            wr16(ram, ai + 6, 0x2000);
+            return 0;
+        }
+        if ((sdk::rand_lcg(ram) & 7u) != 0) {
+            wr16(ram, ai + 6, 0x2000);
+            return 0;
+        }
+        if (s32(rd32(ram, ai + 0x298)) < 7) {
+            wr16(ram, ai + 6, 0x2000);
+            return 0;
+        }
+        if (s32(s16(rd16(ram, core + 0x82))) >= 0x4000)
+            wr32(ram, ai + 0xF0, 3);
+        ai_direction_pick_1d2ae0(ram, ai, self, core, -1);
+        return 1;
+    }
+    case 5: { // 0x1D2634: arm the idle timers, then the state-window split.
+        wr32(ram, ai + 0x54, 0x28);
+        wr32(ram, ai + 0x64, 0xFFFFFFFFu);
+        wr32(ram, ai + 0x48, 0);
+        wr32(ram, ai + 0x44, 0);
+        const s32 n298 = s32(rd32(ram, ai + 0x298));
+        if (n298 >= 0x1D) {
+            wr16(ram, ai + 6, s32(rd32(ram, ai + 0x1C)) <= 0 ? 0 : 0x8000);
+            return 1;
+        }
+        if (s32(rd32(ram, ai + 0x1C)) < 2 && n298 >= 8) {
+            wr32(ram, ai + 0x64, 0x14);
+            wr16(ram, ai + 6, 0x3000);
+            return 1;
+        }
+        ai_install_direction(ram, ai, 0x356198);
+        return 1;
+    }
+    case 7: { // 0x1D26B4: the 0x30BDD0 word-0 gate, then the scans and the queue pick.
+        if (char_row_30bdd0(ram, self, 0) == 0) {
+            wr32(ram, ai + 0xF0, 1);
+            return 0;
+        }
+        wr32(ram, ai + 0x54, 0x28);
+        wr32(ram, ai + 0x64, 0xFFFFFFFFu);
+        wr32(ram, ai + 0x48, 0);
+        wr32(ram, ai + 0x44, 0);
+        const s32 n298 = s32(rd32(ram, ai + 0x298));
+        if (n298 >= 0x1D) {
+            wr16(ram, ai + 6, s32(rd32(ram, ai + 0x1C)) <= 0 ? 0 : 0x8000);
+            return 1;
+        }
+        if (s32(rd32(ram, ai + 0x1C)) >= 3 || n298 >= 8)
+            ai_queue_scan(ram, ai, cb_1cad48);
+        else
+            ai_queue_scan(ram, ai, cb_zero);
+        ai_queue_pick(ram, ai, self);
+        return 1;
+    }
+    default:
+        return 0; // F0-1 in {0, 1, 6} or >= 8 reach 0x1D276C
+    }
+}
+
+} // namespace
+
+s32 ai_fight_dispatch_1d2190(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval) {
+    using ScanCb = std::function<s32(u32, u32)>;
+    const ScanCb cb_1cacc8 = [&](u32 e, u32) { return ai_entry_test_1cacc8(ram, e); };
+    const ScanCb cb_1ca4b0 = [&](u32 e, u32) { return ai_entry_test_1ca4b0(ram, ai, e, eval); };
+    const ScanCb cb_1cab78 = [&](u32 e, u32) { return ai_entry_test_1cab78(ram, ai, e, eval); };
+    const ScanCb cb_1caaa8 = [&](u32 e, u32) {
+        return ai_entry_test_1caaa8(ram, ai, self, core, e, eval);
+    };
+    const ScanCb cb_1cac38 = [&](u32 e, u32) { return ai_entry_test_1cac38(ram, ai, e); };
+    const ScanCb cb_zero = [](u32, u32) { return 0; }; // 0x1CAD78 and 0x1CAD80 are zero stubs
+
+    s32 s0 = 0;
+    s32 s1 = 0;
+
+    // The shared tail at 0x1D280C: return the staged flag; when it is set and the scan count
+    // is positive, fire a random queue entry and arm the idle timers on success.
+    const auto tail_280c = [&]() -> s32 {
+        if (s1 == 0)
+            return 0;
+        if (s0 <= 0)
+            return s1;
+        if (ai_queue_pick(ram, ai, self) >= 0) {
+            wr32(ram, ai + 0x64, 0xFFFFFFFFu);
+            wr32(ram, ai + 0x54, 0x28);
+            wr32(ram, ai + 0x48, 0);
+            wr32(ram, ai + 0x44, 0);
+        }
+        return s1;
+    };
+
+    switch (u32(ai_state_pick_1d1360(ram, ai, self, core))) {
+    case 1: {
+        // 0x1D2204: scan with 0x1CA4B0 (no watch) or 0x1CAB78/0x1CAAA8 (watch).
+        s0 = ai_queue_scan(ram, ai, rd32(ram, ai + 0x29C) != 0
+                                             ? ((rd32(ram, ai + 0x330) == 0x607u ||
+                                                 rd32(ram, ai + 0x330) == 0x706u ||
+                                                 (rd32(ram, ai + 0x32C) & 0x00200001u) != 0)
+                                                    ? cb_1cab78
+                                                    : cb_1caaa8)
+                                             : cb_1ca4b0);
+        if (rd32(ram, ai + 0x330) != 0x412u) {
+            s1 = s0 > 0 ? 1 : 0;
+            return tail_280c();
+        }
+        s0 += ai_queue_scan(ram, ai, cb_1cac38);
+        s1 = s0 > 0 ? 1 : 0;
+        return tail_280c();
+    }
+    case 2: {
+        // 0x1D228C: the queue behaviour decides.
+        s0 = ai_queue_behaviour_1cafc0(ram, ai, self, core);
+        if (s0 == 0) {
+            wr16(ram, ai + 6, u16(ai_self88_arm(ram, ai, self)));
+            return 1;
+        }
+        if (s0 != -1) {
+            s1 = 1;
+            return tail_280c();
+        }
+        return 1;
+    }
+    case 4: {
+        // 0x1D22C8: with lw AI+0x2BC == 0, stage AI+0xF0 from the timer/state before the
+        // switch: state 0x6DB9 arms 5; else lw AI+0x18 >= 3 or a draw under lh AI+0x380
+        // picks from the 0x30C460 table, and a failing draw arms 3.
+        if (rd32(ram, ai + 0x2BC) != 0)
+            return 0;
+        const s32 timer = s32(sdk::fptoui_sat(rd32(ram, 0x357858)));
+        if (rd32(ram, ai + 0xF0) == 1) {
+            if (rd16(ram, rd32(ram, core + 0xC0) + 0x14) == 0x6DB9u) {
+                wr32(ram, ai + 0xF0, 5);
+            } else {
+                bool pick = s32(rd32(ram, ai + 0x18)) >= 3;
+                if (!pick)
+                    pick = s32(sdk::rand_lcg(ram) & 0xFFFu) <
+                           s32(s16(rd16(ram, ai + 0x380)));
+                if (pick) {
+                    static constexpr u32 kPick[] = {5, 3, 5, 4, 3, 4, 3}; // 0x30C460
+                    wr32(ram, ai + 0xF0, kPick[sdk::rand_pick(ram, 7)]);
+                } else {
+                    wr32(ram, ai + 0xF0, 3);
+                }
+            }
+        }
+        return ai_f0_machine_1d2190(ram, ai, self, core, timer, eval);
+    }
+    case 5:
+        ai_direction_pick_1d2ae0(ram, ai, self, core, -1);
+        wr32(ram, ai + 0x8C, rd32(ram, ai + 0x8C) - 10u);
+        return 1;
+    case 6:
+    case 7:
+        s0 = ai_queue_scan(ram, ai, cb_zero); // 0x1CAD78 / 0x1CAD80 are zero stubs
+        s1 = s0 > 0 ? 1 : 0;
+        return tail_280c();
+    case 8:
+        ai_install_direction(ram, ai, char_row_30bdd0(ram, self, 4));
+        return 1;
+    case 9:
+        ai_install_direction(ram, ai, char_row_30bdd0(ram, self, 8));
+        return 1;
+    case 10:
+        s0 = ai_queue_scan(ram, ai, cb_1cacc8);
+        if (s0 > 0) {
+            wr32(ram, ai + 0x8C, 0xFFFFFFFFu);
+            wr32(ram, ai + 0xD8, 1);
+            s1 = 1;
+        }
+        return tail_280c();
+    default:
+        return 0;
+    }
 }
 
 } // namespace t4r::fight

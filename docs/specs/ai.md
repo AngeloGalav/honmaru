@@ -1183,6 +1183,141 @@ Then the recorder gates, each returning 0:
 3. `lw 0x2A8BF8 != 9` -> return (no zeroing). Mode getter `lw 0x357D44 != 0x13` -> return.
    Otherwise zero `AI+0x428`/`AI+0x42A`.
 
+## State pick `fn @ 0x1D1360()` (dispatcher selector, ported batch 17)
+
+Returns the fight-AI selector 0..10 for `0x1D2190`'s jump table (other returns are 0/1/2/4/5/
+6/7/8/9/10 as below). Reads `AI = lw 0x356178`, `SELF = lw 0x35617C`, `CORE = lw 0x356180`;
+callees `0x25C028` (demo), `0x1B3F80`, `0x1C53C8`, `0x1C5470`, `0x1CA0E0`, `0x1D0DA0`,
+`0x1D3528`, `0x2A2538` (rand), and (dead code) `0x1C53F8` + the `0x197B18` getter (`lw
+0x357D68`). The character table row is `0x30BDD0 + 16 * s16(SELF+0x40)`, words at +0/+4/+8.
+
+1. Demo gate `0x1D136C`: while `demo_active`, return 0 when `s16(AI+0x428) >= 0x1C71` and
+   `lw AI+0x42C == 0`; both arms converge at `0x1D1398`, so return 0 also when
+   `s16(CORE+0x14C) != 0`.
+2. Scripted gate `0x1D13A4`: `lhu SELF+0x2E4 < 0x5A` and `0x1B3F80(SELF) == 0` -> return 0.
+3. State gates `0x1D13C8`: with `lw AI+0x2B0 < 0` and `lw AI+0xC0 == 0` the `0x1C53C8` gate is
+   skipped and `v0 = lw AI+0x94` (the `beql` delay slot). Else `0x1C53C8(CORE) != 0` gives the
+   same `v0`; a failing gate returns 0 unless a demo plays and `0x1C5470(CORE) != 0`.
+4. `0x1D1414`: `v0 != 0` or `lw AI+0x74 != 0` reloads `v0 = lw AI+0xF0` (both `bnel` delay
+   slots) and goes on; both clear returns 2.
+5. `0x1D1430`: with `v0 == 0` return 0 when `lw AI+0x29C == 0` or `lw AI+0x1C >= 4`.
+6. Stance `0x1D1454`: `opp = lw CORE+0xC0`; when (`lbu opp+0x30 != 0` and `lbu opp+0x31 <
+   s16(CORE+0x94)`) or `s16(CORE+0x88) == 2`, store `AI+0xF0 = 2` and `v0 = 2`; else
+   `v0 = lw AI+0xF0`.
+7. `0x1D1498`: `v0 != 0` skips to step 9 with `v0 = lw AI+0xC8`. Else `0x1D14A0`: with
+   `st = lw AI+0x330` outside {0x607, 0x706}, `lw AI+0x32C & 0x00200000 == 0` and the state id
+   `lhu(lw CORE+0xC0 + 0x14) != 0x6DB9`, skip the draw; otherwise draw and store
+   `AI+0xF0 = 1` when `rand & 0xFFF < s16(AI+0x374)`. Then `v0 = lw AI+0xC8`.
+8. `0x1D1504` (`bgezl`): `v0 >= 0` -> `v0 = lw AI+0x298`, step 10. Else `lw AI+0xF0 == 2` does
+   the same; `lw AI+0xF0 != 0` returns 4; else `v0 = lw AI+0x298`.
+9. `0x1D1528`: with `lw AI+0x298` in {8, 9}, return 6 when `lw AI+0x324 == 0`,
+   `lbu SELF+0x261 == 0`, row word 0 `!= 0`, `lbu CORE+0x261 == 0`, `0x1CA0E0(0) != 0` and
+   `rand & 0xFFF < s16(AI+0x394)`.
+10. `0x1D15B4`: `s16(SELF+0x40) != 9` goes on with `v0 = lw AI+0x298`. Character 9 needs
+    `lw AI+0x298` in `[0x16, 0x1B)`, `lw AI+0x324 == 0` and `lbu SELF+0x261 == 0`, then
+    `0x1CA0E0(0) != 0` and `rand & 0xFFF < s16(AI+0x394)` return 7.
+11. `0x1D1628`: with `n = lw AI+0x298` satisfying `(n-4) < 7`, `lw AI+0x324 == 0`, both +0x261
+    bytes clear, `0x1CA0E0(0) != 0` and `rand & 0xFFF < s16(AI+0x394)`: `st` in
+    {0x412, 0x217, 0x607, 0x706} returns 8 when row word 4 `!= 0`; `st == 0x10F` returns 9
+    when row word 8 `!= 0`. Fallthrough: `v0 = lw AI+0x328`.
+12. `0x1D1718`: with `v0 & 0x00400000` (`lui 0x40`, bit 22 - not bit 30): the binary-search
+    tree at `0x1D1734..0x1D1A50` over the state id returns 1 on a hit followed by
+    `rand & 0xFFF < s16(AI+0x374)` (the draw only happens on a hit). The 58 ids (verified by a
+    full 16-bit sweep): 0135, 014D, 014E, 037E, 0D53, 0D54, 0FD4, 194C, 194D, 1C46, 2549,
+    254A, 28E3, 315B, 315C, 3899, 3D55, 3D56, 3FE4, 493E, 493F, 4BC2, 555C, 555D, 5839, 613E,
+    613F, 6394, 6D58, 6DA9, 6DAA, 6FFA, 7933, 7934, 7B3B, 8537, 8538, 871F, 916F, 9170, 9382,
+    9D64, 9D65, 9FB7, A91C, A93E, A93F, AB36, B53F, B540, B78A, C1BF, C1C0, C3A3, CD5A, CD5B,
+    CF22, CF23. Then `0x1D1A84` (bit 22 again): `lw AI+0x298 < 0x1E` and `rand & 0xFFF <
+    s16(AI+0x398)` store `AI+0xE8 = 2` and return 2.
+13. Watch `0x1D1AC4`: when `0x1D0DA0() != 0`: return 0 when `lw AI+0x90 != 0` or
+    `lw AI+0x74 != 0`; return 2 when `lw AI+0xE8 != 0`; `rand & 0xFFF < s16(AI+0x356)` stores
+    `AI+0xE8 = 5` and returns 2; `0x1D3528() >= s16(AI+0x3A8)` and `rand & 0xFFF <
+    s16(AI+0x3AA)` do the same (the draw only when the count test passes); `lw AI+0x2A0 >= 0x1F`
+    and `rand & 0xFFF < s16(AI+0x358)` likewise.
+14. `0x1D1B9C`/`0x1D1C4C`: two demo-gated blocks whose guard - bit 31 of
+    `(lw(lw CORE+0xC0 + 0x28) & 0x7FFFFFFF)` - is always clear, so the bodies (with the
+    `0x1C53F8` gate, a rand draw and the `0x357D68` mod/divu tests, divu-by-zero: hi =
+    dividend) never run. Ported for fidelity.
+15. `0x1D1CB8`: `lw AI+0x94 >= 9` draws; `rand & 0x1F == 0` returns 1. `lw AI+0x288 != 0` draws;
+    `rand & 0xF == 0` returns 1. Then `0x1D1D00`: `cnt = 0x1D3528()`, one more draw, return 1
+    when `draw % 2 + 5 - lw AI+0x3C4 < cnt` (the `srl/sra` pair is C's `draw % 2`).
+16. `0x1D1D40`: with `lw CORE+0xC0 == lw AI+0x27C`, `lw AI+0xC0 == 0` and `rand & 0xFFF <
+    s16(AI+0x35C)` return 1. `lw AI+0xC0 != 0` goes to step 17 with `v0 = lw AI+0x2A0`; else
+    `rand & 0xFFF < s16(AI+0x35A)`: `lw AI+0x330 != 0x412` returns 1, else `rand & 0x3F == 0`
+    returns 10, else 1.
+17. `0x1D1DD4`: `lw AI+0x2A0 < 0x1F` -> `v0 = lw AI+0x298`, step 18. Else `rand & 0xFFF <
+    s16(AI+0x35C)` repeats the 0x412/0x3F split (1/10/1); fallthrough `v0 = lw AI+0x298`.
+18. `0x1D1E2C`: return 0 unless `lw AI+0x298` is 9, 10 or 11. The continue flag at `0x1D1E5C`
+    is `lw AI+0x320 & 0x00400000 == 0` when `s16(SELF+0x82) < 0x4000`, and otherwise the
+    leftover `a0 = lw AI+0x27C != 0` (the `beqz` delay slot at `0x1D1E48` only reloads `v1`).
+    Then return 0 unless `lw AI+0x1C == 2`, `lw AI+0x320 & 1`, `lbu SELF+0x261 == 0`,
+    `lw AI+0x74 == 0` and `lw AI+0x330 == 0x412`; `rand & 0xFFF < s16(AI+0x35E)` returns 5,
+    else 0.
+
+## Fight dispatcher `fn @ 0x1D2190()` (ported batch 17)
+
+`s0` = scan count, `s1` = staged flag, both start 0. `v = 0x1D1360()`; `v >= 11` returns 0;
+else the jump table `0x30C480[0..10]` = {1D280C, 1D2204, 1D228C, 1D280C, 1D22C8, 1D2778,
+1D2798, 1D27A4, 1D27C0, 1D27E0, 1D21D4}. The shared tail `0x1D280C`: return `s1`; when `s1` is
+set and `s0 > 0`, `0x1CB720() >= 0` arms `AI+0x64 = -1`, `AI+0x54 = 0x28`, `AI+0x48 = 0`,
+`AI+0x44 = 0`.
+
+- Case 0/3: the tail only (returns 0).
+- Case 10 `0x1D21D4`: `0x1CA168(0x1CACC8)`; a positive count sets `AI+0x8C = -1`, `AI+0xD8 = 1`,
+  `s1 = 1`; tail.
+- Case 1 `0x1D2204`: scan with `0x1CA4B0` when `lw AI+0x29C == 0`, else with `0x1CAB78` when
+  `lw AI+0x330` is 0x607/0x706 or `lw AI+0x32C & 0x00200001 != 0`, else `0x1CAAA8`. With
+  `lw AI+0x330 != 0x412`: `s1 = s0 > 0`, tail. Else add `0x1CA168(0x1CAC38)` to `s0` first.
+- Case 2 `0x1D228C`: `r = 0x1CAFC0()`; `r == 0` stores `AI+6 = 0x1CD1A8()` and returns 1;
+  `r != -1` stages `s1 = 1` and tails; else return 1.
+- Case 4 `0x1D22C8`: return 0 when `lw AI+0x2BC != 0`; `timer = fptoui_sat(f32 0x357858)`.
+  With `lw AI+0xF0 == 1`: state id `== 0x6DB9` stores 5; else `lw AI+0x18 >= 3` or
+  `rand & 0xFFF < s16(AI+0x380)` stores `0x30C460[rand_pick(7)]` = {5,3,5,4,3,4,3}; a failing
+  draw stores 3. Then the F0 machine.
+- Case 5 `0x1D2778`: `0x1D2AE0(-1)`, `AI+0x8C -= 10`, return 1.
+- Case 6/7 `0x1D2798/0x1D27A4`: scan with the zero stubs `0x1CAD78`/`0x1CAD80`;
+  `s1 = s0 > 0`; tail.
+- Case 8/9 `0x1D27C0/0x1D27E0`: `0x1C4458(row word 4 / word 8)`, return 1.
+
+F0 machine `0x1D2384..0x1D2770`: `s16(CORE+0x40) == 4` re-keys `timer -= 0x15E`;
+`f0m1 = lw AI+0xF0 - 1`; `f0m1 < 2` returns 0; `f0m1 >= 8` returns 0; `timer >= 0xB87` stores
+`AI+6 = 0`, `AI+0xF0 = 0` and returns 1; else the switch `0x30C4B0[f0m1]` =
+{1D276C, 1D276C, 1D23EC, 1D2514, 1D25C4, 1D2634, 1D276C, 1D26B4} (cases 0/1/6 return 0 via
+`0x1D276C`). The inner `s0 < 0xB87` re-checks in the case bodies are dead (the gate above).
+
+- Case 2 `0x1D23EC`: arm the idle timers (`AI+0x54 = 0x28`, `AI+0x48 = AI+0x44 = 0`,
+  `AI+0x64 = -1`); return 0 when `lbu opp+0x30 != 0` and `lbu opp+0x31 < s16(CORE+0x94)`.
+  `n = lw AI+0x298`: `n < 9` stores `AI+6 = s16(CORE+0x82) < 0x4000 ? 0x8000 : 0`, return 1;
+  `n < 0x1D`: `lw AI+0x18 >= 3` needs `s16(CORE+0x82) < 0x4000` (else return 0) and stores
+  `AI+6 = 0x8000`; else `AI+6 = 0x8000` when `lw AI+0x18 >= 2` and `s16(CORE+0x82) < 0x4000`,
+  or 0 otherwise (see port); then `0x1D2AE0(-1)`, return 1.
+- Case 3 `0x1D2514`: arm the idle timers; `s16(CORE+0x82) >= 0x4001` and `lw AI+0x1C >= 2`
+  store `AI+6 = 0x2000` and return 1. `lw AI+0x298 < 9` or `lw AI+0x18 >= 2`:
+  `0x1C4458(0x356198)`, return 1. Else `0x1CA168(0x1CA3B8) <= 0` returns 1; `AI+0x8C = -1`,
+  return 0.
+- Case 4 `0x1D25C4`: `lw AI+0x320 & 0x00400000`, `rand & 7 != 0` or `lw AI+0x298 < 7` each
+  store `AI+6 = 0x2000` and return 0. `s16(CORE+0x82) >= 0x4000` stores `AI+0xF0 = 3`;
+  `0x1D2AE0(-1)`, return 1.
+- Case 5 `0x1D2634`: arm the idle timers; `n = lw AI+0x298 >= 0x1D` stores
+  `AI+6 = lw AI+0x1C <= 0 ? 0 : 0x8000`, return 1; `lw AI+0x1C < 2` and `n >= 8` store
+  `AI+0x64 = 0x14`, `AI+6 = 0x3000`, return 1; else `0x1C4458(0x356198)`, return 1.
+- Case 7 `0x1D26B4`: row word 0 `== 0` stores `AI+0xF0 = 1`, return 0. Arm the idle timers;
+  `n = lw AI+0x298 >= 0x1D` stores `AI+6 = lw AI+0x1C <= 0 ? 0 : 0x8000` and returns 1; else
+  the `0x1CA168(0x1CAD48)` scan and `0x1CB720()` decide (see port), return 1.
+
+## Helpers `0x1C53F8` / `0x1CA0E0` / `0x1D2A50` / `0x1CAC38` (ported batch 17)
+
+- `0x1C53F8()`: 1 when the state id `lhu(lw CORE+0xC0 + 0x14)` is in {0x13C, 0x13D, 0xB7,
+  0x163, 0x9E0E, 0x9E0F, 0x91B3, 0x91B4, 0x3D70, 0x3D71, 0x3685}, else 0.
+- `0x1CA0E0(param)`: returns 0 unless `lw AI+0x29C != 0`, `fptoui_sat(f32 0x357858) < 0xB87`,
+  `s16(CORE+0x82) < 0x5000` and `lw AI+0x90 == 0`; else `0x1C9F58(lw CORE+0xC0, lw AI+0x1C,
+  param)`.
+- `0x1D2A50()`: arm the idle timers (`AI+0x64 = -1`, `AI+0x54 = 0x28`, `AI+0x48 = AI+0x44 = 0`)
+  and return 0 when `((lhu AI+4 & 1) ^ lw AI) == 0`, else 0x2000.
+- `0x1CAC38(entry)` (queue-scan callback): `sub = lw entry+4`; 1 when `lbu sub+0x30` is set and
+  `lw sub+4` has bit 0 and no bit 17; the `0x1C9F58(sub, lw AI+0x18, 0)` test it then runs is
+  discarded (both arms return 1). Else 0.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`
