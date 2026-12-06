@@ -292,7 +292,7 @@ mutations caught.
    - Adding is done by `0x206618`: no duplicates, at most 255 entries, 8 bytes per entry,
      `object+0x54` = its slot.
 
-   This part is **not ported yet**.
+   Ported separately (§5.6, `scene_circle_query`); the wall push still calls it through `WallHooks`.
 3. Up to 100 passes; a pass that moves nothing ends the loop. Each pass walks the list from
    `0x2C5600` to the end pointer, 8 bytes per entry, taking the first word as the object. Of the
    object's type `+0x40` (jump table `0x30B690`), only types 3 and 9 hold walls:
@@ -357,67 +357,246 @@ and −0 heights; fighters and the low page compared; 0 mismatches, 2026-12-05. 
    - Then, if `0x25C028()` is still true, own push of list[2]. That slot is 0 when the demo did not
      rewrite the list, and the original then reads and writes the fighter fields at address 0.
 
-### 5.6 The broad phase `fn @ 0x1952B0(0, q)` (map, verified by reading; not ported)
+### 5.6 The broad phase `fn @ 0x1952B0(scene, q)` (verified, ported: `scene_circle_query`)
 
 The list it builds decides **which** quads §5.3 tests and **in which order**. Pushes are applied one
-after another, so the order matters for exactness.
+after another, so the order matters for exactness. All five callers pass a query of type 2
+(`q+0x70`), a circle in x-z: centre = q's translation `q+0x30` (a 16-byte vector), radius ρ = `q+0x40`.
 
-- It empties the list at `0x2C5600` (sets the end and the count) and saves q's translation at
-  `0x2C5E00`.
-- Scene 0 = `*(0x2C6E88 + 8)`. It copies the scene's matrix, appends q, and calls the grid handler
-  `0x2C5040[q+0x70]`, which the wall step sets to 2: `0x1962A0(scene+0x44 object, ·)`.
-- **`0x1962A0`, the grid query:**
-  - It moves the query into the grid's frame with the inverse `0x1D58F0` and `0x1D5750`.
-  - Grid header: `+0` columns, `+4` rows, `+8` cell size.
-  - It turns the query box (centre ± radius) into a cell range clamped to the grid. For each cell it
-    runs `0x193F50` (cell square against circle) and walks the cell's linked object list
-    (0x1C-byte cells from `grid + 0xC`), calling `0x195130(object, q)` for each.
-- **`0x195130`** dispatches on the object's type `+0x40` through the table `0x2C5058`:
-  - types 2, 3 and 9 (`0x194FA0`, `0x195010`, `0x194FD8`) add the object when bit 1 of `+0x5C` is set;
-  - type 4 (`0x195048`) walks a child list recursively;
-  - type 5 (`0x1950C0`) is a nested grid, dispatched through `0x2C5040` again;
-  - type 6 (`0x1950F8`) adds with `0x206688`.
-- **`0x206618`** appends without duplicates, up to 255 entries. Each entry is 8 bytes, and
-  `object+0x54` = its slot.
-- **`0x1951C8`** then walks scene 0's own objects (`+0x3C` count, `+0x40` array, 0x80 bytes each).
-  It adds those with bit 1 of `+0x5C` set whose x-z circle (`+0x60`/`+0x68`, radius `+0x6C`) meets
-  the query circle: `√(dx² + dz²) − radius − ρ ≤ 0`.
+1. Scene s is the 12-byte entry `0x2C6E88 + 12s`: `+0` the loose-object holder, `+8` the root object
+   (a 4x4 matrix with the grid pointer at `+0x44`).
+2. The list is emptied: count `u32@0x2C5E14` = 0, end `u32@0x2C5DF8` = `0x2C5600`. The centre
+   (all 16 bytes) is stored at `0x2C5E00`.
+3. The grid query `0x1962A0(grid, owner)` (handler 2 of `0x2C5040`), with the root's matrix as owner:
+   - Grid header: s32 columns `+0`, s32 rows `+4`, cell side `+8`; cells of 0x1C bytes from `+0xC`,
+     row-major (index = row · columns + column).
+   - The centre goes into the grid's frame: p = centre times the inverse of the owner's matrix
+     (`0x1D58F0`: the 3x3 part transposed, w = 0; the translation row = −t·R accumulated from 0, its w
+     kept; then `0x1D5750`).
+   - Origin: x0 = −(columns · side·0.5), z0 = −(rows · side·0.5).
+   - The cell range: for each of p.x − ρ, p.z − ρ, p.x + ρ, p.z + ρ, d = value − origin. The index is 0
+     when d < 0, n − 1 when n·side ≤ d, else the truncated d / side.
+   - Cells are walked row by row (z outer, x inner), both ends inclusive. The cell centre starts at
+     (x0 + side·0.5) + side·column and (z0 + side·0.5) + side·row, and advances by adding side.
+   - **Cell test `0x193F50`:** dx = |p.x − cx|, dz = |p.z − cz|, h = side·0.5.
+     - When dx ≤ h, the cell is kept if dz ≤ h + ρ.
+     - Otherwise, when dz ≤ h, it is kept if dx ≤ h + ρ.
+     - Otherwise it is kept if √(dx² + dz²) ≤ ρ + √(h² + h²).
+   - A kept cell's objects form a ring of 8-byte nodes {object, next}, from `cell+4` back to the cell.
+     The walk has no empty-ring check: an empty cell visits the object at the cell's own first word.
+4. **Visiting an object `0x195130`:** nothing when `obj+0x44` = 0. Otherwise its type `+0x40` (table
+   `0x2C5058`) decides; types without a handler (0, 1, 7, 8, 10, 11) do nothing.
+   - Types 2, 3 and 9 add the object when bit 0 (value 1) of `u8 obj+0x5C` is set.
+   - Type 6 does the same, and also stores the context's word in the entry's second word. From the
+     grid query that word is always 0.
+   - Type 4 is a group: a ring of members from `(obj+0x44)+4` back to `obj+0x44`, each visited.
+   - Type 5 is a nested grid `obj+0x44`, queried under the object's own matrix.
+5. **Adding `0x206618`/`0x206688`:** nothing when the object is already listed or 255 entries are
+   full. Otherwise entry = {object, word}, `obj+0x54` = the entry's address, count + 1, and
+   end = `0x2C5600` + 8·count.
+6. **The loose objects `0x1951C8`:** the holder's `+0x3C` count and `+0x40` array of 0x80-byte
+   objects. An object with bit 0 of `+0x5C` is added when d − `+0x6C` − ρ ≤ 0, with
+   d = √(dx·dx + dz·dz) (multiply-accumulate) and dx, dz = object `+0x60`/`+0x68` − the centre.
 
-The mid-fight memory image holds a real stage scene (12 entries in the list). A diff test of a future
-port can therefore run the original on real data, read from the user's disc at test time.
+The three save states hold grids of 20 x 16 and 20 x 22 cells of side 7000, with types 6, 9 and 3 only
+and no loose objects.
 
-## 6. Juggles: the air step (verified by a traced frame; not ported)
+**Verified.**
+- `fight_scene_circle_query` (`tools/diffharness/diff_scene_query.cpp`): 3000 synthetic scenes, 0
+  mismatches. Each scene has groups, nested grids, empty cells, shared objects, loose objects and the
+  255 cap. 30% of the scenes are lattice scenes (identity root, power-of-two cells, centres on quarter
+  and sixteenth cells) so that the comparisons meet their ties.
+- `fight_scene_circle_query_stage`: 1000 queries on the save state's real stage, all RAM compared.
+- 17 of 20 mutations were caught. The three that survive cannot change the result: the w of the
+  inverse matrix, which is never read; `<` against `≤` at index 0; a broken mutant.
+- In the whole frame (`frame_spine.md` §6.1) the leaf ran 1300 times in 100 frames, 0 differences.
 
-Traced with `build/air_mem.bin`, the mid-fight image after the launch arc `0x1B1550(P0)`, followed by
-one whole frame with `--watch` on each air field. The only writes come from the per-frame movement
-routine `fn @ 0x1AF168(f)` at `0x1AF8C0..0x1AF950`, and the root-motion step `0x1833D0` then takes the
-anchor height from them. `0x1AF168` runs for each fighter from `0x1B0C00` in the movement phase
-`0x19A460`, and from `0x1B0C90`. frame_data.md's label "active-hitbox count" covers only one of its
-parts.
+## 6. The per-frame movement `fn @ 0x1AF168(f)` (verified, ported: `src/fight/movement.cpp`)
 
-In order, inside `0x1AF168` (6.8 KB; the parts before are the move-state bookkeeping):
+`0x1AF168` runs for each fighter from `0x1B0C00` in the movement phase `0x19A460`, and from
+`0x1B0C90`. It holds the juggle air step; traced with `build/air_mem.bin`, it is the only writer of
+the air fields in a frame, and the root-motion step `0x1833D0` takes the anchor height from them.
+frame_data.md's label "active-hitbox count" covers only one of its parts.
 
-1. **Drift.**
-   - A step s comes from the s16 table at `u32 f+0x2B8`, which advances by 2 each frame; with
-     n = `s16 f+0x2CC` > 0, s += 50n − 10(n − 1).
-   - When s ≠ 0, the direction is the u16 angle `f+0x2B2`. As a float it is the angle itself, or
-     angle − 0x10000 when it exceeds 0x7FFF, times the factor `f32@0x354F3C`/`0x354F44`.
-   - dx = s·sinf(·) and dz = s·cosf(·) are added to `f+0xE00`/`f+0x0` and `f+0xE08`/`f+0x8`.
-2. **Air**, when `u8 f+0x26F ≠ 0`:
-   - `u8 f+0x270 ≠ 0` (the launch arc's ballistic mode): `f+0x2F0 −= 6.0`, then
-     h = `f+0x304` + `f+0x2F0`, stored as `f+0x304`, or 0 when h < 0. `f+0x308 = 0`, and
-     `f+0x4 = f+0x304 + 0`.
-   - Otherwise: `f+0x2EC += 6.0` and `f+0x4 −= (−f+0x2F0 + f+0x2EC)`.
-   - Landing: when `f+0x4 ≤ 0`, then `f+0x4 = 0`, `f+0x26F = 0` and `f+0x270 = 0`.
+**Notation.**
+- rec = `f+0xC0` (the move record) and frame = `s16 f+0x94`.
+- "angle(a)" turns a u16 angle into radians: a·k, or (a − 0x10000)·k above 0x7FFF, with
+  k = 2π/65536 (`0x38C90FDB`, the value of every factor `f32@0x354ED4..0x354F44`).
+- "wrap(x)" is x − 2π when π < x, x + 2π when x < −π, otherwise x.
+- "Δrad(d)" = wrap(r·2 · π / 65535) with r = s16(d mod 65535) (remainder signed like the dividend).
+- The rate R = `f32@0x356060`, a global.
+- Positions: E = (`+0xE00`, `+0xE08`), P = (`+0x0`, `+0x8`). "Move by (dx, dz)" means both get dx and dz
+  added.
+- Integer divisions are the EE's (`tracking.md`-style: truncating, n < 0 ? 1 : −1 for a zero divisor).
 
-   The launch arc (`move_setup.md`) starts this with `+0x2F0 = +0x2F4` = the launch speed (78.0 in the
-   trace), `+0x2F8` = 3.0, `+0x304` = the anchor height, and `+0x26F = +0x270 = 1`.
-3. Then a 47-way switch on `u8 f+0x182` (table `0x30A5C0`): per-state turning and tracking, using the
-   helpers `0x1AECD8..0x1AEF40`.
+In order:
 
-The height correction `0x1AF0F8` (requirements.md §3.6) reads the same fields. Other writers of the air
-fields are the effects `0x1C1240`, the fighter reset `0x199E08`, the round action `0x1AC5B0`, and
-`0x1AC928`/`0x1ACFF0` (throws, via `0x1AD968`).
+1. **Entry.**
+   - The yaw `s16 f+0x7E` is kept.
+   - The other fighter o = `f+0x68` in a demo (`0x25C028`), otherwise `f+0x60`.
+   - `u8 f+0x262`, `+0x263` and `+0x267` = 0.
+   - E and P are kept (for step 13).
+   - Then the facing update `0x1A54A0(f, o)`.
+2. **Move-state drift `u8 f+0x172`.** rec2 = `f+0xBC`.
+   - State 1, once frame ≥ `u8 rec2+0x1D`:
+     - The state becomes 2. n = `u8 rec2+0x1E` − frame, or 1 when that is 0.
+     - c = 0xC00 when 3072 < R, else int(R). s = float((c − 500) / n).
+     - `s32 f+0xD0` = int(s·sinf(angle(`f+0x7C`))) and `f+0xD4` = int(s·cosf(·)).
+     - `u8 f+0x181` = 2.
+   - State 2:
+     - P += (float(`f+0xD0`), float(`f+0xD4`)).
+     - Once frame ≥ `u8 rec2+0x1E`: P = E, the state becomes 0, and `+0xD0` = `+0xD4` = 0.
+3. **The move's push.** When `s16 rec+0x16` ≠ 0 and `u8 rec+0x1D` ≠ 0 and
+   `rec+0x1D` − 1 ≤ frame ≤ `rec+0x1E`: with p = float(push) and a = angle(`f+0xE`),
+   P −= (p·sinf(a)·(1/256), p·cosf(a)·(1/256)).
+4. **Knock-back `f+0xFC`** (when ≠ 0):
+   - s = `+0xFC`·(1/256). The angle is `u16 f+0x162` when `u8 f+0x18D` ≠ 0, otherwise
+     u16(`s16 f+0xE` + `s16 f+0x162`).
+   - (dx, dz) = (s·sinf, s·cosf). E and P each −= (dx, dz).
+5. **Slide.**
+   - When `u16 f+0x2BC` ≠ 0: E and P += (`+0x30C`, `+0x310`), and `+0x2BC` − 1.
+   - Otherwise, in a demo with `s16 f+0x14C` > 0 and the partner p = `f+0x68` having
+     `s16 p+0x14C` ≠ 0: P moves halfway to p's P (x += (p.x − x)·0.5, likewise z).
+6. **Yaw steps.**
+   - When `s16 f+0x2BE` ≠ 0: it counts down by 1, and `f+0x7E` += `f+0x2C0`. When `s16 f+0x14C` = 1,
+     `f+0xE` = `f+0x7E` too.
+   - When `u16 f+0x16C` ≠ 0: it counts down by 1, and y = `f+0x7E` + `u16 f+0x16E` goes to `f+0xE`,
+     then `f+0x7E`. The float angle `f+0x20` = wrap(`+0x20` + Δrad(s16 `+0x16E`)).
+7. **Drift table.**
+   - s = 0. When `s16 f+0x2AE` > 0: it counts down, and s = `+0x2E8` + 0.
+   - When `s16 f+0x2B0` > 0: it counts down, s += float(the s16 at `u32 f+0x2B8`), and the pointer
+     advances by 2. With n = `s16 f+0x2CC` > 0, s += float(50n − 10(n − 1)).
+   - When s ≠ 0, E and P move by (s·sinf(a), s·cosf(a)) with a = angle(`f+0x2B2`).
+8. **Air**, when `u8 f+0x26F` ≠ 0:
+   - When `u8 f+0x270` ≠ 0 (the launch arc's ballistic mode):
+     - `f+0x2F0` −= 6.0. h = `f+0x304` + `f+0x2F0` is stored as `f+0x304`, or 0 when h < 0.
+     - `f+0x308` = 0 and `f+0x4` = `f+0x304` + 0.
+   - Otherwise: `f+0x2EC` += 6.0 and `f+0x4` −= (−`f+0x2F0` + `f+0x2EC`).
+   - Landing: when `f+0x4` ≤ 0, then `f+0x4` = 0, `f+0x26F` = 0 and `f+0x270` = 0.
+
+   The launch arc (`move_setup.md`) starts the air step: `+0x2F0` = `+0x2F4` = the launch speed (78.0
+   in the trace), `+0x2F8` = 3.0, `+0x304` = the anchor height, and `+0x26F` = `+0x270` = 1.
+9. **The turning switch on `u8 f+0x182`** (table `0x30A5C0`; 47 and up do nothing). "left" =
+   s16(`rec+0x30` + 1 − frame), or 1 when ≤ 0. "deg(k)" = s16(k·65535 / 360). "apply(s, lim2)" means:
+   - s becomes the overshoot (§6.1) of (s, `s16 f+0x8C`, lim2) when that is ≠ 0, and then the state
+     becomes 7.
+   - `f+0x8C` += s and `f+0x7E` += s.
+   - The state becomes 7 when frame ≥ `rec+0x30`.
+
+   The states:
+
+   - **0:** `f+0x7E` = `f+0xE`.
+   - **1:** s = clamp(s16(s16(`+0x8A` − `+0x7E`) / left), 0x1555). Then apply(s, 0x7FFF), with
+     `f+0xE` also set to the new `+0x7E`.
+   - **2, 3, 5, 6.** In 5 and 6 the target `+0x7C` is turned round (− 0x8000).
+     - When `s16 o+0x2C6` ≠ 0, `u8 f+0x17D` ≠ 0 and `s16 f+0x9A` < 9, the tracking start of §6.1
+       runs inline (with that target) and the state becomes 0xD.
+     - Otherwise lim = deg(1) when `u8 f+0x261` ≠ 0, else deg(3) when `+0x9A` < 8, else deg(14). It is
+       halved (arithmetic shift) in states 3 and 6.
+     - Then apply(clamp(s16(s16(target − `+0x7E`) / left), lim), 0x5555).
+   - **4.** Nothing when `s16 f+0x2BE` ≠ 0, or when `s16 o+0x2C6` ≠ 0 and `+0x17D` ≠ 0.
+     - Otherwise lim = deg(1), deg(2) when `+0x9A` < 8, else deg(3).
+     - Then apply(clamp(s16(s16(`+0x7C` − `+0x7E`) / left), lim), 0xE38).
+   - **7.** When `s16 f+0x152` ≠ 0, `rec+0x1D` ≠ 0, `+0x261` = 0 and frame ≥ `rec+0x31`:
+     `+0x2BE` = `+0x2C0` = 0.
+     - Otherwise, only when `rec+0x30` < frame, (frame − `rec+0x30`) mod 5 = 0 and `s16 f+0x82` < 0x5556.
+     - `+0x2BE` = 5 when `rec+0x1C` − frame < 6, else `rec+0x1C` − frame.
+     - When `s16 +0x2BE` < 0 it becomes 0. Otherwise `+0x2C0` = s16(`+0x8A` − `+0x7E`) / `+0x2BE`,
+       then clamp(·, 0x222).
+   - **8.** end = `rec+0x1E`, or `rec+0x1C` when 0. Nothing when end < frame.
+     - Otherwise `+0x7E` += clamp(s16(s16(`+0x8A` − `+0x7E`)·frame / max(end, 1)), 0x38E).
+   - **9.** lim = 0x71C.
+     - In a demo with `u32 f+0x4C` = 0 and `u8 f+0x19D` = 0, lim = deg(10) when `0x1B2DE8(f)` ≠ 0,
+       else deg(5).
+     - w = `s16 +0x9A`, or 8 when ≥ 9. `+0x7E` += clamp(s16(s16(`+0x8A` − `+0x7E`)·w / 8), lim).
+   - **10.** Nothing when R < 1200.
+     - a = s16(int(atan2f(float(`s32 +0xE0` − int(E.x)), float(`s32 +0xE4` − int(E.z))) · 65536/2π)).
+     - d = s16(`+0xE` − a), folded to s16(0xFFFF − d) when negative. When u16(d) ≥ 0x4000, a turns round
+       (s16(a − 0x8000)).
+     - v = clamp(s16(s16(a − `+0xE`)·frame / `rec+0x1C`), 0x5B0).
+     - `u8 +0x198` = 1, and `+0x7E` = `+0xE` = `+0xE` + v.
+   - **11.** Nothing when `rec+0x1C` < frame.
+     - t = 0x11C7, or −0x71C when `s16 +0x42` = 7 and `s16 +0x88` = 2. It is negated when the side
+       s16(int(atan2f(`+0x6C`, `+0x74`)·65536/2π)) < 0.
+     - t = s16(t·frame / `rec+0x1C`). `+0xE` = `+0x8A` − t.
+     - `+0x7E` = turn_toward(`+0xE`, `+0x7E`, 5), and `+0x198` = 1.
+   - **14–18:** turn_toward(`+0x7C`, `+0xE`, 40/30/20/10/5).
+   - **19:** the same with the divisor s16(50000 / (fptoui(R) + 5000)) (unsigned).
+   - **20–25:** the same as 14–19 with the back angle `0x1AED68(f)` as the target.
+
+     States 14–25 store the result in `+0xE` and `+0x7E`, and `+0x198` = 1 unless `u8 +0x25F` ≠ 0.
+   - **26–30, 36–40:** the tracking start `0x1AEE98(f, o)`; when it does not start, a tracking step
+     (as in 31–35 and 41–45).
+   - **31–35, 41–45:** the tracking step `0x1AEF40(f, lim, lim2, flag)`.
+     - lim = 0x222, 0x2D8, 0x4FA, 0x9F4, then 0x105A, with lim2 = 0x5555 (0x7FFF with 0x105A).
+     - flag = 0 for 26–35 and 1 for 36–45.
+   - **46:** a = s16(int(atan2f(float(int(−E.x)), float(int(−E.z)))·65536/2π)).
+     `+0xE` = `+0x7E` = turn_toward(a, `+0xE`, 5).
+   - **12, 13:** nothing.
+10. **Root offset**, when `s16 f+0x160` ≠ −1 and `u8 f+0x25F` = 0:
+    - The entry e = `((f+0xF08)+0x18C)` + 0x90·`+0x160` and d = (e+0x70 − E.x, 0, e+0x78 − E.z, 1).
+    - The offset is d rotated about y by Δrad(s16(the kept yaw − `+0x7E`)), minus d (`0x1D6918`,
+      `0x1D5750`, `0x1D4D38`).
+    - It is added to P, E and (`+0x14`, `+0x1C`).
+11. **Counters.**
+    - `+0x2D0` counts down, not below 0.
+    - `+0x2C6` and `+0x2AC` count down when positive.
+    - `+0x2D6` and `+0x2E0` count up, saturating at 0xFFFF. `+0x2D8` and `+0x2DA` count down,
+      saturating at 0. `+0x2E4` counts up, wrapping.
+12. **Flags.**
+    - `u8 +0x26B` = 0 outside frames `rec+0x30..rec+0x31`, inside them 2 when `rec+0x2E` ≠ 0, else 1.
+    - `u8 +0x261` = 1 when `s16 +0x15A` ≠ 0; otherwise 1 inside frames `rec+0x1D..rec+0x1E`, else 0.
+    - At frame = `rec+0x1E`, with `s16 +0x148` = −1, frame ≠ 1 and `u8 +0x181` ≠ 2:
+      - `+0x262` = 1 when `u8 +0x173` = 0 or `s16 +0x158` = 5;
+      - otherwise `+0x263` = 1 when `u8 +0x171` = 14 or bit 2 of `+0xC8` is set;
+      - otherwise `+0x262` = 1.
+    - `+0x2C4`: when ≠ 0 it counts down (not below 0), and becomes 0 when `u8 +0x257` ≠ 0. When it is
+      then < 0x1F, `+0x2C2` counts down when ≠ 0, not below 0.
+    - `+0x267` = 1 when `s16 +0x152` ≠ 0 and max(`rec+0x30` − 3, or 1 when negative) ≤ frame ≤
+      `rec+0x30`. It is also 1 when `u8 +0x18A` ≠ 0.
+    - **Guard flags `+0xC8` / `+0x156`, by `u8 +0x17F`:**
+      - 3: `+0xC8` = 0x1052 when `u8 o+0x170` is 2 or 3, else 0x2821.
+      - Other non-zero values look at the input `u16 +0x6CC`:
+        - bit 0x10: 0x4072;
+        - else bit 2: 0x5029 when `o+0x170` = 1, else 0x4832;
+        - else bits 0xC: 0x5822;
+        - else `+0xC8` = s16 `rec+0x4`, with bits 0x18 cleared (and `+0x156` = 0) when bit 0x100 is
+          set and `u8 +0x1A1` = 0.
+      - 0: only when bit 3 of `rec+0x28` is set:
+        - with `+0x1A1` ≠ 0: 0x1052 on input bits 0x30, else 0x3029 on bits 6;
+        - with `+0x1A1` = 0: 0x1052 on bit 0x10, else 0x3029 on bit 2;
+        - otherwise unchanged.
+      - Finally `+0x156` = 0 when `+0x261` ≠ 0 or `s16 +0x82` ≥ 0x4000, else `u16 +0xC8` & 0x18.
+    - Then `0x1AF090(f)` (§6.1).
+13. **Outside calls and the rest.**
+    - When `u8 +0x257` ≠ 0: `0x1A7200(f, 10)`.
+    - Otherwise, when `u8 +0x185` = 0:
+      - when `+0x25F` ≠ 0, `+0x152` = 0 and `u8 +0x176` = 0: `0x1A7200(f, 10)` if `s16 +0x14C` < 0,
+        else `0x1A7180(f, 10)`. `0x1BB4A8()` is tested here, but it returns 1 on every path.
+      - When `+0x152` ≠ 0 and `rec+0x30` − frame ≥ 9, `0x1A71E0(f, 8)` runs when `0x2001C8(rec+0x2C)`
+        = 2. That routine reads the s8 at `0x2C0989` + 2n below 0x6F, else 4.
+    - Then `0x1A7060(f)`, `0x1B0EC0(f)` and `0x1B11E0(f)`.
+    - `+0x2C8` = 0 when f's or o's `+0x257` ≠ 0. Otherwise, when ≠ 0, it counts down (not below 0),
+      clearing bits 0x18 of `+0x156`.
+    - `+0x2CA` counts down when ≠ 0, not below 0. `+0x2CE` = 0 when `+0x261` ≠ 0; it counts down when
+      positive, else becomes 0. When it is 0, `+0x2CC` = 0.
+    - When the demo bit `0x215E60(0x40, s16 +0x3C)` is set and `+0x263` ≠ 0: `0x241AD8(+0x3C,
+      f+0xE00)` and `0x216538(0)`.
+    - When `u32 +0x4C` = 0: `0x1B2118(f+0x660, +0x14, +0x18, +0x1C)`, then `f+0x660` scaled by
+      `+0x670` (`0x1D4DD8`).
+    - When `+0x4C` is 1, 4 or 5, E and P are restored to their values at entry.
+
+**Verified** (2026-12-06).
+- `fight_fighter_movement` (`tools/diffharness/diff_movement.cpp`): 4000 iterations per save state.
+  Each starts from a real fighter of the user's save state, with the routine's fields, the move
+  record, the opponent, R and the demo mode randomized; every switch state appears about 80 times.
+  The ten outside calls are stubbed and logged on both sides; all RAM and the logs are compared;
+  0 mismatches. A third of the iterations put the frame on one of the record's boundary frames.
+- Mutations: 30 real mutants run, 23 caught. The rest change nothing (the inverse's w, an add of 0,
+  `<`/`≤` at 3072, at h = 0, at π, and w capped at 8 against 9), except one: the fold constant in
+  state 10 (0xFFFF − d against 0x10000 − d), which matters only at exactly 0x4000.
+- In the whole frame (`frame_spine.md` §6.1) the port runs as a leaf, with its outside calls nested
+  into the originals at the original's depth: 0 differences over 5000 frames on each image.
 
 ### 6.1 The turning and tracking leaves (verified, ported: `src/fight/tracking.cpp`)
 
@@ -465,10 +644,7 @@ so the absence of ring-outs is **inferred**, not proven.
 
 ## 8. To do
 
-- Port `0x1AF168` (the per-frame movement, with the air step of §6); diff test it whole. Its leaves are
-  ported (§6.1); the rest is the drift, the air step and the 47-way state switch.
-- The broad phase `0x1952B0` (§5.6), tested against the mid-fight image's real scene; the wall-hit
-  reaction `0x1B7838`.
-- `0x187808` (the per-bone body collision). The trace shows it sets the anchor height `f+0xE04` (at
-  `0x188AE8`) after the root-motion step, so it matters for gameplay, not only presentation.
+- `0x187808` (the per-bone body collision, 7.9 KB). The trace shows it sets the anchor height `f+0xE04`
+  (at `0x188AE8`) after the root-motion step, so it matters for gameplay, not only presentation.
+- The wall-hit reaction `0x1B7838`.
 - `0x18B5E8` (5.4 KB, head/eye aim and arm IK; presentation-side).

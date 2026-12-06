@@ -55,4 +55,15 @@ void body_wall_push(std::span<u8> ram, u32 f, const WallHooks& h);
 // (+0xE00, height kept) and position (+0x0/+0x8); a linked pair moves together by the longer push.
 void body_apply_wall_push(std::span<u8> ram, u32 p0, u32 p1);
 
+// The original's 0x1952B0(scene, q) for a circle query (q+0x70 = 2, the only type its callers use):
+// the list at 0x2C5600 (8-byte entries {object, word}, end pointer u32@0x2C5DF8, count
+// u32@0x2C5E14, centre at 0x2C5E00) refilled with the scene's objects whose x-z extent meets the
+// circle of centre t (q+0x30, a 16-byte vector) and radius rho (q+0x40), each object's +0x54 = its
+// entry. Scene s is the 12-byte entry 0x2C6E88 + 12s.
+void scene_circle_query(std::span<u8> ram, u32 scene, const u32 (&t)[4], u32 rho);
+
+// The originals' 0x1D6918 (the Y rotation by a radians), 0x1D5750 (v times it) and 0x1D4D38 (minus
+// v) in a row: out = v rotated about y by a, minus v.
+void rot_y_offset(u32 a, const u32 (&v)[4], u32 (&out)[4]);
+
 } // namespace t4r::fight

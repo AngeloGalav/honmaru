@@ -51,7 +51,9 @@ whole-frame diff test `fight_frame_spine` reads such an image from `T4R_FIGHT_ST
 comma list of hex addresses; `docs/specs/frame_spine.md` §6.1). Debugging aids: `T4R_FRAME_WATCH=<hex>`
 traces a word in both runs and lists the differing words, and `T4R_FRAME_DUMP=<n>` writes the state before
 frame n to `build/frame_state.bin`, which can be fed back as `T4R_FIGHT_STATE`. `--watch` and
-`Ee::watch` report every access that overlaps the word, 64- and 128-bit ones included. `Ee::stack_top` sets `$sp` for `call()`, so a test
+`Ee::watch` report every access that overlaps the word, 64- and 128-bit ones included. An HLE stub that ports a
+routine can still run originals for its outside calls with `Ee::call_nested(addr, args, sp)`, which
+saves and restores the whole CPU state around the call. `Ee::stack_top` sets `$sp` for `call()`, so a test
 can run a callee at the original's stack depth (some subsystems store stack addresses). A
 fighter reads the pad only when its `+0x19d` is 0 (1 = CPU; `docs/specs/requirements.md` §4.1). One frame is ~118 M interpreted instructions, under a second.
 

@@ -89,6 +89,10 @@ public:
     // ---- calling original functions -------------------------------------
     CallResult call(u32 address, const std::vector<Arg>& args = {}, u64 max_instructions = 10'000'000);
 
+    // call() from inside an HLE stub: the CPU state (registers, VU0, pc) is saved and restored around
+    // it, and the callee's $sp starts at `sp` (the depth the original caller would have used).
+    CallResult call_nested(u32 address, const std::vector<Arg>& args, u32 sp, u64 max_instructions = 400'000'000);
+
     // HLE: when execution reaches `address`, `fn` runs instead and returns to $ra.
     void hle(u32 address, std::function<void(Ee&)> fn, std::string name = {});
     // Installs memcpy/memset/memmove/strlen HLE stubs at the addresses in the

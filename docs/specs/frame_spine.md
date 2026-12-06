@@ -160,6 +160,9 @@ The port run can replace originals with ports, so each port is checked in real f
   - stage queries; the body steps (bone step, IK, layer clamp, wall segment, wall push application);
     facing; hitbox build; keyframe scale; fighter list;
   - the move-record indirection; the tracking leaves; round leaves; sinf/cosf/atan2f; fptoui.
+  - the broad phase `0x1952B0` and the per-frame movement `0x1AF168` (juggle_walls.md §5.6, §6). The
+    movement's own outside calls run the originals nested from the HLE stub (`Ee::call_nested`) at
+    the original's depth.
 
   Run counts in 5000 frames: up to 2.1 M calls per leaf (`0x25C028`), 1.5 M sinf, 1 M atan2f, 210 000 facing
   updates.

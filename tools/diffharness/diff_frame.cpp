@@ -22,6 +22,7 @@
 #include "fight/conditions.h"
 #include "fight/demo.h"
 #include "fight/effects.h"
+#include "fight/movement.h"
 #include "fight/facing.h"
 #include "fight/fighters.h"
 #include "fight/frame.h"
@@ -186,6 +187,19 @@ struct Leaf {
     void (*fn)(Ee&);
 };
 
+u32 s_movement_sp = 0;
+u32 movement_outside(std::span<u8>, u32 addr, const u32* args, u32 n, const u32* fargs, u32 nf) {
+    std::vector<Arg> a;
+    for (u32 i = 0; i < n; i++)
+        a.push_back(Arg::integer(s64(s32(args[i]))));
+    for (u32 i = 0; i < nf; i++)
+        a.push_back(Arg::fbits(fargs[i]));
+    const u32 sp = s_movement_sp;
+    const u32 v = u32(s_ee->call_nested(addr, a, sp).v0.lo);
+    s_movement_sp = sp;
+    return v;
+}
+
 const Leaf kLeaves[] = {
     {0x25C028, [](Ee& e) { ret(e, fight::demo_active(R(e))); }},
     {0x215E60, [](Ee& e) { ret(e, fight::demo_bit(R(e), A(e, 0), s32(A(e, 1)))); }},
@@ -218,6 +232,18 @@ const Leaf kLeaves[] = {
     {0x1B9398, [](Ee& e) { fight::body_layer_clamp(R(e), A(e, 0), A(e, 1)); }},
     {0x1B7BB0, [](Ee& e) { ret(e, s32(fight::wall_segment_push(R(e), A(e, 0), A(e, 1), A(e, 2), A(e, 3)))); }},
     {0x1B8C88, [](Ee& e) { fight::body_apply_wall_push(R(e), A(e, 0), A(e, 1)); }},
+    // 0x1AF168(f) with its outside calls run as the originals, nested at the original's depth.
+    {0x1AF168, [](Ee& e) {
+         s_movement_sp = e.g32(29) - 0xF0;
+         fight::fighter_movement(R(e), A(e, 0), fight::MovementHooks{movement_outside});
+     }},
+    {0x1952B0, [](Ee& e) {
+         const u32 q = A(e, 1);
+         if (rd32(R(e), q + 0x70) != 2)
+             throw std::runtime_error("0x1952B0: query type other than 2");
+         const u32 t[4] = {rd32(R(e), q + 0x30), rd32(R(e), q + 0x34), rd32(R(e), q + 0x38), rd32(R(e), q + 0x3C)};
+         fight::scene_circle_query(R(e), A(e, 0), t, rd32(R(e), q + 0x40));
+     }},
     {0x1AECD8, [](Ee& e) { ret(e, fight::turn_clamp(s32(A(e, 0)), s32(A(e, 1)))); }},
     {0x1AED10, [](Ee& e) { ret(e, fight::turn_overshoot(s32(A(e, 0)), s32(A(e, 1)), s32(A(e, 2)))); }},
     {0x1AED68, [](Ee& e) { ret(e, fight::track_back_angle(R(e), A(e, 0))); }},

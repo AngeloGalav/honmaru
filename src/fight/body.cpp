@@ -743,4 +743,176 @@ void body_apply_wall_push(std::span<u8> ram, u32 p0, u32 p1) {
         own_push(ram, list[2]);
 }
 
+// ---- The broad phase 0x1952B0 (docs/specs/juggle_walls.md §5.6) ----
+
+namespace {
+
+constexpr u32 kScenes = 0x2C6E88;   // 12 bytes per scene: {objects, ?, root}
+constexpr u32 kHitList = 0x2C5600;  // 8 bytes per entry: {object, word}
+constexpr u32 kHitEnd = 0x2C5DF8, kHitCentre = 0x2C5E00, kHitCount = 0x2C5E14;
+constexpr u32 kHitMax = 0xFF;
+
+struct Query {
+    V4 t;    // the query's centre (q+0x30)
+    u32 rho; // its radius (q+0x40)
+};
+
+bool hit_listed(ByteSpan ram, u32 obj) { // 0x2065B0
+    for (u32 e = kHitList; e != rd32(ram, kHitEnd); e += 8)
+        if (rd32(ram, e) == obj)
+            return true;
+    return false;
+}
+
+// 0x206618 (word = nullptr) and 0x206688 (the word stored at entry+4).
+void hit_add(std::span<u8> ram, u32 obj, const u32* word) {
+    if (hit_listed(ram, obj) || s32(rd32(ram, kHitCount)) >= s32(kHitMax))
+        return;
+    const u32 e = rd32(ram, kHitEnd);
+    wr32(ram, e, obj);
+    wr32(ram, obj + 0x54, e);
+    if (word)
+        wr32(ram, e + 4, *word);
+    const u32 n = rd32(ram, kHitCount) + 1;
+    wr32(ram, kHitCount, n);
+    wr32(ram, kHitEnd, kHitList + n * 8);
+}
+
+// 0x1D58F0: the inverse of a rigid transform (rows 0..2 transposed with w = 0; row 3 = -t times
+// them, accumulated from zero, w kept).
+Mat rigid_inverse(const Mat& m) {
+    Mat r;
+    for (u32 i = 0; i < 3; i++)
+        r[i] = {{m[0].v[i], m[1].v[i], m[2].v[i], 0}};
+    r[3] = m[3];
+    for (u32 l = 0; l < 3; l++)
+        r[3].v[l] = ee::msub(ee::msub(ee::msub(0, r[0].v[l], m[3].v[0]), r[1].v[l], m[3].v[1]), r[2].v[l], m[3].v[2]);
+    return r;
+}
+
+// 0x193F50: a square cell (centre cx, cz, side `side`) against the circle (px, pz, rho) in x-z.
+bool cell_meets(u32 cx, u32 cz, u32 side, u32 px, u32 pz, u32 rho) {
+    u32 dx = ee::sub(px, cx), dz = ee::sub(pz, cz);
+    const u32 h = ee::mul(side, kHalf), reach = ee::add(h, rho);
+    if (lt(dx, 0))
+        dx = ee::neg(dx);
+    if (lt(dz, 0))
+        dz = ee::neg(dz);
+    if (le(dx, h))
+        return le(dz, reach);
+    if (le(dz, h))
+        return le(dx, reach);
+    const u32 diag = ee::sqrt(ee::add(ee::mul(h, h), ee::mul(h, h)));
+    return le(ee::sqrt(ee::add(ee::mul(dx, dx), ee::mul(dz, dz))), ee::add(rho, diag));
+}
+
+// The cell column or row of v: below the grid 0, beyond it n-1, else (v - origin) / side truncated.
+s32 cell_index(u32 d, u32 fn, u32 side, s32 n) {
+    if (lt(d, 0))
+        return 0;
+    if (le(ee::mul(fn, side), d))
+        return n - 1;
+    return ee::to_int(ee::div(d, side));
+}
+
+void grid_query(std::span<u8> ram, u32 grid, const Mat& owner, const Query& q);
+
+// 0x195130 and the per-type handlers of the table at 0x2C5058 (types 2, 3, 9: add when bit 0 of
+// +0x5C is set; 6: the same with the context's word; 4: a group, its members visited; 5: a nested
+// grid under the object's transform). The object's own matrix becomes the context.
+void visit(std::span<u8> ram, u32 obj, const Query& q, u32 word) {
+    if (rd32(ram, obj + 0x44) == 0)
+        return;
+    switch (rd32(ram, obj + 0x40)) {
+    case 2:
+    case 3:
+    case 9:
+        if (ram[obj + 0x5C] & 1)
+            hit_add(ram, obj, nullptr);
+        break;
+    case 6:
+        if (ram[obj + 0x5C] & 1)
+            hit_add(ram, obj, &word);
+        break;
+    case 4: { // 0x195048
+        const u32 head = rd32(ram, obj + 0x44);
+        u32 node = rd32(ram, head + 4);
+        do {
+            visit(ram, rd32(ram, node), q, word);
+            node = rd32(ram, node + 4);
+        } while (node != head);
+        break;
+    }
+    case 5: // 0x1950C0
+        grid_query(ram, rd32(ram, obj + 0x44), load_m(ram, obj), q);
+        break;
+    default:
+        break;
+    }
+}
+
+// 0x1962A0: the grid (s32 columns +0, rows +4, cell side +8, cells of 0x1C bytes from +0xC, each a
+// ring of {object, next} nodes from cell+4 back to the cell) under the owner's transform.
+void grid_query(std::span<u8> ram, u32 grid, const Mat& owner, const Query& q) {
+    const s32 nx = s32(rd32(ram, grid)), nz = s32(rd32(ram, grid + 4));
+    const u32 side = rd32(ram, grid + 8), half = ee::mul(side, kHalf);
+    const u32 fnx = ee::from_int(nx), fnz = ee::from_int(nz);
+    const u32 x0 = ee::neg(ee::mul(fnx, half)), z0 = ee::neg(ee::mul(fnz, half));
+    const V4 p = vec_mat(rigid_inverse(owner), q.t);
+    const s32 ix0 = cell_index(ee::sub(ee::sub(p.v[0], q.rho), x0), fnx, side, nx);
+    const s32 iz0 = cell_index(ee::sub(ee::sub(p.v[2], q.rho), z0), fnz, side, nz);
+    const s32 ix1 = cell_index(ee::sub(ee::add(p.v[0], q.rho), x0), fnx, side, nx);
+    const s32 iz1 = cell_index(ee::sub(ee::add(p.v[2], q.rho), z0), fnz, side, nz);
+    const u32 xc0 = ee::add(x0, half);
+    u32 cz = ee::add(ee::add(z0, half), ee::mul(side, ee::from_int(iz0)));
+    for (s32 iz = iz0; iz <= iz1; iz++, cz = ee::add(cz, side)) {
+        u32 cx = ee::add(xc0, ee::mul(side, ee::from_int(ix0)));
+        for (s32 ix = ix0; ix <= ix1; ix++, cx = ee::add(cx, side)) {
+            if (!cell_meets(cx, cz, side, p.v[0], p.v[2], q.rho))
+                continue;
+            const s32 cix = ix < nx ? ix : nx - 1, ciz = iz < nz ? iz : nz - 1;
+            const u32 cell = grid + 0xC + 0x1C * u32(ciz * nx + cix);
+            u32 node = rd32(ram, cell + 4);
+            do {
+                visit(ram, rd32(ram, node), q, 0);
+                node = rd32(ram, node + 4);
+            } while (node != cell);
+        }
+    }
+}
+
+// 0x1951C8: the scene's loose objects (+0x3C count, +0x40 array of 0x80-byte objects) whose x-z
+// circle (+0x60/+0x68, radius +0x6C) meets the query's.
+void loose_objects(std::span<u8> ram, u32 holder, const Query& q) {
+    const u32 first = rd32(ram, holder + 0x40), end = first + (rd32(ram, holder + 0x3C) << 7);
+    for (u32 o = first; o != end; o += 0x80) {
+        if (!(ram[o + 0x5C] & 1))
+            continue;
+        const u32 dx = ee::sub(rd32(ram, o + 0x60), q.t.v[0]), dz = ee::sub(rd32(ram, o + 0x68), q.t.v[2]);
+        const u32 d = ee::sqrt(ee::madd(ee::mul(dx, dx), dz, dz));
+        if (le(ee::sub(ee::sub(d, rd32(ram, o + 0x6C)), q.rho), 0))
+            hit_add(ram, o, nullptr);
+    }
+}
+
+} // namespace
+
+void scene_circle_query(std::span<u8> ram, u32 scene, const u32 (&t)[4], u32 rho) {
+    const u32 entry = kScenes + 12 * scene;
+    const Query q{{{t[0], t[1], t[2], t[3]}}, rho};
+    const u32 root = rd32(ram, entry + 8);
+    wr32(ram, kHitCount, 0);
+    wr32(ram, kHitEnd, kHitList);
+    store(ram, kHitCentre, q.t);
+    grid_query(ram, rd32(ram, root + 0x44), load_m(ram, root), q);
+    loose_objects(ram, rd32(ram, entry), q);
+}
+
+void rot_y_offset(u32 a, const u32 (&v)[4], u32 (&out)[4]) {
+    const V4 x{{v[0], v[1], v[2], v[3]}};
+    const V4 r = sub4(vec_mat(rot_y2(a), x), x);
+    for (u32 i = 0; i < 4; i++)
+        out[i] = r.v[i];
+}
+
 } // namespace t4r::fight

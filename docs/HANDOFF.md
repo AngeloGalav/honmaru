@@ -2459,3 +2459,30 @@ whole-frame swaps.
 - `fight_ai` suite: 99 tests; full suite 204 tests, 0 mismatches. Both guards clean.
 
 **Next (this agent):** `0x1B9898` (+ geometry); then the core `0x1C3E60`.
+
+## 2026-12-06 - J4 (job 8, part 6): the wall broad phase and the per-frame movement ported
+
+- **Broad phase `0x1952B0`** → `fight::scene_circle_query` (`src/fight/body.cpp`; `juggle_walls.md`
+  §5.6): the grid query, cell test, object dispatch (groups, nested grids), de-duplicated list with its
+  255 cap, and the loose objects.
+  - `fight_scene_circle_query`: 3000 synthetic scenes, including lattice scenes for exact ties.
+  - `fight_scene_circle_query_stage`: 1000 queries on each save state's real stage.
+  - 0 mismatches. 17/20 mutants caught; the rest are equivalent or broken.
+- **Movement `0x1AF168`** → `fight::fighter_movement` (`src/fight/movement.cpp`; §6, now fully
+  specified): drift, push, knock-back, slide, yaw steps, drift table, the air/juggle step, the 47-way
+  turning switch, root offset, counters, flags, the guard flags, and the outside calls through
+  `MovementHooks`.
+  - `fight_fighter_movement`: 4000 randomized real fighters per save state, outside calls
+    stubbed and logged; 0 mismatches on all three images.
+  - Mutants: 23 of 30 real ones caught; one weak spot noted in the spec.
+- **Whole frame:** both run as frame-test leaves, 0 differences.
+  - The movement alone over 5000 frames on each image (110 000–210 000 calls).
+  - Everything swapped in over 300 frames.
+  - New harness aid: `Ee::call_nested`, so an HLE port can call originals.
+
+**Next (this agent):** `0x187808`, the body-against-stage collision (≈2000 instructions; skeleton
+recompute, foot planting, six bone steps, four IKs). It needs VU helpers (`0x1D4F78`, `0x1D4E90`,
+`0x1D4F58`, `0x1D4ED8`, `0x18DE08`, `0x18DD88`, `0x18DCC0`/`0x18D968`, `0x2518B0`), quaternion
+routines (`0x252FE0`, `0x252F28`) and `asinf` (`0x297DA8`). The motion sample `0x253E28` stays an
+outside call.
+

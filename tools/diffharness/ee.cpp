@@ -235,6 +235,31 @@ void Ee::check_call(u32 target) {
         trap(TrapKind::CallNotAllowed, "call outside .text to " + hex32(target));
 }
 
+CallResult Ee::call_nested(u32 address, const std::vector<Arg>& args, u32 sp, u64 max_instructions) {
+    const auto g = gpr;
+    const auto h = hi, l = lo;
+    const u64 s = sa;
+    const auto f = fpr;
+    const u32 fa = facc, fc = fcr31;
+    const auto v = vf;
+    const auto vi_ = vi;
+    const auto va = vacc;
+    const u32 q = vq, p = vp, i = vi_reg, r = vr, st = vstatus, mac = vmac, clip = vclip;
+    const u32 pc_ = pc, npc_ = npc, cur = cur_pc, top = stack_top;
+    stack_top = sp;
+    CallResult res;
+    try {
+        res = call(address, args, max_instructions);
+    } catch (...) {
+        stack_top = top;
+        throw;
+    }
+    gpr = g, hi = h, lo = l, sa = s, fpr = f, facc = fa, fcr31 = fc, vf = v, vi = vi_, vacc = va;
+    vq = q, vp = p, vi_reg = i, vr = r, vstatus = st, vmac = mac, vclip = clip;
+    pc = pc_, npc = npc_, cur_pc = cur, stack_top = top;
+    return res;
+}
+
 CallResult Ee::call(u32 address, const std::vector<Arg>& args, u64 max_instructions) {
     int ni = 0, nf = 0;
     for (const Arg& a : args) {
