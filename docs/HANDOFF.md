@@ -2564,3 +2564,8 @@ round transition when Angelo can capture one.
   - the round-end entries other than 0, which are keyed by game mode. Every match was mode 0.
 
   Covering these needs captures from other menu modes. Which mode sets which `C+0` is unknown.
+
+**Job 9 closed (Angelo, 2026-12-06; plan §7 D13).** The unreached paths (play = 0, demo playback, the
+round-end entries of other game modes) stay verified by reading only; no further captures are planned.
+Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
+
