@@ -2569,3 +2569,47 @@ round transition when Angelo can capture one.
 round-end entries of other game modes) stay verified by reading only; no further captures are planned.
 Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
 
+
+## 2026-12-06 - J4 (AI batch 20): the AI core `0x1C3E60`
+
+- **`0x1C3E60(context)`** → `fight::ai_core_1c3e60` (`src/fight/ai.cpp`; `ai.md`
+  "AI core" section rewritten from the mapping-in-progress stub). The per-frame step: the
+  `AI+0x3C`/`AI+0x04` state-id rule and the `+0x31C..0x330` snapshots (the `0x330` store rides
+  the `jal 0x1B9898` delay slot, so it keeps the pre-call `lhu cctx+8`, not the scan's return);
+  the `AI+0x40C` any-nonzero scan (second 8-word scan only when the first finds nothing); the
+  counter chain (`0x418` for `0x3CC` + demo-gated `0x3E8`/`0x3D0`; `0x41A`..`0x426` per the
+  spec table); the 24-handler behaviour dispatcher with its codes and the `0x1C46D0`
+  step-direction override that stores 0; the always-run frame tick; and the `AI+0x430..0x484`
+  state history shift (skipped when the state equals the head or is 9).
+- **Traps found while decoding** (each verified by trace or watchpoint):
+  - the counter chain had to be read from `build/re/disasm.s`: the annotated dump is wrong at
+    `0x1C40B0` (`9482041E` = `0x41E`, shown as `41C`), which mis-assigns four counters.
+  - the tick's `AI+0x50` refresh compares `lhu AI+0x320` against `0x1052`/`0x3029` on **both**
+    paths (the `beqz` at `0x1C3B7C` lands on the second `beq` with `v0 = 0x1052` from the first
+    delay slot); the `lbu self+0x254` probe belongs to the other test, not this one.
+  - the tick's second rand draw (`0x1C3C8C`) is unconditional: both guard branches (`context
+    +0x259`, `lw AI+0x18 < 2`) land on its `jal`.
+  - the decide-path queue-scan callback `0x1CA2F8` returns 0 when `lbu P+0x1D` is set and
+    `lw P+4 & 0x80000` is **clear** and `lw P+8 & 0x200000` is clear (the `bnel` at `0x1CA320`
+    rides a *set* 0x80000 to the `0x8001` test); the first decide-path copy had the test
+    inverted and also inverted the `0x400000`/`0x20000` results. The callback now delegates to
+    the already-verified `ai_entry_test_1ca2f8` (same original function), as does the
+    `0x1CA8F8` copy → `ai_entry_test_1ca8f8`.
+- **Verified.** `fight_ai_core_1c3e60` (120 iters = 240 samples, whole-RAM, HLE for the
+  `0x1B5088` req predicate and the `0x257D70` prob getters) passes; 12 planted mutants all
+  caught (counter reassignment, demo gate, `0x330` return-value store, history shift bound,
+  dispatcher code, step-direction gate, `0x324` lw-vs-lhu, missing `0x418` bump, both scan
+  callbacks stubbed to 0, the `AI+0x50` `lbu` variant, pick-gate off). fight_ai suite 102
+  tests pass (400 iters); full suite 211 pass at the default iterations, and at
+  `--iters 200` the only failure of the 116 tests that ran before the run's time limit was
+  the pre-existing `sdk_atan2` gap noted below. The core test also caught the `0x1CA2F8`
+  inversion through a real divergence (state-4 path: fired queue entry, missing rand draw,
+  `AI+0xC/0x10/0x84`).
+- **Pre-existing failure found (not this batch):** `sdk_atan2` fails at `--iters 200`
+  (200k samples) on clean `main` too - `atan2(-1.02e-7, +inf)` gives orig `0x80000000`
+  (`-0.0`), ours `0x3F800000`. The port's `x = ±inf` finite-`y` case in `atan2_core`
+  (`src/sdk/atan2.cpp`) returns the `0x353884` slot (`1.0f`) for `q == 1`; the original
+  returns the sign-of-`y` zero there (the `1.0f` slot belongs to another quadrant). It
+  passes at the default 1000 samples, so the gap is input-dependent and predates batch 20;
+  left for the atan2 owner.
+- **Next (this agent):** the remaining unmapped AI callees, or the next cluster Angelo picks.

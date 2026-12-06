@@ -1421,15 +1421,46 @@ Then the `AI+0x48` staging machine:
   → `AI+6 = lhu AI+8 & 0xF000`, 1; scan `0x1CAD30` `<= 0` → same; queue pick `< 0` → same;
   `0x1C3458(0)`; 1.
 
-## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
+## AI core `fn @ 0x1C3E60(context)` (1528 B, ported batch 20, `t4r::fight::ai_core_1c3e60`)
 
-Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`
-snapshot above; then zeroes `AI+0x40C/0x410` and halfwords `0x418..0x426` and scans the word
-array at `AI+0x3CC` for the first nonzero entry. Its 28 callees: `0x1B9898`, `0x1C3A28`,
-`0x1C3E28`, `0x1C46C0`, `0x1C46D0`, `0x1C5F68`, `0x1C6200`, `0x1CBF50`, `0x1CD268`, `0x1CDF00`,
-`0x1CE380`, `0x1CEC80`, `0x1CF5C8`, `0x1CFEE0`, `0x1D0028`, `0x1D05F0`, `0x1D0C38`, `0x1D0C70`,
-`0x1D0DD0`, `0x1D1F08`, `0x1D2190`, `0x1D2860`, `0x1D2958`, `0x1D2CC8`, `0x1D3468`, `0x1D34C0`,
-`0x1D35C0`, `0x25C028`.
+The per-frame AI step. Opening (verified `0x1C3E60..0x1C3EEC`): `AI+0x84 = 0`; the state-id
+snapshot `AI+0x3C = lhu self+0x94` rides the `beq`'s delay slot so it always stores, and
+`AI+0x04++` only when the id changed; then with `sctx = lw self+0xC0`, `cctx = lw core+0xC0`
+the snapshot `AI+0x31C = lw sctx+8`, `AI+0x320 = lw sctx+4`, `AI+0x324 = lhu sctx+8`,
+`AI+0x328 = lw cctx+8`, `AI+0x32C = lw cctx+4`, and `AI+0x330 = lhu cctx+8` - the `0x330`
+store rides the `jal 0x1B9898` delay slot, so it keeps the pre-call `lhu`, not the scan's
+return. Then `0x1B9898(self, AI)` (the wall scan).
+
+Flag and counters (verified `0x1C3EF0..0x1C40B0`): zero `AI+0x40C/0x410` and the halfwords
+`AI+0x418..0x426`; `AI+0x40C = 1` when any of the 8 words at `AI+0x3CC` is nonzero, else
+(second scan only when the first found nothing) when any of the 8 words at `AI+0x3EC` is.
+Then halfword `++` per nonzero field: `AI+0x418` for `0x3CC`, and - only when the demo is
+inactive (`lw 0x2A8BF8 != 9 || lw 0x357D38 != 4`) - also for `0x3E8` and `0x3D0`;
+`AI+0x41A` for `0x3E0/0x3DC/0x3D8`; `AI+0x41C` for `0x3E8/0x3E4/0x3E0`; `AI+0x41E` for
+`0x3D0/0x3D4/0x3D8`; `AI+0x420` for `0x408/0x3EC/0x3F0`; `AI+0x422` and `AI+0x424` each for
+`0x408/0x404/0x400`; `AI+0x426` for `0x3F0/0x3F4/0x3F8`.
+
+The behaviour dispatcher: the first handler returning nonzero stores its code to the global
+`0x356174`; a nonzero `0x1C46D0` (step direction) stores 0 and skips the chain; when even
+the last handler (`0x1D0C38`) returns 0 its `beqz` skips the store and the global keeps its
+old value. Order and codes (`0x1C4308..0x1C43E4`): `0x1C6200`→1, `0x1C3E28`→0x18,
+`0x1C5F68`→2, `0x1D0C70`→3, `0x1C46C0`→5, `0x1D0DD0`→4, `0x1D2860`→6 (prob slot `AI+0xAC`),
+`0x1D35C0`→0x16, `0x1D2958`→7 (prob slot `AI+0xB0`), `0x1D34C0`→0x17, `0x1CFEE0`→8,
+`0x1CBF50`→0xA, `0x1D3468`→0x16, `0x1CD268`→0xB, `0x1D1F08`→0xC, `0x1D2190`→0xD,
+`0x1CE380`→0xE, `0x1CEC80`→0xF, `0x1CF5C8`→0x10, `0x1D2CC8`→0x15, `0x1D0028`→0x11,
+`0x1CDF00`→0x12, `0x1D05F0`→0x13, `0x1D0C38`→0x63. The prob slots hold ROM getters
+(`0x257D70` returns `AI+0`). Then `0x1C3A28` (the frame tick) always runs.
+
+Tail (`0x1C43E8..`): with `state = lw 0x356174`, when `state != lw AI+0x430` and `state != 9`
+the history words `AI+0x430..0x484` shift up one slot (entry *i* → *i+1*, 21 entries) and
+`AI+0x430 = state`. Returns 0. The tick's `AI+0x50` refresh compares `lhu AI+0x320` against
+`0x1052`/`0x3029` on both paths (the `beqz` at `0x1C3B7C` lands on the second `beq` with
+`v0 = 0x1052` from the first delay slot); only the set path clears `AI+0xEC` conditionally.
+
+Diff test: `fight_ai_core_1c3e60` - synthetic world (movelist, queue, wall scene, req nodes,
+rand states), HLE for `0x1B5088` (req predicate) and the prob getters, whole-RAM compare;
+240 samples. It caught the `0x1CA2F8` callback's inverted `lw P+4 & 0x80000` test (the
+decide-path copy now delegates to the verified `ai_entry_test_1ca2f8`).
 
 Related entry points elsewhere: `fn @ 0x1C3920 -> 0x1C3478` (1188 B) is called from the
 per-fighter step `fn @ 0x198DD0`; `fn @ 0x1C3A08` is also called from `fn @ 0x19F200` only.

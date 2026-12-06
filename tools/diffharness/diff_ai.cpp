@@ -3,6 +3,7 @@
 
 #include "harness.h"
 
+#include <cmath>
 #include <vector>
 
 #include "base/ee_float.h"
@@ -4656,4 +4657,215 @@ DIFF_TEST(fight_ai_reaction_update_1d05f0,
         compare_all(ctx, orig, port);
     }
 }
+
+// A compact synthetic wall world for the core's wall scan, same shape as diff_wall_scan.cpp's:
+// a holder of type 3/9 objects whose sublists carry quads facing the fighter plus noise
+// records. The pool at 0x60000 keeps clear of the AI world's tables (0x4000..0x6A00).
+static void seed_core_wall_world(Ee& ee, Rng& r, float px, float pz, float facing) {
+    constexpr u32 kScenes = 0x2C6E88, kList = 0x2C5600;
+    const auto fb = [](float v) { return ee::from_host(v); };
+    const auto noise = [&](u32 a, u32 n) {
+        for (u32 b = 0; b < n; b += 4)
+            ee.w32(a + b, r.u32_());
+    };
+    noise(kList, 0x820); // stale list slots; the 0x2C5040 tables stay
+    u32 at = 0x60000;
+    const auto take = [&](u32 n) {
+        const u32 a = at;
+        at += (n + 15) & ~15u;
+        return a;
+    };
+    const auto wall = [&](u32 e) {
+        noise(e, 0x50);
+        for (const u32 off : {0x40u, 0x48u}) // keep the normal's x and z away from zero
+            if ((ee.r32(e + off) & 0x7F800000u) == 0)
+                ee.w32(e + off, fb(1.0f));
+        if (r.chance(0.4))
+            return; // plain noise record
+        const float th = facing - float(r.range(0, 7)) * 0.7853982f; // one of the eight
+        // Some walls sit beyond the near ring, so only the far radius can hit them.
+        const float d = r.chance(0.12) ? 0.0f
+                          : r.chance(0.3) ? r.uniform(1600, 3500)
+                                          : r.uniform(60, 1400);
+        const float w = r.uniform(200, 600), h = r.uniform(150, 400);
+        const float ux = std::sin(th), uz = std::cos(th);  // fighter -> wall
+        const float vx = std::cos(th), vz = -std::sin(th); // in-plane horizontal
+        const float cx = px + d * ux, cz = pz + d * uz;
+        const auto corner = [&](u32 off, float a, float y) {
+            ee.w32(e + off + 0, fb(cx + a * vx));
+            ee.w32(e + off + 4, fb(100.0f + y));
+            ee.w32(e + off + 8, fb(cz + a * vz));
+            ee.w32(e + off + 12, fb(r.uniform(-2, 2)));
+        };
+        corner(0x00, w, -h);
+        corner(0x10, w, h);
+        corner(0x20, -w, h);
+        corner(0x30, -w, -h);
+        ee.w32(e + 0x40, fb(ux)); // the plane normal is -(x, ., z)
+        ee.w32(e + 0x48, fb(uz));
+    };
+    const u32 root = take(0x80);
+    for (u32 k = 0; k < 16; k++)
+        ee.w32(root + 4 * k, k % 5 == 0 ? 0x3F800000u : 0u); // identity
+    const u32 g = take(0xC + 0x1C);
+    ee.w32(g, 1);
+    ee.w32(g + 4, 1);
+    ee.w32(g + 8, fb(400));
+    const u32 inert = take(0x80);
+    ee.w32(inert + 0x44, 0);
+    ee.w32(g + 0xC, inert);
+    ee.w32(g + 0xC + 4, g + 0xC);
+    ee.w32(root + 0x44, g);
+    const u32 holder = take(0x80), n = u32(r.range(1, 4)), arr = take(0x80 * n);
+    ee.w32(holder + 0x3C, n);
+    ee.w32(holder + 0x40, arr);
+    for (u32 k = 0; k < n; k++) {
+        const u32 o = arr + 0x80 * k;
+        noise(o, 0x80);
+        ee.w8(o + 0x5C, 1);
+        const float th = r.uniform(-3.15f, 3.15f), d = r.uniform(0, 1300);
+        ee.w32(o + 0x60, fb(px + d * std::sin(th)));
+        ee.w32(o + 0x68, fb(pz + d * std::cos(th)));
+        ee.w32(o + 0x6C, fb(r.uniform(0, 400)));
+        const u32 id = r.chance(0.75) ? u32(r.range(0, 1) ? 3 : 9)
+                                      : u32(r.chance(0.5) ? r.range(0, 7) : r.range(0xB, 0x40));
+        ee.w32(o + 0x40, id);
+        const u32 owner = take(0x80);
+        noise(owner, 0x80);
+        if (r.chance(0.5))
+            ee.w32(owner + 0x6C, 0);
+        ee.w32(o + 0x58, r.chance(0.1) ? 0u : owner);
+        if (id != 3 && id != 9)
+            continue;
+        const u32 sub = take(0x30 + 6 * 0x50);
+        noise(sub, 0x30 + 6 * 0x50);
+        const s32 count = s32(r.range(0, 5));
+        ee.w32(sub + (id == 3 ? 0x10u : 0x0u), u32(count));
+        ee.w32(o + 0x44, sub);
+        for (s32 i = 0; i < count; i++)
+            wall(sub + (id == 3 ? 0x20u : 0x10u) + 0x50 * u32(i));
+    }
+    ee.w32(kScenes, holder);
+    ee.w32(kScenes + 8, root);
+}
+
+DIFF_TEST(fight_ai_core_1c3e60, "fn_001C3E60 vs t4r::fight::ai_core_1c3e60") {
+    ctx.ee.hle(
+        0x001B5088,
+        [](Ee& e) {
+            const u32 r = u32(e.a(0));
+            e.set_v0(queue_req_pred(e.r16(r), e.r16(r + 2)) ? 1 : 0);
+        },
+        "req_eval");
+    ctx.iterations = std::min(ctx.iterations, 120);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const u32 CORE = 0x6800;
+        seed_1d1360_world(ee, ctx.rng, CORE);
+        // The context words the core snapshots into AI+0x31C..0x330: non-zero, so a wrong
+        // snapshot value or a lost delay-slot store shows up. lw AI+0x320's low half doubles
+        // as the tick's a1, so it hits the 0x1052 compare sometimes.
+        ee.w32(0x4004, ctx.rng.chance(0.25) ? 0x1052u : u32(ctx.rng.range(1, 0x3FFF)));
+        ee.w32(0x4008, ctx.rng.u32_());
+        ee.w32(0x4104, u32(ctx.rng.range(1, 0xFFFF)));
+        ee.w32(0x4108, u32(ctx.rng.range(1, 0xFFFF)));
+        // The pose the wall scan reads.
+        const float px = ctx.rng.uniform(-800, 800), pz = ctx.rng.uniform(-800, 800);
+        const float facing = ctx.rng.uniform(-3.14f, 3.14f);
+        ee.w32(kSelf + 0x20, ee::from_host(facing));
+        ee.w32(kSelf + 0xE00, ee::from_host(px));
+        ee.w32(kSelf + 0xE04, ee::from_host(ctx.rng.uniform(-200, 200)));
+        ee.w32(kSelf + 0xE08, ee::from_host(pz));
+        ee.w32(kSelf + 0xE0C, ee::from_host(ctx.rng.uniform(-2, 2)));
+        seed_core_wall_world(ee, ctx.rng, px, pz, facing);
+        // The state-id change counter and the state history.
+        ee.w16(kSelf + 0x94, u16(ctx.rng.range(0, 0x50)));
+        ee.w32(kAi + 0x3C, u32(ctx.rng.range(-8, 8)));
+        ee.w16(kAi + 4, u16(ctx.rng.range(0, 0xFFFF)));
+        for (u32 i = 0; i < 22; i++)
+            ee.w32(kAi + 0x430 + 4 * i, ctx.rng.chance(0.1) ? 9u : u32(ctx.rng.range(0, 0x64)));
+        ee.w32(0x356174, ctx.rng.chance(0.3)
+                           ? ee.r32(kAi + 0x430)
+                           : u32(ctx.rng.chance(0.1) ? 9 : ctx.rng.range(0, 0x64)));
+        // The prob-callback slots: the ROM getter fn_00257D70 returns AI+0, which also
+        // serves as the queue scan selector.
+        ee.w32(kAi + 0xAC, ctx.rng.chance(0.15) ? 0u : 0x00257D70u);
+        ee.w32(kAi + 0xB0, ctx.rng.chance(0.15) ? 0u : 0x00257D70u);
+        const u32 cbret = [&] {
+            switch (ctx.rng.range(0, 7)) {
+                case 0: return 0xFFFFFFFDu; // -3: the queue pick
+                case 1: return 0xFFFFFFFEu; // -2
+                case 2: return 0xFFFFFFFFu; // -1
+                case 3: return 0x2000u;
+                case 4: return 0x8000u;
+                default: return u32(ctx.rng.range(-1000, 1000));
+            }
+        }();
+        ee.w32(kAi + 0x00, cbret);
+        ee.w32(kAi + 0xC4, u32(ctx.rng.range(-4, 2)));
+        ee.w16(kAi + 0x374, u16(ctx.rng.range(-1, 5000)));
+        ee.w32(kAi + 0xB4, 0x001CA2D0u); // the constant-1 cancel leaf
+        // The step-direction gate: sometimes an armed sequence.
+        if (ctx.rng.chance(0.25)) {
+            ee.w32(kAi + 0xC, 0x7400);
+            ee.w16(0x7402, u16(ctx.rng.range(0, 6)));
+            ee.w32(0x7404, 0x7500);
+            for (u32 i = 0; i < 8; i++) {
+                ee.w16(0x7500 + 4 * i, u16(ctx.rng.range(0, 0x3FF)));
+                ee.w16(0x7500 + 4 * i + 2, u16(ctx.rng.range(0, 0xF)));
+            }
+        } else
+            ee.w32(kAi + 0xC, 0);
+        ee.w16(kAi + 0x10, u16(ctx.rng.range(0, 8)));
+        // The round gate fires about a quarter of the time; the demo gate sometimes on.
+        ee.w32(kSelf + 0x6D0, ctx.rng.chance(0.25) ? 1u : 0u);
+        ee.w32(0x35601C, ctx.rng.chance(0.25) ? u32(ctx.rng.chance(0.5) ? 0 : 24)
+                                              : u32(ctx.rng.range(1, 23)));
+        if (ctx.rng.chance(0.2)) {
+            ee.w32(0x2A8BF8, 9);
+            ee.w32(0x357D38, 4);
+        }
+        // The action queue and its payload records.
+        const u32 n = u32(ctx.rng.range(0, 8));
+        ee.w32(kAi + 0xA4, n);
+        ee.w32(kAi + 0xA8, u32(ctx.rng.range(0, s32(n))));
+        for (u32 i = 0; i < 8; i++) {
+            const u16 fired = ctx.rng.chance(0.6)
+                                  ? u16(ctx.rng.range(1, 2))
+                                  : u16(ctx.rng.chance(0.3) ? 0xFFFF : 0);
+            ee.w16(kAiQueue + 12 * i, fired);
+            ee.w32(kAiQueue + 12 * i + 4, 0x4900 + 0x40 * i);
+            // The sub-entry with the terminated 0x1A43A0 node chain (0x5E18 -> 0x5F00).
+            ee.w32(kAiQueue + 12 * i + 8, 0x5E00);
+            ee.w32(0x4900 + 0x40 * i + 8,
+                   ctx.rng.chance(0.5) ? u32(0x00400000 | ctx.rng.range(0, 0xFFFF))
+                                       : u32(ctx.rng.range(0, 0xFFFF)));
+            ee.w32(0x4900 + 0x40 * i + 0x30,
+                   ctx.rng.chance(0.7) ? u32(ctx.rng.range(1, 0xFF)) : 0);
+            // The 0x1A43A0 walk starts at payload+0x18: point it at the terminated chain.
+            ee.w32(0x4900 + 0x40 * i + 0x18, 0x5F00);
+        }
+        for (u32 i = 0; i < 8; i++) // the fill's records, same walk guard
+            ee.w32(0x5800 + 0x34 * i + 0x18, 0x5F00);
+        for (u32 i = 0; i < 16; i++) // the pick/select scratch, garbage
+            ee.w32(0x6000 + 4 * i, u32(ctx.rng.range(0, 0x7FFFFFFF)));
+        std::vector<u8> base(kRam);
+        ee.read_bytes(0, base.data(), kRam);
+        const CallResult r = ee.call(0x001C3E60, {});
+        std::vector<u8> orig(kRam);
+        ee.read_bytes(0, orig.data(), kRam);
+        std::vector<u8> port = base;
+        ctx.sample();
+        ctx.expect_eq(u64(r.v0.lo),
+                      u64(u32(fight::ai_core_1c3e60(
+                          std::span<u8>(port), kAi, kSelf, CORE, 0x6000, queue_req_cb,
+                          [&](u32 a) { return s32(rd32(port, a)); }, cancel_true))),
+                      [&] { return "return"; });
+        std::copy(base.begin() + 0x6000, base.begin() + 0x6040, port.begin() + 0x6000);
+        compare_all(ctx, orig, port);
+    }
+    ctx.ee.unhle(0x001B5088);
+}
+
 } // namespace t4r::diff

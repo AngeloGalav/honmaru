@@ -5,6 +5,7 @@
 
 #include "base/ee_float.h"
 #include "fight/bones.h"
+#include "fight/body.h"
 #include "fight/demo.h"
 #include "fight/moveset.h"
 #include "fight/requirements.h"
@@ -1058,9 +1059,10 @@ void ai_frame_tick(std::span<u8> ram, u32 ai, u32 self, u32 context) {
         if (rd32(ram, ai + 0x50) == 0)
             wr32(ram, ai + 0xEC, 0);
     } else {
-        // With AI+0x50 clear the original probes lbu(a1 + 0x254): the low half of AI+0x320
-        // doubles as the pointer, not self.
-        wr32(ram, ai + 0x50, (a1 == rd8(ram, a1 + 0x254) || a1 == 0x3029) ? 1u : 0u);
+        // With AI+0x50 clear the original runs the same 0x1052/0x3029 compare (the beqz
+        // lands on the second beq with v0 = 0x1052 from the first delay slot) and always
+        // clears AI+0xEC. The lbu 0x254 probe belongs to the other path, with a1 = self.
+        wr32(ram, ai + 0x50, (a1 == 0x1052 || a1 == 0x3029) ? 1u : 0u);
         wr32(ram, ai + 0xEC, 0);
     }
     if (rd8(ram, self + 0x254) != 0) {
@@ -1151,26 +1153,10 @@ s32 ai_move_list_has_req(std::span<u8> ram, u32 self, u32 id) {
 
 namespace {
 
-// The original's 0x1CA2F8 queue-scan callback. Its $s0 = lw P+4 gates (0x80000/0x20000/
-// 0x10000) are live, and the 0x1C9F58(P, lw AI+0x18, 0) call reduces (a2 = 0) to
-// ((lw P+8 & 0xFFFF) | 0xC0000) & lw(0x2B4F00 + 4 * lw AI+0x18) != 0.
+// The original's 0x1CA2F8 queue-scan callback: the same routine as ai_entry_test_1ca2f8,
+// reached through the scan's callback pointer, so it delegates to that verified port.
 s32 decide_cb_2f8(std::span<u8> ram, u32 ai, u32 entry) {
-    const u32 p = rd32(ram, entry + 4), s = rd32(ram, entry + 8);
-    const u32 w4 = rd32(ram, p + 4);
-    if (rd8(ram, p + 0x1D) != 0 && (w4 & 0x80000u) != 0 && (rd32(ram, p + 8) & 0x200000u) == 0)
-        return 0;
-    if (rd16(ram, s) == 0x8001)
-        return 1;
-    if (rd8(ram, p + 0x30) == 0)
-        return 0;
-    if ((rd32(ram, p + 8) & 0x400000u) != 0)
-        return 1;
-    if ((w4 & 0x20000u) != 0)
-        return 1;
-    const u32 gate = rd32(ram, 0x2B4F00 + 4 * rd32(ram, ai + 0x18));
-    if ((((rd32(ram, p + 8) & 0xFFFFu) | 0xC0000u) & gate) != 0)
-        return 1;
-    return (w4 & 0x10000u) != 0 ? 1 : 0;
+    return ai_entry_test_1ca2f8(ram, ai, entry);
 }
 
 // The original's 0x1CA478 queue-scan callback.
@@ -1179,18 +1165,9 @@ s32 decide_cb_478(std::span<u8> ram, u32 entry) {
     return ((w & 0xFFFFu) == 0x10Fu || (w & 0x10000u) != 0) ? 1 : 0;
 }
 
-// The original's 0x1CA8F8 queue-scan callback.
-s32 decide_cb_8f8(std::span<u8> ram, u32 entry) {
-    if (rd16(ram, rd32(ram, entry + 8)) == 0x8001)
-        return 1;
-    const u32 p = rd32(ram, entry + 4);
-    const u32 w4 = rd32(ram, p + 4);
-    if ((w4 & 0x80000u) == 0)
-        return 0;
-    if ((rd32(ram, p + 8) & 0x600000u) != 0)
-        return 0;
-    return (w4 & 0x20000u) == 0 ? 1 : 0;
-}
+// The original's 0x1CA8F8 queue-scan callback: the same routine as ai_entry_test_1ca8f8,
+// so it delegates to that verified port.
+s32 decide_cb_8f8(std::span<u8> ram, u32 entry) { return ai_entry_test_1ca8f8(ram, entry); }
 
 // The post-scan tail at 0x1D12F0 shared by the three scan cases.
 s32 decide_post_scan(std::span<u8> ram, u32 ai, u32 self) {
@@ -4482,6 +4459,165 @@ L78C:
     }
     ai_set_timer_44(ram, ai, 0);
     return 1;
+}
+
+s32 ai_core_1c3e60(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 buf, ReqEval eval,
+                   const std::function<s32(u32 ai)>& prob_cb,
+                   const std::function<s32(u32 entry)>& cancel) {
+    // The opening: the state-id change counter and the context snapshots. The store of the
+    // new id rides the beq's delay slot, so it always runs; the ++ only when the id changed.
+    wr32(ram, ai + 0x84, 0);
+    const u32 old_id = rd32(ram, ai + 0x3C);
+    const u32 id = u32(s16(rd16(ram, self + 0x94)));
+    wr32(ram, ai + 0x3C, id);
+    if (id != old_id)
+        wr16(ram, ai + 4, u16(rd16(ram, ai + 4) + 1));
+    const u32 sctx = rd32(ram, self + 0xC0), cctx = rd32(ram, core + 0xC0);
+    wr32(ram, ai + 0x31C, rd32(ram, sctx + 8));
+    wr32(ram, ai + 0x320, rd32(ram, sctx + 4));
+    wr32(ram, ai + 0x324, rd16(ram, sctx + 8));
+    wr32(ram, ai + 0x328, rd32(ram, cctx + 8));
+    wr32(ram, ai + 0x32C, rd32(ram, cctx + 4));
+    // The wall scan runs with a0 = self, a1 = AI; the 0x330 store rides its jal delay slot,
+    // so it keeps the lhu value loaded before the call, not the call's return.
+    wr32(ram, ai + 0x330, rd16(ram, cctx + 8));
+    ai_wall_scan(ram, self, ai);
+
+    // The 0x40C flag: any of the 16 scan slots set. The original scans 8 words at 0x3CC,
+    // then 8 more at 0x3EC only when the first scan found nothing.
+    wr32(ram, ai + 0x40C, 0);
+    wr32(ram, ai + 0x410, 0);
+    for (const u32 off : {0x418u, 0x41Au, 0x41Cu, 0x41Eu, 0x420u, 0x422u, 0x424u, 0x426u})
+        wr16(ram, ai + off, 0);
+    bool any = false;
+    for (u32 i = 0; i < 8 && !any; i++)
+        any = rd32(ram, ai + 0x3CC + 4 * i) != 0;
+    if (!any)
+        for (u32 i = 0; i < 8 && !any; i++)
+            any = rd32(ram, ai + 0x3EC + 4 * i) != 0;
+    if (any)
+        wr32(ram, ai + 0x40C, 1);
+
+    // The per-frame counters. Each test is a plain if (field) counter++ pair: the beql's
+    // delay slot pre-loads the next test's field, and its target is the next test's branch,
+    // so the loads feed the following test whichever way the branch goes.
+    const auto bump = [&](u32 ctr) { wr16(ram, ai + ctr, u16(rd16(ram, ai + ctr) + 1)); };
+    if (rd32(ram, ai + 0x3CC) != 0)
+        bump(0x418);
+    if (!demo_active(ram)) {
+        if (rd32(ram, ai + 0x3E8) != 0)
+            bump(0x418);
+        if (rd32(ram, ai + 0x3D0) != 0)
+            bump(0x418);
+    }
+    if (rd32(ram, ai + 0x3E0) != 0)
+        bump(0x41A);
+    if (rd32(ram, ai + 0x3DC) != 0)
+        bump(0x41A);
+    if (rd32(ram, ai + 0x3D8) != 0)
+        bump(0x41A);
+    if (rd32(ram, ai + 0x3E8) != 0)
+        bump(0x41C);
+    if (rd32(ram, ai + 0x3E4) != 0)
+        bump(0x41C);
+    if (rd32(ram, ai + 0x3E0) != 0)
+        bump(0x41C);
+    if (rd32(ram, ai + 0x3D0) != 0)
+        bump(0x41E);
+    if (rd32(ram, ai + 0x3D4) != 0)
+        bump(0x41E);
+    if (rd32(ram, ai + 0x3D8) != 0)
+        bump(0x41E);
+    if (rd32(ram, ai + 0x408) != 0)
+        bump(0x420);
+    if (rd32(ram, ai + 0x3EC) != 0)
+        bump(0x420);
+    if (rd32(ram, ai + 0x3F0) != 0)
+        bump(0x420);
+    if (rd32(ram, ai + 0x408) != 0)
+        bump(0x422);
+    if (rd32(ram, ai + 0x404) != 0)
+        bump(0x422);
+    if (rd32(ram, ai + 0x400) != 0)
+        bump(0x422);
+    if (rd32(ram, ai + 0x408) != 0)
+        bump(0x424);
+    if (rd32(ram, ai + 0x404) != 0)
+        bump(0x424);
+    if (rd32(ram, ai + 0x400) != 0)
+        bump(0x424);
+    if (rd32(ram, ai + 0x3F0) != 0)
+        bump(0x426);
+    if (rd32(ram, ai + 0x3F4) != 0)
+        bump(0x426);
+    if (rd32(ram, ai + 0x3F8) != 0)
+        bump(0x426);
+
+    // The behaviour dispatcher: the first handler that returns nonzero writes its code to
+    // the state global 0x356174; when even the last one returns 0 the global keeps its old
+    // value (its beqz skips the store).
+    if (ai_step_direction(ram, ai) != 0)
+        wr32(ram, 0x356174, 0);
+    else if (ai_frame_update_1c6200(ram) != 0)
+        wr32(ram, 0x356174, 1);
+    else if (ai_round_gate(ram, self) != 0)
+        wr32(ram, 0x356174, 0x18);
+    else if (ai_move_request_1c5f68(ram, ai, self, core, buf, eval) != 0)
+        wr32(ram, 0x356174, 2);
+    else if (ai_fill_and_pick(ram, ai, self, core, eval) != 0)
+        wr32(ram, 0x356174, 3);
+    else if (ai_self_334_nonzero(ram, self) != 0)
+        wr32(ram, 0x356174, 5);
+    else if (ai_frame_decide(ram, ai, self, core, eval) != 0)
+        wr32(ram, 0x356174, 4);
+    else if (ai_prob_callback(ram, ai, self, 0xAC, prob_cb) != 0)
+        wr32(ram, 0x356174, 6);
+    else if (ai_behavior_1d35c0(ram, ai) != 0)
+        wr32(ram, 0x356174, 0x16);
+    else if (ai_prob_callback(ram, ai, self, 0xB0, prob_cb) != 0)
+        wr32(ram, 0x356174, 7);
+    else if (ai_countdown_268(ram, ai, self) != 0)
+        wr32(ram, 0x356174, 0x17);
+    else if (ai_button_arm(ram, ai, self, core) != 0)
+        wr32(ram, 0x356174, 8);
+    else if (ai_collect_and_fill(ram, ai, self, core, eval, cancel) != 0)
+        wr32(ram, 0x356174, 0xA);
+    else if (ai_scan_1400_pick(ram, ai, self) != 0)
+        wr32(ram, 0x356174, 0x16);
+    else if (ai_scan_always_pick(ram, ai, self) != 0)
+        wr32(ram, 0x356174, 0xB);
+    else if (ai_behavior_1d1f08(ram, ai, self, core, eval) != 0)
+        wr32(ram, 0x356174, 0xC);
+    else if (ai_fight_dispatch_1d2190(ram, ai, self, core, eval) != 0)
+        wr32(ram, 0x356174, 0xD);
+    else if (ai_move_select_1ce380(ram, ai, self, core, eval) != 0)
+        wr32(ram, 0x356174, 0xE);
+    else if (ai_move_select_1cec80(ram, ai, self, core, eval) != 0)
+        wr32(ram, 0x356174, 0xF);
+    else if (ai_move_select_1cf5c8(ram, ai, self, core, eval) != 0)
+        wr32(ram, 0x356174, 0x10);
+    else if (ai_behavior_1d2cc8(ram, ai, self, core, eval) != 0)
+        wr32(ram, 0x356174, 0x15);
+    else if (ai_behavior_1d0028(ram, ai, self, core) != 0)
+        wr32(ram, 0x356174, 0x11);
+    else if (ai_behavior_1cdf00(ram, eval) != 0)
+        wr32(ram, 0x356174, 0x12);
+    else if (ai_reaction_update_1d05f0(ram, ai, self, core) != 0)
+        wr32(ram, 0x356174, 0x13);
+    else if (ai_update_buttons(ram, ai) != 0)
+        wr32(ram, 0x356174, 0x63);
+
+    ai_frame_tick(ram, ai, self, core);
+
+    // The state history: shift AI+0x430..0x484 up one slot and store the new state, only
+    // when it differs from the head and is not 9.
+    const u32 state = rd32(ram, 0x356174);
+    if (state != rd32(ram, ai + 0x430) && state != 9) {
+        for (s32 i = 20; i >= 0; i--)
+            wr32(ram, ai + 0x430 + u32(i + 1) * 4, rd32(ram, ai + 0x430 + u32(i) * 4));
+        wr32(ram, ai + 0x430, state);
+    }
+    return 0;
 }
 
 } // namespace t4r::fight

@@ -422,7 +422,7 @@ s32 ai_move_request_1c5f68(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 bu
 // AI+0x44, 0x54, 0x7C, 0x60, 0x5C, 0x58, 0xC4, 0xC8, 0x310 when >= 0; AI+0x2A8 = AI+0x29C;
 // when AI+0x9C != 0 and AI+0xA0 != lw(self+0xC0) clear both. Then with a1 = lhu AI+0x320:
 // when AI+0x50 != 0 it becomes 1 iff a1 is 0x1052 or 0x3029, and AI+0xEC clears if it fell
-// to 0; when clear it becomes (a1 == lbu(a1 + 0x254) || a1 == 0x3029) and
+// to 0; when clear it becomes (a1 == 0x1052 || a1 == 0x3029) and
 // AI+0xEC clears. When lbu(self+0x254): AI+0x54 = 0x28, AI+0x64 = -1, clear
 // AI+0xF8/0x48/0x44/0x218/0x124/0x144. When lbu(self+0x259) and AI+0x1C < 3: AI+0x7C = 0x1E.
 // When lbu(context+0x259) and AI+0x18 < 2 and a rand draw & 0xFFF < lh AI+0x35A (s16):
@@ -789,5 +789,35 @@ u32 ai_side_flag_1d2bb8(std::span<u8> ram, u32 ai, u32 self, u32 core, s32 param
 // 0x1D2BB8 side flag and the 0x1C3440/0x1C3458 timer arms (see the spec section
 // "Reaction-timer update").
 s32 ai_reaction_update_1d05f0(std::span<u8> ram, u32 ai, u32 self, u32 core);
+
+// The original's 0x1C3E60(): the AI core, run once per frame with the globals AI/self/core
+// (see the spec section "The AI core"). In order: AI+0x84 = 0; AI+0x3C = (s16)self+0x94 with
+// AI+4++ when it changed; the context snapshots AI+0x31C..0x324 from lw self+0xC0 (+8, +4,
+// lhu +8) and AI+0x328..0x32C from lw core+0xC0 (+8, +4), and AI+0x330 keeps the lhu value
+// loaded before the wall scan (its store rides the jal delay slot, so the call's return is
+// discarded); the wall scan; AI+0x40C = any-nonzero over the 16 scan slots AI+0x3CC..0x40B
+// (two 8-word scans, the second skipped when the first hits) with AI+0x410 and the eight
+// halfwords AI+0x418..0x426 cleared; AI+0x418++ when AI+0x3CC is set; then, only when no demo
+// plays, AI+0x418++ for each of AI+0x3E8/0x3D0; then the shared counter chain - AI+0x41A for
+// 0x3E0/0x3DC/0x3D8, AI+0x41C for 0x3E8/0x3E4/0x3E0, AI+0x41E for 0x3D0/0x3D4/0x3D8, AI+0x420
+// for 0x408/0x3EC/0x3F0, AI+0x422 and AI+0x424 each for 0x408/0x404/0x400 and AI+0x426 for
+// 0x3F0/0x3F4/0x3F8. Then the behaviour dispatcher: a nonzero ai_step_direction
+// zeroes the state global 0x356174 and skips the chain; else the first handler that returns
+// nonzero writes its code to 0x356174 - in order ai_frame_update_1c6200 (1), ai_round_gate
+// (0x18), ai_move_request_1c5f68 (2, `buf` its scratch), ai_fill_and_pick (3),
+// ai_self_334_nonzero (5), ai_frame_decide (4), ai_prob_callback slot 0xAC (6),
+// ai_behavior_1d35c0 (0x16), ai_prob_callback slot 0xB0 (7), ai_countdown_268 (0x17),
+// ai_button_arm (8), ai_collect_and_fill (0xA), ai_scan_1400_pick (0x16),
+// ai_scan_always_pick (0xB), ai_behavior_1d1f08 (0xC), ai_fight_dispatch_1d2190 (0xD),
+// ai_move_select_1ce380 (0xE), ai_move_select_1cec80 (0xF), ai_move_select_1cf5c8 (0x10),
+// ai_behavior_1d2cc8 (0x15), ai_behavior_1d0028 (0x11), ai_behavior_1cdf00 (0x12),
+// ai_reaction_update_1d05f0 (0x13) and ai_update_buttons (0x63); when even that returns 0
+// the global keeps its old value. `eval`, `prob_cb` and `cancel` are the callbacks the
+// callees take. Then ai_frame_tick always runs; and when the state global differs from
+// AI+0x430 and is not 9, the 22-word history AI+0x430..0x484 shifts up one (entries
+// 0..20 -> 1..21) and the new state lands at AI+0x430. Returns 0.
+s32 ai_core_1c3e60(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 buf, ReqEval eval,
+                   const std::function<s32(u32 ai)>& prob_cb,
+                   const std::function<s32(u32 entry)>& cancel);
 
 } // namespace t4r::fight
