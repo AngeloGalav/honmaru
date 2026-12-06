@@ -2486,3 +2486,34 @@ recompute, foot planting, six bone steps, four IKs). It needs VU helpers (`0x1D4
 routines (`0x252FE0`, `0x252F28`) and `asinf` (`0x297DA8`). The motion sample `0x253E28` stays an
 outside call.
 
+## 2026-12-06 - J4 (job 8, part 7): the body against the stage `0x187808`
+
+- **`0x187808(f)`** → `fight::body_collision` (`src/fight/skeleton.cpp`; `juggle_walls.md` §7, now
+  fully specified). It runs, in order:
+  - skeleton recomposition;
+  - the planted feet (motion sample, knee-to-foot pitch, blend into the bone steps);
+  - the anchor height `f+0xE04`/`f+0xE44` (floor search, fall and ease, object and knee lifts);
+  - the hip and spine tilts (quaternions);
+  - the leg and arm bone steps with their two-bone IKs;
+  - the toe and head pitches;
+  - the near-floor and near-ceiling masks.
+
+  New helpers ported with it: `0x18DCC0`/`0x18D968`, `0x252FE0`, `0x252F28`, `0x18DE08`,
+  `0x18DD88` and asinf `0x297DA8`/`0x298658`. The vector helpers moved from `body.cpp` to
+  `src/fight/vec4.h`, shared and unchanged.
+- **Fact:** `0x1A8F70` is "paused" (either word of `0x3580A0`/`0x3580AC`); while paused the routine
+  skips the feet and the floor and only applies the stored height.
+- **Verified.** `fight_body_collision`: 3000 randomized iterations per save state, 0 mismatches.
+  - Mutants: 30 of 46 caught, the rest equivalent or single-value boundaries.
+  - One test gap is recorded in the spec: the four-bone floor-search limit, verified by reading.
+  - Whole frame: 5000 frames per save state with the port as a leaf, and 300 with every port
+    swapped in: 0 differing words.
+- **Job 8 is done.** Ported: the wall push, the broad phase, the movement and the body collision.
+  Not ported: the wall-hit reaction `0x1B7838` (an outside call of the wall push) and `0x18B5E8`
+  (head/eye aim, presentation-side).
+- **Job 9:** at its acceptance point. Still a gap: no save state covers the round transition or the
+  demo, so those paths of the frame are verified by reading only. Closing it needs new captures.
+
+**Next (this agent):** the wall-hit reaction `0x1B7838`, then `0x18B5E8`, or a new save state for the
+round transition when Angelo can capture one.
+

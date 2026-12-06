@@ -23,6 +23,7 @@
 #include "fight/demo.h"
 #include "fight/effects.h"
 #include "fight/movement.h"
+#include "fight/skeleton.h"
 #include "fight/facing.h"
 #include "fight/fighters.h"
 #include "fight/frame.h"
@@ -200,6 +201,19 @@ u32 movement_outside(std::span<u8>, u32 addr, const u32* args, u32 n, const u32*
     return v;
 }
 
+u32 s_skeleton_sp = 0;
+u32 skeleton_outside(std::span<u8>, u32 addr, const u32* args, u32 n, const u32* fargs, u32 nf) {
+    std::vector<Arg> a;
+    for (u32 i = 0; i < n; i++)
+        a.push_back(Arg::integer(s64(s32(args[i]))));
+    for (u32 i = 0; i < nf; i++)
+        a.push_back(Arg::fbits(fargs[i]));
+    const u32 sp = s_skeleton_sp;
+    const CallResult res = s_ee->call_nested(addr, a, sp);
+    s_skeleton_sp = sp;
+    return addr == 0x297DA8 ? res.f0 : u32(res.v0.lo);
+}
+
 const Leaf kLeaves[] = {
     {0x25C028, [](Ee& e) { ret(e, fight::demo_active(R(e))); }},
     {0x215E60, [](Ee& e) { ret(e, fight::demo_bit(R(e), A(e, 0), s32(A(e, 1)))); }},
@@ -236,6 +250,11 @@ const Leaf kLeaves[] = {
     {0x1AF168, [](Ee& e) {
          s_movement_sp = e.g32(29) - 0xF0;
          fight::fighter_movement(R(e), A(e, 0), fight::MovementHooks{movement_outside});
+     }},
+    // 0x187808(f): the port takes the original's frame (its sp) for the vectors it passes by address.
+    {0x187808, [](Ee& e) {
+         s_skeleton_sp = e.g32(29) - 0x390;
+         fight::body_collision(R(e), A(e, 0), s_skeleton_sp, fight::SkeletonHooks{skeleton_outside});
      }},
     {0x1952B0, [](Ee& e) {
          const u32 q = A(e, 1);

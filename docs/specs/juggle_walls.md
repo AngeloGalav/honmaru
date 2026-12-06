@@ -636,15 +636,148 @@ divisor gives `n < 0 ? 1 : −1`.
 
 Diff tests: `fight_turn_leaves` and `fight_track_leaves` (`tools/diffharness/diff_tracking.cpp`).
 
-## 7. Ring-out
+## 7. The body against the stage `fn @ 0x187808(f)` (verified, ported: `src/fight/skeleton.cpp`)
+
+Read from the raw disassembly (`0x187808..0x1896DC`, every branch target from its address). The
+fighter's skeleton is `s = u32@(u32@(f+0xF08)+0x18C)`: bones of 0x90 bytes, bone `i` at `s+0x90i`
+with its local matrix at +0, its world matrix at +0x40 and its parent bone at +0x80. Below, `L(i)`,
+`W(i)` and `T(i)` (= `W(i)+0x30`, the world translation row) name them; "recompose `i`" is
+`W(i) = L(i) × W(parent)` (`0x1D57C0`). `side = s16 f+0x3C`, `o` the other side.
+
+**Per-side tables.**
+
+| Address | Size | What |
+|---|---|---|
+| `0x1CE6C50 + 0x14·side` | f32 ×5 | `A`: +0 height, +4 fall speed, +8 hip tilt, +0xC spine tilt, +0x10 (read for the other side, below) |
+| `0x1CE6C80 + 0x70·side` | | planted feet: +0/+0x10 offsets, +0x20/+0x30 planted points, +0x40/+0x50 pitched points, +0x60 f32 frame, +0x64/+0x65 active, +0x66/+0x67 bone step |
+| `0x1CE6630 + 0x310·side` | 0x70 a step | the bone steps of §3; +0x50 is the step's offset vector |
+| `0x1CE6D60`, `0x1CE6D80` + 16·side | u32 ×4 | near-floor and near-ceiling bits: now, last frame, gained, lost |
+| `0x1CE6DA0 + 0x54·side` | | `R`: +0x48 surface flags, +0x4C object height, +0x50 ceiling |
+| `0x1CE6E50 + 16·side` | vector | the head's look point (bone 4's frame) |
+| `0x357B00`, `0x357B08`, `0x357B10`, `0x357B18`, `0x357B20` | f32[2] | head pitch (written), base height, gate, sink factor, head reach |
+| `0x2D8270 + 0x14·side` | f32 ×4 | leg lengths (+0, +4), arm lengths (+8, +0xC) for the IKs |
+| `0x2D8260` | u16[5] | bones 16, 20, 8, 12, 3 (the lowest finds the floor) |
+
+Constants (`0x355B48..0x355B94`): decay 0.9; pitch clamp ±π/6; 1e-5 (three places); fall step
+−6.5333 (twice); blend 0.2/0.8; 0.7071 (the hips' flatness gate); tilt blend 0.8/0.2 and fade 0.8;
+0.99999 (the upright gate, twice); head clamp 0.866; head blend 0.7/0.3 and fade 0.7.
+
+**Order of operations.**
+
+1. Mode flag: with `m = u32@0x357830`, `sink = (m ≠ 9)` unless m is 4, 5, 6, 8, 0xE, 0xF, 0x10,
+   0x12, 0x13 or 0x14 (then 0). `f32@0x357404 = 10`, `f32@0x357408 = 100` (the bone steps' hold
+   tolerance and distance²); this side's near-floor and near-ceiling "now" words = 0. `paused =
+   0x1A8F70()`: `u32@0x3580AC ≠ 0 or u32@0x3580A0 ≠ 0` (the pause words of `round.cpp`).
+2. Recompose bones 0–16 and 18–20 in that order. `W(2)` is copied to the frame (not used later).
+3. Unless paused: the seven step offsets (+0x50) × 0.9 (last first), then **the feet**. With the move
+   record `r = u32@(f+0xC0)`: `r+0x30 = 0` → both feet off. Otherwise, while `s16 f+0x9C < 2`, the
+   motion is sampled at frame `byte r+0x31 − 1` (`0x253E28`, into the bones at `0x1D40EA0`) and
+   `lift = floor(sample bone 0's translation)`; for each foot k (bone `b = byte r+0x2C+2k`): on, but
+   off unless b is 8, 12, 16 or 20 (knees 6, 10, 14, 18; steps 2, 3, 0, 1) and `u16 f+0x154` is
+   0x706, 0x412 (below 0x707) or 0x800 (above). The sampled foot D and knee C get `y += lift`; +0x60
+   = `f+0xA4`; the planted point = D; E = D − C, its length kept, E normalised; the pitch
+   `atan2f((base[side] + lift) − (base[o] + A[o].height), 1200)` clamped to ±π/6 turns E about
+   `E × (0,1,0)` (`0x252B88`, `0x252C28` on an identity); the pitched point P = C + E·length; offset =
+   P − D; the step index stored. After the loop the blend runs only when `(u16 f+0x15E & 0x3C00) =
+   0x400`; with `f+0x9C ≥ 2` it always runs. **Blend** for each active foot, now = `f32 f+0xA4`, end =
+   `byte r+0x30`: now < end → with that 0x400 pattern the step offset is zeroed and t = now/end,
+   otherwise t = (now − frame)/(end − frame) when end − frame > 1e-5 (else copy); offset' =
+   offset·t + old·(1 − t) (`0x1D4ED8`). now ≥ end: now < `byte r+0x31` → copy the foot's offset;
+   otherwise shrink the step offset by 1 toward zero when its length² > 1, else zero it.
+4. **Height.** If the record's `+0x28` has bit 0x08000000 (an object to stand on): `A.height =
+   R+0x4C = 0x18AC68(R+0x48, (f+0x14, ?, f+0x1C), 1)`, and `R+0x50 = 0x18A228(same, 1)` when
+   `R+0x48 & 0x400`; go to 5. Paused: skip to the anchor update below. Otherwise:
+   - sink: unless `s16 f+0x40 = 0xD` and `u16 r+0x14 = 0xA010` (`0x1A0398`), `x = 2·min(W(20).y0,
+     W(16).y0) + 1` (y0 = row 0's y), and when negative `x = sinkf[side] · −x`; it is added to the
+     floor below when `sink` is set or (`u32@0x357784 ≠ 0` and m = 9).
+   - floor: `byte f+0x18F` → `A[o]+0x10`; else `byte f+0x261`, `byte f+0x18E`, or (`s16 f+0x14C ≠ 0`
+     and `gate[side] < f32 f+0x34`) → the floor under `(f+0x14, f+0x1C)`; else the five low bones
+     sorted by y (selection sort, strict) and the lowest floor under the first and the following ones
+     while their y is within 150 of the first's (at most the first four). A negative floor is
+     replaced by the floor under `T(16)`, then `T(20)`, then 0.
+   - follow: `h = A.height + f+0x4`. `u32@0x357784` or `u32@0x357400` set → height = floor and
+     `0x357400 = 0`. Else floor < h → fall speed += −6.5333, but not past the floor (speed = floor −
+     h), height = h + speed; else height = h·0.2 + floor·0.8 (h·0.5 + floor·0.5 in the demo,
+     `0x25C028`) and speed = 0.
+   - lift: `R+0x4C = 0x18AC68(R+0x48, f+0xE40, 1)`; candidates `(object − f+0xE44) + 140` and, when
+     `|W(13).y0| < 0.7071` and `f+0xC8 = 0`, `(floor(T(b)) − T(b).y) + 130` for b = 15, 19; a
+     candidate wins when above the current one (start `f32@0x357414`) and above the height. A positive
+     lift sets the height and the fall speed (−6.5333), near-floor bit 0x40, and tilts: the lower of
+     the floors under `T(16)`/`T(20)` with that foot, then bone 3 with the floor under it, each giving
+     `asinf((surface − y) / |(f+0xE40, surface, f+0xE48) − (foot x, y, z)|)` clamped to [−1, 1] and
+     blended into the hip (+8) and spine (+0xC) tilts by 0.8/0.2; without a lift both tilts × 0.8.
+     Then height −= `f+0x4`.
+   - anchor: `f+0xE04 += height`, `f+0xE44 += height`; with `R+0x48 & 0x400`, `R+0x50 =
+     0x18A228(f+0xE40, 1)` and near-ceiling bit 0x40 when `f+0xE44 < R+0x50 + 140`.
+5. **Tilts.** `I = W(0)⁻¹` (rigid). Hip tilt magnitude > 1e-5: the axis is `W(13).row0 × (0,1,0)`
+   (row 2 when `|W(13).y0| ≥ 0.99999`); the quaternion of `W(13)` (`0x252FE0`) times the axis-angle
+   quaternion (`0x252F28`) becomes `L(13)`'s rotation, then `L(13) = L(13) × I` with its translation
+   kept (`0x18DD88`). Spine tilt the same on bone 1. Recompose 0, 13, 14, 15, 16, 18, 19, 20, 17, 21,
+   23, 25, 24, 26.
+6. **Legs** (left then right; foot 16/20, IK bones 14–15/18–19, toe 17/21, tip 24/26, heel 23/25,
+   step 0/1): the bone step (§3) of `T(foot)` with `T(tip)`, `T(heel)`, r = 0, the paused flag. When
+   it moves: IK (§4) from `W(13)` with the leg lengths and flag 1, recompose the two IK bones, the
+   foot's local rows 0–2 = its world rows × `W(lower)⁻¹` (`0x18DE08`), and `T(toe)`, `T(tip)` move
+   with the foot.
+7. **Toes** (left, right): `T(tip).y += T(foot).y − its y before the step`; the point (120, 0, ±60, 1)
+   in the tip's frame; when it is below the floor: y = floor, near-floor bit 1/2, back into the tip's
+   frame, and the toe's local rows 0–2 = (rotation about z by `atan2f(y / −W(foot).y0, √(x² + z²))`)
+   × its rows (`0x18DCC0`, `0x18DE08`).
+8. **Pelvis**: recompose 1–4; bone step 4 of `T(3)` (r = 120). When it moves, `L(2)` is re-aimed:
+   row 0 = normalised `(T(3) − T(2))` in bone 1's frame, row 2 = normalised (row 2 minus its row-0
+   part), row 1 = row 2 × row 0; recompose 2–4. Then recompose 5, 9, 6, 10, 7, 11, 8, 12.
+9. **Head**: V = the look point × `W(4)`. Not paused: bone step 5 of V (flag 0, r = head reach);
+   when it moves, `pitch = pitch·0.7 + asinf(±min(|Δy|/|look|, 0.866))·0.3` (sign: minus when
+   `W(2)` row 1's y < 0), else `pitch × 0.7`. `L(3) = L(3) × rotZ(pitch)` with its translation kept.
+10. **Arms** (bone 12 then 8; shoulder 9/5, IK bones 10–11/6–7, steps 3/2): bone step with r =
+    `|W(12).y0|·100 + 50`; when it moves, IK with the arm lengths and flag 0, recompose, the hand's
+    rows from `W(lower)⁻¹` as for the feet.
+11. Near words, both tables: lost = (now ⊕ last) ∧ last, gained = (now ⊕ last) ∧ now, last = now.
+
+**Helpers** (all VU0 macro or FPU code): `0x18DCC0`/`0x18D968` build rows 0–2 of a z rotation from
+the Sony sine polynomial at π/2 ∓ a and `±√(1 − c²)` (one multiply, one subtraction, VU `vsqrt`);
+`0x252FE0` takes the quaternion's largest squared component (x, y or z by strict comparisons, else z)
+and signs the others by the off-diagonal sums/differences; `0x252F28` is the quaternion product
+`(a × b + b·a.w + a·b.w, a.w·b.w − a·b)`; `0x297DA8` is asinf (kernel `0x298658`: the acosf
+polynomials, |x| < 0.5 direct, above via the libm `sqrtf` with the split at 0.975). The EE multiplier
+is not symmetric, so the port keeps every product's operand order.
+
+**Stale stack (fact).** The head's rotation matrix shares the frame slot `sp+0x10` with the IK
+inverses and the toe rotations, and only rows 0–2 are written; `0x18DD88` reads row 3 too. Row 3 is
+then what the last leg IK left there (or older stack contents); with the usual w = 0 in `L(3)`'s rows
+it only reaches the result through signed zeros. The port takes the original's frame address and
+keeps that slot in RAM to match.
+
+**Verification.**
+- `fight_body_collision` (`tools/diffharness/diff_skeleton.cpp`): 3000 randomized iterations per
+  save state on the two players (`u32@0x2A9420`, `0x2A9424`). It randomizes:
+  - the modes and the pause, snap and demo words;
+  - the move record and `f+0x9C/0xA4/0x154/0x15E/0x40/…`;
+  - the pose: the root turned about y, sometimes tilted, squashed flat, made upright with bone 13
+    or 1 standing, moved up or down or across the stage;
+  - all per-side tables of both sides.
+
+  The motion sample is stubbed and logged on both sides. The original's in-domain asinf runs the
+  original kernel; the error path is stubbed on both sides. The whole RAM below 0x1FF0000 is
+  compared: 0 mismatches on all three images, 2026-12-06.
+- Mutations: 46 run, 1 no-op.
+  - Caught: 30 (28 in the first run; M31 and M33 after the pose randomization was widened).
+  - Equivalent or single-value boundaries: 14 (`<` against `≤` at one float value, signed-zero
+    forms, commuted adds, a condition rewritten the same).
+  - Exact ties only: 2.
+  - Test gap, one: the floor search's limit of four bones survives. With the squashed poses all
+    five low bones are within 150, but the floors under them are equal, so the limit is
+    **verified by reading only** (a `slti 4` in the loop test).
+- Whole frame (`frame_spine.md` §6.1): the port as a leaf for 5000 frames on each save state (10 002
+  calls each), and with every port swapped in for 300 frames: 0 differing words.
+
+## 8. Ring-out
 
 No out-of-bounds or ring-out routine was found. The only positional limits on the fighters are the
 wall push (§5), the floor and ceiling (§§1–3, 5.1) and the pair push. Tekken 4's stages are enclosed,
 so the absence of ring-outs is **inferred**, not proven.
 
-## 8. To do
+## 9. To do
 
-- `0x187808` (the per-bone body collision, 7.9 KB). The trace shows it sets the anchor height `f+0xE04`
-  (at `0x188AE8`) after the root-motion step, so it matters for gameplay, not only presentation.
 - The wall-hit reaction `0x1B7838`.
 - `0x18B5E8` (5.4 KB, head/eye aim and arm IK; presentation-side).

@@ -3,13 +3,14 @@
 #include "base/ee_float.h"
 #include "fight/demo.h"
 #include "fight/stage.h"
+#include "fight/vec4.h"
 #include "sdk/atan2.h"
 #include "sdk/trig.h"
 #include "sdk/vu0.h"
 
-#include <array>
-
 namespace t4r::fight {
+
+using namespace vec;
 
 namespace {
 
@@ -22,75 +23,8 @@ constexpr u32 kSpringOut = 0x3ECCCCCD; // 0.4 (both pushes)
 constexpr u32 kMargin = 0x41E00000;    // 28.0
 constexpr u32 kOne = 0x3F800000;
 
-struct V4 {
-    u32 v[4];
-};
-
-V4 load(ByteSpan ram, u32 a) { return {{rd32(ram, a), rd32(ram, a + 4), rd32(ram, a + 8), rd32(ram, a + 12)}}; }
-void store(std::span<u8> ram, u32 a, const V4& x) {
-    for (u32 i = 0; i < 4; i++)
-        wr32(ram, a + 4 * i, x.v[i]);
-}
-V4 add4(const V4& a, const V4& b) { // 0x1D4CF8
-    V4 r;
-    for (u32 i = 0; i < 4; i++)
-        r.v[i] = ee::add(a.v[i], b.v[i]);
-    return r;
-}
-V4 add3(const V4& a, const V4& b) { // 0x1D4D18: w from a
-    V4 r = a;
-    for (u32 i = 0; i < 3; i++)
-        r.v[i] = ee::add(a.v[i], b.v[i]);
-    return r;
-}
-V4 sub4(const V4& a, const V4& b) { // 0x1D4D38
-    V4 r;
-    for (u32 i = 0; i < 4; i++)
-        r.v[i] = ee::sub(a.v[i], b.v[i]);
-    return r;
-}
-V4 scale4(const V4& a, u32 f) { // 0x1D4DB8
-    V4 r;
-    for (u32 i = 0; i < 4; i++)
-        r.v[i] = ee::mul(a.v[i], f);
-    return r;
-}
-u32 dot3(const V4& a, const V4& b) { // 0x1D4F78
-    return ee::madd(ee::madd(ee::mul(a.v[0], b.v[0]), a.v[1], b.v[1]), a.v[2], b.v[2]);
-}
-bool lt(u32 a, u32 b) { return ee::compare(a, b) < 0; }
-bool le(u32 a, u32 b) { return ee::compare(a, b) <= 0; }
-
-using Mat = std::array<V4, 4>;
 constexpr u32 kEps = 0x3727C5AC; // 1e-5 (f32@0x355B34 and @0x355B38)
 constexpr u32 kMinusOne = 0xBF800000;
-
-Mat load_m(ByteSpan ram, u32 a) { return {load(ram, a), load(ram, a + 0x10), load(ram, a + 0x20), load(ram, a + 0x30)}; }
-void store_rows(std::span<u8> ram, u32 a, const Mat& m, u32 rows) {
-    for (u32 i = 0; i < rows; i++)
-        store(ram, a + 0x10 * i, m[i]);
-}
-Mat identity() { // 0x1D59D8
-    Mat m{};
-    m[0].v[0] = m[1].v[1] = m[2].v[2] = m[3].v[3] = kOne;
-    return m;
-}
-// 0x1D57C0(dst, b, a): row i of dst = a[i] (as a row vector) times b, the four rows read first.
-Mat mat_mul(const Mat& a, const Mat& b) {
-    Mat r;
-    for (u32 i = 0; i < 4; i++)
-        for (u32 l = 0; l < 4; l++)
-            r[i].v[l] = ee::madd(ee::madd(ee::madd(ee::mul(b[0].v[l], a[i].v[0]), b[1].v[l], a[i].v[1]), b[2].v[l],
-                                          a[i].v[2]),
-                                 b[3].v[l], a[i].v[3]);
-    return r;
-}
-// The x, y, z of a x b as the original's six products and three differences.
-V4 cross(const V4& a, const V4& b, u32 w) {
-    return {{ee::sub(ee::mul(a.v[1], b.v[2]), ee::mul(a.v[2], b.v[1])),
-             ee::sub(ee::mul(a.v[2], b.v[0]), ee::mul(a.v[0], b.v[2])),
-             ee::sub(ee::mul(a.v[0], b.v[1]), ee::mul(a.v[1], b.v[0])), w}};
-}
 
 void set_bit(std::span<u8> ram, u32 mask_base, u32 side, u32 bone) {
     const u32 a = mask_base + 16 * side;
@@ -346,22 +280,6 @@ constexpr u32 kAngleUnits = 0x477FFF00; // 65535.0
 constexpr u32 kWallRadii = 0x2AFD58;     // f32[6]
 constexpr u32 kHundred = 0x42C80000, kHalf = 0x3F000000;
 
-// 0x1D4E90(dst, src): xyz / sqrt(x*x + y*y + z*z) (the FPU accumulator, then rsqrt), w = 0.
-V4 normalize3(const V4& a) {
-    const u32 l2 = ee::madd(ee::madd(ee::mul(a.v[0], a.v[0]), a.v[1], a.v[1]), a.v[2], a.v[2]);
-    const u32 inv = ee::rsqrt(kOne, l2);
-    return {{ee::mul(a.v[0], inv), ee::mul(a.v[1], inv), ee::mul(a.v[2], inv), 0}};
-}
-// 0x1D4DD8: xyz scaled, w kept.
-V4 scale3(const V4& a, u32 f) { return {{ee::mul(a.v[0], f), ee::mul(a.v[1], f), ee::mul(a.v[2], f), a.v[3]}}; }
-// 0x1D5750(dst, m, v): v (row) times m.
-V4 vec_mat(const Mat& m, const V4& v) {
-    V4 r;
-    for (u32 l = 0; l < 4; l++)
-        r.v[l] = ee::madd(ee::madd(ee::madd(ee::mul(m[0].v[l], v.v[0]), m[1].v[l], v.v[1]), m[2].v[l], v.v[2]),
-                          m[3].v[l], v.v[3]);
-    return r;
-}
 // 0x1B73F8(out, n, k, p): p projected along n onto the plane through k.
 V4 project(const V4& n, const V4& k, const V4& p) {
     const u32 nn = ee::add(ee::add(ee::mul(n.v[0], n.v[0]), ee::mul(n.v[1], n.v[1])), ee::mul(n.v[2], n.v[2]));
@@ -778,17 +696,6 @@ void hit_add(std::span<u8> ram, u32 obj, const u32* word) {
     wr32(ram, kHitEnd, kHitList + n * 8);
 }
 
-// 0x1D58F0: the inverse of a rigid transform (rows 0..2 transposed with w = 0; row 3 = -t times
-// them, accumulated from zero, w kept).
-Mat rigid_inverse(const Mat& m) {
-    Mat r;
-    for (u32 i = 0; i < 3; i++)
-        r[i] = {{m[0].v[i], m[1].v[i], m[2].v[i], 0}};
-    r[3] = m[3];
-    for (u32 l = 0; l < 3; l++)
-        r[3].v[l] = ee::msub(ee::msub(ee::msub(0, r[0].v[l], m[3].v[0]), r[1].v[l], m[3].v[1]), r[2].v[l], m[3].v[2]);
-    return r;
-}
 
 // 0x193F50: a square cell (centre cx, cz, side `side`) against the circle (px, pz, rho) in x-z.
 bool cell_meets(u32 cx, u32 cz, u32 side, u32 px, u32 pz, u32 rho) {

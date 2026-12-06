@@ -163,6 +163,8 @@ The port run can replace originals with ports, so each port is checked in real f
   - the broad phase `0x1952B0` and the per-frame movement `0x1AF168` (juggle_walls.md §5.6, §6). The
     movement's own outside calls run the originals nested from the HLE stub (`Ee::call_nested`) at
     the original's depth.
+  - the body against the stage `0x187808` (juggle_walls.md §7), given the original's stack frame; its
+    motion sample `0x253E28` and asinf's error path run as the originals, nested.
 
   Run counts in 5000 frames: up to 2.1 M calls per leaf (`0x25C028`), 1.5 M sinf, 1 M atan2f, 210 000 facing
   updates.
