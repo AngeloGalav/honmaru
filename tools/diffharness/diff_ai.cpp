@@ -454,7 +454,7 @@ DIFF_TEST(fight_ai_prob_callback, "fn_001D2860/0x1D2958 vs t4r::fight::ai_prob_c
         ctx.expect_eq(
             u64(r.v0.lo),
             u64(s64(fight::ai_prob_callback(std::span<u8>(port), kAi, kSelf, slot,
-                                            [&](u32 a) { return s32(rd32(port, a)); }))),
+                                            [&](u32 a, u32) { return s32(rd32(port, a)); }))),
             [&] { return "return"; });
         compare_all(ctx, orig, port);
     }
@@ -1228,7 +1228,7 @@ namespace {
 
 // The original's constant-1 leaf, used as the code pointer stored at AI+0xB4 (the original
 // calls it through jalr); the port gets the matching callback below.
-s32 cancel_true(u32) { return 1; }
+s32 cancel_true(u32, u32) { return 1; }
 
 // The chained-list seeding both 0x1C7130 tests share: every record's +0xC points at the
 // second table at 0x5700 (two plain entries with open flags and req lists, one 0x8003 group
@@ -3956,6 +3956,10 @@ DIFF_TEST(fight_ai_move_request_1cd318, "fn_001CD318 vs t4r::fight::ai_move_requ
         ee.w32(kAi + 0x320, u32(ctx.rng.range(0, 2)));
         ee.w32(kAi + 0x3C4, u32(ctx.rng.range(0, 3)));
         ee.w32(kAi + 0x58, u32(ctx.rng.range(-4, 4)));
+        // The 0x1CD410 block's guard reads these as signed and enters only when both are
+        // negative, so seed negatives often enough to exercise the rand inside it.
+        ee.w32(kAi + 0x5C, u32(ctx.rng.range(-6, 2)));
+        ee.w32(kAi + 0x60, u32(ctx.rng.range(-6, 2)));
         ee.w32(kAi + 0x32C,
                ctx.rng.chance(0.3) ? 0x7402u : u32(ctx.rng.range(0, 0x1000)));
         for (const u32 off : {0x380u, 0x382u, 0x35Au, 0x350u, 0x352u, 0x354u, 0x376u})
@@ -4145,6 +4149,10 @@ DIFF_TEST(fight_ai_behavior_1cdf00, "fn_001CDF00 vs t4r::fight::ai_behavior_1cdf
         ee.w32(kAi + 0x2AC, u32(ctx.rng.range(0, 2)));
         ee.w32(kAi + 0x3C4, u32(ctx.rng.range(0, 3)));
         ee.w32(kAi + 0x58, u32(ctx.rng.range(-4, 4)));
+        // The 0x1CD410 block's guard reads these as signed and enters only when both are
+        // negative, so seed negatives often enough to exercise the rand inside it.
+        ee.w32(kAi + 0x5C, u32(ctx.rng.range(-6, 2)));
+        ee.w32(kAi + 0x60, u32(ctx.rng.range(-6, 2)));
         for (const u32 off : {0x380u, 0x382u, 0x35Au, 0x350u, 0x352u, 0x354u, 0x376u})
             ee.w16(kAi + off, u16(ctx.rng.range(-0x400, 0x1400)));
         ee.w16(kSelf + 0x82, u16(ctx.rng.range(0, 0x5000)));
@@ -4860,7 +4868,7 @@ DIFF_TEST(fight_ai_core_1c3e60, "fn_001C3E60 vs t4r::fight::ai_core_1c3e60") {
         ctx.expect_eq(u64(r.v0.lo),
                       u64(u32(fight::ai_core_1c3e60(
                           std::span<u8>(port), kAi, kSelf, CORE, 0x6000, queue_req_cb,
-                          [&](u32 a) { return s32(rd32(port, a)); }, cancel_true))),
+                          [&](u32 a, u32) { return s32(rd32(port, a)); }, cancel_true))),
                       [&] { return "return"; });
         std::copy(base.begin() + 0x6000, base.begin() + 0x6040, port.begin() + 0x6000);
         compare_all(ctx, orig, port);

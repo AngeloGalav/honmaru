@@ -91,12 +91,12 @@ s32 ai_queue_pick(std::span<u8> ram, u32 ai, u32 self);
 
 // The originals' 0x1D2860 / 0x1D2958 - probability-gated callbacks; `slot` is the AI field
 // holding the callback pointer (0xAC / 0xB0). Return 0 when (s32)AI+0xC4 >= 0, when the slot
-// is 0, or when (rand() & 0xFFF) >= (s16)AI+0x374 (signed). Else call cb(ai) (the original
-// passes the AI block in a0) and dispatch on its result r: -1 -> 0; -2 -> 1; -3 -> 0 when
+// is 0, or when (rand() & 0xFFF) >= (s16)AI+0x374 (signed). Else call cb(ai, ptr) (the original jalrs the
+// slot's pointer with a0 = AI) and dispatch on its result r: -1 -> 0; -2 -> 1; -3 -> 0 when
 // AI+0xA8 <= 0, else 1 when ai_queue_pick succeeds; anything else writes AI+6 = r (and also
 // arms ai_set_timer_44(0x10) when r is 0x2000 or 0x8000) and returns 1.
 s32 ai_prob_callback(std::span<u8> ram, u32 ai, u32 self, u32 slot,
-                     const std::function<s32(u32 ai)>& cb);
+                     const std::function<s32(u32 ai, u32 ptr)>& cb);
 
 // The original's 0x1CD1A8(): when lh(self+0x88) != 0 return 0. Else arm AI+0x54 = 0x28,
 // AI+0x64 = -1, clear AI+0x48/0x44, and return 0x8000 when (lw AI+0x330 ^ 0x217) == 0,
@@ -231,7 +231,7 @@ s32 ai_queue_cancel(std::span<u8> ram, u32 ai, const std::function<s32(u32 entry
 // lw self+0x54 when the id has bit 0x8000 (self+0xB8 is restored afterwards). At exit, when
 // lw AI+0xB4 != 0: AI+0xA4 = count, then count -= ai_queue_cancel(cancel). Returns count.
 s32 ai_queue_fill_2(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval,
-                    const std::function<s32(u32 entry)>& cancel);
+                    const std::function<s32(u32 entry, u32 ptr)>& cancel);
 
 // The original's 0x1CBF50(): the core's collect-and-fill leaf. Clears AI+0xA8/0xA4; when
 // lw AI+0x14 != 0 arms AI+0x80/0x70/0x258/0x26C/0x268 from self and runs one collector:
@@ -246,7 +246,7 @@ s32 ai_queue_fill_2(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval,
 // with lw AI+0x18 > 0 returns the leaf result, anything else runs ai_queue_pick and
 // returns 1.
 s32 ai_collect_and_fill(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval,
-                        const std::function<s32(u32 entry)>& cancel);
+                        const std::function<s32(u32 entry, u32 ptr)>& cancel);
 
 // The original's 0x1D0028(): behavior leaf 0x11 of the AI core - arms the AI+6 button mask
 // from the context bytes and frame counters. Returns 0 when lw AI+0x74 != 0. Head: with
@@ -817,7 +817,7 @@ s32 ai_reaction_update_1d05f0(std::span<u8> ram, u32 ai, u32 self, u32 core);
 // AI+0x430 and is not 9, the 22-word history AI+0x430..0x484 shifts up one (entries
 // 0..20 -> 1..21) and the new state lands at AI+0x430. Returns 0.
 s32 ai_core_1c3e60(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 buf, ReqEval eval,
-                   const std::function<s32(u32 ai)>& prob_cb,
-                   const std::function<s32(u32 entry)>& cancel);
+                   const std::function<s32(u32 ai, u32 ptr)>& prob_cb,
+                   const std::function<s32(u32 entry, u32 ptr)>& cancel);
 
 } // namespace t4r::fight

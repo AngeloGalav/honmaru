@@ -2613,3 +2613,35 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   passes at the default 1000 samples, so the gap is input-dependent and predates batch 20;
   left for the atan2 owner.
 - **Next (this agent):** the remaining unmapped AI callees, or the next cluster Angelo picks.
+
+## 2026-12-06 - J4 (AI batch 20b): the AI core joined the frame spine; three `0x1CD318` fixes
+- **The AI core leaf.** `0x1C3E60` is now a leaf HLE in `fight_frame_spine` (`diff_frame.cpp`):
+  the whole per-frame AI decision runs as the port inside the spine, twice a frame in the
+  attract demo (both fighters CPU). Its data-driven pointer calls (prob slots `AI+0xAC/0xB0`,
+  cancel slot `AI+0xB4`) run the originals through `Ee::call_nested` at `entry_sp - 0x150`
+  (chain frames `0x1C3E60` 0x10 + `0x1CBF50` 0x20 + `0x1C7130` 0xB0 + `0x1CA218` 0x60 + slack);
+  the port's callback signatures changed so the leaf can pass the loaded slot pointer
+  (`prob_cb(ai, ptr)`, `cancel(entry, ptr)`). `T4R_AI_DIFF=1` runs original and port per call
+  and prints the first differing words - that is how the bugs below were localised (rand-draw
+  counting through the interpreter's `watch`).
+- **Three port bugs in `ai_move_request_1cd318`,** all found by the spine (the synthetic test
+  never reached them: `AI+0x5C/0x60` were never seeded negative, and the shared tails need a
+  non-zero scan):
+  - the `0x1CD410` block guard is `AI+0x5C < 0 && AI+0x60 < 0` (the `bgez`es skip when
+    `>= 0`); the port had both comparisons inverted, so it skipped the `rand` draw the
+    original took (attract call 32: every later rand shifted by one).
+  - the `0x1CA590`, `0x1CA4B0` and `0x1CA3B8` cascade branches branch to the shared tail at
+    `0x1CDEC0`: their scan **plus** the `0x1CA8F8` scan; the port returned their scan alone.
+  - in the `0x1CD8F4` block the `beqz` at `0x1CD938` sends a draw *under* `s16(AI+0x35A)` to
+    the `0x1CB4F0` return, at-or-above to the `0x1CD950` scan select; the port had the branch
+    the other way, making the `0x1CB4F0` return dead on that path.
+- **Test teeth.** `fight_ai_move_request_1cd318` and `fight_ai_behavior_1cdf00` now seed
+  `AI+0x5C/0x60` negative (the guard's real domain); with the old port code the strengthened
+  `1cd318` test fails on 4/500 samples, with the fixes it passes. The spine catches a planted
+  `+1` in the AI core's tick on every attract frame.
+- **Verified.** All nine fight captures: 0 differing words over 300 frames with the AI core
+  leaf swapped in (attract_demo, ko_final_round_match2, ko_match1, ko_round1_match2,
+  replay_match1, round1/round2_transition_match1, timeout_match3, you_win_screen_match1).
+  fight_ai suite 102 pass; full suite 211 pass; `check_tree` and `check_program_code` clean.
+- **Next (this agent):** J4 acceptance check with the AI core in the spine; `0x1B7838` and
+  `0x18B5E8` belong to the other agent's batches.

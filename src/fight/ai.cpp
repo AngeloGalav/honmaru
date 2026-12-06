@@ -222,14 +222,15 @@ s32 ai_queue_pick(std::span<u8> ram, u32 ai, u32 self) {
 }
 
 s32 ai_prob_callback(std::span<u8> ram, u32 ai, u32 self, u32 slot,
-                     const std::function<s32(u32 ai)>& cb) {
+                     const std::function<s32(u32 ai, u32 ptr)>& cb) {
     if (s32(rd32(ram, ai + 0xC4)) >= 0)
         return 0;
-    if (rd32(ram, ai + slot) == 0)
+    const u32 ptr = rd32(ram, ai + slot);
+    if (ptr == 0)
         return 0;
     if (!(s32(sdk::rand_lcg(ram) & 0xFFF) < s32(s16(rd16(ram, ai + 0x374)))))
         return 0;
-    const s32 res = cb(ai);
+    const s32 res = cb(ai, ptr); // the original jalrs the slot's pointer with a0 = AI
     if (res == -2)
         return 1;
     if (res == -1)
@@ -790,7 +791,7 @@ s32 ai_queue_cancel(std::span<u8> ram, u32 ai, const std::function<s32(u32 entry
 }
 
 s32 ai_queue_fill_2(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval,
-                    const std::function<s32(u32 entry)>& cancel) {
+                    const std::function<s32(u32 entry, u32 ptr)>& cancel) {
     // Drawn once here: while nonzero, the first accepted sub-entry whose record equals
     // lw AI+0x88 is skipped once and the value clears.
     u32 skip = sdk::rand_lcg(ram) & 7u;
@@ -879,15 +880,16 @@ s32 ai_queue_fill_2(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval,
             }
         }
     }
-    if (rd32(ram, ai + 0xB4) != 0) {
+    const u32 cancel_ptr = rd32(ram, ai + 0xB4);
+    if (cancel_ptr != 0) {
         wr32(ram, ai + 0xA4, u32(count));
-        count -= ai_queue_cancel(ram, ai, cancel);
+        count -= ai_queue_cancel(ram, ai, [&](u32 e) { return cancel(e, cancel_ptr); });
     }
     return count;
 }
 
 s32 ai_collect_and_fill(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval,
-                        const std::function<s32(u32 entry)>& cancel) {
+                        const std::function<s32(u32 entry, u32 ptr)>& cancel) {
     s32 ret = 0;
     wr32(ram, ai + 0xA8, 0);
     wr32(ram, ai + 0xA4, 0);
@@ -2955,14 +2957,11 @@ L8F4: // 0x1CD8F4: v0 = lw(AI+0x29C).
         goto L97C;
     if (rd32(ram, AI() + 0xDC) != 0)
         goto L940;
-    if (s32(rnd() & 0xFFF) < s32(s16(rd16(ram, AI() + 0x35A))))
+    if (s32(rnd() & 0xFFF) >= s32(s16(rd16(ram, AI() + 0x35A))))
         goto L950;
-    if (s3 > 0)
-        return s2;
-    return scan((rd32(ram, AI() + 0x32C) & 1) != 0 ? cb_1ca3b8 : cb_1ca2f8);
-L940: // 0x1CD940.
+L940: // 0x1CD940: the jal fn_001CB4F0 return.
     return ai_queue_scan_1cb4f0(ram, AI(), eval);
-L950: // 0x1CD950.
+L950: // 0x1CD950: the same scan-select return as 0x1CD8D0 above.
     if (s3 > 0)
         return s2;
     return scan((rd32(ram, AI() + 0x32C) & 1) != 0 ? cb_1ca3b8 : cb_1ca2f8);
@@ -3024,7 +3023,7 @@ table_done: // 0x1CDB70.
         return scan(cb_1cacc8);
     if (s32(rnd() & 0x3F) < 0x20)
         return scan((rnd() & 1) != 0 ? cb_1ca8f8 : cb_1ca6f0);
-    if (s32(rd32(ram, AI() + 0x5C)) >= 0 && s32(rd32(ram, AI() + 0x60)) >= 0 &&
+    if (s32(rd32(ram, AI() + 0x5C)) < 0 && s32(rd32(ram, AI() + 0x60)) < 0 &&
         ((rd32(ram, AI() + 0x320) ^ 1) & 1) != 0 && rd8(ram, SELF() + 0x261) == 0 &&
         s32(rnd() & 0xFFF) < 0x198) {
         s2 = scan(cb_1cacc8);
@@ -3034,13 +3033,24 @@ table_done: // 0x1CDB70.
             return s2;
         }
     }
-    if (s32(rnd() & 0xFFF) < s32(s16(rd16(ram, AI() + 0x352))))
-        return scan(cb_1ca590);
-    if (s32(rnd() & 0xFFF) < s32(s16(rd16(ram, AI() + 0x354))))
-        return scan(cb_1ca4b0);
+    // These three branches jump into the shared tail at 0x1CDEC0: their scan, then
+    // the 0x1CA8F8 scan added on.
+    if (s32(rnd() & 0xFFF) < s32(s16(rd16(ram, AI() + 0x352)))) {
+        s2 = scan(cb_1ca590);
+        s2 += scan(cb_1ca8f8);
+        return s2;
+    }
+    if (s32(rnd() & 0xFFF) < s32(s16(rd16(ram, AI() + 0x354)))) {
+        s2 = scan(cb_1ca4b0);
+        s2 += scan(cb_1ca8f8);
+        return s2;
+    }
     if ((rd32(ram, AI() + 0x32C) & 1) != 0 &&
-        s32(rnd() & 0xFFF) >= s32(s16(rd16(ram, AI() + 0x380))))
-        return scan(cb_1ca3b8);
+        s32(rnd() & 0xFFF) >= s32(s16(rd16(ram, AI() + 0x380)))) {
+        s2 = scan(cb_1ca3b8);
+        s2 += scan(cb_1ca8f8);
+        return s2;
+    }
     if (s32(rnd() & 0x3F) < 0xA) {
         s2 = scan(cb_1ca830);
         s2 += scan(cb_1ca8f8);
@@ -4462,8 +4472,8 @@ L78C:
 }
 
 s32 ai_core_1c3e60(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 buf, ReqEval eval,
-                   const std::function<s32(u32 ai)>& prob_cb,
-                   const std::function<s32(u32 entry)>& cancel) {
+                   const std::function<s32(u32 ai, u32 ptr)>& prob_cb,
+                   const std::function<s32(u32 entry, u32 ptr)>& cancel) {
     // The opening: the state-id change counter and the context snapshots. The store of the
     // new id rides the beq's delay slot, so it always runs; the ++ only when the id changed.
     wr32(ram, ai + 0x84, 0);

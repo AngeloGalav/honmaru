@@ -165,6 +165,11 @@ The port run can replace originals with ports, so each port is checked in real f
     the original's depth.
   - the body against the stage `0x187808` (juggle_walls.md §7), given the original's stack frame; its
     motion sample `0x253E28` and asinf's error path run as the originals, nested.
+  - the AI core `0x1C3E60` (ai.md): the whole per-frame decision for one CPU fighter, twice a frame
+    in the attract demo. Its data-driven function-pointer calls (the prob/cancel slots at
+    `AI+0xAC/0xB0/0xB4`) run the originals, nested below the ported handler chain at
+    `entry_sp - 0x150`; the scratch buffer the core passes is the caller's stack. `T4R_AI_DIFF=1`
+    runs original and port per call and prints the first differing words of each single call.
 
   Run counts in 5000 frames: up to 2.1 M calls per leaf (`0x25C028`), 1.5 M sinf, 1 M atan2f, 210 000 facing
   updates.
@@ -176,6 +181,8 @@ The test caught two harness errors while this was set up:
 A planted early return in the pickup, transition, round tick or facing port fails every frame.
 
 **Result:** with everything swapped in, 0 differing words over 5000 frames on each of the three images.
+With the AI core leaf in, 0 differing words over 300 frames on each of the nine fight captures
+(verified 2026-12-06). A planted `+1` in the AI core's tick fails every attract frame.
 `T4R_FRAME_SWAPS=none T4R_FRAME_LEAVES=0` runs the bare spine.
 
 ### 6.2 Round-transition, KO, replay and attract captures (verified 2026-12-06)

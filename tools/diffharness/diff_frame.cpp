@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "fight/ai.h"
 #include "fight/body.h"
 #include "fight/conditions.h"
 #include "fight/demo.h"
@@ -163,6 +164,8 @@ void effect_with_originals(std::span<u8> ram, u32 req, u32 f, u32 phase) {
 
 // Scratch for the move-setup step's callees: in the stack region, which is not compared.
 constexpr u32 kStepScratch = 0x1FF8000;
+// Scratch for the AI core's candidate arrays (at most 16 words each): same un-compared region.
+constexpr u32 kAiScratch = 0x1FF7F00;
 
 bool swapped(std::span<u8> ram, u32 addr, const u32* args, u32& v) {
     if (!s_swaps.count(addr))
@@ -227,6 +230,64 @@ u32 skeleton_outside(std::span<u8>, u32 addr, const u32* args, u32 n, const u32*
     return addr == 0x297DA8 ? res.f0 : u32(res.v0.lo);
 }
 
+// The AI core's prob/cancel pointer calls (the function pointers at AI+0xAC/0xB0/0xB4) run as
+// the originals, nested below the ported handler chain: 0x1C3E60 (0x10) + 0x1CBF50 (0x20)
+// + 0x1C7130 (0xB0) + 0x1CA218 (0x60) = 0x140, plus slack.
+u32 s_ai_sp = 0;
+u32 ai_outside(u32 addr, u32 arg) {
+    const u32 sp = s_ai_sp;
+    const u32 v = u32(s_ee->call_nested(addr, {Arg::integer(s64(s32(arg)))}, sp).v0.lo);
+    s_ai_sp = sp;
+    return v;
+}
+
+// T4R_AI_DIFF=1 (debugging aid): per AI-core call, run the original nested, snapshot, restore,
+// run the port, and report the first differing words of that single call.
+bool s_ai_diff = false;
+u32 s_ai_calls = 0;
+constexpr u32 kAiDiffEnd = 0x400000; // AI block, queue, fighters, rand states; below the stack
+
+void ai_leaf(Ee& e) {
+    s_ai_sp = e.g32(29) - 0x150;
+    const auto ram = R(e);
+    const u32 ai = rd32(ram, 0x356178), self = rd32(ram, 0x35617C), core = rd32(ram, 0x356180);
+    const auto run_port = [&] {
+        return fight::ai_core_1c3e60(
+            ram, ai, self, core, kAiScratch, fight::req_condition_pass,
+            [](u32 a, u32 p) { return s32(ai_outside(p, a)); },
+            [](u32 en, u32 p) { return s32(ai_outside(p, en)); });
+    };
+    if (!s_ai_diff) {
+        ret(e, run_port());
+        return;
+    }
+    ++s_ai_calls;
+    std::vector<u8> base(kAiDiffEnd), orig(kAiDiffEnd);
+    e.read_bytes(0, base.data(), kAiDiffEnd);
+    e.unhle(0x1C3E60);
+    e.call_nested(0x1C3E60, {}, e.g32(29));
+    const u32 state_orig = e.r32(0x356174);
+    e.read_bytes(0, orig.data(), kAiDiffEnd);
+    e.write_bytes(0, {base.data(), kAiDiffEnd});
+    e.hle(0x1C3E60, [](Ee& x) { ai_leaf(x); }, "frame_leaf");
+    const s32 v = run_port();
+    u32 n = 0;
+    for (u32 i = 0; i < kAiDiffEnd && n < 16; i += 4) {
+        u32 o, p2;
+        memcpy(&o, orig.data() + i, 4);
+        memcpy(&p2, ram.data() + i, 4);
+        if (o != p2) {
+            if (n == 0)
+                std::fprintf(stderr, "ai diff call %u state orig=%x ours=%x\n", s_ai_calls,
+                             state_orig, rd32(ram, 0x356174));
+            std::fprintf(stderr, "ai diff call %u @%06x orig=%08x ours=%08x\n", s_ai_calls, i, o,
+                         p2);
+            ++n;
+        }
+    }
+    ret(e, v);
+}
+
 const Leaf kLeaves[] = {
     {0x25C028, [](Ee& e) { ret(e, fight::demo_active(R(e))); }},
     {0x215E60, [](Ee& e) { ret(e, fight::demo_bit(R(e), A(e, 0), s32(A(e, 1)))); }},
@@ -276,6 +337,12 @@ const Leaf kLeaves[] = {
          const u32 t[4] = {rd32(R(e), q + 0x30), rd32(R(e), q + 0x34), rd32(R(e), q + 0x38), rd32(R(e), q + 0x3C)};
          fight::scene_circle_query(R(e), A(e, 0), t, rd32(R(e), q + 0x40));
      }},
+    // 0x1C3E60(context): the AI core, run once per frame per CPU fighter. The globals are set by
+    // the original caller 0x1C3940; the core's own callees are all ported, and its two data-driven
+    // pointer calls (prob slots AI+0xAC/0xB0, cancel slot AI+0xB4) run as the originals, nested.
+    // T4R_AI_DIFF=1 makes each call first run the original nested, then the port, and report the
+    // RAM diff of that single call (debugging aid).
+    {0x1C3E60, [](Ee& e) { ai_leaf(e); }},
     {0x1AECD8, [](Ee& e) { ret(e, fight::turn_clamp(s32(A(e, 0)), s32(A(e, 1)))); }},
     {0x1AED10, [](Ee& e) { ret(e, fight::turn_overshoot(s32(A(e, 0)), s32(A(e, 1)), s32(A(e, 2)))); }},
     {0x1AED68, [](Ee& e) { ret(e, fight::track_back_angle(R(e), A(e, 0))); }},
@@ -406,6 +473,7 @@ DIFF_TEST(fight_frame_spine, "fn_001DFE80 (whole frame) vs t4r::fight::fight_tic
     s_leaf_hits = &leaf_hits;
     const char* nw = std::getenv("T4R_FRAME_WATCH");
     s_watch = nw ? u32(std::strtoul(nw, nullptr, 16)) : 0;
+    s_ai_diff = std::getenv("T4R_AI_DIFF") != nullptr;
     Ee& ee = ctx.ee;
     s_ee = &ee;
     std::vector<u8> orig(kRam);

@@ -932,6 +932,18 @@ Otherwise the cascade continues: `0x1CACC8` on `rand & 0x3F < 0xA`; `0x1CA8F8`/`
 `0x1CA590` under `s16(AI+0x352)`; `0x1CA4B0` under `s16(AI+0x354)`; `0x1CA3B8` on `AI+0x32C`
 bit 0; `0x1CA830` + `0x1CA8F8` on `rand & 0x3F < 0xA`.
 
+Shared-tail merges (verified 2026-12-06 against the interpreter and the attract capture — the
+first two points were ported wrong before this): the `0x1CA590`, `0x1CA4B0` and `0x1CA3B8`
+branches all branch to the shared tail at `0x1CDEC0` — their own scan, then the `0x1CA8F8`
+scan is added, so the return is the sum of both, exactly like the `0x1CA830` branch. The
+`0x1CD8D0`/`0x1CD958` scan selects and the `rand & 0x3F` cascade's first two branches jump to
+the scan `jal` at `0x1CDC00` and return its count alone. The `0x1CD410` block (the `0x1CACC8`
+scan with the `AI+0x8C = -1`/`AI+0x5C = 0x12` stores) is entered only when `AI+0x5C` and
+`AI+0x60` are both negative (the `bgez` at `0x1CDC14`/`0x1CDC20` skip when `>= 0`), `AI+0x320`
+bit 0 is clear and `self+0x261 == 0`; its scan returns the count alone through `0x1CDEDC`. In
+the `0x1CD8F4` block the `beqz` at `0x1CD938` sends a draw *under* `s16(AI+0x35A)` to the
+`0x1CB4F0` return and a draw at or above it to the `0x1CD950` scan select.
+
 The last resort uses the second LCG at `0x3569D8`: `t = ((rand + state) & 0x7FFF) << shift`,
 `state = state * 5 + 3`, value `(s3 < t ? t : t + 0x7FFF) >> 15` with `s3 = -1` here. Under
 `self+0x261 == 0` and `AI+0x60 < 0` a value `< 0x200` scans `0x1CADE0`, sets `AI+0x60 = 4`
