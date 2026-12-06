@@ -2429,5 +2429,33 @@ whole-frame swaps.
   the `0x1A43A0` walk inside the queue fire terminates.
 - `fight_ai` suite: 96 tests; full suite 201 tests, 0 mismatches. Both guards clean.
 
-**Next (this agent):** `0x1D05F0` (needs `0x1D02E0`, `0x1D2BB8`), `0x1B9898` (+ geometry);
-then the core `0x1C3E60`.
+## 2026-12-06 - J4 (AI batch 18): the reaction cluster `0x1D05F0` + `0x1D02E0` + `0x1D2BB8`
+
+- `0x1D05F0` (the reaction update, called from the AI core) is ported as
+  `t4r::fight::ai_reaction_update_1d05f0(ram, ai, self, core)`, with its callees
+  `0x1D02E0` as `ai_reaction_delay_1d02e0(ram, ai)` (the reaction-code pick: two jump
+  tables `0x30C340`/`0x30C360` on `lw AI+0x18`/`lw AI+0x1C`, rand gates at the
+  `0x1D0558`/`0x1D0588` tails) and `0x1D2BB8` as `ai_side_flag_1d2bb8(ram, ai, self, core,
+  param)` (the `AI+6` side flag). All three diff-tested (`fight_ai_reaction_update_1d05f0`,
+  `fight_ai_reaction_delay_1d02e0`, `fight_ai_side_flag_1d2bb8`, 600/600/800 samples,
+  0 mismatches, full-RAM compare). Specs: "Reaction delay pick", "Side flag", "Reaction
+  update" in `docs/specs/ai.md`.
+- The repeated second-LCG pattern (rand; `x=(r+g)&0x7FFF`; `g=g*5+3`; `x*m` with the `movn`
+  fixup; `>>15`) is exactly `sdk::rand_pick(ram, m)`; `0x1D02E0`'s draw is `rand_pick(0x1000)`.
+- Semantic traps found by the diff test, all fixed:
+  - the `bnez` at `0x1D0804` has `daddu v0, zero` in its delay slot, so a non-zero
+    `lw AI+0x74` leaves through it returning **0**, not the word;
+  - `0x1D2BB8`'s halfword tests are live: the `b` at `0x1D2C28` runs the `slt` delay slot,
+    so `lw AI+0x40C != 0` gives `a3 = !(lh 0x41C < lh 0x41E)` when they differ and
+    `!(lh 0x424 < lh 0x426)` when equal (the first port called those tests dead);
+  - the `0x1D0A7C` side path calls `0x1C3440` with `a1 = 3` (`0x1D0A94`), not 2;
+  - in `0x1D02E0` the `0x1D0550 movn` keys on the `v0` each switch arm carried (0x332 for
+    cases 0/1, 0x16F for case 2), and the `beqz` delay slots at `0x1D0410`/`0x1D0510` arm
+    `s0 = 4` for every path but the first.
+- Test teeth: four planted mutations (side-path `a1`, the `AI+0x74` return, the side-flag
+  `lo < hi` edge, the `0x332` threshold) each failed their test; the side-flag seed needed
+  equal `0x41C/0x41E` and `0x424/0x426` pairs biased in (40%) before the `lo == hi` edge was
+  caught.
+- `fight_ai` suite: 99 tests; full suite 204 tests, 0 mismatches. Both guards clean.
+
+**Next (this agent):** `0x1B9898` (+ geometry); then the core `0x1C3E60`.

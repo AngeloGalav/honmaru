@@ -4152,4 +4152,336 @@ s32 ai_fight_dispatch_1d2190(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqE
     }
 }
 
+s32 ai_reaction_delay_1d02e0(std::span<u8> ram, u32 ai) {
+    // 0x1D02EC: one second-LCG draw, a1 = ((rand + state) & 0x7FFF) * 0x1000 >> 15 = x >> 3.
+    const s32 a1 = sdk::rand_pick(ram, 0x1000);
+
+    // The 0x1D0588 tail: codes 3 and 6 pass one rand gate vs lh AI+0x380, drawn when
+    // lw AI+0x32C has bit 15 or lw AI+0x330 is set; the movn zeroes the code on a hit.
+    const auto tail588 = [&](s32 s0) {
+        if (s0 != 3 && s0 != 6)
+            return s0;
+        if ((rd32(ram, ai + 0x32C) & 0x8000u) == 0 && rd32(ram, ai + 0x330) == 0)
+            return s0;
+        return s32(sdk::rand_lcg(ram) & 0xFFF) >= s32(s16(rd16(ram, ai + 0x380))) ? s0 : 0;
+    };
+    // The 0x1D0558 tail: codes 3 and 6 first pass the lh AI+0x386 gate (zeroing on a miss).
+    const auto tail558 = [&](s32 s0) {
+        if (s0 == 3 || s0 == 6)
+            s0 = s32(sdk::rand_lcg(ram) & 0xFFF) < s32(s16(rd16(ram, ai + 0x386))) ? s0 : 0;
+        return tail588(s0);
+    };
+
+    if (s32(rd32(ram, ai + 0x8C)) <= 0x23) {
+        // 0x1D0354: the lw AI+0x18 switch, table 0x30C340 = {37C, 37C, 390, 3D8, 3EC, 410}.
+        const s32 idx = s32(rd32(ram, ai + 0x18));
+        if (u32(idx) >= 6)
+            return 0;
+        switch (idx) {
+        case 0:
+        case 1: // 0x1D037C
+            return tail588(a1 > 0x13 ? 0 : 3);
+        case 2: // 0x1D0390
+            if (a1 < 0x7A)
+                return tail588(5);
+            if (a1 < 0x1EB)
+                return tail588(1);
+            if (a1 < 0x214)
+                return tail588(3);
+            return tail588(a1 < s32(s16(rd16(ram, ai + 0x35E))) * 4096 / 1000 ? 8 : 0);
+        case 3: // 0x1D03D8
+            if (a1 < 0x666)
+                return tail588(2);
+            return tail588(a1 < 0xB33 ? 1 : 0);
+        case 4: // 0x1D03EC
+            if (a1 < 0xCC)
+                return tail588(2);
+            return tail588(a1 > 0x598 ? 1 : 4);
+        default: // 5, 0x1D0410: the beqz delay slot arms s0 = 4 for every path but one.
+            if (s32(rd32(ram, ai + 0x30)) < 0x2D1 && rd32(ram, ai + 0x294) == 0 && a1 >= 0x11E)
+                return tail588(1);
+            return tail588(4);
+        }
+    }
+    // 0x1D043C: the lw AI+0x1C switch, table 0x30C360 = {464, 464, 47C, 494, 4E4, 510}.
+    const s32 idx = s32(rd32(ram, ai + 0x1C));
+    if (u32(idx) >= 6)
+        return 0;
+    switch (idx) {
+    case 0:
+    case 1: // 0x1D0464: the 0x1D0550 movn keys on the carried v0 = 0x332.
+        return tail558(a1 < 0x199 ? 6 : (a1 > 0x332 ? 0 : 3));
+    case 2: // 0x1D047C: the carried v0 is 0x16F here.
+        return tail558(a1 < 0x28 ? 2 : (a1 > 0x16F ? 0 : 3));
+    case 3: // 0x1D0494
+        if (a1 < 0x1EB)
+            return tail558(2);
+        if (a1 < 0x214)
+            return tail558(5);
+        if (a1 < 0x218)
+            return tail558(3);
+        if (a1 < 0x22D)
+            return tail558(1);
+        if (a1 < 0x241)
+            return tail558((rd32(ram, ai + 0x320) & 2u) != 0 ? 8 : 0);
+        return tail558(0);
+    case 4: // 0x1D04E4
+        if (a1 < 0x80)
+            return tail558(2);
+        if (a1 < 0x90)
+            return tail558(5);
+        if (a1 < 0xC0)
+            return tail558(8);
+        return tail558(a1 < 0x3C0 ? 1 : 0);
+    default: // 5, 0x1D0510: the beqz delay slot arms s0 = 4 for the first three paths.
+        if (s32(rd32(ram, ai + 0x30)) >= 0x2D1 || rd32(ram, ai + 0x294) != 0 || a1 < 0x51)
+            return tail558(4);
+        if (a1 < 0xCC)
+            return tail558(2);
+        if (a1 < 0x400)
+            return tail558(1);
+        return tail558(a1 > 0x5EA ? 0 : 5);
+    }
+}
+
+u32 ai_side_flag_1d2bb8(std::span<u8> ram, u32 ai, u32 self, u32 core, s32 param) {
+    // 0x1D2BE4: the distance flag (delay slot of the bne, always runs).
+    const bool closer = s32(rd32(ram, core + 0xDA8)) < s32(rd32(ram, self + 0xDA8));
+    u32 v;
+    if (param != -1) {
+        v = param == 1 ? 0x1000u : 0x4000u;
+    } else {
+        // The a3 flag. lw AI+0x40C != 0 (0x1D2C0C): a3 = !(lh AI+0x41C < lh AI+0x41E) when
+        // they differ (the b at 0x1D2C28 takes the slt delay slot), else a3 = !(lh AI+0x424
+        // < lh AI+0x426). lw AI+0x410 != 0 (0x1D2C30): a3 = !(lh AI+0x41C < lh AI+0x41E).
+        // Both clear (0x1D2C40): the lhu core+0x80 window test, else rand bit 4.
+        u32 a3;
+        if (rd32(ram, ai + 0x40C) != 0) {
+            const s32 c = s16(rd16(ram, ai + 0x41C)), e = s16(rd16(ram, ai + 0x41E));
+            const s32 lo = c != e ? c : s16(rd16(ram, ai + 0x424));
+            const s32 hi = c != e ? e : s16(rd16(ram, ai + 0x426));
+            a3 = lo < hi ? 0u : 1u;
+        } else if (rd32(ram, ai + 0x410) != 0) {
+            a3 = s16(rd16(ram, ai + 0x41C)) < s16(rd16(ram, ai + 0x41E)) ? 0u : 1u;
+        } else {
+            const u32 t0 = rd16(ram, core + 0x80);
+            if (u32(t0 - 0x101u) < 0x7EFFu)
+                a3 = 0;
+            else if (((t0 + 0x7FFFu) & 0xFFFFu) < 0x7EFEu)
+                a3 = 1;
+            else
+                a3 = (sdk::rand_lcg(ram) >> 4) & 1u;
+        }
+        // 0x1D2C74: 0x1000 when a3 == closer (the s0 == 0 path inverts a3 first), else 0x4000.
+        v = (a3 != 0) == closer ? 0x1000u : 0x4000u;
+    }
+    wr16(ram, ai + 6, u16(v));
+    return v;
+}
+
+s32 ai_reaction_update_1d05f0(std::span<u8> ram, u32 ai, u32 self, u32 core) {
+    const std::function<s32(u32, u32)> cb_1ca6f0 = [&](u32 e, u32) {
+        return ai_entry_test_1ca6f0(ram, ai, e);
+    };
+    const std::function<s32(u32, u32)> cb_1cad30 = [&](u32 e, u32) {
+        return ai_entry_test_1cad30(ram, e);
+    };
+    const std::function<s32(u32, u32)> cb_1cad48 = [&](u32 e, u32) {
+        return ai_entry_test_1cad48(ram, e);
+    };
+    const std::function<s32(u32, u32)> cb_1cad60 = [&](u32 e, u32) {
+        return ai_entry_test_1cad60(ram, e);
+    };
+    const std::function<s32(u32, u32)> cb_1cad88 = [&](u32 e, u32) {
+        return ai_entry_test_1cad88(ram, e);
+    };
+    // 0x1D0600: a non-negative lw AI+0xC4 returns 0 before anything else.
+    if (s32(rd32(ram, ai + 0xC4)) >= 0)
+        return 0;
+
+    // The 0x1D0658 arm: AI+0x64 = -1, AI+0x54 = 0x28, AI+0x48 = AI+0x44 = 0, then the
+    // 0x1D0830 gate sees the fresh 0x28 and returns 0.
+    const auto arm_idle = [&] {
+        wr32(ram, ai + 0x64, 0xFFFFFFFFu);
+        wr32(ram, ai + 0x54, 0x28);
+        wr32(ram, ai + 0x48, 0);
+        wr32(ram, ai + 0x44, 0);
+        return 0;
+    };
+    // The 0x1D0A7C path: the side flag, then pick(0x14) + 0xE6 arms the 0x1C3440 timer
+    // with a1 = 3 (0x1D0A94); 1.
+    const auto side_path = [&] {
+        ai_side_flag_1d2bb8(ram, ai, self, core, -1);
+        ai_set_target_1c3440(ram, ai, s32(sdk::rand_pick(ram, 0x14)) + 0xE6, 3);
+        return 1;
+    };
+    // The 0x1D0C18 tail: fire a random queue entry; 1 iff it did not fail.
+    const auto fire_gate = [&] { return ai_queue_pick(ram, ai, self) >= 0 ? 1 : 0; };
+    // The 0x1D09CC tail: AI+6 = 0x2000 when lw AI+0x4C <= 0 else 0x6000; 1.
+    const auto store_2000_6000 = [&] {
+        wr16(ram, ai + 6, u16(s32(rd32(ram, ai + 0x4C)) <= 0 ? 0x2000 : 0x6000));
+        return 1;
+    };
+
+    // 0x1D0610: a negative lw AI+0x44 goes to the timer gate with v0 = lw AI+0x74. A
+    // non-zero one leaves at 0x1D0804, whose delay slot zeroes v0, so it returns 0.
+    if (s32(rd32(ram, ai + 0x44)) < 0) {
+        if (rd32(ram, ai + 0x74) != 0)
+            return 0;
+        // 0x1D0808: any non-negative AI+0x68/0x64/0x60/0x54 returns 0 (0x64 twice).
+        if (s32(rd32(ram, ai + 0x68)) >= 0 || s32(rd32(ram, ai + 0x64)) >= 0 ||
+            s32(rd32(ram, ai + 0x60)) >= 0 || s32(rd32(ram, ai + 0x54)) >= 0)
+            return 0;
+        // 0x1D0848: the reaction-delay pick, jump table 0x30C380 =
+        // {C10, 878, 8B0, AF4, 9E0, A18, AD4, C10, BBC, B58, BF0}.
+        const s32 v1 = ai_reaction_delay_1d02e0(ram, ai);
+        if (u32(v1) >= 0xB)
+            return 0;
+        switch (v1) {
+        case 1: { // 0x1D0878
+            const s32 scan = ai_queue_scan(ram, ai, cb_1cad30);
+            if (rd32(ram, ai + 0x3CC) != 0)
+                return side_path();
+            if (scan > 0) {
+                ai_set_timer_44(ram, ai, 0);
+                return fire_gate();
+            }
+            [[fallthrough]];
+        }
+        case 2: { // 0x1D08B0 (also the 0x1D08B8 re-entry of case 1)
+            if (rd32(ram, ai + 0x3CC) != 0)
+                return side_path();
+            const s32 v = s32(rd32(ram, ai + 0x18));
+            if (v < 0 || v > 3)
+                ai_set_timer_44(ram, ai, sdk::rand_pick(ram, 15) + 0xF);
+            else if (v < 3)
+                ai_set_timer_44(ram, ai, sdk::rand_pick(ram, 8) + 4);
+            else
+                ai_set_timer_44(ram, ai, sdk::rand_pick(ram, 10) + 0xA);
+            return store_2000_6000();
+        }
+        case 3: // 0x1D0AF4
+            ai_set_timer_44(ram, ai, sdk::rand_pick(ram, 5) + 0x14);
+            wr16(ram, ai + 6, u16(s32(rd32(ram, ai + 0x4C)) <= 0 ? 0x8000 : 0xC000));
+            return 1;
+        case 4: { // 0x1D09E0
+            const s32 scan = ai_queue_scan(ram, ai, cb_1cad30);
+            if (rd32(ram, ai + 0x3CC) != 0)
+                return side_path();
+            if (scan > 0) {
+                ai_set_target_1c3440(ram, ai, 0xFA, 2);
+                return fire_gate();
+            }
+            ai_set_timer_44(ram, ai, sdk::rand_pick(ram, 0x14) + 0x28);
+            return store_2000_6000();
+        }
+        case 5: // 0x1D0A18
+            if (rd32(ram, ai + 0x3CC) != 0)
+                return side_path();
+            ai_set_timer_44(ram, ai, sdk::rand_pick(ram, 0x14) + 0x28);
+            return store_2000_6000();
+        case 6: { // 0x1D0AD4
+            if (ai_queue_scan(ram, ai, cb_1cad48) <= 0) {
+                ai_set_timer_44(ram, ai, sdk::rand_pick(ram, 5) + 0x14);
+                wr16(ram, ai + 6, u16(s32(rd32(ram, ai + 0x4C)) <= 0 ? 0x8000 : 0xC000));
+                return 1;
+            }
+            wr32(ram, ai + 0x54, 0x3C);
+            return fire_gate();
+        }
+        case 8: // 0x1D0BBC
+            if (s32(rd32(ram, ai + 0x1C)) < 3 && s32(rd32(ram, ai + 0x298)) < 0xB)
+                return fire_gate();
+            ai_direction_pick_1d2ae0(ram, ai, self, core, -1);
+            return 1;
+        case 9: // 0x1D0B58
+            if (ai_queue_scan(ram, ai, cb_1cad60) <= 0)
+                return 0;
+            ai_set_timer_44(ram, ai, sdk::rand_pick(ram, 5) + 0x14);
+            return fire_gate();
+        case 10: // 0x1D0BF0
+            if (s32(rd32(ram, ai + 0x54)) >= 0)
+                return fire_gate();
+            return ai_queue_scan(ram, ai, cb_1cad88) > 0 ? fire_gate() : 0;
+        default: // 0 and 7 -> 0x1D0C10
+            return 0;
+        }
+    }
+
+    // 0x1D0618: with lw AI+0x18 <= 0 the idle timers arm and the gate returns 0.
+    if (s32(rd32(ram, ai + 0x18)) <= 0)
+        return arm_idle();
+
+    // 0x1D0624: the rand vs lh AI+0x380 gate; a miss needs the 0x1CA0E0(1) flag test.
+    if (s32(sdk::rand_lcg(ram) & 0xFFF) >= s32(s16(rd16(ram, ai + 0x380)))) {
+        if (ai_flag_test_1ca0e0(ram, ai, core, 1) != 0)
+            return arm_idle();
+    }
+
+    // 0x1D0678: the AI+0x48 staging machine (a1 = 2).
+    const u32 code = rd32(ram, ai + 0x48);
+    if (code == 2) {
+        if (rd32(ram, ai + 0x3CC) != 0)
+            return side_path();
+        if (s32(rd32(ram, ai + 0x1C)) >= 3) {
+            wr16(ram, ai + 6, 0x2000);
+            return 1;
+        }
+        if (s32(sdk::rand_lcg(ram) & 0xFFF) >= 0x20) {
+            wr16(ram, ai + 6, 0x2000);
+            return 1;
+        }
+        wr16(ram, ai + 6, 0x8000);
+        wr32(ram, ai + 0x54, 0x28);
+        wr32(ram, ai + 0x64, 0xFFFFFFFFu);
+        wr32(ram, ai + 0x48, 0);
+        wr32(ram, ai + 0x44, 0);
+        return 1;
+    }
+    if (code != 3)
+        goto L78C;
+    if (s16(rd16(ram, ai + 0x418)) != 0)
+        goto L740;
+    if (s32(sdk::rand_lcg(ram) & 0xFFF) < 0x20) {
+        wr32(ram, ai + 0x54, 0x28);
+        wr32(ram, ai + 0x64, 0xFFFFFFFFu);
+        wr16(ram, ai + 6, 0);
+        wr32(ram, ai + 0x48, 0);
+        wr32(ram, ai + 0x44, 0);
+        return 1;
+    }
+L740:
+    // 0x1D0740: the lw AI+0x44 < 0x1E window; outside it the direction word is re-installed.
+    if (s32(rd32(ram, ai + 0x44)) >= 0x1E) {
+        wr16(ram, ai + 6, u16(rd16(ram, ai + 8) & 0xF000));
+        return 1;
+    }
+    if (rd32(ram, ai + 0x414) == 0)
+        return side_path();
+    if (ai_queue_scan(ram, ai, cb_1ca6f0) <= 0)
+        return side_path();
+    if (ai_queue_pick(ram, ai, self) < 0)
+        return side_path();
+    ai_set_timer_44(ram, ai, 0);
+    return 1;
+
+L78C:
+    // 0x1D078C: the 0x23 / AI+0x1C / rand&0xF gates, then the 0x1CAD30 scan and fire.
+    if (0x23 < s32(rd32(ram, ai + 0x8C)) || s32(rd32(ram, ai + 0x1C)) != 2 ||
+        (sdk::rand_lcg(ram) & 0xF) != 0) {
+        wr16(ram, ai + 6, u16(rd16(ram, ai + 8) & 0xF000));
+        return 1;
+    }
+    if (ai_queue_scan(ram, ai, cb_1cad30) <= 0) {
+        wr16(ram, ai + 6, u16(rd16(ram, ai + 8) & 0xF000));
+        return 1;
+    }
+    if (ai_queue_pick(ram, ai, self) < 0) {
+        wr16(ram, ai + 6, u16(rd16(ram, ai + 8) & 0xF000));
+        return 1;
+    }
+    ai_set_timer_44(ram, ai, 0);
+    return 1;
+}
+
 } // namespace t4r::fight

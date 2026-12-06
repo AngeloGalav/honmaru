@@ -1318,6 +1318,109 @@ F0 machine `0x1D2384..0x1D2770`: `s16(CORE+0x40) == 4` re-keys `timer -= 0x15E`;
   `lw sub+4` has bit 0 and no bit 17; the `0x1C9F58(sub, lw AI+0x18, 0)` test it then runs is
   discarded (both arms return 1). Else 0.
 
+## Reaction delay pick `fn @ 0x1D02E0()` (ported batch 18)
+
+Draws one second-LCG value (`0x3569D8` state) as `a1 = sdk::rand_pick(0x1000)` (the
+`(r+g)&0x7FFF`, `*m`, `movn` fixup, `>>15` pattern; here `x >> 3`) and maps it to a reaction
+code through one of two jump tables. It only draws rand and returns; it writes no RAM.
+
+If `lw AI+0x8C <= 0x23` the switch is on `lw AI+0x18`, table `0x30C340` =
+`{0x1D037C, 0x1D037C, 0x1D0390, 0x1D03D8, 0x1D03EC, 0x1D0410}`; index >= 6 returns 0.
+Every arm leaves through the `0x1D0588` tail.
+
+- `0x1D037C` (0, 1): `a1 > 0x13 ? 0 : 3`.
+- `0x1D0390` (2): `a1 < 0x7A` → 5; `< 0x1EB` → 1; `< 0x214` → 3; else
+  `a1 < s16(AI+0x35E) * 4096 / 1000 ? 8 : 0`.
+- `0x1D03D8` (3): `a1 < 0x666` → 2; `< 0xB33` → 1; else 0.
+- `0x1D03EC` (4): `a1 < 0xCC` → 2; `a1 > 0x598` → 1; else 4.
+- `0x1D0410` (5): 1 when `lw AI+0x30 < 0x2D1` and `lw AI+0x294 == 0` and `a1 >= 0x11E`,
+  else 4 (the `beqz` delay slot arms `s0 = 4` for every other path).
+
+Otherwise the switch is on `lw AI+0x1C`, table `0x30C360` =
+`{0x1D0464, 0x1D0464, 0x1D047C, 0x1D0494, 0x1D04E4, 0x1D0510}`; index >= 6 returns 0.
+Every arm leaves through the `0x1D0558` tail, whose `0x1D0550 movn` keys on the `v0` the arm
+left behind (0x332 for cases 0/1, 0x16F for case 2, its own threshold elsewhere).
+
+- `0x1D0464` (0, 1): `a1 < 0x199` → 6; `a1 > 0x332` → 0; else 3.
+- `0x1D047C` (2): `a1 < 0x28` → 2; `a1 > 0x16F` → 0; else 3.
+- `0x1D0494` (3): `a1 < 0x1EB` → 2; `< 0x214` → 5; `< 0x218` → 3; `< 0x22D` → 1;
+  `< 0x241` → `(lw AI+0x320 & 2) ? 8 : 0`; else 0.
+- `0x1D04E4` (4): `a1 < 0x80` → 2; `< 0x90` → 5; `< 0xC0` → 8; `< 0x3C0` → 1; else 0.
+- `0x1D0510` (5): 4 when `lw AI+0x30 >= 0x2D1` or `lw AI+0x294 != 0` or `a1 < 0x51`;
+  then `a1 < 0xCC` → 2; `< 0x400` → 1; `a1 > 0x5EA` → 0; else 5.
+
+`0x1D0558` tail: when the code is 3 or 6, one rand draw gates it: code = 0 unless
+`(rand & 0xFFF) < s16(AI+0x386)` (the `0x1D0584 movz`). Then the `0x1D0588` tail: when the
+code is still 3 or 6 and (`lw AI+0x32C` has bit 15 or `lw AI+0x330 != 0`), another rand draw
+zeroes the code unless `(rand & 0xFFF) >= s16(AI+0x380)` (the `0x1D05D4 movn`).
+
+## Side flag `fn @ 0x1D2BB8(param)` (ported batch 18)
+
+`closer = lw CORE+0xDA8 < lw SELF+0xDA8` is computed in the `0x1D2BE0 bne` delay slot, so it
+always runs. With `param != -1` the flag is `param == 1 ? 0x1000 : 0x4000`. With `param == -1`
+a flag `a3` is decided:
+
+- `lw AI+0x40C != 0` (`0x1D2C0C`): compare `lh AI+0x41C` with `lh AI+0x41E`; when they are
+  equal the compare instead uses `lh AI+0x424` vs `lh AI+0x426` (the `b` at `0x1D2C28` runs
+  the `slt` delay slot, so the first `slt` result is what lands). `a3 = !(lo < hi)`.
+- else `lw AI+0x410 != 0` (`0x1D2C30`): `a3 = !(lh AI+0x41C < lh AI+0x41E)`.
+- else (`0x1D2C40`): with `t = lhu CORE+0x80`: `a3 = 0` when `(t - 0x101) < 0x7EFF`; else
+  `a3 = 1` when `((t + 0x7FFF) & 0xFFFF) < 0x7EFE`; else `a3` = bit 4 of one rand draw.
+
+Stores `AI+6 = (a3 == closer) ? 0x1000 : 0x4000` and returns it.
+
+## Reaction update `fn @ 0x1D05F0()` (ported batch 18)
+
+Returns 0 when `lw AI+0xC4 >= 0`.
+
+`0x1D060C`: when `lw AI+0x44 < 0` (the `bltzl` delay slot loads `v0 = lw AI+0x74`) go to
+`0x1D0804`: a non-zero `v0` leaves at once, and the `bnez` delay slot zeroes `v0`, so it
+returns 0. Otherwise at `0x1D0808` any non-negative `lw AI+0x68/0x64/0x60/0x54` returns 0;
+else call `0x1D02E0` and dispatch the code on table `0x30C380` = `{0x1D0C10, 0x1D0878,
+0x1D08B0, 0x1D0AF4, 0x1D09E0, 0x1D0A18, 0x1D0AD4, 0x1D0C10, 0x1D0BBC, 0x1D0B58, 0x1D0BF0}`
+(code >= 11 returns 0). Shared tails:
+
+- side path `0x1D0A7C`: `0x1D2BB8(-1)`, then `0x1C3440(rand_pick(0x14) + 0xE6, 3)`
+  (`a1 = 3` from `0x1D0A94`); returns 1.
+- fire gate `0x1D0C18`: queue pick `0x1CB720`; returns 1 iff it did not fail.
+- store `0x1D09CC`: `AI+6 = lw AI+0x4C <= 0 ? 0x2000 : 0x6000`; returns 1.
+
+The cases:
+
+- 0, 7 (`0x1D0C10`): return 0.
+- 1 (`0x1D0878`): queue scan with callback `0x1CAD30`; `lw AI+0x3CC != 0` → side path;
+  scan > 0 → `0x1C3458(0)` + fire gate; else fall into case 2's `0x1D08B8` re-entry.
+- 2 (`0x1D08B0`): `lw AI+0x3CC != 0` → side path; `0x1C3458` with `rand_pick(15) + 0xF`
+  when `lw AI+0x18` is outside 0..3, `rand_pick(8) + 4` when `< 3`, else `rand_pick(10) +
+  0xA`; then the `0x1D09CC` store.
+- 3 (`0x1D0AF4`): `0x1C3458(rand_pick(5) + 0x14)`; `AI+6 = lw AI+0x4C <= 0 ? 0x8000 :
+  0xC000`; 1.
+- 4 (`0x1D09E0`): scan `0x1CAD30`; `lw AI+0x3CC != 0` → side path; scan > 0 →
+  `0x1C3440(0xFA, 2)` + fire gate; else `0x1C3458(rand_pick(0x14) + 0x28)` + store.
+- 5 (`0x1D0A18`): `lw AI+0x3CC != 0` → side path; `0x1C3458(rand_pick(0x14) + 0x28)` + store.
+- 6 (`0x1D0AD4`): scan `0x1CAD48`; `<= 0` → same as case 3; else `AI+0x54 = 0x3C` + fire gate.
+- 8 (`0x1D0BBC`): `lw AI+0x1C < 3` and `lw AI+0x298 < 0xB` → fire gate; else
+  `0x1D2AE0(-1)`; 1.
+- 9 (`0x1D0B58`): scan `0x1CAD60`; `<= 0` → 0; `0x1C3458(rand_pick(5) + 0x14)`; fire gate.
+- 10 (`0x1D0BF0`): `lw AI+0x54 >= 0` → fire gate; else scan `0x1CAD88` > 0 ? fire gate : 0.
+
+`lw AI+0x44 >= 0` path: `lw AI+0x18 <= 0` arms the idle timers (`AI+0x64 = -1`,
+`AI+0x54 = 0x28`, `AI+0x48 = AI+0x44 = 0`) and returns 0. Else one rand draw: when
+`(rand & 0xFFF) >= s16(AI+0x380)` and `0x1CA0E0(1) != 0` the idle timers arm and return 0.
+Then the `AI+0x48` staging machine:
+
+- `code == 2` (`0x1D0678`): `lw AI+0x3CC != 0` → side path; `lw AI+0x1C >= 3` → `AI+6 =
+  0x2000`, 1; `(rand & 0xFFF) >= 0x20` → `AI+6 = 0x2000`, 1; else `AI+6 = 0x8000`,
+  `AI+0x54 = 0x28`, `AI+0x64 = -1`, `AI+0x48 = AI+0x44 = 0`, 1.
+- `code == 3`: `s16(AI+0x418) != 0` → the `0x1D0740` window; else `(rand & 0xFFF) < 0x20` →
+  `AI+0x54 = 0x28`, `AI+0x64 = -1`, `AI+6 = 0`, `AI+0x48 = AI+0x44 = 0`, 1; else the window.
+- window `0x1D0740`: `lw AI+0x44 >= 0x1E` → `AI+6 = lhu AI+8 & 0xF000`, 1; `lw AI+0x414 ==
+  0` → side path; scan `0x1CA6F0` `<= 0` → side path; queue pick `< 0` → side path;
+  `0x1C3458(0)`; 1.
+- other codes (`0x1D078C`): `lw AI+0x8C > 0x23` or `lw AI+0x1C != 2` or `(rand & 0xF) != 0`
+  → `AI+6 = lhu AI+8 & 0xF000`, 1; scan `0x1CAD30` `<= 0` → same; queue pick `< 0` → same;
+  `0x1C3458(0)`; 1.
+
 ## AI core `fn @ 0x1C3E60(context)` (1528 B, mapping in progress)
 
 Verified opening: `AI+0x84 = 0`; the `AI+0x3C`/`AI+0x04` counter rule and the `+0x31C..0x330`

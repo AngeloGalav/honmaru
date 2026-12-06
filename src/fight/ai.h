@@ -769,4 +769,25 @@ s32 ai_state_pick_1d1360(std::span<u8> ram, u32 ai, u32 self, u32 core);
 // queue entry (0x1CB720) and arms the idle timers on success.
 s32 ai_fight_dispatch_1d2190(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval);
 
+// The original's 0x1D02E0(): the reaction-delay pick. One second-LCG draw a1 =
+// sdk::rand_pick(0x1000) (0..0xFFF); with lw AI+0x8C <= 0x23 the switch on lw AI+0x18
+// (table 0x30C340) else on lw AI+0x1C (table 0x30C360) maps a1 to a small code through
+// threshold blocks, and the tails gate codes 3/6 on rand vs lh AI+0x386/0x380 (see the
+// spec section "Reaction-delay pick"). Returns 0..10.
+s32 ai_reaction_delay_1d02e0(std::span<u8> ram, u32 ai);
+
+// The original's 0x1D2BB8(param): with param != -1 store AI+6 = param == 1 ? 0x1000 :
+// 0x4000 and return it. With param == -1 a flag a3 is decided from the AI+0x40C/0x410
+// halfword compares (else the lhu core+0x80 window test and a rand bit), and AI+6 = 0x1000
+// when a3 == (lw core+0xDA8 < lw self+0xDA8), else 0x4000; returns it.
+u32 ai_side_flag_1d2bb8(std::span<u8> ram, u32 ai, u32 self, u32 core, s32 param);
+
+// The original's 0x1D05F0(): the reaction-timer update the core calls in the behaviour
+// chain. Returns 0 when lw AI+0xC4 >= 0; a negative lw AI+0x44 goes to the timer gate
+// (lw AI+0x74, then the AI+0x68/0x64/0x60/0x54 non-negative gate and the 0x1D02E0 pick
+// dispatch, table 0x30C380); else the AI+0x48 staging machine with the 0x1CA0E0 gate, the
+// 0x1D2BB8 side flag and the 0x1C3440/0x1C3458 timer arms (see the spec section
+// "Reaction-timer update").
+s32 ai_reaction_update_1d05f0(std::span<u8> ram, u32 ai, u32 self, u32 core);
+
 } // namespace t4r::fight
