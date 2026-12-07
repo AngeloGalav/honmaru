@@ -25,6 +25,15 @@ struct StageStrip { // one batch = one triangle strip (consecutive triples)
     GsTex tex;          // the batch's TEX0/CLAMP (stage_geometry.md §1.5): sample in the record's
                         // packet window at the disc DBPs (no +0x2360 on the disc)
     bool textured = false; // false if the batch carried no TEX0 header
+    // Batch header q0..q5 (stage_vertex_pipeline.md §2): the VU1 programs pick the colour path from
+    // these. grey128 = header q3.w == 0 (ignore vertex colour); lit = q2.w != 0; colmode = q5.w
+    // (1: colour += ambient, 2: ambient + diff·colour); background = q0.w != 0 (sky dome: Z=0, no
+    // fog in practice). mscal = the MSCAL immediate that ends the batch (0x295/0x65/0x456/0x3ED/0x37D).
+    u32 mscal = 0;
+    bool grey128 = false;
+    bool lit = false;
+    int colmode = 0;
+    bool background = false;
 };
 
 struct StageModel {

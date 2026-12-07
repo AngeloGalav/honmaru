@@ -54,9 +54,21 @@ struct Options {
     float fx = 0, fy = 0;     // projection scales override (0 = read from the block)
     int npos = 0;             // --campos/--camtgt override count (3 each)
     float campos[3] = {0, 0, 0}, camtgt[3] = {0, 0, 0};
+    bool nofog = false;       // skip the fog blend (stage_vertex_pipeline.md §2.2)
+    bool nolight = false;     // skip the lit-batch lighting (keep raw vertex colour)
+    float fogcol[3] = {102, 110, 143}; // GS FOGCOL; not saved in .p2s states - fitted per stage
 };
 
-// One rasterisable vertex: NDC position (Vulkan convention), depth [0,1], colour. 16 bytes.
+// Stage lighting globals read from RAM (stage_vertex_pipeline.md §1.1: the xf colour rows are
+// filled from these). All per-instance overrides are ignored: one global light rig.
+struct LightRig {
+    float dir[3][3];   // world light directions at 0x2C67B0 (rows)
+    float col[3][3];   // light colours at 0x2C6770/80/90 (0..1), .w of the first two = fog slope/base
+    float ambient[3];  // ambient colour at 0x2C67A0 (0..255 scale)
+    float fog_slope, fog_base;
+};
+
+// One rasterisable vertex: NDC position (SDL_GPU convention: y up), depth [0,1], colour. 16 bytes.
 struct Vertex {
     float x, y, depth;
     u8 r, g, b, a;
@@ -82,12 +94,14 @@ bool load_ram(const char* path, Bytes& out) {
 }
 
 // p_world -> view space (p_v = p·M + row3), then sx = cx + fx·x/z, sy = cy ± fy·y/z (camera.md §4).
+// vw receives the view depth (the VU's c.w, the fog's input).
 bool project(const Camera& cam, const Options& opt, const float* p_world, float& ndc_x, float& ndc_y,
-             float& depth) {
+             float& depth, float& vw) {
     if (opt.top) {
         ndc_x = (p_world[0] - cam.target[0]) * opt.top_scale;
         ndc_y = (p_world[2] - cam.target[2]) * opt.top_scale;
         depth = 0.5f;
+        vw = 1.0f;
         return true;
     }
     float vx = p_world[0] * cam.m[0] + p_world[1] * cam.m[4] + p_world[2] * cam.m[8] + cam.m[12];
@@ -98,9 +112,52 @@ bool project(const Camera& cam, const Options& opt, const float* p_world, float&
     float sx = (opt.mirrorx ? opt.cx - cam.fx * vx / vz : opt.cx + cam.fx * vx / vz);
     float sy = opt.cy + (opt.ydown ? 1.0f : -1.0f) * cam.fy * vy / vz;
     ndc_x = 2.0f * sx / float(opt.w) - 1.0f;
-    ndc_y = 2.0f * sy / float(opt.h) - 1.0f;
+    // SDL_GPU's NDC is y-up (+1 = top of the target), unlike raw Vulkan; verified against the
+    // ko_match1 screenshot (sand at sy 289..448 must land at the frame bottom).
+    ndc_y = 1.0f - 2.0f * sy / float(opt.h);
     depth = vz / opt.far_clip;
+    vw = vz;
     return true;
+}
+
+// The VU1 pass-1/2 colour path for one vertex (stage_vertex_pipeline.md §2.2/§2.3):
+// grey128 batches ignore the vertex colour; lit batches apply d_k = max(L_k·N, 0) and the colour
+// mode; then fog F = clamp(base + slope·w) blends toward fogcol (background batches skip it).
+void shade_vertex(const StageStrip& strip, const LightRig& rig, const Options& opt,
+                  const float n_world[3], float w_view, u8 in_rgba[4]) {
+    float c[3];
+    if (strip.grey128)
+        c[0] = c[1] = c[2] = 128.0f;
+    else
+        c[0] = in_rgba[0], c[1] = in_rgba[1], c[2] = in_rgba[2];
+    if (strip.lit && !opt.nolight) {
+        float diff[3] = {0, 0, 0};
+        for (int k = 0; k < 3; k++) {
+            float d = rig.dir[k][0] * n_world[0] + rig.dir[k][1] * n_world[1] +
+                      rig.dir[k][2] * n_world[2];
+            if (d < 0)
+                d = 0;
+            for (int j = 0; j < 3; j++)
+                diff[j] += rig.col[k][j] * d;
+        }
+        float out[3];
+        if (strip.colmode == 2) // ambient + diff·colour
+            for (int j = 0; j < 3; j++)
+                out[j] = rig.ambient[j] + diff[j] * c[j];
+        else // mode 1 (and default): colour += ambient
+            for (int j = 0; j < 3; j++)
+                out[j] = c[j] + rig.ambient[j];
+        for (int j = 0; j < 3; j++)
+            c[j] = std::min(out[j], 255.0f);
+    }
+    if (!opt.nofog && !strip.background) {
+        float f = rig.fog_base + rig.fog_slope * w_view;
+        f = std::min(std::max(f, 0.0f), 255.0f);
+        for (int j = 0; j < 3; j++)
+            c[j] = c[j] * (f / 255.0f) + opt.fogcol[j] * (1.0f - f / 255.0f);
+    }
+    for (int j = 0; j < 3; j++)
+        in_rgba[j] = u8(std::min(std::max(c[j], 0.0f), 255.0f));
 }
 
 } // namespace
@@ -149,6 +206,10 @@ int main(int argc, char** argv) {
         else if (a == "--topscale") opt.top_scale = float(next_num("--topscale"));
         else if (a == "--test") opt.test_tri = true;
         else if (a == "--stats") opt.stats = true;
+        else if (a == "--nofog") opt.nofog = true;
+        else if (a == "--nolight") opt.nolight = true;
+        else if (a == "--fogcol")
+            for (int k = 0; k < 3; k++) opt.fogcol[k] = float(next_num("--fogcol"));
         else {
             std::fprintf(stderr, "unknown option %s\n", argv[i]);
             return 2;
@@ -279,6 +340,32 @@ int main(int argc, char** argv) {
                     one.instances.size());
     }
     std::printf("stage: %zu models, %zu instances total\n", stage.models.size(), stage.instances.size());
+
+    // Stage lighting globals (stage_vertex_pipeline.md §1.1: the xf colour rows are filled from
+    // these per-instance; we use the globals directly).
+    LightRig rig{};
+    {
+        auto rq = [&](u32 a, float* out) {
+            for (int k = 0; k < 3; k++)
+                out[k] = rdf(span, a + 4 * k);
+        };
+        for (int k = 0; k < 3; k++)
+            rq(0x2C67B0 + 16 * k, rig.dir[k]);
+        rq(0x2C6770, rig.col[0]);
+        rq(0x2C6780, rig.col[1]);
+        rq(0x2C6790, rig.col[2]);
+        rq(0x2C67A0, rig.ambient);
+        rig.fog_slope = rdf(span, 0x2C6770 + 12);
+        rig.fog_base = rdf(span, 0x2C6780 + 12);
+        if (!(rig.fog_base > 0.0f && rig.fog_base < 10000.0f && rig.fog_slope < 0.0f)) {
+            std::printf("fog params implausible (%g..%g) - fog disabled\n", rig.fog_base, rig.fog_slope);
+            opt.nofog = true;
+        }
+        std::printf("lights: L0=(%.3f,%.3f,%.3f) c0=(%.2f,%.2f,%.2f) fog=%.4f..%.1f amb=(%.1f,%.1f,%.1f)\n",
+                    rig.dir[0][0], rig.dir[0][1], rig.dir[0][2], rig.col[0][0], rig.col[0][1],
+                    rig.col[0][2], rig.fog_base, rig.fog_slope, rig.ambient[0], rig.ambient[1],
+                    rig.ambient[2]);
+    }
 
     if (opt.stats) {
         // World-space extent of all stage vertices, and how much geometry sits near the look-at point.
@@ -570,6 +657,20 @@ int main(int argc, char** argv) {
             for (auto& [ii, e] : ground)
                 std::printf("  inst %4zu n=%5zu dmin=%.0f\n", ii, e.first, e.second);
         }
+        // Batch-header histogram: validates the q0/q2/q3/q5 flag decode against the MSCAL programs.
+        {
+            std::map<std::pair<u32, int>, size_t> hist;  // (mscal, flags) -> strips
+            for (const StageModel& m : stage.models)
+                for (const StageStrip& s : m.strips) {
+                    int flags = (s.grey128 ? 1 : 0) | (s.lit ? 2 : 0) | (s.background ? 4 : 0) |
+                                (s.colmode << 3);
+                    hist[{s.mscal, flags}]++;
+                }
+            std::printf("batch headers (mscal, grey|lit|bg|colmode<<3): strips\n");
+            for (auto& [k, n] : hist)
+                std::printf("  mscal %#06x flags %c%c%c col%d: %zu\n", k.first, (k.second & 1) ? 'G' : '-',
+                            (k.second & 2) ? 'L' : '-', (k.second & 4) ? 'B' : '-', (k.second >> 3) & 7, n);
+        }
     }
 
     // Build screen-space triangles (CPU projection).
@@ -593,12 +694,21 @@ int main(int argc, char** argv) {
                     size_t idx = k + size_t(j);
                     float wp[3];
                     stage_xform(inst.world.data(), sv[idx].pos.data(), wp);
-                    float nx, ny, dz;
-                    if (!project(cam, opt, wp, nx, ny, dz)) {
+                    float nx, ny, dz, vw;
+                    if (!project(cam, opt, wp, nx, ny, dz, vw)) {
                         ok = false;
                         break;
                     }
-                    out[j] = {nx, ny, dz, sv[idx].rgba[0], sv[idx].rgba[1], sv[idx].rgba[2], 255};
+                    u8 rgba[4] = {sv[idx].rgba[0], sv[idx].rgba[1], sv[idx].rgba[2], 255};
+                    if (strip.lit || (!strip.grey128 && !opt.nofog && !strip.background)) {
+                        const float* W = inst.world.data();
+                        const float* n = sv[idx].nrm.data();
+                        float nw[3] = {n[0] * W[0] + n[1] * W[4] + n[2] * W[8],
+                                       n[0] * W[1] + n[1] * W[5] + n[2] * W[9],
+                                       n[0] * W[2] + n[1] * W[6] + n[2] * W[10]};
+                        shade_vertex(strip, rig, opt, nw, vw, rgba);
+                    }
+                    out[j] = {nx, ny, dz, rgba[0], rgba[1], rgba[2], 255};
                 }
                 if (!ok) {
                     tris_near++;

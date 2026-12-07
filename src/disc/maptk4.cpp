@@ -47,6 +47,8 @@ bool parse_model(ByteSpan c, size_t m, bool abs_tag, StageModel& out) {
     std::vector<float> vec;
     GsTex cur;
     bool have_tex = false;
+    bool s_grey = false, s_lit = false, s_bg = false;
+    int s_colmode = 0;
     size_t p = m + 0x20;
     while (p + 4 <= end) {
         u32 w = rd32(c, p);
@@ -66,6 +68,12 @@ bool parse_model(ByteSpan c, size_t m, bool abs_tag, StageModel& out) {
                 if (sz >= 56) { // 6-quadword GS state header: q2 CLAMP, q3 TEX0
                     cur = gs_tex_decode(rd64(c, q + 48), rd64(c, q + 32));
                     have_tex = true;
+                    // Batch header selectors (stage_vertex_pipeline.md §2.2/§2.3).
+                    s_bg = rdf(c, q + 12) != 0.0f;               // q0.w: background (sky dome)
+                    s_lit = rdf(c, q + 44) != 0.0f;              // q2.w: lighting on
+                    s_grey = rdf(c, q + 52) == 0.0f;             // q3.w == 0: 128 grey, no colour
+                    s_colmode = sz >= 96 ? int(rdf(c, q + 92))  // q5.w: colour mode
+                                         : 0;
                 }
             } else if ((cmd & 0xF) == 0xE && reg == 6) {
                 col.assign(c.begin() + q, c.begin() + q + sz); // n × RGBA8
@@ -81,6 +89,11 @@ bool parse_model(ByteSpan c, size_t m, bool abs_tag, StageModel& out) {
                 StageStrip s;
                 s.tex = cur;
                 s.textured = have_tex;
+                s.mscal = imm;
+                s.grey128 = s_grey;
+                s.lit = s_lit;
+                s.colmode = s_colmode;
+                s.background = s_bg;
                 for (size_t i = 0; i < nv; i++) {
                     StageVertex v;
                     v.uv = {vec[i * 9], vec[i * 9 + 1]};
@@ -93,6 +106,8 @@ bool parse_model(ByteSpan c, size_t m, bool abs_tag, StageModel& out) {
             }
             col.clear();
             vec.clear();
+            s_grey = s_lit = s_bg = false;
+            s_colmode = 0;
         } else if (cmd == 0x50 || cmd == 0x51) { // DIRECT / DIRECTHL
             size_t n = imm ? imm : 65536;
             if (q + n * 16 > end)
