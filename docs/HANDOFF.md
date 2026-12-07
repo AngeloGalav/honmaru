@@ -2858,7 +2858,7 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
 - **Beach stage (`saves/ko_match1`) layout (verified by stamp scan + parse):** two adjacent MAPTK4
   containers - `0xcef9f0` (83 models: sand grid, boardwalk, palms near the fighters) and `0xd410c0`
   (287 models: distant scenery, palms, mountains) - then `MHO` at `0xe0b370` and `UNDNEW` at
-  `0xe239f0` (a flat triangle soup at y=6930, inferred the sea). `--stage` now repeats and merges.
+  `0xe239f0` (a flat triangle soup at y=6930 - above the arena with +y up, so a cloud/sky plane, not the sea). `--stage` now repeats and merges.
   - **The sand is inst 13 of `0xcef9f0`**: a coarse flat grid at **y=400**, vertex colour
     (164,149,123), spanning the arena. World **+y is up**: the camera (1393) sits ~993 above the
     sand, and a fighter's `+0xE00` y (P0 1421) is chest height, not feet (P1 at 960 is airborne).
