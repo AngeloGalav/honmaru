@@ -2696,3 +2696,24 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   `check_tree` and `check_program_code` clean.
 - **Next (this agent):** `0x18B5E8` (head/eye aim, presentation-side - port vs verify-by-reading is
   an open scope question for Angelo), and the D5 exactness-gate decision.
+
+## 2026-12-07 - J4 (close-out): D5 decided (bit-exact spine); `0x18B5E8` spec'd and deferred to J5
+- **D5 decided (Angelo, 2026-12-07):** the fight-core exactness gate is **bit-exact whole-RAM
+  state, no tolerance** - `fight_frame_spine` replays of the existing captures (mid_fight +
+  mid_fight2 at 5000 frames, the nine attract/replay/transition captures at 300) must show 0
+  differing words; every ported routine keeps its differential test with planted-mutant teeth;
+  paths no capture reaches (play = 0, demo playback) stay verified by reading, as with D13.
+  Recorded in plan §7; the D5 addendum (mid-fight save states) marked satisfied.
+- **`0x18B5E8` decided (Angelo, 2026-12-07):** J5 presentation work - spec now, port with the rest
+  of presentation. Outline facts spec `docs/specs/head_aim.md`: signature and caller (`0x183170`,
+  return unused), the rig base `lw(lw f+0xF08 + 0x18C)`, the flow gate set, the demo/live target
+  pick, the per-slot state block `0x357B28..0x357BA8` (countdowns, smoothed yaw/pitch pairs,
+  latching direction codes) and the global override flag `0x357BA8` (setter `0x18CAF8`), the
+  tuning constants (`0x355C0C..0x355C94`: ∓160° direction thresholds, ±40° pitch clamps, 5°/15°/
+  −32.5° offsets), the per-character arm table `0x2D8270` (stride 20) and clamp pair `0x1D42760`,
+  the callee map, and three reading traps (the EE `sqrt.s` encoding Rabbitizer prints as `c1`,
+  two dead-store sequences).
+- **J4 status:** every fight-logic routine in the plan's J4 scope is ported with a differential
+  test; the wall spec's To-do is closed except the deferred `0x18B5E8`.
+- **Next (this agent):** J4 acceptance write-up against the D5 gate (spine runs over all twelve
+  captures with the full ported set in place), then hand the J5 presentation list to Angelo.

@@ -846,4 +846,5 @@ so the absence of ring-outs is **inferred**, not proven.
 
 ## 9. To do
 
-- `0x18B5E8` (5.4 KB, head/eye aim and arm IK; presentation-side).
+- `0x18B5E8` (5.4 KB, head/eye aim and arm IK; presentation-side) — deferred to J5 with an
+  outline spec (`head_aim.md`), Angelo 2026-12-07; the spine keeps running the original.
