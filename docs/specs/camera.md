@@ -14,7 +14,7 @@ Slot layout (floats unless noted), from the two captures:
 
 | Off | Meaning | mid_fight (slot 1) |
 |---|---|---|
-| +0x00..+0x2F | 3×3 rotation, rows at +0x00, +0x10, +0x20 (row 2 = forward) | orthonormal |
+| +0x00..+0x2F | 3×3 rotation, rows at +0x00, +0x10, +0x20 (row 2 = forward, row 1 = view-**down**: world up maps to negative view y, verified from the fight4 top plane §3) | orthonormal |
 | +0x30 | translation row `(x, y, z, 1)` = `C·M` (so the camera position maps to 0) | |
 | +0x40 | focal length in pixels, x: `fx = 320 / tan(fov_x/2)` | 853.92291 |
 | +0x54 | focal length in pixels, y: `fy = 224 / tan(fov_y/2)` | 796.99469 |
@@ -43,6 +43,14 @@ Verified: `C·M = 0` (translation row is `C·M`); row 2 = `normalize(T − C)`; 
 3. The **view volume** block at `0x2C66A0` is refreshed with the view matrix and frustum planes (§3).
    Which function writes it is **unknown** (candidate: `fn_00216BB8`'s callees).
 
+**Capture staleness (fight4, 2026-12-07):** the save state's GS framebuffer can be one *cut* behind the EE
+RAM camera. In fight4 the director output `0x1CC9660/70` equals slot 0's `C`/`T` (the new round-start
+camera, fx 622.25), but the framebuffer shows the last **intro-cinematic** frame (fighters on the stairs,
+no HUD) and VU1 data still holds the cinematic's fx 686.2422 at 0x20 — the EE→VU1 focal copy is stale too.
+All existing `.p2s` captures are cinematic (fight2/3/4), black (paused, attract, the 833FE0A4 state) or
+menu states: **none shows a live fight frame**, so none can calibrate the renderer-vs-GS comparison. A new
+save state taken mid-fight (HUD visible) is needed.
+
 ## 3. View volume / frustum block `0x2C66A0` (verified)
 
 | Off | Content |
@@ -67,19 +75,21 @@ same way. So the focal
 lengths are pixel focal lengths for a **640×448** render (half-extents 320/224), even though the GS frame
 is 640×480.
 
-## 4. Projection (inferred; the exact form is pinned by the frustum fit)
+## 4. Projection (verified from the frustum-plane fit, fight4 2026-12-07)
 
-View space: `p_v = p_world · M` (row-vector, `M` = slot rows §1; `+z` forward = row 2, `+y` up = row 1,
-`+x` right = row 0). Then
+View space: `p_v = p_world · M` (row-vector, `M` = slot rows §1; `+z` forward = row 2, `+y` **down** = row 1,
+`+x` right = row 0). The §3 planes pin the screen mapping exactly: the left plane says the left screen edge
+is `p_v.x/p_v.z = −a/c = −320/fx`, the top plane the top edge is `p_v.y/p_v.z = −a/c = −224/fy`, so
 
 ```
-sx = fx · p_v.x / p_v.z + cx          (cx = 320 inferred)
-sy = cy − fy · p_v.y / p_v.z          (cy = 224 inferred; y sign inferred)
+sx = cx + fx · p_v.x / p_v.z          (cx = 320 inferred)
+sy = cy + fy · p_v.y / p_v.z          (cy = 224 inferred; view +y down: verified)
 ```
 
-`cx`, `cy` and the y sign are **inferred** (standard centring of a 640×448 viewport); confirm against GS
-captures when the renderer compares frames (J5 step 2). Depth maps with far = viewvol+0x1D4; the exact
-GS Z formula is **unknown**.
+`cx`, `cy` are **inferred** (the planes pass through the centre; confirm against GS captures when the
+renderer compares frames). Depth maps with far = viewvol+0x1D4; the exact GS Z formula is **unknown**.
+The culler's near limit is `viewvol+0x1D0` = `fx` (a sphere at view depth `z` with radius `r` is culled when
+`fx > z + r`).
 
 ## 5. VU1 facts (verified from the microprogram disassembly, `build/pcsx2_dump/vu1.asm`)
 
@@ -109,7 +119,8 @@ are extracted per frame from the original (open decision, see HANDOFF).
 
 ## 7. To-do
 
-- [ ] Confirm `cx`, `cy` and the y sign against GS captures (J5 step 2 renderer comparison).
+- [ ] Confirm `cx`, `cy` against GS captures (J5 step 2 renderer comparison) — needs a mid-fight save state
+      (see §2 capture staleness); the y sign is now verified (§4).
 - [ ] Purpose of slot `+0x60/+0x64` (2048) and `+0x68` (−66.73625); how VU1 uses the 0x40 quad.
 - [ ] Who loads `vf04..07` per frame (the model→clip matrix) and where that matrix is built on the EE.
 - [ ] Who writes the view-volume block `0x2C66A0` (+0x190.. margin planes).

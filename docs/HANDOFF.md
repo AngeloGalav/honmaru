@@ -2748,3 +2748,21 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   only UI/fan packets, so the J5 renderer comparison will need fresh frame-matched GS+RAM captures.
 - **Next (this agent):** J5 step 2 - fight scene renderer (stage + two skinned fighters) on SDL_GPU,
   compared headless against PCSX2 GS captures at the same frames.
+
+## 2026-12-07 - J5 step 2: SDL_GPU stage renderer built; blocked on a live-fight capture
+- **Renderer tool `t4r_fightshot`** (tools/t4r_fightshot): reads an EE RAM capture, parses the live
+  MAPTK4 with `maptk4_parse_ee` (src/disc/maptk4: EE-patched copy - absolute table/tag offsets), projects
+  the stage with the slot camera (camera.md §4) and renders vertex-colour triangles headless through
+  SDL_GPU (lavapipe; `docker/dev.Dockerfile` now carries mesa-vulkan-drivers + glslang-tools, shaders in
+  `tools/shaders/` → committed `fight_spv.h`). Verified end-to-end: clear→draw→readback→PNG; 37,535 stage
+  triangles project, sane NDC bounds; the EE parse matches the ISO rec 998 parse vertex-for-vertex.
+- **Camera facts closed:** fight4's director output `0x1CC9660/70` equals slot 0's `C`/`T` (the live
+  camera); the frustum planes pin the projection to `sx = 320 + fx·x/z`, `sy = 224 + fy·y/z` with view
+  **+y down** (camera.md §4 rewritten - the y sign is now verified, only cx/cy stay inferred).
+- **Blocker (capture staleness, camera.md §2):** no existing save state shows a live fight frame -
+  fight2/3/4's framebuffers hold intro-cinematic frames (their VU1 fx 686.24 is the cinematic's, stale
+  vs the slot's 622.25), paused/attract/big-state frames are black fades, and the fighters' `+0xE00`
+  positions sit 15,000+ units from the cinematic's view. **Need a fresh `.p2s` taken mid-fight with the
+  HUD visible** to calibrate the renderer-vs-GS comparison (cx/cy, depth, then textures/lighting).
+- **Next (this agent):** J5 step 3 - port the deferred `0x18B5E8` head/eye aim (`head_aim.md` §10) while
+  the capture request is open.
