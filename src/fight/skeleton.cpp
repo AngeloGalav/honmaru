@@ -76,11 +76,6 @@ struct Skeleton {
     }
 };
 
-// 0x1D4F58(dst, a, b): a x b through the VU0 outer product (vopmula then vopmsub); w = a.w.
-V4 cross_vu(const V4& a, const V4& b) {
-    return {{ee::msub(ee::mul(a.v[1], b.v[2]), b.v[1], a.v[2]), ee::msub(ee::mul(a.v[2], b.v[0]), b.v[2], a.v[0]),
-             ee::msub(ee::mul(a.v[0], b.v[1]), b.v[0], a.v[1]), a.v[3]}};
-}
 // 0x1D4ED8(dst, a, b, f12 = t): a*t + b*(1 - t), all four lanes.
 V4 lerp(const V4& a, const V4& b, u32 t) {
     const u32 u = ee::sub(kOne, t);
@@ -124,41 +119,6 @@ void rot_z(std::span<u8> ram, u32 dst, u32 a) {
     store(ram, dst + 0x10, {{ee::sub(0, s), ee::add(0, c), 0, 0}});
     store(ram, dst + 0x20, {{0, 0, kOne, 0}});
 }
-// 0x252FE0(out, m): the unit quaternion of the rotation m (rows 0..2), from the largest of the
-// squared components, each sign then fixed by the matching off-diagonal sums.
-V4 mat_quat(const Mat& m) {
-    const u32 m00 = m[0].v[0], m01 = m[0].v[1], m02 = m[0].v[2], m10 = m[1].v[0], m11 = m[1].v[1], m12 = m[1].v[2],
-              m20 = m[2].v[0], m21 = m[2].v[1], m22 = m[2].v[2];
-    constexpr u32 kQuarter = 0x3E800000;
-    const u32 xx = ee::mul(ee::sub(ee::sub(ee::add(m00, kOne), m11), m22), kQuarter);
-    const u32 yy = ee::mul(ee::sub(ee::add(ee::sub(kOne, m00), m11), m22), kQuarter);
-    const u32 zz = ee::mul(ee::add(ee::sub(ee::sub(kOne, m00), m11), m22), kQuarter);
-    const u32 wz = ee::mul(ee::sub(m10, m01), kQuarter), wy = ee::mul(ee::sub(m02, m20), kQuarter),
-              wx = ee::mul(ee::sub(m21, m12), kQuarter);
-    const u32 xy = ee::mul(ee::add(m01, m10), kQuarter), yz = ee::mul(ee::add(m12, m21), kQuarter),
-              zx = ee::mul(ee::add(m20, m02), kQuarter);
-    u32 x = ee::sqrt(xx), y = ee::sqrt(yy), z = ee::sqrt(zz);
-    u32 w = ee::sqrt(ee::sub(ee::sub(ee::sub(kOne, xx), yy), zz));
-    auto fix = [](u32& v, u32 by) {
-        if (lt(by, 0))
-            v = ee::neg(v);
-    };
-    if (lt(yy, xx) && lt(zz, xx)) { // x largest
-        fix(y, xy), fix(z, zx), fix(w, wx);
-    } else if (!lt(yy, xx) && lt(zz, yy)) { // y largest
-        fix(z, yz), fix(x, xy), fix(w, wy);
-    } else { // z largest
-        fix(x, zx), fix(y, yz), fix(w, wz);
-    }
-    return {{x, y, z, w}};
-}
-// 0x252F28(dst, a, b): the quaternion product: xyz = (a x b + b*a.w) + a*b.w, w = a.w*b.w - a.b.
-V4 quat_mul(const V4& a, const V4& b) {
-    V4 r = add4(add4(cross_vu(a, b), scale4(b, a.v[3])), scale4(a, b.v[3]));
-    r.v[3] = ee::sub(ee::mul(a.v[3], b.v[3]), dot3(a, b));
-    return r;
-}
-
 // __ieee754_asinf (0x298658) for |x| <= 1, with the polynomials of acosf.
 u32 asinf_kernel(u32 x) {
     const u32 ix = ee::abs(x);

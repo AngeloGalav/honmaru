@@ -28,6 +28,7 @@
 #include "fight/facing.h"
 #include "fight/fighters.h"
 #include "fight/frame.h"
+#include "fight/headaim.h"
 #include "fight/hitbox.h"
 #include "fight/keyframe.h"
 #include "fight/moveset.h"
@@ -230,6 +231,102 @@ u32 skeleton_outside(std::span<u8>, u32 addr, const u32* args, u32 n, const u32*
     return addr == 0x297DA8 ? res.f0 : u32(res.v0.lo);
 }
 
+// The head aim's outside calls, nested at its frame: the float callees (the 0x251940 wrap and the
+// 0x297DA8 asinf) return in f0, the rest in v0.
+u32 s_headaim_sp = 0;
+u32 headaim_outside(std::span<u8>, u32 addr, const u32* args, u32 n, const u32* fargs, u32 nf) {
+    std::vector<Arg> a;
+    for (u32 i = 0; i < n; i++)
+        a.push_back(Arg::integer(s64(s32(args[i]))));
+    for (u32 i = 0; i < nf; i++)
+        a.push_back(Arg::fbits(fargs[i]));
+    const u32 sp = s_headaim_sp;
+    const CallResult res = s_ee->call_nested(addr, a, sp);
+    s_headaim_sp = sp;
+    return (addr == 0x251940 || addr == 0x297DA8) ? res.f0 : u32(res.v0.lo);
+}
+
+// T4R_HEADAIM_DIFF=1 (debugging aid): per head aim call, run the original nested, snapshot,
+// restore, run the port, and report the first differing words of that single call.
+bool s_headaim_diff = false;
+u32 s_headaim_calls = 0;
+
+void headaim_leaf(Ee& e) {
+    s_headaim_sp = e.g32(29) - 0x270;
+    const auto ram = R(e);
+    const u32 f = A(e, 0);
+    const auto run_port = [&] { fight::head_aim(ram, f, s_headaim_sp, fight::HeadAimHooks{headaim_outside}); };
+    if (!s_headaim_diff) {
+        run_port();
+        return;
+    }
+    ++s_headaim_calls;
+    std::fprintf(stderr, "headaim call %u f=%06x slot=%d state=%u pause=%u frame=%06x stale178=%08x\n",
+                 s_headaim_calls, f, s16(rd16(ram, f + 0x3C)), rd32(ram, 0x357830),
+                 (rd32(ram, 0x3580A0) | rd32(ram, 0x3580AC)) != 0 ? 1u : 0u, s_headaim_sp,
+                 rd32(ram, s_headaim_sp + 0x178));
+    std::vector<u8> base(kRam), orig(kRam);
+    e.read_bytes(0, base.data(), kRam);
+    e.unhle(0x18B5E8);
+    if (std::getenv("T4R_HEADAIM_TRACE") && s_headaim_calls == 1)
+        e.trace = true;
+    e.call_nested(0x18B5E8, {Arg::integer(s64(s32(f)))}, e.g32(29));
+    e.trace = false;
+    e.read_bytes(0, orig.data(), kRam);
+    auto o32 = [&](u32 a) { u32 v; memcpy(&v, orig.data() + a, 4); return v; };
+    std::fprintf(stderr, "headaim call %u orig frame: 178=%08x 17c=%08x 180=%08x 170=%08x\n", s_headaim_calls,
+                 o32(s_headaim_sp + 0x178), o32(s_headaim_sp + 0x17C), o32(s_headaim_sp + 0x180),
+                 o32(s_headaim_sp + 0x170));
+    for (u32 off : {0x10u, 0x20u, 0x40u, 0x70u, 0x80u, 0x90u, 0xD0u}) {
+        std::fprintf(stderr, "  slot %02x orig:", off);
+        for (u32 i = 0; i < 16; i += 4)
+            std::fprintf(stderr, " %08x", o32(s_headaim_sp + off + i));
+        std::fprintf(stderr, "\n");
+    }
+    const u32 fpx = o32(s_headaim_sp + 0x170);
+    const u32 rig = o32(fpx + 0xF08), fpxx = o32(rig + 0x18C);
+    auto dump_m = [&](const char* tag, u32 a) {
+        std::fprintf(stderr, "  %s %06x:", tag, a);
+        for (u32 i = 0; i < 0x40; i += 4)
+            std::fprintf(stderr, " %08x", o32(a + i));
+        std::fprintf(stderr, "\n");
+    };
+    dump_m("fp", fpxx);
+    dump_m("fp+90", fpxx + 0x90);
+    dump_m("fp+D0", fpxx + 0xD0);
+    dump_m("fp+110ptr", fpxx + 0x110);
+    dump_m("bone110", o32(fpxx + 0x110) + 0x40);
+    dump_m("fp+120", fpxx + 0x120);
+    dump_m("fp+1A0ptr", fpxx + 0x1A0);
+    dump_m("bone1A0", o32(fpxx + 0x1A0) + 0x40);
+    dump_m("fp+160", fpxx + 0x160);
+    dump_m("fp+1B0", fpxx + 0x1B0);
+    dump_m("fp+1F0", fpxx + 0x1F0);
+    dump_m("fp+240", fpxx + 0x240);
+    dump_m("fp+280", fpxx + 0x280);
+    e.write_bytes(0, {base.data(), kRam});
+    e.hle(0x18B5E8, [](Ee& x) { headaim_leaf(x); }, "frame_leaf");
+    run_port();
+    for (u32 off : {0x10u, 0x20u, 0x40u, 0x70u, 0x80u, 0x90u, 0xD0u}) {
+        std::fprintf(stderr, "  slot %02x ours:", off);
+        for (u32 i = 0; i < 16; i += 4)
+            std::fprintf(stderr, " %08x", rd32(ram, s_headaim_sp + off + i));
+        std::fprintf(stderr, "\n");
+    }
+    u32 n = 0;
+    for (u32 i = 0; i < kRam && n < 400; i += 4) {
+        if (i >= 0x1FF0000)
+            continue; // the spine compares no stack
+        u32 o, p2;
+        memcpy(&o, orig.data() + i, 4);
+        memcpy(&p2, ram.data() + i, 4);
+        if (o != p2) {
+            std::fprintf(stderr, "headaim diff call %u @%06x orig=%08x ours=%08x\n", s_headaim_calls, i, o, p2);
+            ++n;
+        }
+    }
+}
+
 // The AI core's prob/cancel pointer calls (the function pointers at AI+0xAC/0xB0/0xB4) run as
 // the originals, nested below the ported handler chain: 0x1C3E60 (0x10) + 0x1CBF50 (0x20)
 // + 0x1C7130 (0xB0) + 0x1CA218 (0x60) = 0x140, plus slack.
@@ -330,6 +427,11 @@ const Leaf kLeaves[] = {
          s_skeleton_sp = e.g32(29) - 0x390;
          fight::body_collision(R(e), A(e, 0), s_skeleton_sp, fight::SkeletonHooks{skeleton_outside});
      }},
+    // 0x18B5E8(f): the head and eye aim and the arm pose. The frame holds the track flag the
+    // original carries in the stack between frames, so the port runs at the original's frame.
+    // T4R_HEADAIM_DIFF=1 makes each call first run the original nested, then the port, and report
+    // the RAM diff of that single call (debugging aid).
+    {0x18B5E8, [](Ee& e) { headaim_leaf(e); }},
     {0x1952B0, [](Ee& e) {
          const u32 q = A(e, 1);
          if (rd32(R(e), q + 0x70) != 2)
@@ -474,6 +576,7 @@ DIFF_TEST(fight_frame_spine, "fn_001DFE80 (whole frame) vs t4r::fight::fight_tic
     const char* nw = std::getenv("T4R_FRAME_WATCH");
     s_watch = nw ? u32(std::strtoul(nw, nullptr, 16)) : 0;
     s_ai_diff = std::getenv("T4R_AI_DIFF") != nullptr;
+    s_headaim_diff = std::getenv("T4R_HEADAIM_DIFF") != nullptr;
     Ee& ee = ctx.ee;
     s_ee = &ee;
     std::vector<u8> orig(kRam);

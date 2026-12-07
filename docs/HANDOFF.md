@@ -2800,3 +2800,22 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   - the writer of `0x2C66A0`.
 - **Next (this agent):** feed these specs to `t4r_fightshot`: stage lighting and fog from §2, then the
   skinned fighters from the palette. It still needs a live mid-fight capture to compare frames.
+
+## 2026-12-07 - J5: `0x18B5E8` head/eye aim + arm IK ported, bit-exact
+- **`src/fight/headaim.cpp`** (with `headaim.h`, `vec4.h` helpers) reproduces the routine; the frame
+  spine `--test fight_frame_spine` over `build/mid_fight_mem.bin` passes **30 frames, 0 mismatches**
+  (whole RAM), and the per-call probe `T4R_HEADAIM_DIFF=1` (kept in `diff_frame.cpp`, env-gated)
+  shows no RAM diff across the run.
+- The last two diffs were both operand-order traps, now in `head_aim.md` §11:
+  - `fp+0xD0` is `[fp+0x90]·bone(0x110)` (the rig's `[fp+0x110] = fp` self-pointer makes the quat
+    chain recompute the FK chain from the *second* bone, not the root);
+  - the track-off `vec_mat`s read the scratch matrix at `sp+0x40` whose fourth quad (`sp+0x70`)
+    has been overwritten by the FK quad in a `jal` delay slot **before the callee loads it** -
+    so the matrix's translation row is the eye point, not the bone's.
+- Also corrected: the flag block runs on both paths (not demo-only); `sp+0x17C` is zeroed on every
+  path (the `0x18B82C` store is dead); the track-off countdown store is always 0; `0x32A1A0/0x32A1C0`
+  are the fixed quads `(0,1000,0,1)`/`(0,0,2000,1)`, not camera.
+- **Next:** GS framebuffer location for the renderer-vs-GS calibration (mid-fight `.p2s` saves are
+  frame-less per Angelo; the Dec-6 saves decode black at FBP=0 - try the `DISPLAY1` candidate
+  `0x0000000e11004000` from the GS.bin suffix, else brute-force FBP×FBW×PSM against the embedded
+  `Screenshot.png`).

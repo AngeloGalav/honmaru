@@ -1,10 +1,11 @@
 # Head aim, eye look-at and arm IK — `0x18B5E8`
 
-**Status: outline facts, not ported.** Decided 2026-12-07 (Angelo): this routine is J5 presentation
-work; the frame spine keeps running the original. This spec records the structure so the J5 port can
-start from facts instead of a cold read. Statements are **verified** by reading
-`build/re/disasm.s` (`fn_0018B5E8`, `0x18B5E8..0x18CAF4`, 1350 instructions) unless marked
-**inferred**; the float-level detail of each smoothing block is deliberately left to port time.
+**Status: ported 2026-12-07, bit-exact.** `src/fight/headaim.cpp` reproduces the routine; the frame
+spine (`tools/diffharness/diff_frame.cpp`, `--test fight_frame_spine` over `build/mid_fight_mem.bin`)
+passes 30 frames with zero whole-RAM mismatches, and the per-call probe (`T4R_HEADAIM_DIFF=1`) shows
+no RAM diff. §11 holds the corrections found at port time; where §2–§9 and §11 disagree, §11 wins.
+Statements are **verified** by reading `build/re/disasm.s` (`fn_0018B5E8`, `0x18B5E8..0x18CAF4`,
+1350 instructions) or by instruction trace unless marked **inferred**.
 
 ## 1. Identity
 
@@ -106,8 +107,8 @@ Each block ends by calling the rig setter for its pair: `0x18B260(bone, slot, ya
 - Per-slot clamp pair at `0x1D42760 + 8 * slot` (`+0x00`, `+0x04`): the min/max offsets subtracted
   from the arm angle at `0x18BDA4..0x18BDD4`.
 - Global vectors (8-byte loads) at `0x32A1A0`, `0x32A1A8` (used at `0x18B9D8`) and `0x32A1C0`,
-  `0x32A1C8` (used at `0x18BB84`) — camera/target context. **Inferred**: the camera position and
-  its forward vector.
+  `0x32A1C8` (used at `0x18BB84`). **Verified 2026-12-07:** fixed constants, not camera —
+  `0x32A1A0 = (0, 1000, 0, 1)` and `0x32A1C0 = (0, 0, 2000, 1)`.
 
 ## 7. Callee map
 
@@ -144,9 +145,48 @@ Each block ends by calling the rig setter for its pair: `0x18B260(bone, slot, ya
 - The direction-code stores are guarded by "stored code < 3" (`slti`/`bnel`), so a code of 3 or 4
   latches until the countdown path resets it.
 
-## 10. To do at J5 port time
+## 11. Port-time corrections (2026-12-07, verified by instruction trace and bit-exact diff)
 
-- Decode each smoothing block's float arithmetic exactly (rates, snap conditions, the `s1`/
-  `notLive` variants) and write the port with a diff test over the mid-fight captures' rig regions.
-- Identify `0x32A1A0/0x32A1C0` (camera?) and the rig bone names for `$fp+0x1B0/0x240/0x790..0xBB0`.
-- Decide whether `f+0x78` feeds anything logic-side (it did not in the spine runs).
+- **Structure order** (trace-verified): prologue `0x18B5E8..0x18B78C` (`sp+0x170 = f`, `sp+0x174 =
+  slot`, `sp+0x180 = pause` — stored in the `jal 0x1A8F70` delay slot; eye/mat/FK block, the FK
+  `0x182A28(f, $fp)` result quad lands at `sp+0x30` via the call's delay-slot copy); the **angle
+  block `0x18B790..0x18B830` runs only when not paused** (the §4 yaw/pitch stores); the **flag
+  block `0x18B834..` runs on both paths** (not demo-only as §4 read it): it computes the track flag
+  → `sp+0x178` and the second flag → `sp+0x17C`. `sp+0x17C` is zeroed at `0x18B904` on every path —
+  the `sw $v0, 0x17C($sp)` at `0x18B82C` is dead (delay slot of a taken branch).
+- **Track-off targets** (`0x18B9D0..`): `sp+0x10 = vec_mat(fp+0x1F0 copy, (0, 1000, 0, 1))` and
+  `sp+0x20 = vec_mat(fp+0x280 copy, (1000, 0, 0, 1))` (the vector starts as the `0x32A1A0` quad,
+  word 1 zeroed at `0x18BA30`, word 0 set to 1000.0 in the copy's delay slot). The countdown
+  `0x357B28`: the `-2` at `0x18B9B8` is followed by the `bltzl` delay-slot store of 0 — **always
+  0** when not paused.
+- **The eye-row clobber (the trap that hid the last diff):** `0x1D5990` copies 64 bytes, so the
+  source matrix's fourth quad lands at `sp+0x70..0x7F` — the eye row. The original then puts the
+  FK quad back at `sp+0x70` (`sq` at `0x18BA14`, and in the `jal 0x1D5750` delay slot at
+  `0x18BA50`) **before the callee reads the matrix**, so both track-off `vec_mat`s use the matrix
+  with its translation row replaced by the eye point (`sp+0x30`). The port must mirror this.
+- **`0x1D5750(a0, a1, a2)`**: `a0 = v·M` with `M = [a1]`, `v = [a2]` — `r_l = Σ_j v_j·M[j][l]`,
+  i.e. the matrix rows are the basis vectors (column-major style), not `M·v`.
+  **`0x1D57C0(a0, a1, a2)`**: `a0 = [a2] × [a1]` row-major (VU0 `vmulax/vmadd*`, all 64 bytes).
+- **Bone-chain pointers**: the rig's parent pointers make the FK chain self-referential:
+  `[fp+0x110] = fp`, `[fp+0x1A0] = fp+0x90`, `[fp+0x2C0] = fp+0x1B0`, … so the FK writes
+  `fp+0xD0 = [fp+0x90]·[fp+0x40]`, `fp+0x160 = [fp+0x120]·[fp+0xD0]`, `fp+0x1F0 =
+  [fp+0x1B0]·[fp+0x160]`, `fp+0x280 = [fp+0x240]·[fp+0x1F0]`. The head quaternion chain
+  (`0x18BE60..`) rewrites `fp` (`quat_axis((0,-1,0), 0x357B70) · mat_quat(fp) → 0x252C28`) and
+  then recomputes the same chain — so `fp+0xD0 = [fp+0x90]·bone(0x110)`, **not** `[fp]·bone(0x110)`
+  (only `fp+0x40` uses the new root).
+- **Stage blocks**: stage 1 (`0x18C0D0..`) uses target `sp+0x10`, matrix `sp+0x40` = `fp+0x160`
+  copy (loaded at `0x18C070`), eye `sp+0x70` = FK quad; `cd ≤ 0` takes the raw path (`0x18C508`)
+  which stores `0x357B48/50/58` unconditionally and skips the setter; the force path sets
+  `0x357B28 = 6`, rate 1.0, gate 1; the normal rate is 0.125. Stage 2 (`0x18C59C..`) mirrors it
+  with target `sp+0x20`, stored `0x357B30/38/40`, setter `0x18B320`, bone `fp+0x240`.
+- The §5 block list maps to: arm block = `0x18BCD0..` (writes `0x357B70/78/80`), head block =
+  stage 1 (`0x357B48/50/58`), torso block = stage 2 (`0x357B30/38/40`).
+
+## 12. Port
+
+- `src/fight/headaim.cpp` (`t4r::fight::head_aim`), hooks struct `HeadAimHooks` (one `call` hook;
+  nested callees: `0x182A28`, `0x1D6918`, `0x18DE08`, `0x251940`, `0x297DA8`, `0x297EA8`; the rest
+  are reimplemented from `vec4.h` helpers). The scratch is the original's frame (`caller sp −
+  0x270`) because `sp+0x178` carries the track flag between frames through the stack.
+- Diff probe: `T4R_HEADAIM_DIFF=1` runs original and port per call and prints every RAM word diff
+  plus the frame-slot and rig-matrix dumps.
