@@ -64,6 +64,27 @@ At most 43 functions (1.1 %) may be library code counted as game. The 304 `sdk` 
 but which library is unknown. Telling them apart (`libpkt`, `libvu0`, `libgraph`, `libdev`, …) is useful but
 not needed, because the reimplementation replaces the SDK as a whole.
 
+## VU1 toolkit (`tools/vu/vu1.py`, 2026-12-07)
+
+This is a self-contained VU1 micro-mode **disassembler and interpreter**, with a VIF1 unpacker (STCYCL, BASE,
+OFFSET, ITOP, MSCAL/MSCALF/MSCNT, UNPACK) and a GIF PACKED reader. It is written from the public VU
+architecture and contains no program code. It reads the microcode from a PCSX2 save state's
+`vu1MicroMem.bin`.
+
+Model:
+- FMAC results round toward zero.
+- Stalls: 4-cycle FMAC latency; MAC and clip flags are pipelined.
+- Q/DIV latency is 7 cycles; the EFU results are not bit-exact.
+- One delay slot per branch.
+
+```sh
+docker/dev.sh python3 -I tools/vu/vu1.py disasm build/pcsx2_dump/vu1MicroMem.bin [start [end]] > build/vu1.asm
+```
+
+Its output is a disassembly of the game's microcode, so it goes to `build/` only (rule 1). The replay
+drivers that feed it EE DMA chains are scratch scripts (`build/vp_replay.py`; their use is described in
+`docs/specs/stage_vertex_pipeline.md` §6 and `character_render.md` §6).
+
 ## Not yet adapted from GT3 Revisited
 
 `build_map.py`, `locate_spec.py`, `version_map.py`, `program_map.py` and `query.py` (address maps across disc
