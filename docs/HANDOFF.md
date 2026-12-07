@@ -2825,3 +2825,25 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   with VRAM used for textures only. Probe: `tools/pcsx2_state/gs_fb_match.py`.
 - **Next:** feed the VU1 specs to `t4r_fightshot` (stage lighting/fog, then skinned fighters) and
   calibrate against `Screenshot.png` from `saves/ko_match1`.
+
+## 2026-12-08 - J5: skinned fighters rendered from `saves/ko_match1` (branch `chars`)
+- **New:** the module `tools/t4r_fightshot/chars.h/.cpp` and the driver `tools/t4r_chars`.
+  - The mesh comes from the disc (`chrmesh_parse`).
+  - The pose comes from the RAM bone world matrices, skinned as `Σ w·v·B⁻¹·W` with ≤ 4 bones.
+  - It projects with camera slot 0 and rasterises on the CPU into a 640×448 frame.
+- **Output PNG:** `build/ko_match1_chars.png`; the silhouette mask is `build/ko_match1_chars_mask.png`.
+  - Command: `t4r_chars <iso> build/ko_match1_ee.bin --rec 657,399 --drawn -o build/ko_match1_chars.png`.
+  - Kazuya = record 657, King = record 399, both found by `--find`.
+- **Verified against the screenshot** (an edge fit per quarter of each fighter's height):
+  - Kazuya within 2–4 px, King within 12 px, with the screenshot's rows mapped `y·480/448` (the `.p2s`
+    screenshot is the 448-line frame stretched to 480).
+  - The plain RAM pose puts King 10–24 px off. The GS drew the pose copied into the DMA packet, one update
+    older; `--drawn` uses it.
+  - Details are in `character_render.md` §2.6, including the dated correction to §2.4.
+- **Not done:**
+  - `tools/t4r_fightshot/main.cpp` is untouched (another agent is editing it), so `chars.*` is not wired into the
+    SDL_GPU renderer yet;
+  - the colour is the sampled texture times a head light, not the VU1 lighting;
+  - the char id → record table is unknown;
+  - the second CHRTK4 copy at `rig+0x2B0` is unexplained for Kazuya.
+

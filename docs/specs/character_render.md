@@ -118,6 +118,51 @@ A per-frame packet near EE 0x100110 fills VU1 data qwords 0..13 before the chara
 
 Unlike the stage, the model→camera part lives in the palette, so VU1 only applies P.
 
+### 2.6 Mid-fight check: skinned fighters vs the screenshot (2026-12-08, `saves/ko_match1`)
+
+Tool: `t4r_chars` (module `tools/t4r_fightshot/chars.*`). It reads the mesh from the disc record and the pose from
+`eeMemory.bin`, skins each vertex as `Σ w·v·B⁻¹·W`, and projects it with camera slot 0. The output is a 640×448
+frame.
+
+- **Rig fields (verified, both fighters):**
+  - `rig+0x178` holds the bone count: P0 (Kazuya, char id 14) has 121, P1 (King, id 3) has 145.
+  - `rig+0x18C` holds the bone records, stride 0x90, with the world 4×4 at `+0x40`.
+  - `rig+0x194` holds the bind 4×4s, stride 0x40.
+  - Two CHRTK4 copies in RAM: `rig+0x200` and `rig+0x2B0`. For King they have the same counts. For Kazuya the
+    `+0x2B0` copy differs (2498/5178 against 2224/4644 at `+0x74/+0x78`) and matches no disc record.
+  - The RAM bind matrices differ from `skeleton_bind_world` of the disc container by at most 0.24 units.
+- **Disc record (verified by `t4r_chars --find`):**
+  - The match requires equal header counts at `+0x64/+0x68/+0x74/+0x78/+0x7C`.
+  - Kazuya `+0x200` matches records 657, 658, 801, 802, 825, 826, 849 and 850. All eight have 78.9 % of their
+    32-bit words equal to the RAM copy; the rest are words the loader patches (§2.4).
+    - Records 657, 801 and 825 render the costume seen in the screenshot.
+    - Records 658 and 802 render a different texture set.
+  - King matches 399 and 400 (78.8 %). 399 is the blue-jacket costume in the screenshot.
+  - No document yet maps char id → record (**unknown**).
+- **Mesh:** the bone ids in the mesh index the rig bones directly. All 4644 + 4294 triangles skin with no bone
+  out of range (verified).
+- **Screenshot row mapping (verified by an edge fit, `build/ch_edgefit.py`):**
+  - The `.p2s` `Screenshot.png` is 640×480, and the GS frame is 640×448.
+  - The screenshot is the frame stretched vertically: `y_shot = y_gs · 480/448`.
+  - Kazuya's silhouette edges fit best at a residual offset of (−3, +1) px. With a 1:1 mapping they need a
+    +22 px shift and score lower (38.6 against 48.7).
+- **Correction to §2.4 "one frame of lag" (2026-12-08; still inferred, now measured):**
+  - The DMA packet the GS was drawing (EE 0x100000..0x12FFFF) holds inline copies of palette entries: a
+    `CNT` qwc-4 tag whose ADDR is `palette + 64·bone`, followed by the 4×4.
+  - Projected joint by joint, those copies differ from the current RAM pose:
+    - **Kazuya**, who is almost still: about (−1.8, +0.7) px;
+    - **King**, who is falling: 5–10 px, up to 30 px.
+  - The silhouette fit against the screenshot, per quarter of each fighter's height (`build/ch_bandfit.py`):
+
+    | Pose | Kazuya | King |
+    | --- | --- | --- |
+    | RAM pose (`rig+0x18C`) | ≤ 4 px | 10–24 px off |
+    | Drawn packet's matrices, mapped back through the current inverse view (`--drawn`) | ≤ 2 px | ≤ 12 px |
+
+  - So the screenshot shows the pose of the packet, one update older than the bone records. The packet copies
+    exist for 105 of 121 bones (Kazuya) and 109 of 145 (King). The other bones fall back to the RAM pose.
+  - The copier is still **unknown**.
+
 ## 3. VU1 `0x58D`: skin, project, light (verified by replay vs hardware)
 
 Entry 0x58D:
@@ -190,7 +235,9 @@ exactly: 100/100 and 52/52 qwords (`build/vp_chr_cmp3.py`).
 
 ## 5. Unknown / open
 
-- The per-frame palette → packet copier, and P0's non-fitting palette.
+- The per-frame palette → packet copier, and P0's non-fitting palette (attract capture). The lag itself is
+  measured in §2.6 (2026-12-08).
+- Char id → CHRTK4 disc record (§2.6 finds them by matching; the table is unknown).
 - Entry 0x0 (an immediate `[E]` nop: a sync), the 0x312 → MSCNT 0x318 two-bone path (it reads q0x7E..0x81
   and blends two matrices with weights in `vf15`), 0x588, and 0x780.
 - The V4-8 colours at 0x29E: per-segment material colours (verified as the `col` operand; their source in the
@@ -208,4 +255,8 @@ docker/dev.sh python3 -I build/vp_chr_cmp2.py      # 0x58D records vs snapshot
 docker/dev.sh python3 -I build/vp_chr_cmp3.py      # 0x654 output vs snapshot
 docker/dev.sh python3 -I build/vp_pal.py build/pcsx2_dump/eeMemory.bin b16ff0   # palette formula
 docker/dev.sh python3 -I build/vp_e00.py build/pcsx2_dump/eeMemory.bin          # root = fighter+0xE00
+# §2.6 (saves/ko_match1: eeMemory.bin → build/ko_match1_ee.bin, Screenshot.png → build/ko_match1_shot.png)
+docker/dev.sh ./build/dev/t4r_chars "/game/SLUS-20328 (1.00).iso" build/ko_match1_ee.bin --find
+docker/dev.sh ./build/dev/t4r_chars "/game/SLUS-20328 (1.00).iso" build/ko_match1_ee.bin --rec 657,399 --drawn \
+  -o build/ko_match1_chars.png --mask build/ko_match1_chars_mask.png
 ```
