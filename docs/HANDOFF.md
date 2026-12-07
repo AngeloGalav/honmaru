@@ -2847,3 +2847,39 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   - the char id → record table is unknown;
   - the second CHRTK4 copy at `rig+0x2B0` is unexplained for Kazuya.
 
+## 2026-12-08 - J5: fightshot y-flip fixed; beach stage decoded; lighting + fog wired
+- **Headless run:** `SDL_VIDEODRIVER=offscreen` (the dummy driver has no Vulkan in this SDL build,
+  so `SDL_CreateGPUDevice` fails with it; offscreen does). Full command:
+  `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json SDL_VIDEODRIVER=offscreen
+  ./build/dev/t4r_fightshot build/ko_match1_ee.bin out.png --slot 0 --stage 0xcef9f0 --stage 0xd410c0`.
+- **y-flip (fixed):** SDL_GPU's NDC is **y-up** (+1 = top), not Vulkan's y-down. fightshot had
+  `ndc_y = 2·sy/h − 1`, so every stage render was vertically mirrored (caught by projecting the
+  sand grid: sy 289..448 landed at rows 0..160). `project()` now uses `ndc_y = 1 − 2·sy/h`.
+- **Beach stage (`saves/ko_match1`) layout (verified by stamp scan + parse):** two adjacent MAPTK4
+  containers - `0xcef9f0` (83 models: sand grid, boardwalk, palms near the fighters) and `0xd410c0`
+  (287 models: distant scenery, palms, mountains) - then `MHO` at `0xe0b370` and `UNDNEW` at
+  `0xe239f0` (a flat triangle soup at y=6930, inferred the sea). `--stage` now repeats and merges.
+  - **The sand is inst 13 of `0xcef9f0`**: a coarse flat grid at **y=400**, vertex colour
+    (164,149,123), spanning the arena. World **+y is up**: the camera (1393) sits ~993 above the
+    sand, and a fighter's `+0xE00` y (P0 1421) is chest height, not feet (P1 at 960 is airborne).
+  - The wet-sand/foam/sea band between the sand grid and the horizon is **not** in the containers
+    (no ground-level verts near the fighters in either; no floor-level vec3 runs anywhere in RAM) -
+    runtime water-system geometry, still open.
+- **Light rig read from RAM (stage_vertex_pipeline.md §1.1 globals):** directions at `0x2C67B0`,
+  colours at `0x2C6770/80/90` (`.w` of the first two = fog slope/base), ambient at `0x2C67A0`.
+  Fog `F = clamp(289.29 − 0.00571·w, 0, 255)` → clear within ~6005 units, fully fogged at 50645,
+  so fog barely bites in this shot. FOGCOL is not saved in `.p2s` states; its format was confirmed
+  from `fight2.gs` (indoor: 160,160,160). fightshot takes `--fogcol` (default 102,110,143, fitted
+  to the far sea), `--nofog`, `--nolight`.
+- **Batch-header decode (new in `maptk4`):** strips carry `mscal`, `grey128` (q3.w==0), `lit`
+  (q2.w≠0), `colmode` (q5.w), `background` (q0.w≠0). The beach is essentially all prelit:
+  0x295 ×1837 (403 background), 0x3ED ×96, 0x456 ×594 (542 background - the scrolling water/sky),
+  only 4 lit strips (0x37D/0x780 shadows). No grey128 batches. fightshot applies the §2.3 colour
+  path for lit strips and the fog blend for the rest.
+- **Composite check:** stage + `t4r_chars` fighters now agree with the screenshot - Kazuya stands
+  on the sand grid, King falls right, palm at the left edge, fence behind. Open: my fence band sits
+  ~80 px below the screenshot's railing (per-instance data, not the camera); the sea band is
+  missing; the sky is black (sky-dome batches project off-frame).
+- **Next:** wire `chars.*` into the SDL_GPU renderer (one draw: stage + fighters + depth), then
+  the fence/sky discrepancies and the runtime water mesh.
+
