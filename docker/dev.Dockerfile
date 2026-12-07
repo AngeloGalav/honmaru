@@ -7,7 +7,12 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates git build-essential g++ cmake ninja-build pkg-config \
       python3 python3-venv zlib1g-dev \
+      libvulkan1 mesa-vulkan-drivers glslang-tools \
  && rm -rf /var/lib/apt/lists/*
+
+# lavapipe (the Mesa software Vulkan driver in mesa-vulkan-drivers) gives SDL_GPU a device inside
+# Docker and CI, so the renderer can be verified headless (VK_ICD_FILENAMES selects it).
+# glslang-tools compiles the renderer's GLSL to SPIR-V (tools/shaders/gen.sh).
 
 # SDL3 (pinned tag), the engine's only platform layer (docs/ARCHITECTURE.md). Built static with the
 # backends the image has no headers for turned off; the dummy/offscreen video drivers make the engine
