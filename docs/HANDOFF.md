@@ -2717,3 +2717,15 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   test; the wall spec's To-do is closed except the deferred `0x18B5E8`.
 - **Next (this agent):** J4 acceptance write-up against the D5 gate (spine runs over all twelve
   captures with the full ported set in place), then hand the J5 presentation list to Angelo.
+
+## 2026-12-07 - J4 DONE: the D5 gate passes on every capture
+- **Acceptance run (D5 gate, bit-exact whole-RAM, no tolerance):** `fight_frame_spine` replays with
+  the full ported set swapped in - `mid_fight_mem` 5000 frames PASS (0 differing words, 111 s),
+  `mid_fight2_mem` 5000 frames PASS (116 s), and all nine attract/replay/transition captures
+  (attract_demo, ko_final_round_match2, ko_match1, ko_round1_match2, replay_match1,
+  round1/round2_transition_match1, timeout_match3, you_win_screen_match1) 300 frames PASS each.
+- **J4 marked Done** in the plan's milestone table: both criteria met (212 diff tests with
+  planted-mutant teeth; frame-for-frame reproduction per D5). Paths no capture reaches
+  (play = 0, demo playback) stay verified by reading, as decided with D13.
+- **Next (this agent):** J5 is presentation (renderer, cameras, HUD, sound) plus the deferred
+  `0x18B5E8` (`head_aim.md` has the facts to start from); awaiting Angelo's go for the J5 order.
