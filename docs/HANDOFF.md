@@ -2729,3 +2729,22 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   (play = 0, demo playback) stay verified by reading, as decided with D13.
 - **Next (this agent):** J5 is presentation (renderer, cameras, HUD, sound) plus the deferred
   `0x18B5E8` (`head_aim.md` has the facts to start from); awaiting Angelo's go for the J5 order.
+
+## 2026-12-07 - J5 camera facts: docs/specs/camera.md
+- **Camera spec written** (`docs/specs/camera.md`), verified on `build/mid_fight_mem.bin` and the
+  `fight4.p2s` save state: camera slots `0x1CC96B0 + slot·0x150` (getter `fn_00216640`; slot 1 = the
+  fight view); slot layout (rotation rows, `C·M` translation row, +0xD0 position, +0xE0 target, +0x40/+0x54
+  pixel focal lengths, +0x60.. constants); per-frame flow director `fn_00216928` (state `0x2CA540`) →
+  pos/target at `0x1CC9660/70` → view builder `fn_00216BB8` → slot + view-volume block `0x2C66A0`
+  (view matrix copy, frustum planes at +0x150.., `fx`/far/1-over-far at +0x1D0..).
+- **Projection pinned numerically:** `fx = 320·a/c` and `fy = 224·a/c` from the frustum planes match the
+  slot focal lengths exactly in both captures → pixel focal lengths for a 640×448 render; screen centre
+  and y sign stay inferred until the GS comparison. VU1 gets `fx/fy/(2048,2048,−66.73625,1)` copied to
+  VU1 data 0x20..0x4F each frame; the stage MSCAL programs transform by a model→clip matrix held in
+  `vf04..07` (divide by w, `ftoi4` → XYZF2) and light with constants at VU1 data 0xB0..0x100.
+- **Open (in the spec's To-do):** who loads `vf04..07` per frame; the 2048/−66.74 constants; the director
+  state fields; GS depth formula. Also built a working GIFtag walker for the `.gs` dumps (multi-tag xfer
+  payloads; NREG = REGS nibbles with trailing zeros trimmed) - the attract.gs dump's first frame holds
+  only UI/fan packets, so the J5 renderer comparison will need fresh frame-matched GS+RAM captures.
+- **Next (this agent):** J5 step 2 - fight scene renderer (stage + two skinned fighters) on SDL_GPU,
+  compared headless against PCSX2 GS captures at the same frames.
