@@ -172,8 +172,8 @@ framing, and an `idx | 0x8000` last-flag (all artifacts of a drifting static wal
 **Palette.**
 - The palette is the rig's `+0x190` array, one 4×4 per bone: `B_i⁻¹ · W_i · View` (bind-space → camera
   space).
-- The rig is reached from `fighter+0xF08`. Bone 0's world translation is `fighter+0xE00`, with an identity
-  rotation.
+- The rig is reached from `fighter+0xF08`. Bone 0's parent pointer (`+0x80`) leads to the
+  fighter's 4×4 at `+0xE10`, whose translation row equals the position `fighter+0xE00`.
 - The arrays that §Open questions 2 calls a "TEX buffer" (`+0x18C` nTex·0x90, `+0x190`, `+0x194`) are this
   rig: bone records (world at `+0x40`), palette and bind matrices. "nTex" is the bone count.
 

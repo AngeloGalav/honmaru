@@ -200,7 +200,7 @@ Every stored colour goes through `min(·, 255)` and then `ftoi0`.
 - kicks from `TOP+0x106`.
 
 **Not decoded:** 0x312 (inferred to be character skinning, see
-[character_render.md](character_render.md)), 0x37B and 0x780.
+[character_render.md](character_render.md)), 0x3B9 and 0x780. All three run every frame: per the VIF MSCAL count, 0x318 is called 116 times in attract, 0x3B9 26 times in attract and 80 times in mid_fight, 0x780 6 and 4 times (`build/vp_mscals.py`). An earlier draft named "0x37B"; that was a misreading.
 
 ## 3. GS side: screen and depth (verified from the GS dump A+D registers and the vertex values)
 
@@ -263,7 +263,7 @@ constant, the diffuse `max` changed to `abs`, and the `t` sign flipped.
 
 - The filler of the colour rows `xf+0xD0..+0x10F` (light colours, fog slope, ambient).
 - Texgens 2/3, 4, 5/6, 8 and 9 and colour modes 3–5 are not exercised in these captures.
-- 0x37B and 0x780, and the second XYOFFSET/SCISSOR pass.
+- 0x3B9 and 0x780, and the second XYOFFSET/SCISSOR pass.
 - The exact EFU (`ERSQRT`, `EATAN`) bit patterns. The interpreter's EFU is IEEE-based and matched the GS in
   every compared vertex, but it is not proven bit-exact on hardware.
 

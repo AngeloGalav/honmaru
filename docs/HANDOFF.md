@@ -2783,7 +2783,8 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   - GS: `Z = K/w − 66.73625`, PSMZ16S, ZTST GEQUAL; XYOFFSET 1728/1824 → **cx = 320, cy = 224
     (verified)**.
 - **`docs/specs/character_render.md` + chrtk4.md §Skinning (Brief B, partly verified):**
-  - `fighter+0xF08` → rig. Bone 0's world translation = `fighter+0xE00` (identity rotation).
+  - `fighter+0xF08` → rig. Bone 0's parent is the fighter's 4×4 at `+0xE10` (translation row =
+    `+0xE00`); world = local · parent world. Corrected later the same day; see character_render.md §2.2.
   - The palette at rig+0x190 = `B_i⁻¹·W_i·View`, built by `fn 0x00182BB8`: 142/142 entries on P1. P0's
     palette in the same capture does not fit any single view (open).
   - The loader `fn 0x002006D8` patches the bone tags to the palette and sets the VU slots `0x0E+4k`.
@@ -2794,7 +2795,7 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
 - **Open:**
   - the per-frame palette → packet copier (the drawn packet lags the palette by about one update);
   - the `xf+0xD0` colour-row filler;
-  - VU programs 0x312/0x318, 0x37B, 0x588 and 0x780;
+  - VU programs 0x312/0x318, 0x3B9 (not "0x37B"), 0x588 and 0x780; all but 0x588 run every frame;
   - the specular and env-map passes, which are not exercised by the captures;
   - the writer of `0x2C66A0`.
 - **Next (this agent):** feed these specs to `t4r_fightshot`: stage lighting and fog from §2, then the

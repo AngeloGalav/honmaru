@@ -13,7 +13,8 @@ Related:
 ## 1. Answer in one paragraph
 
 Per frame, the EE turns each fighter's bone world matrices into a **palette** of bone→camera matrices. The root
-bone's translation is `fighter+0xE00`. Each CHRTK4 batch uploads the palette entries it uses into VU1 slots
+bone's parent is a 4×4 in the fighter at `+0xE10`, whose translation row (`+0xE40`) equals the position
+`fighter+0xE00`. Each CHRTK4 batch uploads the palette entries it uses into VU1 slots
 `0x0E + 4k`, then runs two programs:
 
 1. **`MSCAL 0x58D`** skins every vertex of the batch in place, blending up to 4 bones. It projects with P, and
@@ -42,13 +43,25 @@ So 0x654 receives vertices that are already projected, and 0x58D is the program 
 These are the arrays that chrtk4.md §Open questions called "TEX buffer" (allocated by `fn 0x001FFBC8`,
 filled by `fn 0x001FFD78`). They are per **bone**, not per texture.
 
-### 2.2 Root transform: where `fighter+0xE00` enters (verified, both fighters)
+### 2.2 Root transform: where `fighter+0xE00` enters (verified, both fighters, corrected 2026-12-07)
 
-- Bone 0's world matrix has an **identity rotation**, and its translation is **exactly `fighter+0xE00`** (P0:
-  (−3415.597, 1163.0, −1877.948); P1: (−3276.597, 1159.081, −3427.948)).
-- Bone 1 has the same translation and carries the body rotation.
-- **Inferred:** the fighter's facing enters through bone 1 (the animation root), not bone 0. The composition
-  of the hierarchy is skeleton.md's open item.
+- Each bone record holds its **local** 4×4 at `+0x00`, its world 4×4 at `+0x40` and a **parent pointer**
+  (to the parent's record) at `+0x80`. World = local · parent world (row-vector). This was checked on bones
+  1–29 of both rigs in the attract capture and in `mid_fight_mem.bin`, to about 1e-4 (`build/ha_fk.py`).
+- **Bone 0's parent pointer leaves the rig.** It points at `fighter+0xDD0`, so bone 0's parent world is the
+  4×4 at **`fighter+0xE10`**.
+  - In both captures that matrix has an identity rotation, and its translation row (`fighter+0xE40`) equals
+    the position `fighter+0xE00`.
+  - Bone 0's local is the identity.
+  - So the fighter's world transform enters as the root's parent matrix `+0xE10`. The `+0xE00` position
+    reaches the rig through `+0xE40`.
+  - P0's position is (−3415.597, 1163.0, −1877.948); P1's is (−3276.597, 1159.081, −3427.948).
+  - **Unknown:** what writes `+0xE10..+0xE4F`, and whether its rotation is ever non-identity (in these
+    captures the facing is in bone 1).
+- **Who composes (verified by reading):** `fn 0x00182A28(f, rig)`, called inside the head-aim routine
+  `0x18B5E8`, runs this composition for bones 0–21 in record order. Its `f` argument is unused.
+  - This narrows skeleton.md's observation that the hierarchy is composed after `0x183170`.
+  - **Unknown:** who composes bones 22 and up.
 
 ### 2.3 Palette builder `fn 0x00182BB8` (caller `fn 0x001FFA70`)
 
