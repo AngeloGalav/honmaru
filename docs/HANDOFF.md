@@ -2669,3 +2669,30 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   interpreter selftest 34 pass; `check_tree` and `check_program_code` clean.
 - **Next (this agent):** J4 acceptance check with the AI core in the spine; `0x1B7838` and
   `0x18B5E8` belong to the other agent's batches.
+
+## 2026-12-07 - J4 (wall batch 21): the wall-hit reaction `0x1B7838` ported; the wall tests run it for real
+- **Ported** `0x1B7838(f, hook)` as `fight::wall_hit_reaction` (spec `juggle_walls.md` §5.7, with
+  §5.7a `0x1B77B8` inlined and §5.7b `0x19AFA8` through the hooks); `point_push` now calls it in
+  place of the `h.call`. Its outside calls (`0x226BE8` the wall sound, `0x19AFA8` the effect
+  accumulator) go through `WallHooks`.
+- **Reading traps the harness caught** (each was a first-draft port bug): the `movn` raising the
+  strength to `u16 f+0x166` is the gate `beqz`'s delay slot, so the max is unconditional and
+  `lbu f+0x192` only gates the reaction-struct reset; the `s == 0` return is 0, not the `0x186A0`
+  marker (`lui $v0, 0x1` + `ori 0x86A0` - the `lq` reloads `$v0` with the block's low word); the
+  angle block's branches **skip** the `lwc1 f2, 0x20(f)` at `0x1B79A0`, so with `u16 f+0x166 != 0`
+  the angle `s16 f+0x2B4 · 2pi / 65535` lands in the reaction struct's `+4`; `bc1tl` branches when
+  **true**, so the progress is `1.0 - clamp(f20, 0, 1)` with `f20 = (frame-10)/30` (angle path),
+  `1.0` (insert/skip) or `+0.0` (sound subpath, the sound gate's delay-slot `lwc1 f20, 0($sp)`);
+  and `s1' = fptoui_sat(f12 * prog)` is not always 0.
+- **New test** `fight_wall_hit_reaction`: 4000 randomized samples, return + fighter/hook/react/
+  record/log regions compared; all paths exercised (full 1301, sound 68, insert 122, listed 1955,
+  zero 744). Teeth: 4 of 5 planted mutants caught, the fifth (`s1 >= 0` → `s1 > 0`) is equivalent.
+- **Test rework.** `wall_install` no longer HLEs `0x1B7838`; it HLEs its outside calls instead, so
+  `fight_wall_point_push` and `fight_body_wall_push` now run the real reaction on the original side
+  and the port on ours (react struct, wall ids, frame windows and the sound gate seeded; the react
+  struct, `0x3560D0` and the log compared).
+- **Verified.** `fight_wall_hit_reaction` 4000 PASS; `fight_wall_point_push` 6000 PASS;
+  `fight_body_wall_push` 3000 PASS; full suite 212 pass; `mid_fight2_mem` spine 300 frames PASS;
+  `check_tree` and `check_program_code` clean.
+- **Next (this agent):** `0x18B5E8` (head/eye aim, presentation-side - port vs verify-by-reading is
+  an open scope question for Angelo), and the D5 exactness-gate decision.

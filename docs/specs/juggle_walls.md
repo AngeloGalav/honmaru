@@ -272,10 +272,12 @@ Steps:
 
 ### 5.3 `fn @ 0x1B8450(f, p, out, i, f12 = r)`: one body point against the wall world (verified)
 
-Port `t4r::fight::wall_point_push`, with `0x1B7B58` inlined. The broad phase `0x1952B0` and the wall-hit
-reaction `0x1B7838` go through `WallHooks`. Diff test `fight_wall_point_push`: 6000 synthetic wall
-worlds of 0–4 objects (types 3, 9 and others, 0–3 quads each), both outside calls stubbed and logged on
-both sides; `out`, the fighter, the log and the list end compared; 0 mismatches, 2026-12-05. Nine
+Port `t4r::fight::wall_point_push`, with `0x1B7B58` inlined. The broad phase `0x1952B0` goes through
+`WallHooks`, and so do the wall-hit reaction's own outside calls (§5.7). Diff test
+`fight_wall_point_push`: 6000 synthetic wall
+worlds of 0–4 objects (types 3, 9 and others, 0–3 quads each), the broad phase stubbed and the real
+wall-hit reaction running on both sides, the outside calls stubbed and logged on both sides; `out`,
+the fighter, the log, the reaction struct and the list end compared; 0 mismatches, 2026-12-07. Nine
 mutations caught.
 
 1. `*out = *p`. With prev = `f+0x5B0+16i` and v = prev − p: dist = √(v.x² + v.z²), and the query
@@ -300,7 +302,8 @@ mutations caught.
    - type 9: count at list+0, quads from list+0x10.
 
    Each quad (0x50 bytes) goes through `0x1B7BB0(f, quad, out, i)`. When any quad of the object pushed,
-   the object's `+0x58` hook is non-zero and `hook+0x6C ≠ 0`, the step calls `0x1B7838(f, hook)` and then
+   the object's `+0x58` hook is non-zero and `hook+0x6C ≠ 0`, the step runs the wall-hit reaction
+   (§5.7) and then
    `0x1B7B58(f)`. `0x1B7B58` computes s = max(trunc(s16 `f+0x152` · 1.5), u16 `f+0x166`) (signed);
    when s ≠ 0, `f+0x277 = 1` if `f+0x194` was 0, and then `f+0x194 = 1`.
 4. The wall angle `f+0x290`:
@@ -410,6 +413,70 @@ and no loose objects.
 - 17 of 20 mutations were caught. The three that survive cannot change the result: the w of the
   inverse matrix, which is never read; `<` against `≤` at index 0; a broken mutant.
 - In the whole frame (`frame_spine.md` §6.1) the leaf ran 1300 times in 100 frames, 0 differences.
+
+### 5.7 `fn @ 0x1B7838(f, hook)`: the wall-hit reaction (verified, ported: `wall_hit_reaction`)
+
+The wall-push step (§5.3) calls this with the fighter and the wall object's `+0x58` hook when a quad
+pushed and `lw hook+0x6C != 0`. `lw hook+0x60` is the wall's id; `lw hook+0x6C` points at a 0x14-byte
+reaction struct. The fighter fields: `f32 f+0x20` (copied into the reaction struct), `s16 f+0x94`
+(the frame), `lw f+0xC0` (the move record), `lw f+0xE8` + `lw f+0xEC..` (a wall-id list, max 4),
+`f+0x110` (a 4-entry record table, §5.7a), `s16 f+0x152` and `u16 f+0x166` (the hit strengths),
+`lbu f+0x192` (the max gate), `f32 f+0x208` (the push amount), `u16 f+0x290` (the wall angle),
+`s16 f+0x2B4`. Globals: `u32@0x3560D4` (the sound gate). Outside calls: `0x226BE8(f, 1, 0x700D)`
+(the wall sound) and `0x19AFA8` (§5.7b). Steps, in the original's order:
+
+1. `s = cvt.w.s(s16 f+0x152 * 1.5f)` (chop), then `s = max(s, u16 f+0x166)` (signed `slt` against
+   the zero-extended u16) - the `movn` is the delay slot of the gate `beqz`, so the max is
+   unconditional. Same shape as `0x1B7B58` (§5.3).
+2. `lbu f+0x192 == 0` skips step 3 entirely: the `beqz` at `0x1B7890` jumps over the whole store
+   block.
+3. With `p = lw hook+0x6C`: `p+0x10 = 0x186A0`, then the 16 bytes at `p+0` =
+   `{u32 0, f32 f+0x20, u32 0, f32 1.0}` (the original builds them on its stack and moves them with
+   `lq`/`sq`).
+4. `s == 0` → return (v0 = 0 when step 3 ran - the `lq` at `0x1B78D8` reloads `$v0` with the block's
+   low word, 0; otherwise the `slt` result: 1 when the max raised `s`, else 0).
+5. Dedup: with `n = lw f+0xE8`, when `n > 0` and any of the `n` words at `f+0xEC` equals
+   `lw hook+0x60` → return (v0 = the last address the scan computed). `n == 0` does not return: the
+   scan is skipped and the full path continues.
+   The original XORs each word against the id and keeps `t2 = 0` once any match is seen (`movz`).
+6. `s1 = sdk::fptoui_sat(cvt.s.w(s) * 4.0f * f32 f+0x208)` (multiply by 4.0 first, then by `f+0x208`).
+7. The path splits on `u16 f+0x166` (`s4`); both paths build the stack block `sp+0..0xF` =
+   `{0, w1, 0, 1.0}` at `0x1B79C4..0x1B79D8` (the `swc1 f20, 0xC($sp)` is the `jal`'s delay slot)
+   and a progress `f20` that step 8 clamps.
+   - `s4 != 0` (the angle path): `rem = s16 f+0x2B4 % 65535` - the remainder is the identity
+     (`|a0| < 65535`), so `w1 = angle = rem * 2.0f * pi / 65535.0f` (`pi`, `65535.0`, `2pi`, `-pi`
+     at `0x354FBC..0x354FCC`), wrapped by `-2pi` over `pi` and `+2pi` under `-pi` (never fires:
+     `|angle| < pi`). `f20 = (s16 f+0x94 - 10) / 30.0f`.
+   - `s4 == 0` (the record path): `w1 = f32 f+0x20` (the `lwc1 f2, 0x20(f)` at `0x1B79A0` - the
+     angle path's branches skip it). With `rec = lw f+0xC0` and `frame = s16 f+0x94`:
+     `lbu rec+0x31 < frame` → skip, `f20 = 1.0`; `frame < lbu rec+0x30` → insert the record
+     (§5.7a), `f20 = 1.0`; otherwise (the frame inside the record's window) → the sound gate's
+     delay-slot `lwc1 f20, 0x0($sp)` reads the block's zero word, `f20 = +0.0`, and when
+     `u32@0x3560D4 != 0`: call `0x226BE8(f, 1, 0x700D)` and clear `0x3560D4`.
+8. The progress: `f20 = 1.0 - clamp(f20, 0.0, 1.0)`. The `bc1tl` at `0x1B7A84` branches when
+   `f20 < 0` and its delay-slot `mov.s` zeroes it (so `f20 < 0` → `1.0 - 0`); the `1.0 < f20` test
+   caps it at `1.0`; the `bltz` delay-slot `sub.s` runs on every path. Then
+   `f12 = cvt.s.w(s1)` when `s1 >= 0` (signed) and `2.0f * cvt.s.w((s1 >> 1) | (s1 & 1))`
+   otherwise; `s1' = fptoui_sat(f12 * f20)`.
+9. Tail: `f+0xEC[n] = lw hook+0x60`; `lw f+0xE8 = n + 1`; `p+0x10 = s1'`; the 16 bytes at `p+0`
+   again the stack block `{0, w1, 0, 1.0}` (`lq`/`sq`); call `0x19AFA8(hook, s1')`; when
+   `lw f+0xE8 >= 4` → `lw f+0xE8 = 3` and return v0 = 3, else return v0 = 1.
+
+§5.7a `fn @ 0x1B77B8(f, s16 v, hook)`: the record table at `f+0x110`, four 0xC-byte entries
+`{u16 wall angle, s16 value, s32 hook, s32 record}`. Pass 1 scans the four entries and returns when a
+non-empty one (`entry+8 != 0`) already names this hook (`entry+4 == hook`). Pass 2 then writes
+`entry+0 = u16 f+0x290`, `entry+2 = v`, `entry+4 = hook`, `entry+8 = lw f+0xC0` into **every** empty
+entry (`entry+8 == 0`) of the table, not just the first (the store block runs on each empty slot).
+
+§5.7b `fn @ 0x19AFA8(hook, v)`: with `m = 0x20CAB8(2)`: when `m != 0` and `u32@0x3577C8 == 1`, for
+each of `lw m+0x50` entries (stride 8) at `lw(u32@0x3577C0) + 0x6C`: when `entry+0 == lw hook+0x60`,
+`entry+4 += v`. An effect accumulator keyed by wall id; ported through the hooks.
+
+Diff test `fight_wall_hit_reaction`: 4000 randomized fighters, hooks, move-record windows and sound
+gates; return and the fighter, hook, reaction struct, record and log regions compared; 0 mismatches,
+2026-12-07 (full path 1301, sound 68, insert 122, already listed 1955, zero strength 744). Four of
+five planted mutants caught (the fifth, `s1 >= 0` → `s1 > 0`, is equivalent: both give `f12 = 0` at
+`s1 == 0`). `0x19AFA8` and `0x226BE8` stay outside calls through `WallHooks`.
 
 ## 6. The per-frame movement `fn @ 0x1AF168(f)` (verified, ported: `src/fight/movement.cpp`)
 
@@ -779,5 +846,4 @@ so the absence of ring-outs is **inferred**, not proven.
 
 ## 9. To do
 
-- The wall-hit reaction `0x1B7838`.
 - `0x18B5E8` (5.4 KB, head/eye aim and arm IK; presentation-side).

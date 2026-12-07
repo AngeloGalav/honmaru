@@ -45,6 +45,12 @@ u32 wall_segment_push(std::span<u8> ram, u32 f, u32 rec, u32 out, u32 i);
 // pass moved the point.
 u32 wall_point_push(std::span<u8> ram, u32 f, u32 p, u32 out, u32 i, u32 r, const WallHooks& h);
 
+// The original's 0x1B7838(f, hook): the wall-hit reaction (juggle_walls.md §5.7). The wall-push
+// step calls it when a quad pushed and lw hook+0x6C != 0; lw hook+0x60 is the wall id. Its own
+// outside calls (the wall sound 0x226BE8 and the effect accumulator 0x19AFA8) go through h like
+// the other wall outside calls.
+u32 wall_hit_reaction(std::span<u8> ram, u32 f, u32 hook, const WallHooks& h);
+
 // The original's 0x1B8798(f), with 0x1B9478 and 0x1AD788 inlined: the wall push of the body. Six
 // skeleton points (bones u32[6]@0x2AFD40) pushed out of the walls point after point, every point
 // following each push, pass after pass (at most 100); f+0x5B0 = the six points, f+0x650 = the x-z

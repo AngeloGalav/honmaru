@@ -5,6 +5,7 @@
 #include "fight/stage.h"
 #include "fight/vec4.h"
 #include "sdk/atan2.h"
+#include "sdk/cvt.h"
 #include "sdk/trig.h"
 #include "sdk/vu0.h"
 
@@ -513,8 +514,7 @@ u32 point_push(std::span<u8> ram, u32 f, const V4& P, V4& out, u32 i, u32 r, con
                 }
             }
             if (hit && hook != 0 && rd32(ram, hook + 0x6C) != 0) {
-                const u32 a[2] = {f, hook};
-                h.call(ram, 0x1B7838, a, 2); // the wall-hit reaction
+                wall_hit_reaction(ram, f, hook, h); // the wall-hit reaction (0x1B7838)
                 // 0x1B7B58: a hit with strength sets +0x194 (and +0x277 the first time).
                 s32 st = ee::to_int(ee::mul(ee::from_int(s16(rd16(ram, f + 0x152))), 0x3FC00000));
                 const s32 floor = rd16(ram, f + 0x166);
@@ -549,6 +549,128 @@ u32 wall_point_push(std::span<u8> ram, u32 f, u32 p, u32 out, u32 i, u32 r, cons
     const u32 v = point_push(ram, f, load(ram, p), o, i, r, h);
     store(ram, out, o);
     return v;
+}
+
+// The original's 0x1B77B8(f, s16 v, hook): the record table at f+0x110, four 0xC-byte entries
+// {u16 wall angle, s16 value, s32 hook, s32 record}. Pass 1 returns when a non-empty entry already
+// names this hook; pass 2 then writes the record into every empty entry (not just the first).
+static void wall_record_insert(std::span<u8> ram, u32 f, u32 hook, u32 v16) {
+    const u32 rec = rd32(ram, f + 0xC0);
+    for (u32 i = 0; i < 4; i++) {
+        const u32 e = f + 0x110 + 0xC * i;
+        if (rd32(ram, e + 8) != 0 && rd32(ram, e + 4) == hook)
+            return;
+    }
+    for (u32 i = 0; i < 4; i++) {
+        const u32 e = f + 0x110 + 0xC * i;
+        if (rd32(ram, e + 8) != 0)
+            continue;
+        wr16(ram, e + 0, rd16(ram, f + 0x290));
+        wr16(ram, e + 2, u16(v16));
+        wr32(ram, e + 4, hook);
+        wr32(ram, e + 8, rec);
+    }
+}
+
+u32 wall_hit_reaction(std::span<u8> ram, u32 f, u32 hook, const WallHooks& h) {
+    // The hit strength: trunc(s16 f+0x152 * 1.5), always raised to u16 f+0x166 (the movn is the
+    // delay slot of the beqz below). lbu f+0x192 only gates the reaction-struct reset: the beqz
+    // at 0x1B7890 jumps over the whole store block when it is 0.
+    const s32 raw = ee::to_int(ee::mul(ee::from_int(s16(rd16(ram, f + 0x152))), 0x3FC00000u));
+    const u32 floor166 = rd16(ram, f + 0x166);
+    const bool raised = raw < s32(floor166);
+    const s32 s = raised ? s32(floor166) : raw;
+    // Reset the wall's reaction struct: the 16 bytes {0, f32 f+0x20, 0, 1.0} and the +0x10 marker.
+    const u32 copy = rd32(ram, f + 0x20);
+    auto store_block = [&](u32 w1) {
+        const u32 p = rd32(ram, hook + 0x6C);
+        wr32(ram, p + 0x00, 0);
+        wr32(ram, p + 0x04, w1);
+        wr32(ram, p + 0x08, 0);
+        wr32(ram, p + 0x0C, kOne);
+    };
+    u32 v0 = raised ? 1u : 0u; // the slt result survives to the s == 0 return when the gate is 0
+    if (rd8(ram, f + 0x192) != 0) {
+        wr32(ram, rd32(ram, hook + 0x6C) + 0x10, 0x186A0u);
+        store_block(copy);
+        v0 = 0; // the lq at 0x1B78D8 reloads $v0 with the block's low word: 0
+    }
+    if (s == 0)
+        return v0;
+    // The wall already in the fighter's list f+0xEC (count f+0xE8) is not a new hit; the original
+    // scans all n words and returns with v0 the last address it read.
+    const u32 n = rd32(ram, f + 0xE8);
+    const u32 wid = rd32(ram, hook + 0x60);
+    bool listed = false;
+    for (u32 k = 0; k < n; k++)
+        listed = listed || rd32(ram, f + 0xEC + 4 * k) == wid;
+    if (listed)
+        return f + 0xEC + 4 * (n - 1);
+    const u32 s1 =
+        sdk::fptoui_sat(ee::mul(ee::mul(ee::from_int(s), 0x40800000u), rd32(ram, f + 0x208)));
+    // The block the tail stores at p+0 is {0, w1, 0, 1.0}; f20 enters the progress clamp below.
+    u32 w1 = copy;
+    u32 f20 = kOne;
+    if (floor166 != 0) {
+        // The angle path: rem = s16 f+0x2B4 % 65535 (the rem is the identity: |a0| < 65535),
+        // angle = rem * 2 * pi / 65535 (pi, 65535.0, 2pi, -pi at 0x354FBC..0x354FCC), wrapped by
+        // -2pi over pi and +2pi under -pi (never fires: |angle| < pi). Ported for fidelity.
+        const u32 rem = ee::from_int(s16(rd16(ram, f + 0x2B4)));
+        u32 ang = ee::div(ee::mul(ee::add(rem, rem), 0x40490FDBu), 0x477FFF00u);
+        if (ee::compare(0x40490FDBu, ang) < 0)
+            ang = ee::sub(ang, 0x40C90FDBu);
+        if (ee::compare(ang, 0xC0490FDBu) < 0)
+            ang = ee::add(ang, 0x40C90FDBu);
+        w1 = ang;
+        f20 = ee::div(ee::from_int(s16(rd16(ram, f + 0x94)) - 10), 0x41F00000u); // (frame - 10) / 30
+    } else {
+        // The record path: the move's frame window lbu rec+0x30..0x31 picks insert, sound or skip.
+        const u32 rec = rd32(ram, f + 0xC0);
+        const s32 frame = s16(rd16(ram, f + 0x94));
+        if (s32(rd8(ram, rec + 0x31)) >= frame) {
+            if (frame < s32(rd8(ram, rec + 0x30))) {
+                wall_record_insert(ram, f, hook, u16(s1));
+            } else {
+                // The sound subpath: the sound gate's delay-slot lwc1 f20, 0x0($sp) reads the
+                // block's zero word, so the progress starts at +0.0.
+                f20 = 0;
+                if (rd32(ram, 0x3560D4) != 0) {
+                    const u32 a[3] = {f, 1, 0x700D};
+                    h.call(ram, 0x226BE8, a, 3);
+                    wr32(ram, 0x3560D4, 0);
+                }
+            }
+        }
+    }
+    // The progress: f20 = 1.0 - clamp(f20, 0.0, 1.0). The bc1tl at 0x1B7A84 branches when f20 < 0
+    // and its delay-slot mov.s zeroes it; the 1.0 < f20 test caps it at 1.0; the bltz delay-slot
+    // sub.s runs on every path. Then f12 = cvt.s.w(s1) when s1 >= 0 (signed) and
+    // 2.0 * cvt.s.w((s1 >> 1) | (s1 & 1)) otherwise; s1' = fptoui_sat(f12 * f20).
+    u32 prog;
+    if (ee::compare(f20, 0u) < 0)
+        prog = kOne;
+    else if (ee::compare(kOne, f20) < 0)
+        prog = 0u;
+    else
+        prog = ee::sub(kOne, f20);
+    u32 f12;
+    if (s32(s1) >= 0) {
+        f12 = ee::from_int(s32(s1));
+    } else {
+        const u32 x = ee::from_int(s32((s1 >> 1) | (s1 & 1u)));
+        f12 = ee::add(x, x);
+    }
+    const u32 s1p = sdk::fptoui_sat(ee::mul(f12, prog));
+    wr32(ram, f + 0xEC + 4 * n, wid);
+    wr32(ram, f + 0xE8, n + 1);
+    wr32(ram, rd32(ram, hook + 0x6C) + 0x10, s1p);
+    store_block(w1);
+    const u32 a[2] = {hook, s1p};
+    h.call(ram, 0x19AFA8, a, 2);
+    if (rd32(ram, f + 0xE8) < 4)
+        return 1;
+    wr32(ram, f + 0xE8, 3);
+    return 3;
 }
 
 void body_wall_push(std::span<u8> ram, u32 f, const WallHooks& h) {
