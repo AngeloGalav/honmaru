@@ -2815,7 +2815,13 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
 - Also corrected: the flag block runs on both paths (not demo-only); `sp+0x17C` is zeroed on every
   path (the `0x18B82C` store is dead); the track-off countdown store is always 0; `0x32A1A0/0x32A1C0`
   are the fixed quads `(0,1000,0,1)`/`(0,0,2000,1)`, not camera.
-- **Next:** GS framebuffer location for the renderer-vs-GS calibration (mid-fight `.p2s` saves are
-  frame-less per Angelo; the Dec-6 saves decode black at FBP=0 - try the `DISPLAY1` candidate
-  `0x0000000e11004000` from the GS.bin suffix, else brute-force FBP×FBW×PSM against the embedded
-  `Screenshot.png`).
+- **GS calibration finding (same day):** the rendered framebuffer is **not in the save-state VRAM** -
+  brute force over CT32 FBP×FBW (and 16-pixel CT16/CT32 run searches over all 4 MB) finds no frame,
+  and the GS.bin suffix u64 `0x0000000e11004000` has PSM 0xE, so it is not a DISPLAY1/DISPFB value.
+  Under the hardware renderer PCSX2 keeps the framebuffer on the GPU and does not mirror it into the
+  saved VRAM (uploads and textures are faithful there - verified 2026-12-03). **So the
+  renderer-vs-GS calibration compares `t4r_fightshot` output against the `.p2s` embedded
+  `Screenshot.png`** (640×480, the live fight frame; the ko_match1/timeout/you_win saves show it),
+  with VRAM used for textures only. Probe: `tools/pcsx2_state/gs_fb_match.py`.
+- **Next:** feed the VU1 specs to `t4r_fightshot` (stage lighting/fog, then skinned fighters) and
+  calibrate against `Screenshot.png` from `saves/ko_match1`.
