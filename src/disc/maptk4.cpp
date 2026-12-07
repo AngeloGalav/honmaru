@@ -36,11 +36,13 @@ bool unpack_fmt(u32 code, VifFmt& f) {
 }
 
 // Parse one model's VIF stream into strips. Returns false if the stream is inconsistent.
-bool parse_model(ByteSpan c, size_t m, StageModel& out) {
+// `abs_tag`: the tag-list offset at +0x14 is an absolute EE address (loader-patched copy) rather
+// than model-relative (on-disc container).
+bool parse_model(ByteSpan c, size_t m, bool abs_tag, StageModel& out) {
     u32 tag_off = rd32(c, m + 0x14);
-    if (m + 0x20 > c.size() || m + size_t(tag_off) > c.size())
+    size_t end = abs_tag ? size_t(tag_off) : m + size_t(tag_off);
+    if (m + 0x20 > c.size() || end < m || end > c.size())
         return false;
-    size_t end = m + tag_off;
     std::vector<u8> col;
     std::vector<float> vec;
     GsTex cur;
@@ -128,17 +130,12 @@ std::array<float, 16> mul(const float* a, const float* b) {
     return r;
 }
 
-} // namespace
-
-bool maptk4_is(ByteSpan d) {
-    return d.size() > 8 && std::memcmp(d.data(), "MAPTK4 \x00", 8) == 0;
-}
-
-bool maptk4_parse(ByteSpan c, Stage& out) {
-    if (!maptk4_is(c))
+// base: where the container starts inside the span; abs_tag: model/tag offsets are absolute.
+bool parse_impl(ByteSpan c, size_t base, bool abs_tag, Stage& out) {
+    if (base + 0x90 > c.size() || std::memcmp(c.data() + base, "MAPTK4 \x00", 8) != 0)
         return false;
-    u32 count = rd32(c, 0x7c);
-    u32 tab_off = rd32(c, 0x84);
+    u32 count = rd32(c, base + 0x7c);
+    u32 tab_off = rd32(c, base + 0x84); // container-relative (disc) or absolute (EE): an index into c
     if (count == 0 || count > 100000 || size_t(tab_off) + size_t(count) * 4 > c.size())
         return false;
     // Parse the distinct models first (offset → index).
@@ -148,14 +145,14 @@ bool maptk4_parse(ByteSpan c, Stage& out) {
         if (mo == 0 || model_idx.count(mo))
             continue;
         StageModel mdl;
-        if (!parse_model(c, mo, mdl))
+        if (!parse_model(c, mo, abs_tag, mdl))
             return false;
         model_idx[mo] = int(out.models.size());
         out.models.push_back(std::move(mdl));
     }
     // Instances: world = local · world(parent), parent index is always lower (§1.2).
     for (u32 i = 0; i < count; i++) {
-        size_t inst = 0x90 + size_t(i) * 0xa0;
+        size_t inst = base + 0x90 + size_t(i) * 0xa0;
         if (inst + 0xa0 > c.size())
             return false;
         StageInstance si;
@@ -169,6 +166,22 @@ bool maptk4_parse(ByteSpan c, Stage& out) {
         out.instances.push_back(std::move(si));
     }
     return true;
+}
+
+} // namespace
+
+bool maptk4_is(ByteSpan d) {
+    return d.size() > 8 && std::memcmp(d.data(), "MAPTK4 \x00", 8) == 0;
+}
+
+bool maptk4_parse(ByteSpan container, Stage& out) {
+    if (!maptk4_is(container))
+        return false;
+    return parse_impl(container, 0, false, out);
+}
+
+bool maptk4_parse_ee(ByteSpan ram, u32 container_addr, Stage& out) {
+    return parse_impl(ram, container_addr, true, out);
 }
 
 void stage_xform(const float* m, const float* p, float* o) {

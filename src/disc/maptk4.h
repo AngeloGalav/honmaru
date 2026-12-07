@@ -48,6 +48,11 @@ bool maptk4_is(ByteSpan d);
 // container is inconsistent (bad stamp, table or model offsets).
 bool maptk4_parse(ByteSpan container, Stage& out);
 
+// Parse the loader-patched copy sitting in an EE RAM image at `container_addr` (span = whole RAM).
+// The loader turns the model table and each model's tag-list offset into absolute EE addresses
+// (stage_geometry.md §1.1), which is the only difference from the on-disc layout.
+bool maptk4_parse_ee(ByteSpan ram, u32 container_addr, Stage& out);
+
 // Transform a point by a resolved world matrix (row-vector convention).
 void stage_xform(const float* m, const float* p, float* out3);
 
