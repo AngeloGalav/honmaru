@@ -18,8 +18,8 @@ Slot layout (floats unless noted), from the two captures:
 | +0x30 | translation row `(x, y, z, 1)` = `C·M` (so the camera position maps to 0) | |
 | +0x40 | focal length in pixels, x: `fx = 320 / tan(fov_x/2)` | 853.92291 |
 | +0x54 | focal length in pixels, y: `fy = 224 / tan(fov_y/2)` | 796.99469 |
-| +0x60, +0x64 | 2048.0, 2048.0 (same in every capture; purpose **unknown**) | 2048, 2048 |
-| +0x68 | −66.73625 (same in every capture; purpose **unknown**) | −66.73625 |
+| +0x60, +0x64 | 2048.0, 2048.0 (same in every capture): P row 2 `.xy`, the GS primitive-space centre (stage_vertex_pipeline.md §3) | 2048, 2048 |
+| +0x68 | −66.73625 (same in every capture): P row 2 `.z`, the depth offset in `Z = K/w − 66.73625` | −66.73625 |
 | +0x6C | 1.0 | 1.0 |
 | +0xD0 | camera world position `C` | (−3959.27, 1515.85, −19000.83) |
 | +0xE0 | look-at target `T` | (−5979.78, 1532.87, −15548.70) |
@@ -82,31 +82,39 @@ View space: `p_v = p_world · M` (row-vector, `M` = slot rows §1; `+z` forward 
 is `p_v.x/p_v.z = −a/c = −320/fx`, the top plane the top edge is `p_v.y/p_v.z = −a/c = −224/fy`, so
 
 ```
-sx = cx + fx · p_v.x / p_v.z          (cx = 320 inferred)
-sy = cy + fy · p_v.y / p_v.z          (cy = 224 inferred; view +y down: verified)
+sx = cx + fx · p_v.x / p_v.z          (cx = 320 verified)
+sy = cy + fy · p_v.y / p_v.z          (cy = 224 verified; view +y down: verified)
 ```
 
-`cx`, `cy` are **inferred** (the planes pass through the centre; confirm against GS captures when the
-renderer compares frames). Depth maps with far = viewvol+0x1D4; the exact GS Z formula is **unknown**.
+`cx`, `cy` are **verified** (2026-12-07): VU1 emits `2048 + fx·x/z` (P row 2 `.xy` = 2048) and the GS
+`XYOFFSET_1` is OFX = 1728, OFY = 1824 (`fight.gs` A+D), so the 640×448 window centre is
+2048 − 1728 = 320 and 2048 − 1824 = 224. The GS Z formula is **verified** as `Z = K/w − 66.73625` with K =
+13120347 (P row 3 `.z`), Z buffer PSMZ16S with ZTST GEQUAL, so larger Z is nearer. **Inferred:** this is the
+n = 200 / f = 196600 depth mapping. See [stage_vertex_pipeline.md](stage_vertex_pipeline.md) §3.
 The culler's near limit is `viewvol+0x1D0` = `fx` (a sphere at view depth `z` with radius `r` is culled when
 `fx > z + r`).
 
 ## 5. VU1 facts (verified from the microprogram disassembly, `build/pcsx2_dump/vu1.asm`)
 
-- Each frame the EE copies slot `+0x40..+0x6F` (3 quads) into **VU1 data memory bytes 0x20..0x4F**:
-  `fx` at 0x20, `fy` at 0x34, `(2048, 2048, −66.73625, 1)` at 0x40 (value-matched in the save state).
+- Each frame the EE copies slot `+0x40..+0x7F` (P, 4 quads) into **VU1 data qwords 2..5** (bytes
+  0x20..0x5F): `fx` at q2, `fy` at q3.y, `(2048, 2048, −66.73625, 1)` at q4, `(0, 0, K, 0)` at q5
+  (value-matched in the save state). This is the **character** pass's constant block
+  ([character_render.md](character_render.md) §2.5): skinned vertices are already in camera space, so
+  VU1 applies P alone. The stage pass bakes P into `vf04..07` instead (below).
 - The stage batch programs (MSCAL entries `0x65`, `0x295`, …, `stage_geometry.md` §1.4) transform each
   vertex position `vf31 = (x, y, z, 1)` by a matrix held in **registers `vf04..vf07`**:
   `vf20 = x·vf04 + y·vf05 + z·vf06 + vf07`, then `Q = 1/vf20.w`, screen `= vf20.xyz·Q`, `ftoi4` → XYZF2.
   So the `vf04..07` matrix maps model space straight to screen clip coords (viewport and projection
-  baked in). Where `vf04..07` is loaded per frame is **open**: the stage programs never write it; the
-  init program at micro-address `0x53` loads `vf04..07` from VU1 data qwords 0x10..0x13, and the stage
-  batch loop (`b L_0295`) keeps the registers across a whole model.
-- Stage lighting constants live in VU1 data 0xB0..0x100: ambient `(0.49805, 0.49805, 0.49805, 255)`
-  (0.49805 = 127.5/256), a second ambient triple, an intensity `(19.2, 19.2, 19.2, 1)`, and three unit
-  light-direction rows. The batch programs do diffuse lighting with them (`madd` chains at 0x65+0x6e…).
-- The character display-list program at `0x654` patches vertices that are **already in screen coords**
-  (`ftoi4` of the loaded value): the character skinning programs project earlier; `0x654` culls/patches.
+  baked in). **Solved 2026-12-07:** `vf04..07` = `W · View · P`, built per instance by `fn 0x00180EF0`
+  (`xf+0x50` = W × the VP matrix at `0x2C66E0`), packed by `fn 0x001808E8`, and loaded by the init
+  program `MSCAL 0x53` from VU1 qwords 0x10..0x13 ([stage_vertex_pipeline.md](stage_vertex_pipeline.md) §1).
+- **Corrected 2026-12-07:** the constants at VU1 qwords 0x0A..0x0D ((0.996…), (0.49805…, 255),
+  (0.49805…), (19.2, 19.2, 19.2, 1)) are the **character** pass's light colours and ambient, with the
+  light directions at q6..8. They are not stage constants, and the directions are **columns** (light *k* =
+  component *k*), not rows. The stage gets its own per-instance lights through `vf08..14`
+  (stage_vertex_pipeline.md §1.2).
+- The character program at `0x654` assembles vertices that are already projected. The projecting program
+  is `MSCAL 0x58D` (skin + P + lighting, character_render.md §3).
 
 ## 6. Camera director state block `0x2CA540` (partly mapped - **inferred/unknown**)
 
@@ -119,14 +127,16 @@ are extracted per frame from the original (open decision, see HANDOFF).
 
 ## 7. To-do
 
-- [ ] Confirm `cx`, `cy` against GS captures (J5 step 2 renderer comparison) — needs a mid-fight save state
-      (see §2 capture staleness); the y sign is now verified (§4).
-- [ ] Purpose of slot `+0x60/+0x64` (2048) and `+0x68` (−66.73625); how VU1 uses the 0x40 quad.
-- [ ] Who loads `vf04..07` per frame (the model→clip matrix) and where that matrix is built on the EE.
-- [ ] Who writes the view-volume block `0x2C66A0` (+0x190.. margin planes).
+- [x] Confirm `cx`, `cy` against GS captures: 320/224 from XYOFFSET (§4, 2026-12-07).
+- [x] Purpose of slot `+0x60/+0x64` (2048) and `+0x68` (−66.73625): P's row 2, the GS primitive centre and
+      the depth offset (§1, §4).
+- [x] Who loads `vf04..07` (`MSCAL 0x53`) and where it is built (`fn 0x00180EF0`) (§5).
+- [ ] Who writes the view-volume block `0x2C66A0` (+0x190.. margin planes). Partly known: the bone palette uses a View equal to
+      the 4×4 there (value match; the palette builder obtains it via `fn 0x00216640(0)`), and the stage
+      renderer reads VP at `0x2C66E0`; the writer is still open.
 - [ ] Map the director state block and the shot-selection family (only needed to *drive* the camera; the
       renderer can consume extracted matrices first).
-- [ ] GS Z-buffer depth formula.
+- [x] GS Z-buffer depth formula (§4).
 
 ## 8. Reproducing the probes
 

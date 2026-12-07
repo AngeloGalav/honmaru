@@ -2766,3 +2766,36 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   HUD visible** to calibrate the renderer-vs-GS comparison (cx/cy, depth, then textures/lighting).
 - **Next (this agent):** J5 step 3 - port the deferred `0x18B5E8` head/eye aim (`head_aim.md` §10) while
   the capture request is open.
+
+## 2026-12-07 - J5: VU1 vertex pipelines decoded (stage + character skinning)
+- **New tool `tools/vu/vu1.py`** (VU1 disassembler/interpreter + VIF1/GIF), documented in
+  `docs/dev/RE_TOOLKIT.md`. It replays the EE DMA chains of the save states through VIF1/VU1, and its output
+  matches the GS dump (attract: colours exact, fog exact on 814/820 strips, |dZ| ≤ 1 on 94%, XY within the
+  camera-fit noise).
+- **`docs/specs/stage_vertex_pipeline.md` (Brief A, verified):**
+  - `vf04..07` = W·View·P per instance. It is built by `fn 0x00180EF0`, packed by `fn 0x001808E8` (21
+    qwords at VU1 q0x0B) and loaded by `MSCAL 0x53`.
+  - The exact first-pass maths: depth bias, fog, guard band, backface parity, ADC, the background and
+    behind-camera quirks.
+  - Pass-2 texgen and lighting/colour modes.
+  - Programs 0x295, 0x65, 0x456, 0x3ED and 0x37D are reproduced bit-exactly by a model written from the
+    spec, apart from the unobservable vertex-0/1 ADC. Three planted mutants were caught.
+  - GS: `Z = K/w − 66.73625`, PSMZ16S, ZTST GEQUAL; XYOFFSET 1728/1824 → **cx = 320, cy = 224
+    (verified)**.
+- **`docs/specs/character_render.md` + chrtk4.md §Skinning (Brief B, partly verified):**
+  - `fighter+0xF08` → rig. Bone 0's world translation = `fighter+0xE00` (identity rotation).
+  - The palette at rig+0x190 = `B_i⁻¹·W_i·View`, built by `fn 0x00182BB8`: 142/142 entries on P1. P0's
+    palette in the same capture does not fit any single view (open).
+  - The loader `fn 0x002006D8` patches the bone tags to the palette and sets the VU slots `0x0E+4k`.
+  - `MSCAL 0x58D` skins (≤ 4 bones), projects with P (VU q2..5), fogs and lights in place.
+  - `MSCAL 0x654` builds the strips: the replay reproduces the hardware's VU1 output buffers exactly.
+  - Supersedes camera.md §5's "light-direction rows" and "stage constants at 0xB0": those were the
+    character constants, and the directions are columns.
+- **Open:**
+  - the per-frame palette → packet copier (the drawn packet lags the palette by about one update);
+  - the `xf+0xD0` colour-row filler;
+  - VU programs 0x312/0x318, 0x37B, 0x588 and 0x780;
+  - the specular and env-map passes, which are not exercised by the captures;
+  - the writer of `0x2C66A0`.
+- **Next (this agent):** feed these specs to `t4r_fightshot`: stage lighting and fog from §2, then the
+  skinned fighters from the palette. It still needs a live mid-fight capture to compare frames.

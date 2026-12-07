@@ -159,6 +159,43 @@ Earlier static claims **refuted by the runtime diff**: a CLUT patch at batch hea
 (changing the ctx CLUT base changes nothing anywhere), the 32-byte-entry/8-byte-sub-entry
 framing, and an `idx | 0x8000` last-flag (all artifacts of a drifting static walk).
 
+## Skinning (verified 2026-12-07, attract save state; details in [../specs/character_render.md](../specs/character_render.md))
+
+**Bone slots.**
+- Each batch uploads the palette matrices it needs into VU1 qwords `0x0E + 4k`, through one tag per slot.
+- The loader (`fn 0x002006D8`) makes each tag a `CNT` with qwc 4, ADDR = `palette + 64·index`, and VIF
+  `UNPACK V4-32 ×4 @0x0E+4k`.
+- The per-vertex bone index `s` becomes `4s + 0x0A` (so `s = 1` is slot 0). **`s = 0` stays 0 and ends the
+  vertex's bone list**; this corrects the `4s + 10` row above, which did not mention the zero case.
+- The end of the vertex array is bit 0 of weight 0.
+
+**Palette.**
+- The palette is the rig's `+0x190` array, one 4×4 per bone: `B_i⁻¹ · W_i · View` (bind-space → camera
+  space).
+- The rig is reached from `fighter+0xF08`. Bone 0's world translation is `fighter+0xE00`, with an identity
+  rotation.
+- The arrays that §Open questions 2 calls a "TEX buffer" (`+0x18C` nTex·0x90, `+0x190`, `+0x194`) are this
+  rig: bone records (world at `+0x40`), palette and bind matrices. "nTex" is the bone count.
+
+**`MSCAL 0x58D`** skins in place.
+- It blends up to 4 bones by weight, for the position (with translation) and the normal.
+- It projects with P (VU1 q2..5), writes fog and the screen xyz, normalises the normal and keeps Q.
+- It computes the 3-light diffuse colour and a camera-space reflection vector.
+- Each 4-qword record becomes (R, screen xyzf, n̂+Q, diffuse).
+
+**`MSCAL 0x654`** builds the GS strips of one segment.
+- For each strip record `{s, t, rec, col}` it emits:
+  - ST·Q;
+  - `min(ambient + diffuse·colour[col], 255)`;
+  - ftoi4 XYZF with ADC from the guard band and backface tests.
+- Optional passes: specular, with exponent `2^(low byte of header q0.w)`, which explains the loader's `log2`
+  rewrite; and an env-map ST.
+- The colour operand `col` is patched to `c + 0x29E`, so the record's `2 → 0x2A0` is **material colour
+  index 2** of the batch's V4-8 colour block at 0x29E. This answers the "unknown" in §Batch VIF stream.
+
+**Verified:** replaying the batch the hardware was processing reproduces the VU1 snapshot. The 0x654 output
+matches exactly; the 0x58D records match exactly in the screen/fog qword and to EFU rounding elsewhere.
+
 ## Open questions (next)
 
 1. ~~The 0x2c vertex entry and strip order~~ — **solved 2026-12-03** (§Batch VIF stream: position /
