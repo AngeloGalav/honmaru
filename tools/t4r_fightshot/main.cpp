@@ -1,7 +1,7 @@
 // t4r_fightshot: render one fight frame from an EE RAM capture to a PNG (J5 renderer comparison).
 //
 //   t4r_fightshot <eeMemory.bin> <out.png> [--w N] [--h N] [--cx F] [--cy F] [--yup]
-//                 [--slot N] [--stage ADDR] [--far F]
+//                 [--slot N] [--stage ADDR]... [--far F]  (--stage may repeat: containers are merged)
 //
 // Reads the camera from the slot table (docs/specs/camera.md §1) and the stage from the
 // loader-patched MAPTK4 in the capture (docs/formats/stage_geometry.md). Everything is projected on
@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <string_view>
 #include <vector>
 
@@ -41,7 +42,7 @@ struct Options {
     bool mirrorx = false;     // view-space +x maps to screen-left (right-handed y-down view space)
     bool reverse = false;     // look from the target back toward the camera position (debug)
     int slot = 0;             // camera slot index (camera.md §1)
-    u32 stage_addr = 0xc84970;
+    std::vector<u32> stage_addrs;  // MAPTK4 containers to merge (default 0xc84970)
     float far_clip = 20000;   // depth normaliser; the captures' far plane is not always set
     float near_clip = 1.0f;   // skip triangles with any vertex closer than this (the game culls < fx)
     bool test_tri = false;    // draw one green screen-covering triangle (pipeline smoke test)
@@ -108,7 +109,7 @@ int main(int argc, char** argv) {
     Options opt;
     if (argc < 3) {
         std::fprintf(stderr, "usage: t4r_fightshot <eeMemory.bin> <out.png> [--w N] [--h N]"
-                             " [--cx F] [--cy F] [--yup] [--slot N] [--stage ADDR] [--far F]\n");
+                             " [--cx F] [--cy F] [--yup] [--slot N] [--stage ADDR]... [--far F]\n");
         return 2;
     }
     opt.ram_path = argv[1];
@@ -130,7 +131,7 @@ int main(int argc, char** argv) {
         else if (a == "--mirrorx") opt.mirrorx = true;
         else if (a == "--reverse") opt.reverse = true;
         else if (a == "--slot") opt.slot = int(next_num("--slot"));
-        else if (a == "--stage") opt.stage_addr = u32(std::strtoul(argv[++i], nullptr, 0));
+        else if (a == "--stage") opt.stage_addrs.push_back(u32(std::strtoul(argv[++i], nullptr, 0)));
         else if (a == "--far") opt.far_clip = float(next_num("--far"));
         else if (a == "--nearclip") opt.near_clip = float(next_num("--nearclip"));
         else if (a == "--only") opt.only_inst = int(next_num("--only"));
@@ -258,11 +259,26 @@ int main(int argc, char** argv) {
                     rdf(span, cam_base + 0xe4), rdf(span, cam_base + 0xe8));
 
     Stage stage;
-    if (!maptk4_parse_ee(span, opt.stage_addr, stage)) {
-        std::fprintf(stderr, "MAPTK4 parse failed at %#x\n", opt.stage_addr);
-        return 1;
+    if (opt.stage_addrs.empty())
+        opt.stage_addrs.push_back(0xc84970);
+    for (u32 addr : opt.stage_addrs) {
+        Stage one;
+        if (!maptk4_parse_ee(span, addr, one)) {
+            std::fprintf(stderr, "MAPTK4 parse failed at %#x\n", addr);
+            return 1;
+        }
+        // Merge: instances keep their model index relative to the growing model list.
+        const size_t base = stage.models.size();
+        stage.models.insert(stage.models.end(), one.models.begin(), one.models.end());
+        for (StageInstance& inst : one.instances) {
+            if (inst.model >= 0)
+                inst.model += int(base);
+            stage.instances.push_back(inst);
+        }
+        std::printf("stage @ %#x: %zu models, %zu instances\n", addr, one.models.size(),
+                    one.instances.size());
     }
-    std::printf("stage: %zu models, %zu instances\n", stage.models.size(), stage.instances.size());
+    std::printf("stage: %zu models, %zu instances total\n", stage.models.size(), stage.instances.size());
 
     if (opt.stats) {
         // World-space extent of all stage vertices, and how much geometry sits near the look-at point.
@@ -447,6 +463,113 @@ int main(int argc, char** argv) {
             std::printf("  inst %4zu d_t=%9.1f centroid=(%.0f,%.0f,%.0f) tris=%zu\n", near_inst[i].idx,
                         near_inst[i].d, near_inst[i].cx, near_inst[i].cy, near_inst[i].cz,
                         near_inst[i].tris);
+        // The 10 instances with the largest world XZ footprint (the sand, if it is in here).
+        struct Big { size_t idx; double area, x0, x1, y0, y1, z0, z1; size_t tris; };
+        std::vector<Big> bigs;
+        for (size_t ii = 0; ii < stage.instances.size(); ii++) {
+            const StageInstance& inst = stage.instances[ii];
+            if (inst.model < 0 || size_t(inst.model) >= stage.models.size())
+                continue;
+            double lo[3] = {1e30, 1e30, 1e30}, hi[3] = {-1e30, -1e30, -1e30};
+            size_t n = 0, tris = 0;
+            for (const StageStrip& strip : stage.models[inst.model].strips) {
+                tris += strip.verts.size() > 2 ? strip.verts.size() - 2 : 0;
+                for (const StageVertex& v : strip.verts) {
+                    float wp[3];
+                    stage_xform(inst.world.data(), v.pos.data(), wp);
+                    for (int k = 0; k < 3; k++) {
+                        lo[k] = std::min(lo[k], double(wp[k]));
+                        hi[k] = std::max(hi[k], double(wp[k]));
+                    }
+                    n++;
+                }
+            }
+            if (!n)
+                continue;
+            bigs.push_back({ii, (hi[0] - lo[0]) * (hi[2] - lo[2]), lo[0], hi[0], lo[1], hi[1], lo[2],
+                            hi[2], tris});
+        }
+        std::sort(bigs.begin(), bigs.end(), [](const Big& a, const Big& b) { return a.area > b.area; });
+        for (size_t i = 0; i < 10 && i < bigs.size(); i++)
+            std::printf("  big inst %4zu xz=%8.0f x[%.0f..%.0f] y[%.0f..%.0f] z[%.0f..%.0f] tris=%zu\n",
+                        bigs[i].idx, bigs[i].area, bigs[i].x0, bigs[i].x1, bigs[i].y0, bigs[i].y1,
+                        bigs[i].z0, bigs[i].z1, bigs[i].tris);
+        // All vertices within 2500 of the camera, by instance (what is actually near the view?).
+        {
+            std::map<size_t, std::pair<size_t, double>> nearc;
+            for (size_t ii = 0; ii < stage.instances.size(); ii++) {
+                const StageInstance& inst = stage.instances[ii];
+                if (inst.model < 0 || size_t(inst.model) >= stage.models.size())
+                    continue;
+                for (const StageStrip& strip : stage.models[inst.model].strips)
+                    for (const StageVertex& v : strip.verts) {
+                        float wp[3];
+                        stage_xform(inst.world.data(), v.pos.data(), wp);
+                        double d = 0;
+                        for (int k = 0; k < 3; k++)
+                            d += (wp[k] - C[k]) * (wp[k] - C[k]);
+                        d = std::sqrt(d);
+                        if (d > 2500.0)
+                            continue;
+                        auto& e = nearc[ii];
+                        e.first++;
+                        if (e.second == 0.0 || d < e.second)
+                            e.second = d;
+                    }
+            }
+            std::printf("verts within 2500 of camera, by instance:\n");
+            for (auto& [ii, e] : nearc)
+                std::printf("  inst %4zu n=%5zu dmin=%.0f\n", ii, e.first, e.second);
+        }
+        // --only N also dumps that instance's strips (world positions + colours) for inspection.
+        if (opt.only_inst >= 0) {
+            const StageInstance& inst = stage.instances[size_t(opt.only_inst)];
+            std::printf("inst %d model %d world:", opt.only_inst, inst.model);
+            for (int k = 0; k < 16; k++)
+                std::printf(" %g", inst.world[k]);
+            std::printf("\n");
+            for (const StageStrip& strip : stage.models[inst.model].strips) {
+                std::printf(" strip n=%zu\n", strip.verts.size());
+                for (const StageVertex& v : strip.verts) {
+                    float wp[3];
+                    stage_xform(inst.world.data(), v.pos.data(), wp);
+                    std::printf("   (%9.1f,%9.1f,%9.1f) rgba=%d,%d,%d,%d\n", wp[0], wp[1], wp[2],
+                                v.rgba[0], v.rgba[1], v.rgba[2], v.rgba[3]);
+                }
+            }
+        }
+        // Vertices near ground level (|y-1420| < 60) within 3000 of P0, by instance: is the sand
+        // under the fighters in these containers at all?
+        {
+            float P0g[3] = {rdf(span, 0x2a95b0 + 0xe00), rdf(span, 0x2a95b0 + 0xe04),
+                            rdf(span, 0x2a95b0 + 0xe08)};
+            std::map<size_t, std::pair<size_t, double>> ground;  // inst -> (count, min dist)
+            for (size_t ii = 0; ii < stage.instances.size(); ii++) {
+                const StageInstance& inst = stage.instances[ii];
+                if (inst.model < 0 || size_t(inst.model) >= stage.models.size())
+                    continue;
+                for (const StageStrip& strip : stage.models[inst.model].strips)
+                    for (const StageVertex& v : strip.verts) {
+                        float wp[3];
+                        stage_xform(inst.world.data(), v.pos.data(), wp);
+                        if (std::abs(wp[1] - 1420.0f) > 60.0f)
+                            continue;
+                        double d = 0;
+                        for (int k = 0; k < 3; k++)
+                            d += (wp[k] - P0g[k]) * (wp[k] - P0g[k]);
+                        d = std::sqrt(d);
+                        if (d > 3000.0)
+                            continue;
+                        auto& e = ground[ii];
+                        e.first++;
+                        if (e.second == 0.0 || d < e.second)
+                            e.second = d;
+                    }
+            }
+            std::printf("ground-level (y 1360..1480) verts within 3000 of P0:\n");
+            for (auto& [ii, e] : ground)
+                std::printf("  inst %4zu n=%5zu dmin=%.0f\n", ii, e.first, e.second);
+        }
     }
 
     // Build screen-space triangles (CPU projection).
