@@ -85,12 +85,12 @@ void TitleScreen::draw(Engine&, Framebuffer& fb) {
             };
             d = 0xFF000000u | add(16) | add(8) | add(0);
         }
-    // Blinking prompts (the attract texts, text.md §2).
-    if ((frames_ / 32) % 2 == 0)
-        text_.draw_centred(fb.pixels(), fb.width(), fb.height(), 320, 330, 1, 7, 128,
-                           "PRESS P1 START", 1.0f);
-    text_.draw(fb.pixels(), fb.width(), fb.height(), 500, 8, 1, 7, 128, "INSERT COIN");
-    text_.draw(fb.pixels(), fb.width(), fb.height(), 200, 420, 1, 4, 128, "CREDIT 1");
+    // The two PRESS START sprites (menus.md §1: items at (0x1480, 0x16E0) and (0x1400, 0x1980) =
+    // (328, 366) and (320, 408); the sprite bank record 103 is undecoded, so text stands in).
+    if ((frames_ / 32) % 2 == 0) {
+        text_.draw(fb.pixels(), fb.width(), fb.height(), 328, 366, 1, 7, 128, "PRESS START");
+        text_.draw(fb.pixels(), fb.width(), fb.height(), 320, 408, 1, 7, 128, "PRESS START");
+    }
     // fn 0x1E1208 state 3: after 0xB4 frames the title leaves; Start goes to the menu, no input
     // would go to the attract loop (not wired: the title loops instead).
     if (fade_ < 0 && ++frames_ > 0xB3) {
