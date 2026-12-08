@@ -3060,3 +3060,26 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   - formats of records 103/238, 105/106 and 1120;
   - Team, Survival and Time Attack rules; mode 0xC;
   - then a front-end path in the engine (title → menu → arcade ladder).
+
+## 2026-12-08 (J6 flow, captures) - system save decoded from a real card
+- Angelo supplied new PCSX2 states (main_menu, options_menu, timeattack_fight, team_battle, survival,
+  tekken_force, story_battle, story_intro_law) and a memory card `saves/Mcd001.ps2`.
+- **System save decoded (saves.md §5):**
+  - scramble: `c[i] = p[i] + 5·c[i−1] + 1` (mod 256), with a zero-sum checksum byte at +0 and a size field
+    0xC400 at +1;
+  - payload: options/progress `0x36C2B8` (0x88), four ranking tables `0x36C5F8` (0x2820), block C
+    `0x36EE28` (0x164), block D `0x35B240` (0x3C00), `.data` table `0x2CF560` (0xC8);
+  - verified: the card's file passes both load checks and equals RAM in every block
+    (`t4flow.py sysdata build/flow/Mcd001.ps2 build/flow/story_intro_law_ee.bin`);
+  - `t4flow.py card` reads PS2 card images.
+- **Ladders against captures:**
+  - Story uses the arcade arrays (Kazuya's 9-fight ladder matches story entry 15 exactly);
+  - Tekken Force uses stages 12–15;
+  - Time Attack looks like a fresh arcade ladder.
+- **Menus:** on the options screen only the description is printer text; the items and title are pictures.
+  Record 110 = name plates, 1096 = digit strip. The `2DL` field at +0x54 is a sprite id (main-menu ids
+  100+i…).
+- Still needed:
+  - a state on the **character-select screen** and one during the **arcade ending** (`main_menu` turned out to
+    be the attract VS screen, and those two were not in the batch);
+  - a card holding a replay/combo save, for the replay key.
