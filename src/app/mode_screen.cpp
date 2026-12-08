@@ -1,6 +1,7 @@
 #include "app/mode_screen.h"
 
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 
 #include "app/engine.h"
@@ -158,6 +159,52 @@ void ModeScreen::push_team_fight(Engine& eng) {
     push_fight(eng, team2_[size_t(team_i2_)], random_stage());
 }
 
+void ModeScreen::on_clear(Engine& eng) {
+    // fn 0x1EC248 (saves.md §5.2.2): the unlock chain run when the ladder is cleared.
+    Bytes raw = eng.vfs().disc().boot_elf();
+    ElfImage elf;
+    std::string err;
+    if (!elf.load(raw, err))
+        return;
+    int cid = select1_.char_id_of(sel1_.file);
+    if (cid < 0 || cid >= 23)
+        return;
+    uint8_t* prog = eng.progress();
+    auto word = [&](int off) -> uint64_t {
+        uint64_t v = 0;
+        std::memcpy(&v, prog + off, 8);
+        return v;
+    };
+    auto set_word = [&](int off, uint64_t v) { std::memcpy(prog + off, &v, 8); };
+    auto apply = [&](u32 list, int count) { // 3-byte entries: {0, char, mask} | {1, bit, _}
+        for (int i = 0; i < count; i++) {
+            ByteSpan e = elf.at(list + 3 * u32(i), 3);
+            if (e.size() < 3)
+                break;
+            if (rd8(e, 0) == 0 && rd8(e, 1) < 0x28)
+                prog[0x60 + size_t(rd8(e, 1))] |= rd8(e, 2);
+            else if (rd8(e, 0) == 1)
+                set_word(0x58, word(0x58) | (uint64_t(1) << (rd8(e, 1) & 31)));
+        }
+    };
+    ByteSpan chain = elf.at(0x0030F7E8 + 12 * u32(cid), 12);
+    if (chain.size() < 12)
+        return;
+    if (rd32(chain, 0) != 0)
+        apply(rd32(chain, 4), 3); // the i0 lists hold one entry plus zero padding
+    if (word(0x40) >> cid & 1)
+        return; // already cleared with this character
+    set_word(0x40, word(0x40) | (uint64_t(1) << cid));
+    u32 slot = rd32(chain, 8);
+    if (slot >= 9 || (word(0x50) >> slot & 1))
+        return;
+    set_word(0x50, word(0x50) | (uint64_t(1) << slot));
+    ByteSpan l = elf.at(0x0030F7A0 + 8 * slot, 8);
+    if (l.size() >= 8)
+        apply(rd32(l, 4), int(rd32(l, 0)));
+    std::fprintf(stderr, "mode %d: cleared with char %d, slot %u\n", kind_, cid, slot);
+}
+
 void ModeScreen::draw(Engine& eng, Framebuffer& fb) {
     switch (phase_) {
     case SELECT_P1:
@@ -218,6 +265,8 @@ void ModeScreen::draw(Engine& eng, Framebuffer& fb) {
                 ++slot_;
                 push_fight(eng, random_opponent(), random_stage());
             } else if (++slot_ >= int(fights_.size())) {
+                if (kind_ == 0 || kind_ == 2)
+                    on_clear(eng); // the game runs the unlock chain before the ending
                 phase_ = DONE; // the ladder is over (ending movie is open)
                 quit_requested = true;
             } else

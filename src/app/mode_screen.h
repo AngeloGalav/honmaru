@@ -32,6 +32,7 @@ private:
     int random_stage();    // random arcade stage (0..8)
     void push_fight(Engine&, int opp_file, int stage);
     void push_team_fight(Engine&); // Team Battle: team1_[team_i1_] vs team2_[team_i2_]
+    void on_clear(Engine&); // ladder cleared: the unlock chain (fn 0x1EC248, saves.md §5.2.2)
 
     int kind_ = 0;
     Phase phase_ = SELECT_P1;

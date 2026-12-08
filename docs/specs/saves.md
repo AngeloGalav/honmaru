@@ -139,6 +139,27 @@ and the costume is `+0x02` (`fn 0x001EC0A0` returns `(block + off + 0x60) & mask
 (`0x001E2C88`) and `never` (`0x001E2C80`) entries are constant 1 and 0. The user's card has all of
 `+0x60..+0x71` zero, matching the `?` tiles in the select captures. (verified)
 
+### 5.2.2 Unlock chain on a ladder clear (verified, Ghidra `fn 0x001E9668`/`0x001EC248`/`0x001EC100`; `t4flow.py` reads of the tables)
+
+When the last fight of a ladder is won (`fn 0x001E9668`, counter `+0x30` reaches the ladder size), the
+game runs `fn 0x001EC4B0` (a `+0x48` costume-group flag), `fn 0x001EC248` (below) and the stats hook
+`fn 0x001EAB28`, then the ending (`fn 0x00197A18(0x14)`). `fn 0x001EC248(file)` with `cid` = the file's
+char id:
+
+1. The chain table at `0x0030F7E8` (23 x 12: `{u32 i0, u32 list, u32 slot}`): if `i0 != 0`, apply the
+   3-byte entries at `list` (type 0 → `byte(+0x60+char) |= mask`; type 1 → bit `arg` of the u64 at `+0x58`).
+   Only XIAOYU/CHRISTIE/VIOLET/STEVE have these (their own extra costumes / a `+0x58` flag).
+2. If bit `cid` of the u64 at `+0x40` (cleared-with) is unset: set it; `slot = chain[cid].slot`; if
+   `slot != 9` and bit `slot` of the u64 at `+0x50` is unset: set it and apply the list at
+   `0x0030F7A0 + slot*8` (`{count, ptr}` of 3-byte entries).
+
+The nine slot lists: 0 JIN, 1 VIOLET, 2 NINA, 3 LEI, 4 BRYAN, 5 JULIA, 6 KUMA, 7 HEIHACHI (+ VIOLET
+costumes 2/3, mask 12), 8 COMBOT — each with mask 3 (costumes 0 and 1). The chains (`cid → slot`):
+YOSHIMITSU→4, NINA→3, HWOARANG→0, XIAOYU→6, KAZUYA→0, VIOLET→8, STEVE→2; every other char (and the
+two shared-list chars) has `slot = 9` (no chain). So clearing Arcade with KAZUYA or HWOARANG unlocks
+JIN, with STEVE unlocks NINA, with NINA unlocks LEI, with YOSHIMITSU unlocks BRYAN, with XIAOYU
+unlocks KUMA, with VIOLET unlocks COMBOT. (verified)
+
 ### 5.3 Rankings (layout verified; which mode owns each table inferred)
 
 Every entry is 12 bytes: `{char name[4] (three letters + NUL), u32 character file, u32 value}`. There are 19
