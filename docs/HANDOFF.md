@@ -3272,3 +3272,8 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   Circle/Start.
 - **Memcard LOAD/SAVE in options** (pushed with this entry): page-6 items work through
   Engine::load_sys_file/write_sys_file (card-aware); banner LOADED/SAVED. Verified round-trip.
+- **Fade + camera findings** (pushed with this entry): FightScreen presents the 0x1C fade (fn
+  0x1BD968's ramp, tracked so a flow that skips 0x1C invents nothing). camera.md §6 records the
+  per-stage shot table at *(block+0x1e1)+0x18c (0x90 entries, camera xyz at +0x70) - mapping it is
+  the path to per-stage cameras. Open J6 items now: victory/entrance poses, the shot tables, and the
+  blocked tracks (FMV ending/theater, Tekken Force, attract CPU demo).
