@@ -13,7 +13,9 @@
 #include "disc/gs_vram.h"
 #include "input/pad.h"
 #include "render/fight_renderer.h"
+#include "scene/fight_char.h"
 #include "scene/fight_scene.h"
+#include "scene/fight_state.h"
 #include "scene/hud.h"
 #include "scene/text.h"
 
@@ -39,10 +41,14 @@ private:
     TextPrinter text_;               // HUD/announcement text over the 3D frame (hud.md)
     bool text_ok_ = false;
     HudSprites hud_;                 // the fight HUD sprites (records 1096/1097)
-    HudState hud_state_;             // for now, the ko_match1 capture facts
+    HudState hud_state_;             // refreshed from fight_ every frame
     bool hud_ok_ = false;
-    std::string announce_;           // announcement text to animate ("" = none)
-    int frame_ = 0;                  // frames drawn, to drive the announcement slot model
+    FightState fight_;               // the live round state machine on an engine-owned RAM image
+    bool fight_ok_ = false;
+    bool start_edge_ = false;        // Start pressed since the last frame
+    int ko_frame_ = -1;              // --ko N: zero P1's health on frame N (a scripted KO demo)
+    int stage_no_ = 5;               // stage number for the top line (from the stage record)
+    int frame_ = 0;                  // frames drawn
     std::string info_;
     bool ready_ = false;
 };

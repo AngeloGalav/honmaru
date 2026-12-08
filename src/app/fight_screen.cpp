@@ -20,7 +20,7 @@ namespace t4r {
 
 bool FightScreen::init(Engine& eng, std::string& err) {
     const int rec = eng.options().stage_rec;
-    announce_ = eng.options().announce;
+    ko_frame_ = eng.options().ko_frame;
     if (rec < 0 || rec >= eng.vfs().index().count() || eng.vfs().index()[rec].empty()) {
         err = "stage record " + std::to_string(rec) + " is empty or out of range";
         return false;
@@ -143,7 +143,8 @@ bool FightScreen::init(Engine& eng, std::string& err) {
     }
     opaque_n_ = verts_.size();
     verts_.insert(verts_.end(), trans.begin(), trans.end());
-    // HUD text: the program tables and the record-1 atlas (text.md). Failure is not fatal -
+    // HUD text and the live fight state: the program tables and the record-1 atlas (text.md), and
+    // the round state machine on its engine-owned RAM image (round_flow.md). Failure is not fatal -
     // the 3D frame renders without the overlay.
     {
         Bytes raw = eng.vfs().disc().boot_elf(); // must outlive the ElfImage (it borrows these bytes)
@@ -152,11 +153,18 @@ bool FightScreen::init(Engine& eng, std::string& err) {
         if (elf.load(raw, terr) && text_.load_program(elf, terr) &&
             text_.load_record1(eng.vfs().read_record(1), terr))
             text_ok_ = true;
+        if (text_ok_)
+            fight_ok_ = fight_.init(elf, FightState::Options{}, terr);
     }
-    // HUD sprites (records 1096/1097). The state is the ko_match1 capture facts (hud.md §1):
-    // timer 47, P0 69% with 2 round wins, P1 KO'd. The plate index mapping (0x1E2FF8) is open,
-    // so the plates use the name index for now.
+    // HUD sprites (records 1096/1097); the state comes from fight_ every frame.
     hud_ok_ = hud_.load(eng.vfs(), err);
+    if (hud_ok_ && getenv("T4R_PIC_DUMP")) // debug: every HUD picture, indexed
+        for (int i = 0; i < hud_.picture_count(); i++) {
+            const HudSprites::Pic& p = hud_.pic(i);
+            char name[64];
+            std::snprintf(name, sizeof name, "build/hudpic_%02d.png", i);
+            write_png(name, p.w, p.h, reinterpret_cast<const u32*>(p.rgba.data()));
+        }
     if (hud_ok_ && getenv("T4R_PLATE_DUMP")) { // debug: montage of all 24 plates, indexed
         Bytes grid(6 * 128 * 6 * 20 * 4, 0);
         for (int i = 0; i < hud_.plate_count(); i++)
@@ -164,17 +172,7 @@ bool FightScreen::init(Engine& eng, std::string& err) {
                       hud_.plate(i).w, hud_.plate(i).h, 64 + (i % 6) * 128, 10 + (i / 6) * 20, 128);
         write_png("build/plates.png", 6 * 128, 6 * 20, reinterpret_cast<const u32*>(grid.data()));
     }
-    if (rec == 1014) {
-        hud_state_.timer = 47;
-        hud_state_.hp[0] = 7536640;
-        hud_state_.hp[1] = 0;
-        hud_state_.maxhp[0] = hud_state_.maxhp[1] = 10813440;
-        hud_state_.wins[0] = 2;
-        hud_state_.wins[1] = 0;
-        hud_state_.rounds_to_win = 2;
-        hud_state_.plate[0] = 14; // KAZUYA (plate table = char id, character_render.md)
-        hud_state_.plate[1] = 3;  // KING
-    }
+    stage_no_ = (rec - 991) / 4; // stage s owns records 991 + 4s ... 994 + 4s (modes.md §5.1)
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         err = std::string("SDL: ") + SDL_GetError();
         return false;
@@ -204,34 +202,41 @@ void FightScreen::draw(Engine&, Framebuffer& fb) {
         fb.text(8, 8, "fight: " + err, rgba(255, 80, 80));
         return;
     }
-    // HUD over the 3D frame at the game's 640x448 coordinates: the sprite layer (timer box/digits,
-    // bars, pips, plates) then the top-line text (hud.md §5, the ko_match1 queue record).
+    // One frame of the live round state machine, then the HUD over the 3D frame at the game's
+    // 640x448 coordinates: sprites, top line, then the announcement slots (hud.md §6).
+    if (fight_ok_) {
+        if (ko_frame_ == frame_)
+            fight_.set_health(1, 0); // scripted KO (the round code ends the round itself)
+        fight_.tick(start_edge_);
+        start_edge_ = false;
+        hud_state_.timer = std::max(0, fight_.timer() / 60);
+        for (int i = 0; i < 2; i++) {
+            hud_state_.hp[i] = fight_.hp(i);
+            hud_state_.maxhp[i] = fight_.maxhp(i);
+            hud_state_.wins[i] = fight_.wins(i);
+            hud_state_.plate[i] = fight_.char_id(i);
+        }
+        hud_state_.rounds_to_win = fight_.rounds_to_win();
+    }
     if (hud_ok_)
         draw_fight_hud(hud_, hud_state_, reinterpret_cast<u32*>(rgba_.data()), rw_, rh_);
-    if (text_ok_)
-        text_.draw(reinterpret_cast<u32*>(rgba_.data()), rw_, rh_, 133, 4, 1, 4, 128, "  00:27:38");
-    // Announcement (hud.md §6 slot model): 8-frame zoom-in from start scale, hold, then an
-    // 8-frame zoom-out with alpha falling 1/8 per frame. ROUND 1: colour 10, font 2, hold 30, 1.25.
-    if (text_ok_ && !announce_.empty()) {
-        const float start = 1.25f, target = 1.25f;
-        const int hold = 30;
-        float scale = 1.0f;
-        int alpha = 128;
-        int f = frame_;
-        if (f < 8)
-            scale = start + (1.0f - start) * (f + 1) / 8.0f;
-        else if (f >= 8 + hold) {
-            int k = f - 8 - hold;
-            if (k >= 8)
-                alpha = 0;
-            else {
-                scale = 1.0f + (target - 1.0f) * (k + 1) / 8.0f;
-                alpha = int((1.0f - 0.125f * (k + 1)) * 128);
-            }
+    if (text_ok_) {
+        const int sec = fight_ok_ ? fight_.elapsed() / 60 : 0;
+        char top[64];
+        std::snprintf(top, sizeof(top), "STAGE %d  %02d:%02d:%02d", stage_no_, sec / 3600,
+                      (sec / 60) % 60, sec % 60);
+        text_.draw(reinterpret_cast<u32*>(rgba_.data()), rw_, rh_, 133, 4, 1, 4, 128, top);
+        // Announcement slots: the caller queued a left/top corner; draw_centred wants the centre.
+        for (const FightState::Slot& s : fight_.slots()) {
+            float scale;
+            int alpha;
+            if (!FightState::slot_anim(s, scale, alpha))
+                continue;
+            const int w = text_.measure(s.text, s.font), h = s.font == 2 ? 30 : 52;
+            text_.draw_centred(reinterpret_cast<u32*>(rgba_.data()), rw_, rh_,
+                               s.x + int(w * scale) / 2, s.y + int(h * scale) / 2, s.font,
+                               s.colour, alpha, s.text, scale);
         }
-        if (alpha > 0)
-            text_.draw_centred(reinterpret_cast<u32*>(rgba_.data()), rw_, rh_, 320, 200, 2, 10,
-                               alpha, announce_, scale);
     }
     ++frame_;
     // Nearest-neighbour scale from rw_ x rh_ into the framebuffer (stretch, no letterbox, first cut).
@@ -247,8 +252,10 @@ void FightScreen::draw(Engine&, Framebuffer& fb) {
 }
 
 void FightScreen::on_pad(Engine&, uint32_t pressed) {
-    if (pressed & kPadStart)
+    if (pressed & kPadSelect)
         quit_requested = true;
+    if (pressed & kPadStart)
+        start_edge_ = true;
 }
 
 FightScreen::~FightScreen() {

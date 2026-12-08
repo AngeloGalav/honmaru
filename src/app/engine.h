@@ -31,7 +31,7 @@ public:
         int select_item = 0;    // browser: and this texture (block/image) of it
         int stage_rec = 1014;   // fight: stage record (1014 = the ko_match1 beach, stage.md)
         int idle_motion = -1;   // fight: >= 0 overrides both fighters with this own-bank entry
-        std::string announce;   // fight: announcement text to animate ("" = none), e.g. "ROUND 1"
+        int ko_frame = -1;      // fight: scripted KO of P1 on this frame (-1 = none)
         int pose = 0;           // browser: character test pose 0..3 (bind, bend7, bend14, both)
         int motion = -1;        // browser: start playing this motion entry (-1 = first, or bends)
         float mtime = -1.f;     // browser: freeze the motion clock at this frame for --shot (-1 = play)

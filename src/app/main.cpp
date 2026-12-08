@@ -38,8 +38,8 @@ int main(int argc, char** argv) {
             opt.stage_rec = std::stoi(next("a record number"));
         else if (a == "--idle")
             opt.idle_motion = std::stoi(next("a motion entry"));
-        else if (a == "--announce")
-            opt.announce = next("announcement text");
+        else if (a == "--ko")
+            opt.ko_frame = std::stoi(next("a frame number"));
         else if (a == "--pose")
             opt.pose = std::stoi(next("0..3")) & 3;
         else if (a == "--motion")
