@@ -5,7 +5,8 @@
 // select-then-fight: Arcade and Story run a ladder (random slots plus the fixed rival entries,
 // modes.md §5.2/§5.3), Survival keeps random fights coming until a loss, VS takes two selects
 // and fights once, Practice/Training one random opponent once. Win -> next fight; a loss or the
-// ladder ending returns to the menu (the ending movie and CONTINUE? are open).
+// ladder ending runs the ending placeholder and results (the MPEG-2 movie itself is open, D14); a
+// loss offers CONTINUE?.
 
 #include <string>
 #include <utility>
@@ -23,7 +24,7 @@ public:
     void on_pad(Engine&, uint32_t pressed) override;
 
 private:
-    enum Phase { SELECT_P1, SELECT_P2, FIGHTING, CONTINUE, DONE };
+    enum Phase { SELECT_P1, SELECT_P2, FIGHTING, CONTINUE, ENDING, RESULTS, DONE };
 
     void build_ladder(Engine&);
     void build_arcade();
@@ -46,6 +47,8 @@ private:
     int cur_opp_ = 0, cur_stage_ = 0; // the fight just shown (CONTINUE? retries it)
     int cont_timer_ = 0; // CONTINUE? countdown frames (the game's is stage 16, modes.md §5.1)
     bool cont_yes_ = true;
+    int end_timer_ = 0;    // ending placeholder frames (the MPEG-2 movie itself is open, D14)
+    std::string clear_name_; // the clearing character's short name (ENDING/RESULTS text)
     TextPrinter text_; // CONTINUE? screen text
     int fight_result_ = 0; // written by the fight screen: 0 not over, 1 P0 won, 2 P1 won, 3 tie
     int used_[22] = {};    // select slots already fought (ladders do not repeat opponents)

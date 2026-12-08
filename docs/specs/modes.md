@@ -79,6 +79,17 @@ the caller (attract or theater), every other kind → main menu. (verified, Ghid
 
 **Arcade ending:** `fn 0x001E0580` calls `fn 0x00228580(ending, 3, 4,0x1E, 4,0x1E)`, where `ending` is the byte
 at `gp−0x52EF` (inferred: the player character's ending movie). (verified call; argument meaning inferred)
+The byte is written only by `fn 0x001DEA00`, which pops a 2-byte pair from the mode step-script (pointer
+`gp−0x6900`): first byte = next sub-state, second = this parameter — so the movie id is a script parameter of
+the arcade flow, not a per-character table read. (verified: only two `sb -0x52EF(gp)` sites in the program,
+both in that family)
+
+**FMV stream facts (2026-12-08):** each movie record begins directly with an MPEG **sequence header**
+(`00 00 01 B3`): width 640, height 448 (the 12-bit fields `0x280`/`0x1C0`), aspect 4:3, frame_rate_code 3,
+followed by a `sequence_extension` (`00 00 01 B5`) — MPEG-2, 4:2:0, interlaced (`progressive_sequence` = 0),
+Main Profile at the PS2's 640×448. Playback is through the IPU (`libmpeg`/`libipu`, plan §2). A decoder is
+open decision **D14** (plan §7); until then the engine shows an ending placeholder (mode_screen ENDING phase).
+(verified: sequence headers of records 47–74, movie 12 = record 59 empty)
 
 ### Arcade path, boot to ending (verified per step above; end to end not yet run)
 

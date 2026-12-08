@@ -179,6 +179,7 @@ void ModeScreen::on_clear(Engine& eng) {
     int cid = select1_.char_id_of(sel1_.file);
     if (cid < 0 || cid >= 23)
         return;
+    clear_name_ = short_name(elf, cid); // the ENDING/RESULTS screen text
     uint8_t* prog = eng.progress();
     auto word = [&](int off) -> uint64_t {
         uint64_t v = 0;
@@ -290,10 +291,15 @@ void ModeScreen::draw(Engine& eng, Framebuffer& fb) {
                 ++slot_;
                 push_fight(eng, random_opponent(), random_stage());
             } else if (++slot_ >= int(fights_.size())) {
-                if (kind_ == 0 || kind_ == 2)
+                if (kind_ == 0 || kind_ == 2) {
                     on_clear(eng); // the game runs the unlock chain before the ending
-                phase_ = DONE; // the ladder is over (ending movie is open)
-                quit_requested = true;
+                    std::fprintf(stderr, "mode %d: cleared, ending placeholder\n", kind_);
+                    phase_ = ENDING; // fn 0x1E0580 plays the ending movie (mode 8, open D14)
+                    end_timer_ = 300;
+                } else {
+                    phase_ = DONE;
+                    quit_requested = true;
+                }
             } else
                 push_fight(eng, fights_[size_t(slot_)].first, fights_[size_t(slot_)].second);
         } else if (kind_ == 0 || kind_ == 2 || kind_ == 6) {
@@ -322,6 +328,29 @@ void ModeScreen::draw(Engine& eng, Framebuffer& fb) {
         text_.draw(fb.pixels(), fb.width(), fb.height(), 260, 250, 1, cont_yes_ ? 6 : 7, 128,
                    "NO");
         break;
+    case ENDING: {
+        // fn 0x1E0580 plays the character's ending movie through the mode-8 MPEG-2 player
+        // (modes.md §3). The decoder is open decision D14; until then a placeholder stands in.
+        fb.clear(rgba(0, 0, 0));
+        if (--end_timer_ <= 0) {
+            phase_ = RESULTS;
+            std::fprintf(stderr, "mode %d: results\n", kind_);
+            break;
+        }
+        text_.draw_centred(fb.pixels(), fb.width(), fb.height(), 320, 180, 1, 7, 128,
+                           "CONGRATULATIONS", 1.0f);
+        text_.draw_centred(fb.pixels(), fb.width(), fb.height(), 320, 220, 1, 4, 128,
+                           clear_name_.c_str(), 1.0f);
+        break;
+    }
+    case RESULTS:
+        // Mode 9's results screen (its CHAMPION string, modes.md §2); ranking/name entry open.
+        fb.clear(rgba(0, 0, 0));
+        text_.draw_centred(fb.pixels(), fb.width(), fb.height(), 320, 180, 1, 7, 128, "CHAMPION",
+                           1.0f);
+        text_.draw_centred(fb.pixels(), fb.width(), fb.height(), 320, 220, 1, 4, 128,
+                           clear_name_.c_str(), 1.0f);
+        break;
     case DONE:
         quit_requested = true;
         break;
@@ -346,6 +375,17 @@ void ModeScreen::on_pad(Engine& eng, uint32_t pressed) {
                 phase_ = DONE; // GAME OVER
                 quit_requested = true;
             }
+        }
+    } else if (phase_ == ENDING) {
+        if (pressed) {
+            std::fprintf(stderr, "mode %d: ending skipped\n", kind_);
+            phase_ = RESULTS; // skip the placeholder (the movie player skips on input too)
+        }
+    } else if (phase_ == RESULTS) {
+        if (pressed & (kPadCircle | kPadCross | kPadStart)) {
+            std::fprintf(stderr, "mode %d: results done\n", kind_);
+            phase_ = DONE;
+            quit_requested = true;
         }
     }
 }
