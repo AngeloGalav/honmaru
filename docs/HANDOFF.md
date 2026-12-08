@@ -3196,3 +3196,18 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   This is the boot -> menu -> fight screen-flow seed. Next front-end pieces: the 2DL layout block,
   the character-select grid (menus.md §8, assets rec 110/111/117/239 verified to decode), and
   wiring the live J4 fight state to drive the fighters/camera/HUD instead of the capture facts.
+- New `src/scene/fight_state.{h,cpp}`: the **live round flow**. An engine-owned EE RAM image (the
+  ELF's file-backed segments + two synthetic fighters at 0x400000 stride 0xF20 + the round globals
+  seeded from the ko_match1 facts) runs the ported, diff-tested `fight::round_tick` one frame at a
+  time. Hooks stand in for sound/announcer/sub-modes: they queue the hud.md §6 announcement slots
+  (0x1EFD20 + the result announcers 0x1BB7B0/0x1BB9F0, table 0x30B998), answer per-file lookups
+  (0x1E2E80 name, 0x1E2FF8 char id, 0x1DDE30 timer table 0x2B8920) and the intro's sprintf
+  (0x2A2A00, mini-printf), and answer the sub-mode handshake at 0x357D48 (0x16/0xC -> round_start +
+  pending 1; 0x14 or state 0x1D/0x1E with the match over -> fight end). The engine feeds Start edges
+  for the entrances and between-round waits (no move system yet: ram[0x1C]=0xFF keeps synthetic
+  fighters' "moves" undone; state 0xA gets +0x272 after the result text). The fight screen is now
+  live: ROUND 1/READY?/FIGHT! from the state machine, timer counting, top line STAGE n + elapsed,
+  --ko N scripts a KO (PERFECT -> pip -> health reset -> ROUND 2: build/live_20/120/ko215/ko470.png).
+  Start feeds the pad edge, Select quits. ElfImage gained segments(). T4R_FIGHT_DEBUG prints the
+  state per frame. Open: victory/entrance motions per state, the fade states 0x1C-0x1E presentation,
+  results screen after match_over.
