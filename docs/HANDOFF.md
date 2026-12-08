@@ -3177,3 +3177,10 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
 - Branch note: the flow agent finished both dispatched tasks (HUD spec c6694ef, stance map
   40e5a78) and left the checkout on `flow`; main fast-forwards to it. `--idle N` still probes an
   own-bank entry for both fighters.
+- New `src/scene/hud.{h,cpp}`: the fight HUD sprite layer. Records 1096 (19 pictures) + 1097
+  (24 plates) decode via the fixed tim2_decode; `draw_fight_hud` blits the arcade HUD at the
+  hud.md §3 coordinates (timer box/digits, bar frames/backgrounds, health gradient cropped to
+  length, round-win pips, name plates). The fight screen drives it with the ko_match1 facts
+  (timer 47, P0 69% + 2 wins, P1 KO'd): build/fight_hud3.png shows the full HUD over the beach.
+  The plate table is indexed by **char id** (Kazuya 14, King 3), not the name index (hud.md §3.4).
+  Open: the 14 px bar slant, the damage trail, the pip flash/glow animation, the 0x1E2FF8 map.
