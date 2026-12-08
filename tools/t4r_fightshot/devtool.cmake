@@ -16,7 +16,8 @@ if(T4R_BUILD_FIGHTSHOT)
     COMMENT "Generating fight_spv.h")
   add_custom_target(t4r_fight_spv DEPENDS ${FIGHT_SPV_H})
 
-  add_executable(t4r_fightshot ${CMAKE_CURRENT_LIST_DIR}/main.cpp ${FIGHT_SPV_H})
+  add_executable(t4r_fightshot ${CMAKE_CURRENT_LIST_DIR}/main.cpp ${CMAKE_CURRENT_LIST_DIR}/chars.cpp
+                 ${FIGHT_SPV_H})
   add_dependencies(t4r_fightshot t4r_fight_spv)
   target_include_directories(t4r_fightshot PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
   target_link_libraries(t4r_fightshot PRIVATE t4r_disc t4r_png SDL3::SDL3)

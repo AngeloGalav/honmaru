@@ -2,6 +2,7 @@
 //
 //   t4r_fightshot <eeMemory.bin> <out.png> [--w N] [--h N] [--cx F] [--cy F] [--yup]
 //                 [--slot N] [--stage ADDR]... [--far F]  (--stage may repeat: containers are merged)
+//                 [--chars <iso>] [--crec P0,P1] [--drawn]  (also draw the skinned fighters)
 //
 // Reads the camera from the slot table (docs/specs/camera.md §1) and the stage from the
 // loader-patched MAPTK4 in the capture (docs/formats/stage_geometry.md). Everything is projected on
@@ -25,6 +26,8 @@
 #include <vector>
 
 #include "base/bytes.h"
+#include "chars.h"
+#include "disc/disc.h"
 #include "disc/maptk4.h"
 #include "app/png.h"
 #include "fight_spv.h"
@@ -57,6 +60,9 @@ struct Options {
     bool nofog = false;       // skip the fog blend (stage_vertex_pipeline.md §2.2)
     bool nolight = false;     // skip the lit-batch lighting (keep raw vertex colour)
     float fogcol[3] = {102, 110, 143}; // GS FOGCOL; not saved in .p2s states - fitted per stage
+    const char* chars_iso = nullptr;   // --chars <iso>: also draw the two skinned fighters
+    int crec[2] = {-1, -1};   // --crec P0,P1 disc records (default: find by container match)
+    bool drawn = false;       // --drawn: pose the fighters from the drawn DMA packet (chars.h)
 };
 
 // Stage lighting globals read from RAM (stage_vertex_pipeline.md §1.1: the xf colour rows are
@@ -210,6 +216,16 @@ int main(int argc, char** argv) {
         else if (a == "--nolight") opt.nolight = true;
         else if (a == "--fogcol")
             for (int k = 0; k < 3; k++) opt.fogcol[k] = float(next_num("--fogcol"));
+        else if (a == "--chars") opt.chars_iso = argv[++i];
+        else if (a == "--drawn") opt.drawn = true;
+        else if (a == "--crec") {
+            // --crec 657,399: disc records for P0 and P1.
+            std::string_view v = argv[++i];
+            size_t comma = v.find(',');
+            opt.crec[0] = int(std::strtol(std::string(v.substr(0, comma)).c_str(), nullptr, 10));
+            if (comma != std::string_view::npos)
+                opt.crec[1] = int(std::strtol(std::string(v.substr(comma + 1)).c_str(), nullptr, 10));
+        }
         else {
             std::fprintf(stderr, "unknown option %s\n", argv[i]);
             return 2;
@@ -746,6 +762,78 @@ int main(int argc, char** argv) {
             const Vertex& v = verts[i];
             std::printf("  v%zu: x=%.4f y=%.4f d=%.4f rgba=%d,%d,%d\n", i, v.x, v.y, v.depth, v.r, v.g,
                         v.b);
+        }
+    }
+
+    // --chars <iso>: skin the two fighters from the disc + RAM pose and add them to the same
+    // draw (tools/t4r_fightshot/chars.h; the head-light term matches chars_raster's).
+    if (opt.chars_iso) {
+        Disc disc;
+        std::string derr;
+        if (!disc.open(opt.chars_iso, derr)) {
+            std::fprintf(stderr, "%s: %s\n", opt.chars_iso, derr.c_str());
+            return 1;
+        }
+        CharCamera ccam;
+        for (int k = 0; k < 16; k++)
+            ccam.m[k] = cam.m[k];
+        ccam.fx = cam.fx;
+        ccam.fy = cam.fy;
+        ccam.cx = opt.cx;
+        ccam.cy = opt.cy;
+        for (int p = 0; p < 2; p++) {
+            CharRig rig;
+            if (!chars_rig(span, p, rig)) {
+                std::printf("P%d: no rig in the capture, skipped\n", p);
+                continue;
+            }
+            int rec = opt.crec[p];
+            if (rec < 0) {
+                std::vector<float> score;
+                std::vector<int> hits = chars_find_records(disc, span, rig.container, 0, -1, &score);
+                int best = -1;
+                for (size_t k = 0; k < hits.size(); k++)
+                    if (best < 0 || score[k] > score[size_t(best)])
+                        best = int(k);
+                if (best < 0) {
+                    std::printf("P%d: no matching disc record (use --crec)\n", p);
+                    continue;
+                }
+                rec = hits[size_t(best)];
+            }
+            std::vector<CharTri> tris;
+            CharSkinStats st;
+            std::string err;
+            if (!chars_skin(disc, rec, span, rig, tris, &st, &err,
+                            opt.drawn ? CharPose::Drawn : CharPose::Ram, &ccam)) {
+                std::printf("P%d rec %d: skin failed: %s\n", p, rec, err.c_str());
+                continue;
+            }
+            size_t added = 0;
+            for (const CharTri& t : tris) {
+                Vertex out[3];
+                bool ok = true;
+                for (int j = 0; j < 3; j++) {
+                    float nx, ny, dz, vw;
+                    if (!project(cam, opt, t.p[j].data(), nx, ny, dz, vw)) {
+                        ok = false;
+                        break;
+                    }
+                    const float* n = t.n[j].data();
+                    float nz = n[0] * cam.m[2] + n[1] * cam.m[6] + n[2] * cam.m[10];
+                    float nl = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+                    float lit = 0.35f + 0.65f * (nl > 0 ? std::fabs(nz) / nl : 1.f);
+                    u32 c = t.rgba[j]; // RGBA8888 little-endian (gs_vram.h)
+                    out[j] = {nx, ny, dz, u8(std::min(255.0f, float(c & 0xff) * lit)),
+                              u8(std::min(255.0f, float((c >> 8) & 0xff) * lit)),
+                              u8(std::min(255.0f, float((c >> 16) & 0xff) * lit)), 255};
+                }
+                if (!ok)
+                    continue;
+                verts.insert(verts.end(), out, out + 3);
+                added++;
+            }
+            std::printf("P%d rec %d: %zu skinned triangles, %zu projected in\n", p, rec, tris.size(), added);
         }
     }
     if (verts.empty()) {
