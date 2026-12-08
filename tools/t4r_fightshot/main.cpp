@@ -47,7 +47,8 @@ struct Options {
     bool reverse = false;     // look from the target back toward the camera position (debug)
     int slot = 0;             // camera slot index (camera.md §1)
     std::vector<u32> stage_addrs;  // MAPTK4 containers to merge (default 0xc84970)
-    float far_clip = 20000;   // depth normaliser; the captures' far plane is not always set
+    float far_clip = 2000000; // depth normaliser; must exceed the sky-dome (~1e6) or it depth-clips
+                              // away to the clear colour (verified on ko_match1, 2026-12-08)
     float near_clip = 1.0f;   // skip triangles with any vertex closer than this (the game culls < fx)
     bool test_tri = false;    // draw one green screen-covering triangle (pipeline smoke test)
     bool stats = false;       // print stage world-space stats
