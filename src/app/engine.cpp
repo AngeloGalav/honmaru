@@ -3,9 +3,10 @@
 #include <SDL3/SDL.h>
 
 #include <cstdio>
+#include <map>
 
 #include "app/browser.h"
-#include "app/arcade_screen.h"
+#include "app/mode_screen.h"
 #include "app/fight_screen.h"
 #include "app/menu_screen.h"
 #include "app/png.h"
@@ -82,9 +83,14 @@ bool Engine::init(const Options& opt, std::string& err) {
             return false;
         push_screen(std::move(s));
     }
-    else if (opt.screen == "arcade") {
-        auto s = std::make_unique<ArcadeScreen>();
-        if (!s->init(*this, err))
+    else if (opt.screen == "arcade" || opt.screen == "story" || opt.screen == "vs" ||
+             opt.screen == "survival" || opt.screen == "practice" || opt.screen == "training") {
+        // Game kinds (menus.md §2): the select-then-fight screens.
+        const std::map<std::string, int> kinds = {{"arcade", 0}, {"story", 2}, {"vs", 3},
+                                                  {"survival", 6}, {"practice", 7},
+                                                  {"training", 8}};
+        auto s = std::make_unique<ModeScreen>();
+        if (!s->init(*this, kinds.at(opt.screen), err))
             return false;
         push_screen(std::move(s));
     }

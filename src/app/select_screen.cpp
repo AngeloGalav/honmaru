@@ -88,9 +88,10 @@ bool SelectScreen::init(Engine& eng, Out& out, std::string& err) {
         err = "select grid table too short";
         return false;
     }
-    for (int f = 0; f < 0x70; f++) { // unlock state straight from the per-file table (+0x18)
+    for (int f = 0; f < 0x70; f++) { // unlock state and story index from the per-file table
         ByteSpan fe = elf.at(kFiles + 0x1C * u32(f), 0x1C);
         file_always_[f] = fe.size() >= 0x1C && rd32(fe, 0x18) == kUnlockAlways;
+        file_story_[f] = fe.size() >= 0x1C ? int(rd32(fe, 0x14)) : -1;
     }
     for (int i = 0; i < 21; i++) { // remember each slot's file list and char id
         ByteSpan e = elf.at(kSelect + 12 * u32(i), 12);

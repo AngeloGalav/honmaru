@@ -37,6 +37,8 @@ public:
     // Ladder building needs these (menus.md §4.1/§4.2).
     bool unlocked(int slot) const;
     int file_at(int slot, int costume = 0) const;
+    int story_index(int file) const { return file_story_[size_t(file)]; } // per-file table +0x14
+    void set_cursor(int cell) { cursor_ = cell; }
 
 private:
     struct Cell {
@@ -56,6 +58,7 @@ private:
     std::vector<int> slot_files_[21]; // select slot -> costume files
     int slot_charid_[21] = {};        // select slot -> char id (the asset index)
     bool file_always_[0x70] = {};     // file -> unlock fn is "always" (modes.md §4.2)
+    int file_story_[0x70] = {};       // file -> story ladder index (per-file table +0x14)
     // Per-block RGBA8 pictures: faces (rec 111), portraits (rec 117), name plates (rec 110).
     std::vector<Pic> faces_, portraits_, plates_;
     int cursor_ = 9; // the capture's P1 cell: KAZUYA (menus.md §8)

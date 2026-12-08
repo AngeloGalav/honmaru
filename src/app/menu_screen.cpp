@@ -3,7 +3,7 @@
 #include <algorithm>
 
 #include "app/engine.h"
-#include "app/arcade_screen.h"
+#include "app/mode_screen.h"
 #include "app/framebuffer.h"
 #include "disc/data_bin.h"
 #include "disc/elf.h"
@@ -82,13 +82,14 @@ void MenuScreen::on_pad(Engine& eng, uint32_t pressed) {
         cursor_ = (cursor_ + 1) % int(entries_.size());
     if (pressed & (kPadStart | kPadCross)) {
         int kind = entries_[size_t(cursor_)].kind;
-        if (kind == 0) { // ARCADE -> character select and the ladder
-            auto s = std::make_unique<ArcadeScreen>();
+        if (kind == 0 || kind == 2 || kind == 3 || kind == 6 || kind == 7 || kind == 8) {
+            // Arcade, Story, VS, Survival, Practice, Training: select then fight (modes.md §5).
+            auto s = std::make_unique<ModeScreen>();
             std::string err;
-            if (s->init(eng, err))
+            if (s->init(eng, kind, err))
                 eng.push_screen(std::move(s));
         } else {
-            quit_requested = true; // other kinds are not wired yet
+            quit_requested = true; // Team Battle, Tekken Force, Options, Theater are not wired yet
         }
     }
 }

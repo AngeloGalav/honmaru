@@ -1,0 +1,47 @@
+#pragma once
+
+// The game-kind screens reached from the main menu (menus.md §2, modes.md §5): Arcade (kind 0),
+// Story Battle (2), VS Battle (3), Survival (6), Practice (7) and Training (8). All of them are
+// select-then-fight: Arcade and Story run a ladder (random slots plus the fixed rival entries,
+// modes.md §5.2/§5.3), Survival keeps random fights coming until a loss, VS takes two selects
+// and fights once, Practice/Training one random opponent once. Win -> next fight; a loss or the
+// ladder ending returns to the menu (the ending movie and CONTINUE? are open).
+
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "app/screen.h"
+#include "app/select_screen.h"
+
+namespace t4r {
+
+class ModeScreen : public Screen {
+public:
+    bool init(Engine&, int kind, std::string& err);
+    void draw(Engine&, Framebuffer&) override;
+    void on_pad(Engine&, uint32_t pressed) override;
+
+private:
+    enum Phase { SELECT_P1, SELECT_P2, FIGHTING, DONE };
+
+    void build_ladder(Engine&);
+    void build_arcade();
+    void build_story(Engine&);
+    int random_opponent(); // random unlocked slot's file, never the player's or a used one
+    int random_stage();    // random arcade stage (0..8)
+    void push_fight(Engine&);
+
+    int kind_ = 0;
+    Phase phase_ = SELECT_P1;
+    SelectScreen select1_, select2_;
+    SelectScreen::Out sel1_, sel2_;
+    std::vector<std::pair<int, int>> fights_; // {opponent file, stage}, built per kind
+    int slot_ = 0; // ladder slot being fought
+    int fight_result_ = 0; // written by the fight screen: 0 not over, 1 P0 won, 2 P1 won, 3 tie
+    int used_[22] = {};    // select slots already fought (ladders do not repeat opponents)
+    int excluded_[22] = {}; // story ladder excluded slots (modes.md §5.3)
+    std::string err_;
+};
+
+} // namespace t4r

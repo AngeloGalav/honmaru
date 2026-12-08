@@ -1,0 +1,218 @@
+#include "app/mode_screen.h"
+
+#include <cstdlib>
+#include <memory>
+
+#include "app/engine.h"
+#include "app/fight_screen.h"
+#include "app/framebuffer.h"
+#include "disc/elf.h"
+
+namespace t4r {
+
+namespace {
+// Stage candidates per arcade ladder slot (fn 0x001E7240, modes.md §5.2); slot 7 is stage 11.
+const int kCand[7][4] = {{0, 2, 5}, {3, 4}, {3, 4, 8}, {0, 2, 5}, {1, 6}, {3, 8, 7}, {1, 6}};
+const int kCandN[7] = {3, 2, 3, 3, 2, 3, 2};
+constexpr int kHeihachiFile = 52; // file 52/53, costume 0 (the fixed slot-7 entry, mask 1)
+constexpr u32 kStory = 0x002B8E60; // 23 x 0x38 story ladders (modes.md §5.3)
+
+int ctz(int mask) {
+    int c = 0;
+    while (!(mask & 1) && c < 3)
+        mask >>= 1, c++;
+    return c;
+}
+} // namespace
+
+bool ModeScreen::init(Engine& eng, int kind, std::string& err) {
+    kind_ = kind;
+    if (!select1_.init(eng, sel1_, err))
+        return false;
+    if (kind_ == 3 && !select2_.init(eng, sel2_, err))
+        return false;
+    return true;
+}
+
+int ModeScreen::random_opponent() {
+    int s, guard = 0;
+    do {
+        s = std::rand() % 19; // never 19/20 (the shared-list slots, menus.md §8)
+    } while ((s == sel1_.slot || used_[s] || excluded_[s]) && ++guard < 100);
+    used_[s] = 1;
+    return select1_.file_at(s);
+}
+
+int ModeScreen::random_stage() {
+    return std::rand() % 9; // 0..8: the arcade pool without the story-only stages
+}
+
+void ModeScreen::build_arcade() {
+    for (int i = 0; i < 7; i++)
+        fights_.push_back({random_opponent(), -1});
+    fights_.push_back({kHeihachiFile, 11}); // slot 7: HEIHACHI on HON-MARU, always
+    bool stage_used[12] = {};
+    for (int i = 0; i < 7; i++) {
+        // Draw from the slot's candidates in random order, take the first unused one (stage 9 is
+        // never used; if all candidates are used, take one anyway).
+        int n = kCandN[i], order[4], pick = -1;
+        for (int k = 0; k < n; k++)
+            order[k] = k;
+        for (int k = 1; k < n; k++)
+            std::swap(order[k], order[std::rand() % (k + 1)]);
+        for (int k = 0; k < n; k++) {
+            int c = kCand[i][order[k]];
+            if (c != 9 && !stage_used[c]) {
+                pick = c;
+                break;
+            }
+        }
+        if (pick < 0)
+            pick = kCand[i][order[0]];
+        stage_used[pick] = true;
+        fights_[size_t(i)].second = pick;
+    }
+}
+
+void ModeScreen::build_story(Engine& eng) {
+    // The story ladder of the chosen character's story index (modes.md §5.3): fixed rival
+    // entries and stages from the table, random for the rest (as Arcade).
+    Bytes raw = eng.vfs().disc().boot_elf();
+    ElfImage elf;
+    std::string err;
+    int story = select1_.story_index(sel1_.file);
+    if (story < 0 || story >= 23 || !elf.load(raw, err)) {
+        build_arcade();
+        return;
+    }
+    ByteSpan e = elf.at(kStory + 0x38 * u32(story), 0x38);
+    if (e.size() < 0x38) {
+        build_arcade();
+        return;
+    }
+    int nf = std::min(9, std::max(1, int(rd32(e, 0))));
+    u32 xn = rd32(e, 0x30), xp = rd32(e, 0x34);
+    for (u32 i = 0; i < xn && i < 22; i++)
+        excluded_[rd8(elf.at(xp + i, 1), 0)] = 1;
+    int fixed_file[9] = {}, fixed_stage[9] = {}; // stage 0 means unset (stages are numbered from 0)
+    u32 on = rd32(e, 0x20), op = rd32(e, 0x24);
+    for (u32 i = 0; i < on; i++) {
+        ByteSpan o = elf.at(op + 3 * i, 3);
+        if (o.size() < 3 || rd8(o, 0) >= 9)
+            continue;
+        fixed_file[rd8(o, 0)] = select1_.file_at(rd8(o, 1), ctz(rd8(o, 2)));
+    }
+    u32 sn = rd32(e, 0x28), sp = rd32(e, 0x2C);
+    for (u32 i = 0; i < sn; i++) {
+        ByteSpan o = elf.at(sp + 3 * i, 3);
+        if (o.size() < 3 || rd8(o, 0) >= 9)
+            continue;
+        fixed_stage[rd8(o, 0)] = int(rd8(o, 1)) + 1;
+    }
+    for (int i = 0; i < nf; i++)
+        fights_.push_back({fixed_file[i] ? fixed_file[i] : random_opponent(),
+                           fixed_stage[i] ? fixed_stage[i] - 1 : random_stage()});
+}
+
+void ModeScreen::build_ladder(Engine& eng) {
+    switch (kind_) {
+    case 0:
+        build_arcade();
+        break;
+    case 2:
+        build_story(eng);
+        break;
+    case 3:
+        fights_.push_back({sel2_.file, random_stage()}); // VS: one fight, the pair as chosen
+        break;
+    case 6: // Survival: random fights until a loss, the first one here
+    case 7:
+    case 8:
+        fights_.push_back({random_opponent(), random_stage()});
+        break;
+    }
+}
+
+void ModeScreen::push_fight(Engine& eng) {
+    Engine::Options& o = eng.options_mut();
+    o.file0 = sel1_.file;
+    o.file1 = fights_[size_t(slot_)].first;
+    o.stage = fights_[size_t(slot_)].second;
+    fight_result_ = 0;
+    auto s = std::make_unique<FightScreen>();
+    std::string err;
+    if (!s->init(eng, err)) {
+        err_ = err;
+        std::fprintf(stderr, "mode %d: fight init failed: %s\n", kind_, err.c_str());
+        quit_requested = true;
+        return;
+    }
+    s->set_end_result(&fight_result_);
+    eng.push_screen(std::move(s));
+    phase_ = FIGHTING;
+    std::fprintf(stderr, "mode %d: fight %d file %d vs %d stage %d\n", kind_, slot_ + 1,
+                 o.file0, o.file1, o.stage);
+}
+
+void ModeScreen::draw(Engine& eng, Framebuffer& fb) {
+    switch (phase_) {
+    case SELECT_P1:
+        select1_.draw(eng, fb);
+        if (select1_.quit_requested) {
+            if (!sel1_.decided) {
+                quit_requested = true; // cancelled
+                break;
+            }
+            if (kind_ == 3) {
+                select2_.set_cursor(10); // P2 starts on PAUL
+                phase_ = SELECT_P2;
+            } else {
+                build_ladder(eng);
+                push_fight(eng);
+            }
+        }
+        break;
+    case SELECT_P2:
+        select2_.draw(eng, fb);
+        if (select2_.quit_requested) {
+            if (!sel2_.decided)
+                quit_requested = true;
+            else {
+                build_ladder(eng);
+                push_fight(eng);
+            }
+        }
+        break;
+    case FIGHTING:
+        // The fight screen sits above us; this runs again once it pops.
+        if (fight_result_ == 1) {
+            if (kind_ == 6) { // Survival: keep random fights coming until a loss
+                fights_.push_back({random_opponent(), random_stage()});
+                ++slot_;
+                push_fight(eng);
+            } else if (++slot_ >= int(fights_.size())) {
+                phase_ = DONE; // the ladder is over (ending movie is open)
+                quit_requested = true;
+            } else
+                push_fight(eng);
+        } else {
+            phase_ = DONE; // lost or drawn: CONTINUE? is open
+            quit_requested = true;
+        }
+        break;
+    case DONE:
+        quit_requested = true;
+        break;
+    }
+    if (!err_.empty())
+        fb.text(8, 8, "mode: " + err_, rgba(255, 80, 80));
+}
+
+void ModeScreen::on_pad(Engine& eng, uint32_t pressed) {
+    if (phase_ == SELECT_P1)
+        select1_.on_pad(eng, pressed);
+    else if (phase_ == SELECT_P2)
+        select2_.on_pad(eng, pressed);
+}
+
+} // namespace t4r
