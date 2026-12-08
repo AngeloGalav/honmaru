@@ -102,6 +102,17 @@ void Pad::feed(const SDL_Event& ev) {
         }
         break;
     }
+    case SDL_EVENT_GAMEPAD_ADDED:
+        if (!gamepad_)
+            gamepad_ = SDL_OpenGamepad(ev.gdevice.which); // hot-plug: take the first pad that appears
+        break;
+    case SDL_EVENT_GAMEPAD_REMOVED:
+        if (gamepad_ && ev.gdevice.which == SDL_GetGamepadID((SDL_Gamepad*)gamepad_)) {
+            SDL_CloseGamepad((SDL_Gamepad*)gamepad_);
+            gamepad_ = nullptr;
+            cur_ = {};
+        }
+        break;
     default:
         break;
     }
