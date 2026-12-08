@@ -222,6 +222,8 @@ int Engine::run() {
         }
         if (!stack_.empty())
             stack_.back()->on_pad(*this, edges);
+        if (std::getenv("T4R_PAD_DEBUG"))
+            std::fprintf(stderr, "pad f=%d edges=0x%x stack=%zu\n", frames, edges, stack_.size());
         while (!stack_.empty() && stack_.back()->quit_requested)
             stack_.pop_back();
         if (stack_.empty())
@@ -254,6 +256,9 @@ int Engine::run_shot() {
     for (int i = 0; i < opt_.frames - 1; i++) {
         if (!stack_.empty()) {
             stack_.back()->on_pad(*this, scripted(i));
+            if (std::getenv("T4R_PAD_DEBUG") && (scripted(i) || i > opt_.frames - 3))
+                std::fprintf(stderr, "shot f=%d edges=0x%x stack=%zu\n", i, scripted(i),
+                             stack_.size());
             while (!stack_.empty() && stack_.back()->quit_requested)
                 stack_.pop_back();
             if (stack_.empty())
