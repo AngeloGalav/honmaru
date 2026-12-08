@@ -3136,3 +3136,13 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   15/38-channel banks) - open; the body itself is correct.
 - `t4r --screen fight` now shows the beach + Kazuya + King from the ISO alone. King in his guard
   stance (build/fight_idle.png); Kazuya rolls until his entry is mapped.
+
+## 2026-12-08 (J6 flow) - HUD spec written (docs/specs/hud.md)
+- The J5 HUD deferral is specced: record **1096** = 19 HUD pictures (timer digits, bar frame/fills, timer box,
+  pips, flashes, WIN(S)), record **1097** = 24 name plates; per-frame fill `0x1F1628` (from the round tick),
+  three lists (sprites 0x49, quads 0x4B, plates 0x4A) flushed by `0x1F1EF0` in main-loop step 5; damage
+  trail, pip animation, timer digits/∞, top-line text, and the announcement text slots `0x392730`
+  (ROUND/READY?/FIGHT!/K.O./result) with positions, colours, fonts and timings.
+- Verified on `ko_match1` with the new `t4flow.py hud` (timer 2830 → 47, P0 pip flash state matches).
+- Not in arcade: combo/counter text (none). Open: plate-index mapping, the practice DAMAGE overlay.
+- **Not started:** task 2, motion-entry semantics (idle/guard entry per character) - next on `flow`.

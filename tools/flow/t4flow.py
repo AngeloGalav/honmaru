@@ -32,6 +32,7 @@ Usage (in Docker, repo at /work, disc at /game):
 `card`    lists (and extracts) the files of a PCSX2 memory-card image.
 `sysdata` unscrambles the system save, checks its checksum and size, and lists its blocks (optionally against
           an EE dump taken after the save loaded).
+`hud`     HUD state of a fight capture (timer, health, pips) and the HUD picture banks 1096/1097.
 `state`   reads an EE RAM dump of a PCSX2 save state (extract eeMemory.bin first, with host python3 `zipfile`):
           mode/sub-mode, game kind, fighters' files, arcade ladder, text queue, option bytes.
 
@@ -414,6 +415,25 @@ def cmd_state(disc, path):
     print("options block +0x00..+0x33:", ee[OPTIONS_BLOCK:OPTIONS_BLOCK + 0x34].hex(" "))
 
 
+def cmd_hud(disc, ee_path):
+    """HUD state of a fight capture (hud.md): timer, health, round-win pips, list counters."""
+    ee = open(ee_path, "rb").read()
+    print("timer frames %d (shown %d)" % (struct.unpack_from("<i", ee, 0x356064)[0],
+                                          struct.unpack_from("<i", ee, 0x356064)[0] // 60))
+    for p in range(2):
+        f = struct.unpack_from("<I", ee, 0x2A9420 + 4 * p)[0]
+        hp, mx = struct.unpack_from("<ii", ee, f + 0x6BC)
+        print("P%d health %d/%d pct %d wins %d" % (p, hp, mx, struct.unpack_from("<H", ee, f + 0x6C8)[0],
+                                                  struct.unpack_from("<h", ee, f + 0x8E)[0]))
+        print("P%d pip state %s scale %.4f" % (p, struct.unpack_from("<6i", ee, 0x392E70 + 0x1C * p),
+                                                struct.unpack_from("<f", ee, 0x392E70 + 0x1C * p + 0x18)[0]))
+    print("result flags 0x%x" % struct.unpack_from("<I", ee, 0x357838)[0])
+    for r in (1096, 1097):
+        d = disc.record(r)
+        print("record %d:" % r, " ".join("%d:%dx%d" % ((k,) + tim2(d[o:o + s])[:2])
+                                         for k, (o, s) in enumerate(blocks(d))))
+
+
 def card_files(path):
     """Files of a PS2 memory-card image (Sony's FAT-like format, 512-byte pages with or without 16 ECC bytes)."""
     d = open(path, "rb").read()
@@ -543,6 +563,8 @@ def main(argv):
         cmd_survey(disc, lo, hi)
     elif cmd == "layout" and len(argv) == 5:
         cmd_layout(disc, int(argv[3]), int(argv[4]))
+    elif cmd == "hud" and len(argv) == 4:
+        cmd_hud(disc, argv[3])
     elif cmd == "state" and len(argv) == 4:
         cmd_state(disc, argv[3])
     else:
