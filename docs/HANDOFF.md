@@ -3189,3 +3189,10 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   (8-frame zoom-in from 1.25, hold 30, 8-frame zoom-out with alpha -1/8/frame): build/ann_3.png
   (zoom), ann_20.png (hold), ann_42.png (fade). The fight screen now shows the full arcade
   presentation from the ISO alone: stage + fighters + HUD + announcement.
+- New `src/app/menu_screen.{h,cpp}` (`--screen menu`): the main menu (mode 2). The 11-entry mode
+  list is read from the program table at 0x30D4C8 (menus.md §2) and drawn over the record-118
+  background with the text printer; up/down move the cursor, Start on ARCADE pushes the fight
+  screen (build/menu.png). The mode list/kinds are the game's; the layout is ours (2DL not decoded).
+  This is the boot -> menu -> fight screen-flow seed. Next front-end pieces: the 2DL layout block,
+  the character-select grid (menus.md §8, assets rec 110/111/117/239 verified to decode), and
+  wiring the live J4 fight state to drive the fighters/camera/HUD instead of the capture facts.
