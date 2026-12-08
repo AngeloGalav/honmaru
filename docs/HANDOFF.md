@@ -2992,3 +2992,16 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
 - **Next:** read the 0x3000–0x3300 callers (`0x00227BD8`) for the music track selection; read the bank loader
   (`0x002241B4`) for the stage→slot mapping; decode the opcodes (IOP driver image, or log streams against
   known sounds); then the native mixer.
+
+## 2026-12-08 (J5 close) - sound merged; music decodes; J5 marked done
+- Merged branch `sound` (smart agent): `docs/specs/sound.md` + `tools/sound/t4snd.py`. Verified
+  independently before merging: `banks`/`voices` reproduce the spec, King's sample 0 decodes to the
+  claimed 0.52 s WAV (peak 32,560), guards pass on the branch.
+- Added `t4snd.py streamwav`: decodes the music records (stereo, 0x200-byte L/R block interleave,
+  ADPCM history across blocks). The ko_match1 ring position (record 278 @ 0x2A19400) yields 10 s of
+  continuous stereo music (peak 27,179, per-second RMS 4.4k-6.5k); the beach ambient loop (bank 6
+  sample 0, live on v24) decodes to exactly 10.00 s with loop flags set. sound.md §7b.
+- **J5 marked done** in the plan's table: gate = the two calibrated fight frames vs the saves'
+  screenshots (j5_fight_frame.md) + the sound decode (sound.md), differences listed as the gate
+  requires. Deferred with notes: HUD (J6), native mixer port, MPEG-2 FMV, dynamic sky/sea textures,
+  motion blur. If Angelo wants any of those inside J5, reopen from this entry.

@@ -261,6 +261,21 @@ Ruled out: a VAG/VAGp or Namco header on the banks (none, they start with a fram
 record or in its neighbours (the table is in the program); in IOP RAM (no table of the live starts in any unit:
 cluster search, scratch); stream silence or flags as track delimiters (§5.1).
 
+## 7b. Decoded audio artifacts (verified 2026-12-08, `t4snd.py streamwav` + `wav`)
+
+The decode path produces real audio (WAVs in `build/snd/`, never committed):
+
+| Artifact | Source | Check |
+|---|---|---|
+| `ko_music.wav` (10 s stereo 44,086 Hz) | record 278 @ `0x2A19400` (the ko_match1 ring position, §5.2) | peak 27,179; RMS per second 4,387–6,527 - continuous music, no silence or clicks |
+| `beach_amb0.wav` (10.00 s, loop flags 3) | bank 6 sample 0 (record 1011) - live on v24 in ko_match1 | exactly 10.00 s, peak 29,111: a produced ambient loop (surf/crowd, inferred) |
+| `king_s0.wav` (0.52 s mono) | bank 34 sample 0 (record 395) | peak 32,560, a clean voice clip |
+| `sfx0.wav` (0.82 s) | bank 0 sample 152 (record 2) - live on v26 | peak 32,768 |
+
+`streamwav` stitches a channel's 0x200-byte blocks into one buffer and decodes with the ADPCM history
+running across blocks (each channel is one continuous encode split into blocks, inferred from §5.2's
+contiguous ring matches; the smooth result supports it).
+
 ## 8. Reproduce
 
 ```sh
@@ -271,6 +286,8 @@ docker/dev.sh python3 -I tools/sound/t4snd.py wav "$I" 34 0 build/snd/king_s0.wa
 python3 -c "import zipfile; open('build/snd/ko_match1_SPU2.bin','wb').write(zipfile.ZipFile('saves/ko_match1').read('SPU2.bin'))"
 docker/dev.sh python3 -I tools/sound/t4snd.py voices "$I" build/snd/ko_match1_SPU2.bin   # §3.4
 docker/dev.sh python3 -I tools/sound/t4snd.py streams "$I" build/snd/ko_match1_SPU2.bin  # §5
+docker/dev.sh python3 -I tools/sound/t4snd.py streamwav "$I" 278 0x2A19400 10 build/snd/ko_music.wav # §7b
+docker/dev.sh python3 -I tools/sound/t4snd.py wav "$I" 6 0 build/snd/beach_amb0.wav     # §7b
 ```
 
 Run from the repo root, with `GAME_DATA` pointing at the folder that holds the disc image. The host extraction

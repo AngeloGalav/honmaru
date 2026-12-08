@@ -6,6 +6,7 @@ Usage (in Docker, repo at /work, disc at /game):
     docker/dev.sh python3 -I tools/sound/t4snd.py wav    <iso> <bank> <sample> <out.wav>
     docker/dev.sh python3 -I tools/sound/t4snd.py voices <iso> <SPU2.bin>
     docker/dev.sh python3 -I tools/sound/t4snd.py streams <iso> <SPU2.bin>
+    docker/dev.sh python3 -I tools/sound/t4snd.py streamwav <iso> <rec> <byte_off> <secs> <out.wav>
 
 `banks`   lists the bank descriptor table in the program, the DATA.BIN record that holds each bank (matched
           by size) and checks the bank's sample table against the PS-ADPCM end flags in the record.
@@ -13,6 +14,8 @@ Usage (in Docker, repo at /work, disc at /game):
 `voices`  lists the keyed-on SPU2 voices in a PCSX2 save's SPU2.bin member (extract it first, e.g. with
           host python3 `zipfile`) and maps each start address to a bank and sample.
 `streams` finds the SPU2 stream rings (music, voice) in the stream records and prints the disc offsets.
+`streamwav` decodes `secs` seconds of a music record (stereo, 0x200-byte L/R block interleave, sound.md §5)
+          from byte offset `byte_off` to a 16-bit stereo WAV (write it under build/: it is game data).
 
 Facts only: every constant here is documented, with how it was found, in docs/specs/sound.md.
 """
@@ -89,8 +92,9 @@ def pick_record(iso, recs, b):
     return (best[1], best[2]) if best else (None, None)
 
 
-def decode(data, off):
-    """PS-ADPCM from `off` up to and including the first frame with the end flag. Returns (pcm, frames, flags)."""
+def decode(data, off, nframes=None):
+    """PS-ADPCM from `off`: up to and including the first frame with the end flag, or `nframes` frames
+    (streams have no end flag, sound.md §5.1). Returns (pcm, frames, flags)."""
     pcm, h1, h2, a, flags = [], 0, 0, off, 0
     while a + 16 <= len(data):
         head, flags = data[a], data[a + 1]
@@ -105,6 +109,8 @@ def decode(data, off):
             h2, h1 = h1, s
         a += 16
         if flags & 1:
+            break
+        if nframes is not None and len(pcm) // 28 >= nframes:
             break
     return pcm, (a - off) // 16, flags
 
@@ -210,6 +216,36 @@ def cmd_streams(iso, spu_path):
             print("v%02d ring byte %#07x -> %s" % (v["voice"], a, hit))
 
 
+def cmd_streamwav(iso, rec, off, secs, out):
+    """Music records: stereo PS-ADPCM as 0x200-byte blocks alternating L, R (sound.md §5.2). Each
+    channel is one continuous encode split into blocks, so the ADPCM history runs across blocks."""
+    prog, _ = image.load(iso)
+    recs = records(prog)
+    data = read_record(iso, recs, rec)
+    if data is None:
+        sys.exit("record %d not found" % rec)
+    hz = rate(0xEB2)  # 44,086 Hz: the pitch v40/v41 play the music rings at (sound.md §5.2)
+    nframes = int(secs * hz) // 28 + 2
+    chans = []
+    for c in (0, 1):
+        # stitch this channel's blocks into one buffer so decode() runs the history across them
+        buf = bytearray()
+        a = off + 0x200 * c
+        while len(buf) < nframes * 16 and a + 0x200 <= len(data):
+            buf += data[a:a + 0x200]
+            a += 0x400
+        pcm, _, _ = decode(bytes(buf), 0, nframes)
+        chans.append(pcm)
+    n = min(len(chans[0]), len(chans[1]))
+    inter = [s for pair in zip(chans[0][:n], chans[1][:n]) for s in pair]
+    with wave.open(out, "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(hz)
+        w.writeframes(struct.pack("<%dh" % len(inter), *inter))
+    print("record %d from %#x: %.2f s stereo at %d Hz -> %s" % (rec, off, n / hz, hz, out))
+
+
 def main(argv):
     if len(argv) < 3:
         sys.exit(__doc__)
@@ -222,6 +258,8 @@ def main(argv):
         cmd_voices(iso, argv[3])
     elif cmd == "streams" and len(argv) == 4:
         cmd_streams(iso, argv[3])
+    elif cmd == "streamwav" and len(argv) == 7:
+        cmd_streamwav(iso, int(argv[3], 0), int(argv[4], 0), float(argv[5]), argv[6])
     else:
         sys.exit(__doc__)
 
