@@ -20,6 +20,7 @@ namespace t4r {
 
 bool FightScreen::init(Engine& eng, std::string& err) {
     const int rec = eng.options().stage_rec;
+    announce_ = eng.options().announce;
     if (rec < 0 || rec >= eng.vfs().index().count() || eng.vfs().index()[rec].empty()) {
         err = "stage record " + std::to_string(rec) + " is empty or out of range";
         return false;
@@ -209,6 +210,30 @@ void FightScreen::draw(Engine&, Framebuffer& fb) {
         draw_fight_hud(hud_, hud_state_, reinterpret_cast<u32*>(rgba_.data()), rw_, rh_);
     if (text_ok_)
         text_.draw(reinterpret_cast<u32*>(rgba_.data()), rw_, rh_, 133, 4, 1, 4, 128, "  00:27:38");
+    // Announcement (hud.md §6 slot model): 8-frame zoom-in from start scale, hold, then an
+    // 8-frame zoom-out with alpha falling 1/8 per frame. ROUND 1: colour 10, font 2, hold 30, 1.25.
+    if (text_ok_ && !announce_.empty()) {
+        const float start = 1.25f, target = 1.25f;
+        const int hold = 30;
+        float scale = 1.0f;
+        int alpha = 128;
+        int f = frame_;
+        if (f < 8)
+            scale = start + (1.0f - start) * (f + 1) / 8.0f;
+        else if (f >= 8 + hold) {
+            int k = f - 8 - hold;
+            if (k >= 8)
+                alpha = 0;
+            else {
+                scale = 1.0f + (target - 1.0f) * (k + 1) / 8.0f;
+                alpha = int((1.0f - 0.125f * (k + 1)) * 128);
+            }
+        }
+        if (alpha > 0)
+            text_.draw_centred(reinterpret_cast<u32*>(rgba_.data()), rw_, rh_, 320, 200, 2, 10,
+                               alpha, announce_, scale);
+    }
+    ++frame_;
     // Nearest-neighbour scale from rw_ x rh_ into the framebuffer (stretch, no letterbox, first cut).
     const u32* src = reinterpret_cast<const u32*>(rgba_.data());
     u32* dst = fb.pixels();

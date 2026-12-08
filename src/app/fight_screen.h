@@ -41,6 +41,8 @@ private:
     HudSprites hud_;                 // the fight HUD sprites (records 1096/1097)
     HudState hud_state_;             // for now, the ko_match1 capture facts
     bool hud_ok_ = false;
+    std::string announce_;           // announcement text to animate ("" = none)
+    int frame_ = 0;                  // frames drawn, to drive the announcement slot model
     std::string info_;
     bool ready_ = false;
 };
