@@ -3184,3 +3184,8 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   (timer 47, P0 69% + 2 wins, P1 KO'd): build/fight_hud3.png shows the full HUD over the beach.
   The plate table is indexed by **char id** (Kazuya 14, King 3), not the name index (hud.md §3.4).
   Open: the 14 px bar slant, the damage trail, the pip flash/glow animation, the 0x1E2FF8 map.
+- `TextPrinter::draw_centred`: nearest-neighbour glyph scaling with the advance scaled too
+  (hud.md §6 announcement draw). `--announce TEXT` on the fight screen plays the §6 slot model
+  (8-frame zoom-in from 1.25, hold 30, 8-frame zoom-out with alpha -1/8/frame): build/ann_3.png
+  (zoom), ann_20.png (hold), ann_42.png (fade). The fight screen now shows the full arcade
+  presentation from the ISO alone: stage + fighters + HUD + announcement.
