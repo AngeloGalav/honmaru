@@ -3291,3 +3291,10 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   closes J6 (plan §3 J6 row, §7 D14). The MPEG-2 MP@ML decoder is its own track (J6.5). Next per the
   plan: **J7 — Linux release** (packaging, settings, controller support, CI builds, known-differences
   list).
+- **J7 started — Linux preview** (pushed with this entry): `docker/release.sh` builds the tarball
+  (binary + README + KNOWN_DIFFERENCES), CI publishes it as an artifact on main; the dev image's
+  SDL3 gained the X11 backend (build-time libX*-dev, runtime dlopen) so the release binary opens a
+  window on the desktop — first interactive run started (title on display :0). Audio is optional at
+  SDL_Init (silent start instead of no start). Remaining J7: settings file (vs flags), frame pacing
+  check on real hardware, and the release checklist. The big playability gap is the pad→fighter
+  command-recognition port (fn 0x1ABBD8 family reads the pad words; nothing ports them yet).
