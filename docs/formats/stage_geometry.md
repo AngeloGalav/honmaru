@@ -48,6 +48,19 @@ The MSCAL addresses chosen by the loader for rec 998 are 0x295 (6,921 batches), 
 It does not follow from the PRIM value or from the batch-header flag words alone. The instance flags at +0x50
 correlate partly (scratch `patches.py`).
 
+**Rec 1014, the `ko_match1` beach (verified 2026-12-08, scratch `build/stagecmp.cpp`):** the same classes
+appear, and nothing else — comparing the *parsed* containers (instances with resolved world matrices, all
+strips: vertices, normals, UVs, colours, header flags) between rec 1014 and the `ko_match1` EE RAM copies at
+`0xcef9f0`/`0xd410c0` (water.md), the only differences are the MSCAL stamps (disc 0 → RAM 0x295/0x456/0x3ED/
+0x37D/0x780) and the texture bases. So the MAPTK4 payload itself is never rewritten: the loader stamps
+programs and texture bases and adds the base pointers/state words.
+
+The texture base is **per container**, not per stage: container A (`0xcef9f0`) got `TBP/CBP += 0x2360` (the
+rec 998 value), container B (`0xd410c0`) got `+= 0x28c7`. Inferred: each container's texture block is
+uploaded to its own VRAM region and the base is that region's start — which is exactly what the disc DBPs
+plus the record's packet window already encode (§1.5), so a disc-driven renderer never needs the base: it
+samples the packet window at the disc DBPs.
+
 ### 1.2 Instance records: +0x90, stride 0xa0, count = header +0x7c (0x30c = 780)
 
 **Verified**: 780 consecutive records in rec 998. The array ends at +0x90 + 780×0xa0 = +0x1e810, which
@@ -298,5 +311,6 @@ Checks:
   +0x88, and the w3 flags in batch-header q0 and q1.
 - The post-load contents of the 88 run-time-texture batches (§1.6), and what instance +0x9c points to.
 - Which way is up (+Y or −Y) in the engine's world frame.
-- Other stages: everything here was verified on rec 998 only. The texture base 0x2360 is the value for this
-  load and may depend on the stage.
+- Other stages: the byte diff was done on rec 998; rec 1014 (beach) was verified at the parsed level (§1.1).
+  The texture base is per container (rec 1014: 0x2360 and 0x28c7) — a disc-driven renderer samples the
+  record's packet window at the disc DBPs instead (§1.5).

@@ -3020,3 +3020,16 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
 - Next (J6 trunk, this agent): a fight screen in the engine - scene assembly from the DISC
   (MAPTK4 instance transforms resolved statically, camera from the J4 `view.cpp` core, light rig
   source to find) instead of a RAM dump. Smart agent: menus/text/saves on branch `flow`.
+
+## 2026-12-08 (stage-from-disc) - the beach MAPTK4 is disc-identical; loader stamps programs + tex bases
+- Matched the `ko_match1` RAM containers to the disc: **rec 1014** (beach stage) holds both -
+  `+0x1d85b0` = RAM `0xcef9f0` (83 inst / 83 models), `+0x229c80` = RAM `0xd410c0` (363 / 287).
+  Scratch `build/stagecmp.cpp` (links t4r_disc) compares the parsed containers field by field.
+- **Every parsed field is identical** (world matrices, all vertices/normals/UVs/colours, header flags)
+  except the two loader patches stage_geometry.md §1.1 already classes: the MSCAL program stamp
+  (disc 0 -> RAM 0x295 default, 0x456/0x3ED water, 0x37D shadow, 0x780 x3) and the texture base.
+- The texture base is **per container** (A +0x2360, B +0x28c7), answering §3's open note; a disc-driven
+  renderer sidesteps it by sampling the record's packet window at the disc DBPs (§1.5).
+- So the engine can build the beach scene from rec 1014 + the packet block, no RAM needed; the only
+  loader decision to reproduce is the per-batch program choice (still **unknown** rule; default 0x295
+  renders everything except the water layers, which the renderer skips by default anyway).
