@@ -179,7 +179,17 @@ An alternate fixed list at `0x003566E8` holds (0, 18 COMBOT, 3), (1, 11 KUMA, 3)
 
 The table at `0x002B8E60` has 23 entries × 0x38, indexed by the per-file story index (§4.2):
 `{+0 fight count, +0x18 list, +0x20 fixed opponents {slot, c, costume mask}, +0x28 fixed stages {slot, stage, _},
-+0x30 excluded c}`. The ladder is built by `fn 0x001E73E8`, `0x001E76B8` and `0x001E7C10` into `0x0036C5E8`.
++0x30 excluded c}`. The ladder is built by `fn 0x001E73E8`, `0x001E76B8` and `0x001E7C10` into **the same arrays as Arcade**:
+stages at `0x0036C578` and `{c, costume}` at `0x0036C5A0`, with room for 9 entries. A costume mask bit k
+selects costume k. (verified, captures below; earlier drafts named `0x0036C5E8`, which is the word after the
+9th entry and holds (−1, −1, 1, 0) in Story, meaning unknown)
+
+| Save | Character (story index) | Stages | Fixed entries seen |
+|---|---|---|---|
+| `story_battle` | KAZUYA (15), 9 fights | 0 3 8 2 6 7 1 **9 16** | slot 6 JIN/1 (mask 3), slot 7 HEIHACHI/1 (mask 2), slot 8 JIN/3 (mask 8); P2 = slot 0 XIAOYU/1 on stage 0 |
+| `story_intro_law` | LAW (1), 8 fights | 2 3 8 0 6 7 1 **11** | slot 7 HEIHACHI/0; slot 8 still holds the previous run's entry |
+
+(verified, `t4flow.py state`; the table matches `t4flow.py stages` entries 15 and 1)
 
 - Typical entry: 8 fights, Heihachi at slot 7 on stage 11.
 - Rivals and extra fights:
@@ -196,6 +206,13 @@ The table at `0x002B8E60` has 23 entries × 0x38, indexed by the per-file story 
 | 18 STEVE | 8 | 6: NINA, 7: HEIHACHI | 6: 10, 7: 11 |
 
   The full list, with the other rivals and the excluded entries, is printed by `t4flow.py stages`.
+
+### 5.4 Tekken Force (verified capture, meanings inferred)
+
+`tekken_force` (kind 9): the ladder arrays hold stages **12, 13, 14, 15** and the entries COMBOT/1, KUMA/0,
+KAZUYA/0, HEIHACHI/1. The current fight is P2 = COMBOT file 73 on stage 12, i.e. entry 0. Inferred: stages 12–15
+are the four Tekken Force levels (records 1039–1054), and the four entries are their bosses. The queued text
+`Force Trainee 00` (font 6, priority 0xA0) is the level's HUD.
 
 ## 6. The resolver: (kind, file) → record (verified, Ghidra + saves)
 
@@ -230,8 +247,11 @@ match: request row 0x290 has 61,332 bytes = record 655. (verified)
 ## 8. Unknown / next
 
 - Team Battle (kind 4) and Survival (kind 6) rules: the team size (8 per team, read from flags), and how
-  Survival's opponents are chosen.
-- Time Attack's ladder (probably the arcade builder).
+  Survival's opponents are chosen. The captures show only the current fight (`team_battle`: KAZUYA 57 vs
+  KAZUYA 56 on stage 1; `survival`: KAZUYA vs LAW 4 on stage 5), and neither mode rewrites the ladder arrays.
+- Time Attack's ladder. The `timeattack_fight` capture fights ladder entry 0 (MARDUK/1 on stage 0) of a fresh
+  arcade-shaped ladder (stage 0 in slot 0's candidates, stage 11 last), so it is inferred to use the arcade
+  builder.
 - Mode 0xC.
 - The ending movie byte (`gp−0x52EF`) and the movie table's row layout.
 - Progress bits: which win unlocks which file.

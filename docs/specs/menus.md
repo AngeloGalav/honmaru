@@ -107,7 +107,7 @@ the bindings also match the requests captured in `ko_match1`)
 | 74 | 40 | 17 | 23 8×8 TIM2 + `2DL` |
 | 75 | 41 | 1 | **font atlases** (text.md §5.2) |
 | 76 | 42 | 103 | screen sprite bank (§1) |
-| 77 | 43 | 1096 | menu parts |
+| 77 | 43 | 1096 | menu parts; block 0 is a 360×32 digit strip `∞ : 0–9` (verified, `t4tool tex … 1096`) |
 | 78 | 44 | 1097 | 24 × 128×18 TIM2 |
 | 79 | 45 | 240 | 24 × 128×18 TIM2 |
 | 80–89 | 46–55 | 109, 110, 117, 111, 239, 112, 242, 238, 1098, 241 | title/menu pictures, plates, portraits, faces, screens (§5) |
@@ -133,7 +133,7 @@ records listed are the ones bound in the `charsel` dump. (verified, `t4flow.py s
 | Record(s) | Contents |
 |---|---|
 | 109 | title/menu pictures |
-| 110 | 24 × 184×23 TIM2 (inferred: menu item plates) |
+| 110 | 24 × 184×23 TIM2: **character name plates** (block 0 = `PAUL`) (verified, `t4tool tex … 110`) |
 | 111, 239 | 27 × 56×51 8 bpp TIM2 (inferred: select-screen faces) |
 | 112 | 40 × 256×144 TIM2 |
 | 117 | 28 × 248×307 TIM2: **character portraits** |
@@ -143,7 +143,7 @@ records listed are the ones bound in the `charsel` dump. (verified, `t4flow.py s
 | 241, 242 | full-screen pictures |
 | 243–275 | LZ-compressed TIM2 faces (inferred: one per character file) |
 | 1095 | 64×64 TIM2 |
-| 1096 | menu parts |
+| 1096 | menu parts; block 0 is a 360×32 digit strip `∞ : 0–9` (verified, `t4tool tex … 1096`) |
 | 1099 | 44 × 56×56 TIM2 + `2DL` |
 | 1100 | 18 × 248×8 TIM2 + `2DL` |
 | 1101–1108 | 80×80 TIM2 sets + `2DL` |
@@ -171,7 +171,7 @@ Each sprite is 0x100 bytes:
 |---|---|---|
 | +0x00 | `{0, index, −1, 1}` | verified values; meaning inferred |
 | +0x10 | 4×4 float matrix; the translation z orders the layers (−449, −448, … back to front) | verified values; meaning inferred |
-| +0x54 | texture index into the neighbouring TIM2 set | verified (indices match the pictures' sizes) |
+| +0x54 | **sprite id**: 0–3, 10–13, 20 in record 118; 5, 7, 100–1xx, 110, 1000, 2007 in record 1109 | verified values; inferred: the program looks sprites up by id, and the main-menu ids 100+i, 200+i, 400+i, 500+i (§2) are such ids. The picture each sprite uses is not yet located in the node |
 | +0x80 | primitive header `{2, −1, 0x20, 1}` | verified values |
 | +0x90, +0xD0 | two vertices: `{float x, y, z, w; float r, g, b, a (0.5 = 0x80); u32 u, v}`, uv in 1/16 texels | verified |
 
@@ -182,10 +182,20 @@ cursor/arrow parts placed by the program).
 Ruled out: the program never compares the `2DL ` magic (`grep` of `build/re/disasm.s` for the word, and of the
 `.data` strings), so the block is located by position (block 1 of its record).
 
-## 7. Screens not yet mapped
+## 7. The options screen (capture `options_menu`)
+
+- The capture is mode 3, sub 2 (verified, `t4flow.py state`). The screen shows the title `OPTIONS`, the seven
+  page-0 items and a description box.
+- The **only queued text** is the description, `Adjust game settings such as Difficulty and Round Time.`, in
+  font 6, colour 7, at (36, 361). So the title and the items are **pictures**, not printer text. The screen
+  reads `GAME OPTIONS` while the table's label is `GAME OPTION`. (verified)
+- The item pictures are not yet tied to a record. Candidates: 432×32 strips in 1109–1119 (slots 99–107).
+
+## 8. Screens not yet mapped
 
 - **Character select**: the `charsel`/`char2` dumps turned out to be attract fights (game kind 10, mode 4), not
-  the select screen. The select screen's handler, cursor grid and portrait placement are **unknown**. A capture
+  the select screen. The `main_menu` save is the attract **VS screen** (STEVE vs PAUL, `Get Ready for the Next
+  Battle`), mode 4 with kind 1, not the main menu. The select screen's handler, cursor grid and portrait placement are **unknown**. A capture
   taken on the select screen is the next step.
 - Records 105/106, 103/238 and 1120: formats unknown.
 - How the `2DL` sprites are drawn (which routine consumes them): unknown.
