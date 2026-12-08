@@ -18,6 +18,7 @@
 #include "app/screen.h"
 #include "app/select_screen.h"
 #include "app/text_screen.h"
+#include "save/cardfile.h"
 #include "save/rankings.h"
 #include "save/sysdata.h"
 
@@ -70,6 +71,14 @@ bool Engine::init(const Options& opt, std::string& err) {
         } else {
             std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)),
                                       std::istreambuf_iterator<char>());
+            if (card_is_card(data)) { // a whole card image: take the game's file out of it
+                std::string cerr;
+                if (!card_read_file(data, "BASLUS-20328Tekken-4/BASLUS-20328Tekken-4", data,
+                                    cerr)) {
+                    std::fprintf(stderr, "import-sys: %s\n", cerr.c_str());
+                    data.clear();
+                }
+            }
             std::vector<uint8_t> plain;
             std::string serr;
             if (sys_decode(data.data(), data.size(), plain, serr)) {
