@@ -134,6 +134,13 @@ flag when that side wins a round (round_flow.md §5.2).
 Plate = `0x24F0C0(0x1E2FF8(fighter+0x48))`; if ≥ 0, record-1097 plate at (86, 57) for P0 and (557, 57) for P1,
 flags 1. (verified, Ghidra; the plate-index mapping itself is not decoded.)
 
+The record-1097 plate table is indexed by the **char id** (the same id as `rig+0x178`, character_render.md:
+Kazuya 14, King 3), not the name index. Order read from the decoded plates (2026-12-08): 0 PAUL, 1 LAW,
+2 LEI, 3 KING, 4 YOSHIMITSU, 5 NINA, 6 HWOARANG, 7 XIAOYU, 8 CHRISTIE, 9 JIN, 10 JULIA, 11 KUMA, 12 BRYAN,
+13 HEIHACHI, 14 KAZUYA, 15 LEE, 16 STEVE, 17 MARDUK, 18 COMBOT, 19 PANDA, 20 VIOLET, 21 EDDY, 22 MIHARU,
+23 PAUL. (`0x1E2FF8` maps the fighter's `+0x48` file index to this char id; the engine uses the char id
+directly.) (verified: plates rendered and read)
+
 ### 3.5 Timer digits, `fn 0x1F0700`
 
 Shows `∞` (cells 10, 11, step 28 px) when the timer hold `0x356080 ≠ 0` outside practice, or in practice

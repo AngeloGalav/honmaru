@@ -6,9 +6,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "app/engine.h"
+#include "app/png.h"
 #include "base/bytes.h"
 #include "disc/data_bin.h"
 #include "disc/elf.h"
@@ -147,16 +149,30 @@ bool FightScreen::init(Engine& eng, std::string& err) {
         ElfImage elf;
         std::string terr;
         if (elf.load(raw, terr) && text_.load_program(elf, terr) &&
-            text_.load_record1(eng.vfs().read_record(1), terr)) {
+            text_.load_record1(eng.vfs().read_record(1), terr))
             text_ok_ = true;
-            if (rec == 1014) {
-                std::vector<std::string> names = text_.short_names(elf);
-                if (names.size() == 25) {
-                    name0_ = names[8]; // KAZUYA (rec 657), KING (rec 399): the spawn pair
-                    name1_ = names[9];
-                }
-            }
-        }
+    }
+    // HUD sprites (records 1096/1097). The state is the ko_match1 capture facts (hud.md §1):
+    // timer 47, P0 69% with 2 round wins, P1 KO'd. The plate index mapping (0x1E2FF8) is open,
+    // so the plates use the name index for now.
+    hud_ok_ = hud_.load(eng.vfs(), err);
+    if (hud_ok_ && getenv("T4R_PLATE_DUMP")) { // debug: montage of all 24 plates, indexed
+        Bytes grid(6 * 128 * 6 * 20 * 4, 0);
+        for (int i = 0; i < hud_.plate_count(); i++)
+            hud_.blit(reinterpret_cast<u32*>(grid.data()), 6 * 128, 6 * 20, hud_.plate(i), 0, 0,
+                      hud_.plate(i).w, hud_.plate(i).h, 64 + (i % 6) * 128, 10 + (i / 6) * 20, 128);
+        write_png("build/plates.png", 6 * 128, 6 * 20, reinterpret_cast<const u32*>(grid.data()));
+    }
+    if (rec == 1014) {
+        hud_state_.timer = 47;
+        hud_state_.hp[0] = 7536640;
+        hud_state_.hp[1] = 0;
+        hud_state_.maxhp[0] = hud_state_.maxhp[1] = 10813440;
+        hud_state_.wins[0] = 2;
+        hud_state_.wins[1] = 0;
+        hud_state_.rounds_to_win = 2;
+        hud_state_.plate[0] = 14; // KAZUYA (plate table = char id, character_render.md)
+        hud_state_.plate[1] = 3;  // KING
     }
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         err = std::string("SDL: ") + SDL_GetError();
@@ -187,16 +203,12 @@ void FightScreen::draw(Engine&, Framebuffer& fb) {
         fb.text(8, 8, "fight: " + err, rgba(255, 80, 80));
         return;
     }
-    // HUD text over the 3D frame, at the game's 640x448 coordinates (hud.md §5/§6: the top line
-    // as queued in ko_match1, ROUND 1 at its announcement slot position, names at the plates).
-    if (text_ok_) {
-        u32* p = reinterpret_cast<u32*>(rgba_.data());
-        text_.draw(p, rw_, rh_, 133, 4, 1, 4, 128, "  00:27:38");
-        text_.draw(p, rw_, rh_, 225, 186, 2, 10, 128, "ROUND 1");
-        text_.draw(p, rw_, rh_, 86, 57, 1, 7, 128, name0_);
-        if (!name1_.empty())
-            text_.draw(p, rw_, rh_, 557 - text_.measure(name1_, 1), 57, 1, 7, 128, name1_);
-    }
+    // HUD over the 3D frame at the game's 640x448 coordinates: the sprite layer (timer box/digits,
+    // bars, pips, plates) then the top-line text (hud.md §5, the ko_match1 queue record).
+    if (hud_ok_)
+        draw_fight_hud(hud_, hud_state_, reinterpret_cast<u32*>(rgba_.data()), rw_, rh_);
+    if (text_ok_)
+        text_.draw(reinterpret_cast<u32*>(rgba_.data()), rw_, rh_, 133, 4, 1, 4, 128, "  00:27:38");
     // Nearest-neighbour scale from rw_ x rh_ into the framebuffer (stretch, no letterbox, first cut).
     const u32* src = reinterpret_cast<const u32*>(rgba_.data());
     u32* dst = fb.pixels();
