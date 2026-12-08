@@ -38,7 +38,7 @@ if(T4R_BUILD_ENGINE)
   add_library(t4r_engine STATIC
     src/vfs/vfs.cpp src/input/pad.cpp src/audio/audio.cpp
     src/scene/fight_scene.cpp src/scene/fight_char.cpp src/scene/text.cpp src/scene/hud.cpp
-    src/app/framebuffer.cpp src/app/browser.cpp src/app/fight_screen.cpp src/app/text_screen.cpp src/app/engine.cpp)
+    src/app/framebuffer.cpp src/app/browser.cpp src/app/fight_screen.cpp src/app/text_screen.cpp src/app/menu_screen.cpp src/app/engine.cpp)
   target_link_libraries(t4r_engine PUBLIC t4r_disc t4r_fight t4r_png t4r_render SDL3::SDL3)
   add_executable(t4r src/app/main.cpp)
   target_link_libraries(t4r PRIVATE t4r_engine)

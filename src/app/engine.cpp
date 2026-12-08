@@ -6,6 +6,7 @@
 
 #include "app/browser.h"
 #include "app/fight_screen.h"
+#include "app/menu_screen.h"
 #include "app/png.h"
 #include "app/screen.h"
 #include "app/text_screen.h"
@@ -41,6 +42,12 @@ bool Engine::init(const Options& opt, std::string& err) {
     }
     else if (opt.screen == "text") {
         auto s = std::make_unique<TextScreen>();
+        if (!s->init(*this, err))
+            return false;
+        push_screen(std::move(s));
+    }
+    else if (opt.screen == "menu") {
+        auto s = std::make_unique<MenuScreen>();
         if (!s->init(*this, err))
             return false;
         push_screen(std::move(s));
