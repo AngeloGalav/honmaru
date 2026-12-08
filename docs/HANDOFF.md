@@ -3035,3 +3035,42 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   renders everything except the water layers, which the renderer skips by default anyway).
 - LIGHT pointer: rec 1014's `LIGHT` container (+0x79820) holds the main light dir (0.8418, 0.2578,
   -0.4743) + colour (0.8, 0.8, 0.8) = the RAM rig; framing/fog/ambient still open (stage.md §LIGHT).
+## 2026-12-08 (J6 flow) - menus, text, modes and saves specced (branch `flow`)
+- New specs on branch `flow`: `docs/specs/text.md`, `menus.md`, `modes.md`, `saves.md`. Each fact is marked
+  verified (command or capture), inferred or unknown. New tool `tools/flow/t4flow.py` (fonts, text, strings,
+  menu, options, chars, stages, slots, survey, layout, state) reproduces the disc facts and probes PCSX2 EE
+  dumps.
+- **Text (closes D12):** one printf-like printer `0x0022BAF8` with layout escapes (`%H %V %h %v %F %C %A %P`),
+  a run queue at `0x01CD07A0` (verified against 5 saves: `GAME OVER`, `STAGE 2`, the timer, `INSERT COIN`,
+  `CREDIT`), and 9 fonts (`0x0031F1D8`):
+  - fonts 1–5 draw from the record-1 atlases (6×11 cells, 25 CLUT palettes for 2–5);
+  - fonts 6–8 are 4bpp glyph sets inside the program, with Shift-JIS rows and `0xF0xx` pad icons;
+  - text records 6–15 and 26–46 are block directories of strings ending `05 0D 0A`.
+- **Menus:**
+  - the front end is 2D TIM2 sprites plus program text; screens step `{condition, action}` descriptors;
+  - main menu table at `0x0030D4C8` (11 entries → game kinds);
+  - 15 options pages at `0x002B9DF0` editing the options block `0x0036C2B8` (byte map in menus.md §3.1);
+  - the `2DL` sprite layout block is decoded;
+  - the front-end slots 57–119 map to their records.
+- **Modes:**
+  - the mode word is at `0x00357D38` and the game kind at `0x002A8BF8`; movie m = record 47+m (MPEG);
+  - character select table `0x002BA620` → file n → records 319+6n…; stage s → records 991+4s…;
+  - arcade ladder: 8 fights, Heihachi last on stage 11, and stage candidates per slot (verified against
+    `ko_match1` / `timeout_match3`); the 23 Story ladders are dumped too.
+- **Correction for the J4 docs:** `fn 0x0025C028` (kind 9 and mode 4) means **TEKKEN FORCE active**, not
+  "demo".
+- **Saves:**
+  - system data `BASLUS-20328Tekken-4`, 0xC400 bytes; combos `BASLUS-20328TechNN`;
+  - replays `BASLUS-20328` + an 8-character base-91/92 key (date, stage, both fighters);
+  - icons and icon.sys come from records 22–25.
+- **Attract (bonus):** the attract fights are live CPU vs CPU fights (kind 1 / 10), not recorded input
+  streams.
+- Lead for `sound.md`'s missing track table (not edited here, it belongs to the sound track): the BGM name list
+  at `0x00313030` (`{id, name*}`: 0 SELECT 1P … 14 HON-MARU … 18 STAFF ROLL, 40 PROLOGUE, 42 RESULTS); inferred
+  stage s ↔ BGM s+3.
+- Open / next on `flow`:
+  - a capture taken on the character-select screen (the `charsel` dump was actually an attract fight);
+  - the system-data serializer and its 0xC400 layout (a `.ps2` card image would settle it);
+  - formats of records 103/238, 105/106 and 1120;
+  - Team, Survival and Time Attack rules; mode 0xC;
+  - then a front-end path in the engine (title → menu → arcade ladder).

@@ -1,0 +1,191 @@
+# Menus and 2D screens (J6)
+
+Status: **first pass, 2026-12-08.** This spec covers how the front-end screens are built, the main menu, the
+options pages and the bytes they edit, the 2D resources in DATA.BIN, and the `2DL` layout block. The mode
+machine behind the screens is in `modes.md`, text and fonts are in `text.md`, and memory-card screens are in
+`saves.md`. Addresses are `SLUS_203.28`'s.
+
+Markers: **verified** (with the command or capture), **inferred**, **unknown**.
+
+```sh
+docker/dev.sh python3 -I tools/flow/t4flow.py menu    "/game/SLUS-20328 (1.00).iso"
+docker/dev.sh python3 -I tools/flow/t4flow.py options "/game/SLUS-20328 (1.00).iso"
+docker/dev.sh python3 -I tools/flow/t4flow.py slots   "/game/SLUS-20328 (1.00).iso" [build/flow/<save>_ee.bin]
+docker/dev.sh python3 -I tools/flow/t4flow.py survey  "/game/SLUS-20328 (1.00).iso" 100-121
+docker/dev.sh python3 -I tools/flow/t4flow.py layout  "/game/SLUS-20328 (1.00).iso" 118 1
+```
+
+## 1. What draws the menus
+
+| Fact | Status |
+|---|---|
+| The front end is **2D**: textured GS sprites (TIM2 pictures from DATA.BIN) plus program text (text.md). No MAPTK4 model record is bound to any front-end resource slot (slots 76–107 are all TIM2/2DL/text records, §4). | verified (`t4flow.py slots`, `survey`) |
+| The title and attract **movies** are MPEG streams played by mode 8 (modes.md §3). Menus are not movies. | verified (Ghidra: `fn 0x00227BD8`, `0x00228580`) |
+| Every screen handler is driven by a **step descriptor**: a list of `{condition fn, action fn}` pairs. `fn 0x001E0688(list)` installs it at `0x003564C0`, `fn 0x001E0630` runs the current pair each frame, and the list advances when the condition returns non-zero. Fades, waits and sprite reveals are steps. | verified (Ghidra) |
+| Simple screen sprites are queued by `fn 0x001F0198(item, ?, x·16, y·16, z)` into resource 0x76 (at most 8 per frame). `x·16`, `y·16` are GS 1/16-pixel units relative to the drawing offset. On the title, the logo is item at (0x1500, 0xE00), i.e. (336, 224), and the two `PRESS START` items are at (0x1480, 0x16E0) and (0x1400, 0x1980). | verified (Ghidra: mode 5 handler `fn 0x001E1208`) |
+| The sprite bank is loaded by `fn 0x001F0258` → `fn 0x00201AD0(slot 76, …)`: slot 76, kind 42, **record 103** (8,008 bytes, header `df 04 00 00 00 30 18 04`). Its format is **unknown**. Record 238 begins with the same header family. | verified (slot binding); format unknown |
+
+## 2. Main menu (mode 2, `fn 0x001E0AA0`)
+
+`fn 0x001E0968` copies the 11-entry table at `0x0030D4C8` (0x1C bytes each) to `0x0036C150` and stores the
+count at `gp−0x52DC`. Entry: `{char *name, u8 kind, u8 needs two pads, u16 description slot, s32 ids[5]}`.
+`ids[0]` is the record-6 description index (text.md §7). The other four (100+i, 200+i, 400+i, 500+i) are
+**unknown** (inferred: menu-sprite or help ids). (verified, `t4flow.py menu`)
+
+| # | Name | Kind → action | Notes |
+|---|---|---|---|
+| 0 | STORY BATTLE | 2 | |
+| 1 | ARCADE | 0 | the help text says the 1P-side button switches it to Time Attack |
+| 2 | VS BATTLE | 3 | needs two pads |
+| 3 | TEAM BATTLE | 4 | |
+| 4 | SURVIVAL | 6 | |
+| 5 | PRACTICE | 7 | |
+| 6 | TRAINING | 8 | |
+| 7 | TEKKEN FORCE -ASSAULT- | 9 | goes through the memory-card states first (saves.md §4) |
+| 8 | OPTIONS | 11 | → mode 3 |
+| 9 | THEATER | 12 | → mode 0xD; listed only when options-block byte `+0x75` is set (`fn 0x001EC490`) |
+| 10 | TIME ATTACK | 5 | not a separate menu row (ids[1] = −1): reached from ARCADE |
+
+- A kind below 9 calls `fn 0x001DD7F8(kind, pad mask)`, which starts the game kind (modes.md §2). (verified,
+  Ghidra)
+- Leaving the menu idle for **0x1E1 = 481 frames** sets sub-state 9 and calls `fn 0x00196F60(1)`, which returns
+  to the attract loop. (verified, Ghidra)
+
+## 3. Options (mode 3)
+
+15 pages at `0x002B9DF0`, 0x18 bytes each: `{item *items, u8 count, three u32 of packed u16 pairs (inferred: box position and size, e.g. 0x0032/0x0078), char *title (SJIS)}`. Items
+are 0x18 bytes: `{u8 *target, fn on change, u32 default, char *label, u16 shape, char **choice names}`. In
+`shape`, the low byte is the item type (1 = submenu, 3 = choice, 4 = slider, 6 = display adjust, 8 = page link,
+9 = DEFAULT, 10 = EXIT); the high byte is the number of choices. `fn 0x001E15D0(page)` resets every target of a
+page to its default. (verified: `t4flow.py options`, Ghidra `fn 0x001E15D0`)
+
+### 3.1 The options block `0x0036C2B8`
+
+The bytes the options pages edit. `ko_match1` holds the defaults. (verified, `t4flow.py options` + `state`)
+
+| Off | Option | Default | Choices |
+|---|---|---|---|
+| +0x00 | DIFFICULTY LEVEL | 1 | 5 |
+| +0x01 | FIGHT COUNT (rounds) | 1 | 5 |
+| +0x02 | ROUND TIME | 2 | 6 |
+| +0x03 | GUARD DAMAGE | 0 | 2 |
+| +0x04 | CHARACTER SELECT CURSOR | 0 | 2 |
+| +0x05 | QUICK SELECT | 0 | 2 |
+| +0x06 | SPEAKER OUT | 1 | 2 (stereo/mono; change fn `0x002252D8`) |
+| +0x07 | BGM VOLUME | 10 | 11 (fn `0x00225288`) |
+| +0x08 | SE VOLUME | 10 | 11 (fn `0x00225250`) |
+| +0x09 / +0x0A | VIBRATION 1P / 2P | 0 | 2 |
+| +0x0B–0x12 | 1P button map: L2 R2 L1 R1 then the four face buttons | 0 0 0 0 2 4 3 1 | 11 |
+| +0x13–0x1A | 2P button map | same | 11 |
+| +0x1B–0x22 | 1P button map, second set (pages 13/14) | 0 0 11 12 2 4 3 1 | 13 |
+| +0x23–0x2A | 2P button map, second set | same | 13 |
+| +0x2B | DISPLAY (ADJUST DISPLAY) | 0 | 6 (fn `0x001E2520`) |
+| +0x32 | AUTO SAVE | 0 | 2 |
+| +0x75 | THEATER unlocked | — | flag |
+
+- Inferred: the second button map, with 13 choices (two extra actions on L1/R1), is the Tekken Force layout.
+  Unknown which mode reads it.
+- `fn 0x001E1E88` resets all 15 pages and clears the bytes `+0x35–0x39` and `+0x78–0x81` (inferred: progress
+  counters). `fn 0x001E1F98` applies the current values: sound, display and the pad maps. (verified, Ghidra)
+- Page 0 (OPTIONS) links GAME OPTION, SOUND OPTION, CONTROLLER SETUP, RECORDS, ADJUST DISPLAY,
+  MEMORY CARD (PS2) and EXIT. Page 6 (MEMORY CARD) holds LOAD (`fn 0x001E2C60`), SAVE (`fn 0x001E2C40`) and
+  AUTO SAVE. (verified)
+
+## 4. Front-end resources (resource slots 57–119)
+
+The slot table `0x002C1148` (120 × 0x54) binds a slot to a resolver kind (`+2`) and a file number (`+0x14`). For
+kind type 0, record = `row − 1` with `row = resolver a + file` (modes.md §6). (verified, `t4flow.py slots`;
+the bindings also match the requests captured in `ko_match1`)
+
+| Slot | Kind | Record | Content (`survey`) |
+|---|---|---|---|
+| 57–59 | 31–33 | 18, 20, 21 | small TIM2 sets |
+| 60 | 35 | 2 | common bank |
+| 61, 63 | 36, 38 | 4, 5 | 5 = five 96×96 TIM2 |
+| 62 | 37 | 16 | |
+| 64–73 | 39, files 0–9 | 6–15 | **text records** (text.md §7) |
+| 74 | 40 | 17 | 23 8×8 TIM2 + `2DL` |
+| 75 | 41 | 1 | **font atlases** (text.md §5.2) |
+| 76 | 42 | 103 | screen sprite bank (§1) |
+| 77 | 43 | 1096 | menu parts |
+| 78 | 44 | 1097 | 24 × 128×18 TIM2 |
+| 79 | 45 | 240 | 24 × 128×18 TIM2 |
+| 80–89 | 46–55 | 109, 110, 117, 111, 239, 112, 242, 238, 1098, 241 | title/menu pictures, plates, portraits, faces, screens (§5) |
+| 90–92 | 56 | 243 | LZ TIM2 faces |
+| 93, 94 | 57, 58 | 105, 116 | 105: unknown 3.2 MB format |
+| 95 | 59 | 19 | |
+| 96–98 | 60–62 (type 3) | 120, 118, 119 | backgrounds + `2DL`, `CAPT` |
+| 99–107 | 63 (type 4: `row = 1110 + file`) | 1109, 1113–1119, 1110 | 432×32 strip sets + `2DL` |
+| 108 | 64 (type 5) | 1101 | 80×80 set + `2DL` |
+| 109, 111 | 65 (type 6) | 1099 | 44 × 56×56 + `2DL` |
+| 110 | 34 | 1095 | 64×64 |
+| 112 | 66 | 107 | |
+| 113 | 67 | 108 | |
+| 114 | 68 | 1112 | |
+| 115–118 | 69, files 0–3 | 22–25 | memory-card icon templates (saves.md §3) |
+| 119 | 70 | 26 + file | Story/Tekken Force dialogue |
+
+Slots 76–107 hold `f = −1` in the program image and get their file number when the screen loads them. The
+records listed are the ones bound in the `charsel` dump. (verified, `t4flow.py slots … build/flow/charsel_ee.bin`)
+
+## 5. 2D records (verified, `t4flow.py survey`)
+
+| Record(s) | Contents |
+|---|---|
+| 109 | title/menu pictures |
+| 110 | 24 × 184×23 TIM2 (inferred: menu item plates) |
+| 111, 239 | 27 × 56×51 8 bpp TIM2 (inferred: select-screen faces) |
+| 112 | 40 × 256×144 TIM2 |
+| 117 | 28 × 248×307 TIM2: **character portraits** |
+| 118, 121 | 9 × 640×448 TIM2 backgrounds + a 9-sprite `2DL` |
+| 119, 236 | a text block + four `CAPT` blocks (text.md §8) |
+| 240, 1097 | 24 × 128×18 TIM2 (inferred: name plates) |
+| 241, 242 | full-screen pictures |
+| 243–275 | LZ-compressed TIM2 faces (inferred: one per character file) |
+| 1095 | 64×64 TIM2 |
+| 1096 | menu parts |
+| 1099 | 44 × 56×56 TIM2 + `2DL` |
+| 1100 | 18 × 248×8 TIM2 + `2DL` |
+| 1101–1108 | 80×80 TIM2 sets + `2DL` |
+| 1109–1119 | 432×32 strip sets + `2DL` |
+| 105, 106 | 3.2–3.5 MB, header `28 00 1c 00 64 00 00 01`, format **unknown** |
+| 1120 | **unknown** |
+
+## 6. The `2DL` layout block (verified, `t4flow.py layout`; field meanings inferred where noted)
+
+A `2DL` block sits next to a TIM2 set in records 17, 118, 121 and 1099–1119. It places the set's pictures on
+screen.
+
+| Off | Field |
+|---|---|
+| +0x00 | `"2DL    \0"` |
+| +0x08 | version `"  0.010\0"` |
+| +0x10 | build date, e.g. `"Feb 19 22:13:12 2002"` |
+| +0x28 | sprite count |
+| +0x2C | (inferred) total size |
+| +0x30 | sprite offsets (u32 × count, from the block start; 0x60, 0x160, … in record 118) |
+
+Each sprite is 0x100 bytes:
+
+| Off | Field | Status |
+|---|---|---|
+| +0x00 | `{0, index, −1, 1}` | verified values; meaning inferred |
+| +0x10 | 4×4 float matrix; the translation z orders the layers (−449, −448, … back to front) | verified values; meaning inferred |
+| +0x54 | texture index into the neighbouring TIM2 set | verified (indices match the pictures' sizes) |
+| +0x80 | primitive header `{2, −1, 0x20, 1}` | verified values |
+| +0x90, +0xD0 | two vertices: `{float x, y, z, w; float r, g, b, a (0.5 = 0x80); u32 u, v}`, uv in 1/16 texels | verified |
+
+Coordinates are centred and **y points up**. Record 118 sprite 0 runs (−320,−224) uv (0,448) to (320,224) uv
+(640,0), which is a full-screen background. Sprites 4–8 are small 8×8 to 64×24 parts at the origin (inferred:
+cursor/arrow parts placed by the program).
+
+Ruled out: the program never compares the `2DL ` magic (`grep` of `build/re/disasm.s` for the word, and of the
+`.data` strings), so the block is located by position (block 1 of its record).
+
+## 7. Screens not yet mapped
+
+- **Character select**: the `charsel`/`char2` dumps turned out to be attract fights (game kind 10, mode 4), not
+  the select screen. The select screen's handler, cursor grid and portrait placement are **unknown**. A capture
+  taken on the select screen is the next step.
+- Records 105/106, 103/238 and 1120: formats unknown.
+- How the `2DL` sprites are drawn (which routine consumes them): unknown.
