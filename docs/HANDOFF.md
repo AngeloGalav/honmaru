@@ -3281,3 +3281,9 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   or Start (fn 0x1E0AA0 & 0x8F0, menus.md §2) — Circle now works like Cross. VS (KAZUYA vs PAUL) and
   Story (JIN → HEIHACHI) verified end to end. Win-pose selection probed and recorded in
   motion_entries.md §5 (stays open); camera.md §6 has the runtime shot list structure.
+- **Arcade boot-to-ending closed except the movie** (pushed with this entry): a cleared Arcade/Story
+  ladder runs ENDING (placeholder) -> RESULTS (CHAMPION + name) -> menu, after the unlock chain;
+  verified headless end to end (build/arcade_to_menu.png). The movies are MPEG-2 MP@ML 640x448
+  interlaced (modes.md §3) and the decoder approach is **open decision D14** (plan §7): clean-room
+  MPEG-2 decoder vs deferring FMV to its own milestone. Everything else J6 lacks is behind D14 (ending,
+  Theater) or CPU AI (attract demo); Tekken Force is its own mode.
