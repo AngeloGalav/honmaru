@@ -3270,3 +3270,5 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   Cross (cursor starts on ARCADE) → select → Circle → arcade fight 1 (build/boot_fight.png). Added
   T4R_PAD_DEBUG (prints injected pad edges per frame). Note: the menu confirm is Cross, select is
   Circle/Start.
+- **Memcard LOAD/SAVE in options** (pushed with this entry): page-6 items work through
+  Engine::load_sys_file/write_sys_file (card-aware); banner LOADED/SAVED. Verified round-trip.
