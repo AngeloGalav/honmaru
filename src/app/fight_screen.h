@@ -53,6 +53,7 @@ private:
     int stage_no_ = 5;               // stage number for the top line (from the stage record)
     int* end_result_ = nullptr;      // written when the match ends (arcade ladder)
     int over_frames_ = 0;            // frames since the match ended, before self-quitting
+    int fade_ = 0;                   // the 0x1C fade value, held through 0x1D/0x1E (0..128)
     int frame_ = 0;                  // frames drawn
     std::string info_;
     bool ready_ = false;

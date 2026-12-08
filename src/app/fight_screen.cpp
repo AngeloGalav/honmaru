@@ -308,6 +308,27 @@ void FightScreen::draw(Engine&, Framebuffer& fb) {
                                s.colour, alpha, s.text, scale);
         }
     }
+    // Fade presentation for the end states (round_flow.md §2, fn 0x1BD968): state 0x1C ramps the
+    // fade 0→64 over 30 frames then 64→128 over 30 more (fn 0x251848's argument, 0 = clear,
+    // 128 = black); 0x1D/0x1E leave the fade as set. The ramp is skipped when a flow goes straight
+    // to 0x1D (as a two-round match does), so the value is tracked, not assumed.
+    if (fight_ok_) {
+        int st = fight_.state(), n = fight_.state_frames();
+        if (st == 0x1C)
+            fade_ = n <= 29 ? n * 64 / 30 : std::min(64 + (n - 29) * 64 / 30, 128);
+        else if (st < 0x1C)
+            fade_ = 0;
+        if (fade_ > 0) {
+            u32* px = reinterpret_cast<u32*>(rgba_.data());
+            for (int i = 0; i < rw_ * rh_; i++) {
+                u32 p = px[i];
+                auto dim = [&](int sh) {
+                    return ((p >> sh) & 0xFFu) * uint32_t(128 - fade_) / 128u << sh;
+                };
+                px[i] = 0xFF000000u | dim(16) | dim(8) | dim(0);
+            }
+        }
+    }
     ++frame_;
     // Nearest-neighbour scale from rw_ x rh_ into the framebuffer (stretch, no letterbox, first cut).
     const u32* src = reinterpret_cast<const u32*>(rgba_.data());
