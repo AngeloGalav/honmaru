@@ -1,4 +1,4 @@
-# Working on T4R (Tekken 4 Reimplementation)
+# Working on honmaru (the Tekken 4 Reimplementation, formerly T4R)
 
 An open-source **native reimplementation of the Tekken 4 engine** (PS2, NTSC-U `SLUS_203.28`) for modern
 platforms, built **the way [GT3 Revisited](https://github.com/matt-pulsipher/GT3-revisited) was built**. It is
