@@ -3260,3 +3260,9 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   card) + the survival insert (fn 0x1EA330). The Engine imports/exports it at +0x8D of the system file;
   a Survival run records its win count (verified: 8 wins → `KAZ 56 8` above the default 7s). Also
   `--lose-fight N` scripts a ladder loss.
+- **Card import + title screen** (pushed with this entry): `--import-sys` reads a whole `Mcd001.ps2`
+  (src/save/cardfile, port of t4flow card_files; round-trip byte-identical to the t4flow extraction).
+  `src/app/title_screen.{h,cpp}`: the mode-5 title (sky rec 242 b1 stretched, TEKKEN 4 logo rec 1098 b0
+  added at (336,224), blinking PRESS P1 START); Start fades to the menu after 0xB4 frames, no input
+  loops (attract demo unwired). The default `--screen` is now `title`, so a plain run is boot → title →
+  menu. Verified: build/title.png, build/title_to_menu.png, all 12 screens smoke-tested.
