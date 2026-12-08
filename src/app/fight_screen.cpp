@@ -96,6 +96,9 @@ bool FightScreen::init(Engine& eng, std::string& err) {
     // Camera. For the beach we use the calibrated ko_match1 slot-0 camera (camera.md §1: the slot
     // table at 0x1CC96B0 in the capture - C = -1955.82,1393.14,-10679.51, T = -1364.74,1414.91,
     // -14635.54, fx 686.2422 / fy 640.4927); other stages fall back to an overview of the bounds.
+    // A side camera along the widest axis was tried and sits inside the stage geometry - the per-stage
+    // cameras need the director's shot tables (fn 0x1C1240 reads one at *(block+0x1e1)+0x18c,
+    // 0x90-byte entries, camera xyz at +0x70), which are not mapped yet.
     SceneCamera cam;
     float eye[3], target[3], up[3] = {0.f, -1.f, 0.f};
     if (rec == 1014) {

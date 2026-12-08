@@ -125,6 +125,14 @@ director family `fn_0021D548/0021D788/0021D868/0021D8D0/0021D938/0021DDA8/0021E6
 `fn_00216928`) is unmapped. Full director porting is not needed for the renderer if the camera matrices
 are extracted per frame from the original (open decision, see HANDOFF).
 
+**Shot tables (2026-12-08, from `fn_001C1240`):** the fight sub-mode handler reads a per-stage camera
+shot table at `*(block+0x1e1) + 0x18c` — `0x90`-byte entries, camera position floats at `+0x70/+0x74/
++0x78` (a shot index `param[1] < 0x70` selects the entry; `0x70/0x71` select two special block-held
+cameras). The live camera position is not stored verbatim in the stage record (the beach capture's `C`
+is absent from record 1014), so the table is stage-RAM data whose origin in the record is **unknown**.
+Until it is mapped, non-beach stages keep the bounds overview (a fixed side camera was tried and lands
+inside the geometry). (inferred: Ghidra `fn 0x001C1240`; verified: beach record 1014 float search)
+
 ## 7. To-do
 
 - [x] Confirm `cx`, `cy` against GS captures: 320/224 from XYOFFSET (§4, 2026-12-07).
