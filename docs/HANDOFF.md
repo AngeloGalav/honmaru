@@ -3287,3 +3287,7 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   interlaced (modes.md §3) and the decoder approach is **open decision D14** (plan §7): clean-room
   MPEG-2 decoder vs deferring FMV to its own milestone. Everything else J6 lacks is behind D14 (ending,
   Theater) or CPU AI (attract demo); Tekken Force is its own mode.
+- **J6 CLOSED (D14 decided)**: Angelo (2026-12-08) — defer the FMV decoder; the placeholder ending
+  closes J6 (plan §3 J6 row, §7 D14). The MPEG-2 MP@ML decoder is its own track (J6.5). Next per the
+  plan: **J7 — Linux release** (packaging, settings, controller support, CI builds, known-differences
+  list).
