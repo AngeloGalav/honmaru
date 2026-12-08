@@ -2884,6 +2884,29 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   the fence/sky discrepancies and the runtime water mesh.
 
 
+## 2026-12-08 (later) - J5: one-draw scene, texture replay tried, sky dome unclipped
+- **One draw:** `t4r_fightshot --chars <iso> [--crec 657,399] [--drawn]` skins both fighters
+  (chars.h) and appends their projected triangles to the stage vertex buffer - one SDL_GPU pass,
+  depth resolves fighters against stage (ko_match1: 4644 + 4294 tris). Kazuya in front of the
+  fence, palm behind him.
+- **Sky dome (fixed):** the old `--far 20000` depth normaliser pushed the ±1e6 sky-dome triangles
+  outside NDC depth [0,1], so the "black sky" was just the clear colour. Default `--far` is now
+  2e6: dome, distant mountains and the sea band draw. The dome is grey128 (its texture is dynamic,
+  see below) so the sky is flat grey vs the screenshot's blue gradient.
+- **Texture replay (`--tex`, experimental, off by default):** replays the dump's texture packets
+  into a `GsVram` window (same path as chars.cpp) and MODULATEs textured strips in `shade_vertex`
+  (texel × vertex colour; pure-black texel → keep vertex colour, the upload is missing).
+  Verified on ko_match1: the sand-grid texture (tbp0 `0x2360`, PSMT4 1024²) survives and samples
+  correctly (clean tan plane with `--only 13 --tex`). But the ground around it is a mosaic of
+  ~coplanar tiles (inst 130 at (-28000,400,-20000) scale 25, inst 169 at (2329,400,-18989),
+  vertex (0,0,0,α=128) - the sea) whose textures are **re-uploaded every frame** (the 0x456
+  UV-scroll batches), so the save's VRAM holds overwritten garbage there and they render dark.
+  Conclusion: for a static capture, vertex colour is the faithful stage path; per-frame textures
+  need the water system decoded (branch `water` task). Debug aids added: `--skip N` (repeatable),
+  `--instcolor` (instance-id falsecolour map), UV/TEX0 columns in the `--only` strip dump.
+- **Open:** fence band ~80 px below the screenshot railing (per-instance data); sky-dome texture
+  (dynamic); sea/foam blend (water agent); FOGCOL still fitted, not read.
+
 ## 2026-12-08 - J5: the beach "sea band" is a backdrop wall; floor layers decoded (branch `water`)
 - **New spec `docs/specs/water.md`.** It comes from a full replay of `saves/ko_match1`'s VIF1 chain (start
   `0x1000A0`, 1,546 tags) through `tools/vu/vu1.py`, with every kicked strip traced back to its DMA source.
@@ -2912,3 +2935,4 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   (flags 0x290, 216 inline batches); record +0x5C/+0x60 = 25000/30000 on 0x602 layers.
 - **Next:** fightshot (its owner): raise `--far`, draw the floor layers in chain order with their ALPHA and
   scroll, and use the clipped geometry or a near-plane clip of its own.
+

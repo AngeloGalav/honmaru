@@ -2,6 +2,7 @@
 //
 //   t4r_fightshot <eeMemory.bin> <out.png> [--w N] [--h N] [--cx F] [--cy F] [--yup]
 //                 [--slot N] [--stage ADDR]... [--far F]  (--stage may repeat: containers are merged)
+//                 [--chars <iso>] [--crec P0,P1] [--drawn]  (also draw the skinned fighters)
 //
 // Reads the camera from the slot table (docs/specs/camera.md §1) and the stage from the
 // loader-patched MAPTK4 in the capture (docs/formats/stage_geometry.md). Everything is projected on
@@ -25,6 +26,9 @@
 #include <vector>
 
 #include "base/bytes.h"
+#include "chars.h"
+#include "disc/disc.h"
+#include "disc/gs_vram.h"
 #include "disc/maptk4.h"
 #include "app/png.h"
 #include "fight_spv.h"
@@ -43,7 +47,8 @@ struct Options {
     bool reverse = false;     // look from the target back toward the camera position (debug)
     int slot = 0;             // camera slot index (camera.md §1)
     std::vector<u32> stage_addrs;  // MAPTK4 containers to merge (default 0xc84970)
-    float far_clip = 20000;   // depth normaliser; the captures' far plane is not always set
+    float far_clip = 2000000; // depth normaliser; must exceed the sky-dome (~1e6) or it depth-clips
+                              // away to the clear colour (verified on ko_match1, 2026-12-08)
     float near_clip = 1.0f;   // skip triangles with any vertex closer than this (the game culls < fx)
     bool test_tri = false;    // draw one green screen-covering triangle (pipeline smoke test)
     bool stats = false;       // print stage world-space stats
@@ -57,6 +62,12 @@ struct Options {
     bool nofog = false;       // skip the fog blend (stage_vertex_pipeline.md §2.2)
     bool nolight = false;     // skip the lit-batch lighting (keep raw vertex colour)
     float fogcol[3] = {102, 110, 143}; // GS FOGCOL; not saved in .p2s states - fitted per stage
+    bool tex = false;          // --tex: modulate strips by their texture (VRAM replayed from the dump)
+    bool instcolor = false;    // --instcolor: colour = instance index (r = idx&255, g = idx>>8) for debugging
+    std::vector<int> skip;     // --skip N (repeatable): drop those instances (debugging overlaps)
+    const char* chars_iso = nullptr;   // --chars <iso>: also draw the two skinned fighters
+    int crec[2] = {-1, -1};   // --crec P0,P1 disc records (default: find by container match)
+    bool drawn = false;       // --drawn: pose the fighters from the drawn DMA packet (chars.h)
 };
 
 // Stage lighting globals read from RAM (stage_vertex_pipeline.md §1.1: the xf colour rows are
@@ -123,13 +134,19 @@ bool project(const Camera& cam, const Options& opt, const float* p_world, float&
 // The VU1 pass-1/2 colour path for one vertex (stage_vertex_pipeline.md §2.2/§2.3):
 // grey128 batches ignore the vertex colour; lit batches apply d_k = max(L_k·N, 0) and the colour
 // mode; then fog F = clamp(base + slope·w) blends toward fogcol (background batches skip it).
+// has_tex/texel (RGBA8888 little-endian, gs_vram.h): the batch's texture sampled at the vertex;
+// applied as GS MODULATE (colour × texel) after the grey128/vertex-colour selection.
 void shade_vertex(const StageStrip& strip, const LightRig& rig, const Options& opt,
-                  const float n_world[3], float w_view, u8 in_rgba[4]) {
+                  const float n_world[3], float w_view, u8 in_rgba[4], bool has_tex = false,
+                  u32 texel = 0) {
     float c[3];
     if (strip.grey128)
         c[0] = c[1] = c[2] = 128.0f;
     else
         c[0] = in_rgba[0], c[1] = in_rgba[1], c[2] = in_rgba[2];
+    if (has_tex)
+        for (int j = 0; j < 3; j++)
+            c[j] = c[j] * float((texel >> (8 * j)) & 0xff) / 255.0f;
     if (strip.lit && !opt.nolight) {
         float diff[3] = {0, 0, 0};
         for (int k = 0; k < 3; k++) {
@@ -208,8 +225,21 @@ int main(int argc, char** argv) {
         else if (a == "--stats") opt.stats = true;
         else if (a == "--nofog") opt.nofog = true;
         else if (a == "--nolight") opt.nolight = true;
+        else if (a == "--tex") opt.tex = true;
+        else if (a == "--instcolor") opt.instcolor = true;
+        else if (a == "--skip") opt.skip.push_back(int(next_num("--skip")));
         else if (a == "--fogcol")
             for (int k = 0; k < 3; k++) opt.fogcol[k] = float(next_num("--fogcol"));
+        else if (a == "--chars") opt.chars_iso = argv[++i];
+        else if (a == "--drawn") opt.drawn = true;
+        else if (a == "--crec") {
+            // --crec 657,399: disc records for P0 and P1.
+            std::string_view v = argv[++i];
+            size_t comma = v.find(',');
+            opt.crec[0] = int(std::strtol(std::string(v.substr(0, comma)).c_str(), nullptr, 10));
+            if (comma != std::string_view::npos)
+                opt.crec[1] = int(std::strtol(std::string(v.substr(comma + 1)).c_str(), nullptr, 10));
+        }
         else {
             std::fprintf(stderr, "unknown option %s\n", argv[i]);
             return 2;
@@ -616,7 +646,16 @@ int main(int argc, char** argv) {
                 std::printf(" %g", inst.world[k]);
             std::printf("\n");
             for (const StageStrip& strip : stage.models[inst.model].strips) {
-                std::printf(" strip n=%zu\n", strip.verts.size());
+                float ulo = 1e30, uhi = -1e30, vlo = 1e30, vhi = -1e30;
+                for (const StageVertex& v : strip.verts) {
+                    ulo = std::min(ulo, v.uv[0]);
+                    uhi = std::max(uhi, v.uv[0]);
+                    vlo = std::min(vlo, v.uv[1]);
+                    vhi = std::max(vhi, v.uv[1]);
+                }
+                std::printf(" strip n=%zu tex=%d tbp0=%#x tw=%u th=%u psm=%#x uv[%.2f..%.2f]x[%.2f..%.2f]\n",
+                            strip.verts.size(), int(strip.textured), strip.tex.tbp0, strip.tex.tw, strip.tex.th,
+                            strip.tex.psm, ulo, uhi, vlo, vhi);
                 for (const StageVertex& v : strip.verts) {
                     float wp[3];
                     stage_xform(inst.world.data(), v.pos.data(), wp);
@@ -671,6 +710,69 @@ int main(int argc, char** argv) {
                 std::printf("  mscal %#06x flags %c%c%c col%d: %zu\n", k.first, (k.second & 1) ? 'G' : '-',
                             (k.second & 2) ? 'L' : '-', (k.second & 4) ? 'B' : '-', (k.second >> 3) & 7, n);
         }
+        // Where are the background batches? Which models own them, and who references them.
+        {
+            std::vector<size_t> bg_models;
+            for (size_t mi = 0; mi < stage.models.size(); mi++) {
+                bool has = false;
+                for (const StageStrip& s : stage.models[mi].strips)
+                    has = has || s.background;
+                if (has)
+                    bg_models.push_back(mi);
+            }
+            std::printf("models with background batches: %zu of %zu\n", bg_models.size(),
+                        stage.models.size());
+            for (size_t mi : bg_models) {
+                std::string users;
+                for (size_t ii = 0; ii < stage.instances.size(); ii++)
+                    if (stage.instances[ii].model == int(mi))
+                        users += std::to_string(ii) + " ";
+                // world bbox of the first user (or local if none)
+                const StageModel& m = stage.models[mi];
+                double lo[3] = {1e30, 1e30, 1e30}, hi[3] = {-1e30, -1e30, -1e30};
+                const float* W = nullptr;
+                for (size_t ii = 0; ii < stage.instances.size(); ii++)
+                    if (stage.instances[ii].model == int(mi)) {
+                        W = stage.instances[ii].world.data();
+                        break;
+                    }
+                float ident[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+                for (const StageStrip& s : m.strips)
+                    for (const StageVertex& v : s.verts) {
+                        float wp[3];
+                        stage_xform(W ? W : ident, v.pos.data(), wp);
+                        for (int k = 0; k < 3; k++) {
+                            lo[k] = std::min(lo[k], double(wp[k]));
+                            hi[k] = std::max(hi[k], double(wp[k]));
+                        }
+                    }
+                std::printf("  model %4zu (%zu strips) users: %s bbox x[%.0f..%.0f] y[%.0f..%.0f] z[%.0f..%.0f]\n",
+                            mi, m.strips.size(), users.empty() ? "NONE" : users.c_str(), lo[0], hi[0], lo[1],
+                            hi[1], lo[2], hi[2]);
+            }
+        }
+    }
+
+    // --tex: replay the GS texture-upload packets found in the RAM dump into a VRAM window so
+    // textured strips can be sampled (same path as chars.cpp). Last upload to an address wins,
+    // which is the closest we get to the live VRAM at the save instant.
+    GsVram vram;
+    if (opt.tex) {
+        gsvram_load_packets(vram, span, 0, span.size());
+        std::printf("vram: replayed texture packets over the whole %zu-byte dump\n", ram.size());
+        if (opt.stats) { // fill ratio of every distinct strip texture region (tbp0 space)
+            std::map<u32, std::pair<u32, size_t>> seen; // tbp0 -> (tw/th hint, count)
+            for (const StageModel& m : stage.models)
+                for (const StageStrip& s : m.strips)
+                    if (s.textured)
+                        seen[s.tex.tbp0].first = s.tex.tw;
+            for (auto& [tbp0, e] : seen) {
+                size_t lo = size_t(tbp0) * 256, nz = 0, n = std::min<size_t>(0x80000, vram.mem.size() - lo);
+                for (size_t i = 0; i < n; i++)
+                    nz += vram.mem[lo + i] != 0;
+                std::printf("  tex tbp0 %#08x (tw %u): %zu/%zu nonzero\n", tbp0, e.first, nz, n);
+            }
+        }
     }
 
     // Build screen-space triangles (CPU projection).
@@ -684,6 +786,14 @@ int main(int argc, char** argv) {
             continue;
         if (opt.only_inst >= 0 && &inst - stage.instances.data() != opt.only_inst)
             continue;
+        { // --skip N: drop those instances (debugging overlaps).
+            int idx = int(&inst - stage.instances.data());
+            bool drop = false;
+            for (int s : opt.skip)
+                drop = drop || s == idx;
+            if (drop)
+                continue;
+        }
         for (const StageStrip& strip : stage.models[inst.model].strips) {
             const auto& sv = strip.verts;
             for (size_t k = 0; k + 2 < sv.size(); k++) {
@@ -700,15 +810,33 @@ int main(int argc, char** argv) {
                         break;
                     }
                     u8 rgba[4] = {sv[idx].rgba[0], sv[idx].rgba[1], sv[idx].rgba[2], 255};
-                    if (strip.lit || (!strip.grey128 && !opt.nofog && !strip.background)) {
+                    bool has_tex = opt.tex && strip.textured;
+                    u32 texel = 0;
+                    if (has_tex) {
+                        texel = vram.sample_uv(strip.tex.tbp0, strip.tex.tbw, strip.tex.psm, strip.tex.cbp,
+                                               strip.tex.tw, strip.tex.th, strip.tex.wms, strip.tex.wmt,
+                                               strip.tex.minu, strip.tex.maxu, strip.tex.minv, strip.tex.maxv,
+                                               sv[idx].uv[0], sv[idx].uv[1]);
+                        // A pure-black texel almost always means the upload/CLUT is not in the dump
+                        // (the packet buffer was reused before the save) - keep the vertex colour.
+                        if ((texel & 0x00ffffffu) == 0)
+                            has_tex = false;
+                    }
+                    {
                         const float* W = inst.world.data();
                         const float* n = sv[idx].nrm.data();
                         float nw[3] = {n[0] * W[0] + n[1] * W[4] + n[2] * W[8],
                                        n[0] * W[1] + n[1] * W[5] + n[2] * W[9],
                                        n[0] * W[2] + n[1] * W[6] + n[2] * W[10]};
-                        shade_vertex(strip, rig, opt, nw, vw, rgba);
+                        shade_vertex(strip, rig, opt, nw, vw, rgba, has_tex, texel);
                     }
                     out[j] = {nx, ny, dz, rgba[0], rgba[1], rgba[2], 255};
+                    if (opt.instcolor) {
+                        int idx = int(&inst - stage.instances.data());
+                        out[j].r = u8(idx & 0xff);
+                        out[j].g = u8((idx >> 8) & 0xff);
+                        out[j].b = 64;
+                    }
                 }
                 if (!ok) {
                     tris_near++;
@@ -746,6 +874,78 @@ int main(int argc, char** argv) {
             const Vertex& v = verts[i];
             std::printf("  v%zu: x=%.4f y=%.4f d=%.4f rgba=%d,%d,%d\n", i, v.x, v.y, v.depth, v.r, v.g,
                         v.b);
+        }
+    }
+
+    // --chars <iso>: skin the two fighters from the disc + RAM pose and add them to the same
+    // draw (tools/t4r_fightshot/chars.h; the head-light term matches chars_raster's).
+    if (opt.chars_iso) {
+        Disc disc;
+        std::string derr;
+        if (!disc.open(opt.chars_iso, derr)) {
+            std::fprintf(stderr, "%s: %s\n", opt.chars_iso, derr.c_str());
+            return 1;
+        }
+        CharCamera ccam;
+        for (int k = 0; k < 16; k++)
+            ccam.m[k] = cam.m[k];
+        ccam.fx = cam.fx;
+        ccam.fy = cam.fy;
+        ccam.cx = opt.cx;
+        ccam.cy = opt.cy;
+        for (int p = 0; p < 2; p++) {
+            CharRig rig;
+            if (!chars_rig(span, p, rig)) {
+                std::printf("P%d: no rig in the capture, skipped\n", p);
+                continue;
+            }
+            int rec = opt.crec[p];
+            if (rec < 0) {
+                std::vector<float> score;
+                std::vector<int> hits = chars_find_records(disc, span, rig.container, 0, -1, &score);
+                int best = -1;
+                for (size_t k = 0; k < hits.size(); k++)
+                    if (best < 0 || score[k] > score[size_t(best)])
+                        best = int(k);
+                if (best < 0) {
+                    std::printf("P%d: no matching disc record (use --crec)\n", p);
+                    continue;
+                }
+                rec = hits[size_t(best)];
+            }
+            std::vector<CharTri> tris;
+            CharSkinStats st;
+            std::string err;
+            if (!chars_skin(disc, rec, span, rig, tris, &st, &err,
+                            opt.drawn ? CharPose::Drawn : CharPose::Ram, &ccam)) {
+                std::printf("P%d rec %d: skin failed: %s\n", p, rec, err.c_str());
+                continue;
+            }
+            size_t added = 0;
+            for (const CharTri& t : tris) {
+                Vertex out[3];
+                bool ok = true;
+                for (int j = 0; j < 3; j++) {
+                    float nx, ny, dz, vw;
+                    if (!project(cam, opt, t.p[j].data(), nx, ny, dz, vw)) {
+                        ok = false;
+                        break;
+                    }
+                    const float* n = t.n[j].data();
+                    float nz = n[0] * cam.m[2] + n[1] * cam.m[6] + n[2] * cam.m[10];
+                    float nl = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+                    float lit = 0.35f + 0.65f * (nl > 0 ? std::fabs(nz) / nl : 1.f);
+                    u32 c = t.rgba[j]; // RGBA8888 little-endian (gs_vram.h)
+                    out[j] = {nx, ny, dz, u8(std::min(255.0f, float(c & 0xff) * lit)),
+                              u8(std::min(255.0f, float((c >> 8) & 0xff) * lit)),
+                              u8(std::min(255.0f, float((c >> 16) & 0xff) * lit)), 255};
+                }
+                if (!ok)
+                    continue;
+                verts.insert(verts.end(), out, out + 3);
+                added++;
+            }
+            std::printf("P%d rec %d: %zu skinned triangles, %zu projected in\n", p, rec, tris.size(), added);
         }
     }
     if (verts.empty()) {
