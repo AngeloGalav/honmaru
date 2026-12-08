@@ -28,6 +28,7 @@
 #include "base/bytes.h"
 #include "chars.h"
 #include "disc/disc.h"
+#include "disc/gs_vram.h"
 #include "disc/maptk4.h"
 #include "app/png.h"
 #include "fight_spv.h"
@@ -60,6 +61,9 @@ struct Options {
     bool nofog = false;       // skip the fog blend (stage_vertex_pipeline.md §2.2)
     bool nolight = false;     // skip the lit-batch lighting (keep raw vertex colour)
     float fogcol[3] = {102, 110, 143}; // GS FOGCOL; not saved in .p2s states - fitted per stage
+    bool tex = false;          // --tex: modulate strips by their texture (VRAM replayed from the dump)
+    bool instcolor = false;    // --instcolor: colour = instance index (r = idx&255, g = idx>>8) for debugging
+    std::vector<int> skip;     // --skip N (repeatable): drop those instances (debugging overlaps)
     const char* chars_iso = nullptr;   // --chars <iso>: also draw the two skinned fighters
     int crec[2] = {-1, -1};   // --crec P0,P1 disc records (default: find by container match)
     bool drawn = false;       // --drawn: pose the fighters from the drawn DMA packet (chars.h)
@@ -129,13 +133,19 @@ bool project(const Camera& cam, const Options& opt, const float* p_world, float&
 // The VU1 pass-1/2 colour path for one vertex (stage_vertex_pipeline.md §2.2/§2.3):
 // grey128 batches ignore the vertex colour; lit batches apply d_k = max(L_k·N, 0) and the colour
 // mode; then fog F = clamp(base + slope·w) blends toward fogcol (background batches skip it).
+// has_tex/texel (RGBA8888 little-endian, gs_vram.h): the batch's texture sampled at the vertex;
+// applied as GS MODULATE (colour × texel) after the grey128/vertex-colour selection.
 void shade_vertex(const StageStrip& strip, const LightRig& rig, const Options& opt,
-                  const float n_world[3], float w_view, u8 in_rgba[4]) {
+                  const float n_world[3], float w_view, u8 in_rgba[4], bool has_tex = false,
+                  u32 texel = 0) {
     float c[3];
     if (strip.grey128)
         c[0] = c[1] = c[2] = 128.0f;
     else
         c[0] = in_rgba[0], c[1] = in_rgba[1], c[2] = in_rgba[2];
+    if (has_tex)
+        for (int j = 0; j < 3; j++)
+            c[j] = c[j] * float((texel >> (8 * j)) & 0xff) / 255.0f;
     if (strip.lit && !opt.nolight) {
         float diff[3] = {0, 0, 0};
         for (int k = 0; k < 3; k++) {
@@ -214,6 +224,9 @@ int main(int argc, char** argv) {
         else if (a == "--stats") opt.stats = true;
         else if (a == "--nofog") opt.nofog = true;
         else if (a == "--nolight") opt.nolight = true;
+        else if (a == "--tex") opt.tex = true;
+        else if (a == "--instcolor") opt.instcolor = true;
+        else if (a == "--skip") opt.skip.push_back(int(next_num("--skip")));
         else if (a == "--fogcol")
             for (int k = 0; k < 3; k++) opt.fogcol[k] = float(next_num("--fogcol"));
         else if (a == "--chars") opt.chars_iso = argv[++i];
@@ -632,7 +645,16 @@ int main(int argc, char** argv) {
                 std::printf(" %g", inst.world[k]);
             std::printf("\n");
             for (const StageStrip& strip : stage.models[inst.model].strips) {
-                std::printf(" strip n=%zu\n", strip.verts.size());
+                float ulo = 1e30, uhi = -1e30, vlo = 1e30, vhi = -1e30;
+                for (const StageVertex& v : strip.verts) {
+                    ulo = std::min(ulo, v.uv[0]);
+                    uhi = std::max(uhi, v.uv[0]);
+                    vlo = std::min(vlo, v.uv[1]);
+                    vhi = std::max(vhi, v.uv[1]);
+                }
+                std::printf(" strip n=%zu tex=%d tbp0=%#x tw=%u th=%u psm=%#x uv[%.2f..%.2f]x[%.2f..%.2f]\n",
+                            strip.verts.size(), int(strip.textured), strip.tex.tbp0, strip.tex.tw, strip.tex.th,
+                            strip.tex.psm, ulo, uhi, vlo, vhi);
                 for (const StageVertex& v : strip.verts) {
                     float wp[3];
                     stage_xform(inst.world.data(), v.pos.data(), wp);
@@ -687,6 +709,69 @@ int main(int argc, char** argv) {
                 std::printf("  mscal %#06x flags %c%c%c col%d: %zu\n", k.first, (k.second & 1) ? 'G' : '-',
                             (k.second & 2) ? 'L' : '-', (k.second & 4) ? 'B' : '-', (k.second >> 3) & 7, n);
         }
+        // Where are the background batches? Which models own them, and who references them.
+        {
+            std::vector<size_t> bg_models;
+            for (size_t mi = 0; mi < stage.models.size(); mi++) {
+                bool has = false;
+                for (const StageStrip& s : stage.models[mi].strips)
+                    has = has || s.background;
+                if (has)
+                    bg_models.push_back(mi);
+            }
+            std::printf("models with background batches: %zu of %zu\n", bg_models.size(),
+                        stage.models.size());
+            for (size_t mi : bg_models) {
+                std::string users;
+                for (size_t ii = 0; ii < stage.instances.size(); ii++)
+                    if (stage.instances[ii].model == int(mi))
+                        users += std::to_string(ii) + " ";
+                // world bbox of the first user (or local if none)
+                const StageModel& m = stage.models[mi];
+                double lo[3] = {1e30, 1e30, 1e30}, hi[3] = {-1e30, -1e30, -1e30};
+                const float* W = nullptr;
+                for (size_t ii = 0; ii < stage.instances.size(); ii++)
+                    if (stage.instances[ii].model == int(mi)) {
+                        W = stage.instances[ii].world.data();
+                        break;
+                    }
+                float ident[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+                for (const StageStrip& s : m.strips)
+                    for (const StageVertex& v : s.verts) {
+                        float wp[3];
+                        stage_xform(W ? W : ident, v.pos.data(), wp);
+                        for (int k = 0; k < 3; k++) {
+                            lo[k] = std::min(lo[k], double(wp[k]));
+                            hi[k] = std::max(hi[k], double(wp[k]));
+                        }
+                    }
+                std::printf("  model %4zu (%zu strips) users: %s bbox x[%.0f..%.0f] y[%.0f..%.0f] z[%.0f..%.0f]\n",
+                            mi, m.strips.size(), users.empty() ? "NONE" : users.c_str(), lo[0], hi[0], lo[1],
+                            hi[1], lo[2], hi[2]);
+            }
+        }
+    }
+
+    // --tex: replay the GS texture-upload packets found in the RAM dump into a VRAM window so
+    // textured strips can be sampled (same path as chars.cpp). Last upload to an address wins,
+    // which is the closest we get to the live VRAM at the save instant.
+    GsVram vram;
+    if (opt.tex) {
+        gsvram_load_packets(vram, span, 0, span.size());
+        std::printf("vram: replayed texture packets over the whole %zu-byte dump\n", ram.size());
+        if (opt.stats) { // fill ratio of every distinct strip texture region (tbp0 space)
+            std::map<u32, std::pair<u32, size_t>> seen; // tbp0 -> (tw/th hint, count)
+            for (const StageModel& m : stage.models)
+                for (const StageStrip& s : m.strips)
+                    if (s.textured)
+                        seen[s.tex.tbp0].first = s.tex.tw;
+            for (auto& [tbp0, e] : seen) {
+                size_t lo = size_t(tbp0) * 256, nz = 0, n = std::min<size_t>(0x80000, vram.mem.size() - lo);
+                for (size_t i = 0; i < n; i++)
+                    nz += vram.mem[lo + i] != 0;
+                std::printf("  tex tbp0 %#08x (tw %u): %zu/%zu nonzero\n", tbp0, e.first, nz, n);
+            }
+        }
     }
 
     // Build screen-space triangles (CPU projection).
@@ -700,6 +785,14 @@ int main(int argc, char** argv) {
             continue;
         if (opt.only_inst >= 0 && &inst - stage.instances.data() != opt.only_inst)
             continue;
+        { // --skip N: drop those instances (debugging overlaps).
+            int idx = int(&inst - stage.instances.data());
+            bool drop = false;
+            for (int s : opt.skip)
+                drop = drop || s == idx;
+            if (drop)
+                continue;
+        }
         for (const StageStrip& strip : stage.models[inst.model].strips) {
             const auto& sv = strip.verts;
             for (size_t k = 0; k + 2 < sv.size(); k++) {
@@ -716,15 +809,33 @@ int main(int argc, char** argv) {
                         break;
                     }
                     u8 rgba[4] = {sv[idx].rgba[0], sv[idx].rgba[1], sv[idx].rgba[2], 255};
-                    if (strip.lit || (!strip.grey128 && !opt.nofog && !strip.background)) {
+                    bool has_tex = opt.tex && strip.textured;
+                    u32 texel = 0;
+                    if (has_tex) {
+                        texel = vram.sample_uv(strip.tex.tbp0, strip.tex.tbw, strip.tex.psm, strip.tex.cbp,
+                                               strip.tex.tw, strip.tex.th, strip.tex.wms, strip.tex.wmt,
+                                               strip.tex.minu, strip.tex.maxu, strip.tex.minv, strip.tex.maxv,
+                                               sv[idx].uv[0], sv[idx].uv[1]);
+                        // A pure-black texel almost always means the upload/CLUT is not in the dump
+                        // (the packet buffer was reused before the save) - keep the vertex colour.
+                        if ((texel & 0x00ffffffu) == 0)
+                            has_tex = false;
+                    }
+                    {
                         const float* W = inst.world.data();
                         const float* n = sv[idx].nrm.data();
                         float nw[3] = {n[0] * W[0] + n[1] * W[4] + n[2] * W[8],
                                        n[0] * W[1] + n[1] * W[5] + n[2] * W[9],
                                        n[0] * W[2] + n[1] * W[6] + n[2] * W[10]};
-                        shade_vertex(strip, rig, opt, nw, vw, rgba);
+                        shade_vertex(strip, rig, opt, nw, vw, rgba, has_tex, texel);
                     }
                     out[j] = {nx, ny, dz, rgba[0], rgba[1], rgba[2], 255};
+                    if (opt.instcolor) {
+                        int idx = int(&inst - stage.instances.data());
+                        out[j].r = u8(idx & 0xff);
+                        out[j].g = u8((idx >> 8) & 0xff);
+                        out[j].b = 64;
+                    }
                 }
                 if (!ok) {
                     tris_near++;
