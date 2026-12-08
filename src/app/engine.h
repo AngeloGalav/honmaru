@@ -24,7 +24,7 @@ class Engine {
 public:
     struct Options {
         std::string iso, mod_dir, shot_path;
-        std::string screen = "browser";
+        std::string screen = "title"; // boot flow: title over the main menu
         int width = 1280, height = 720;
         int frames = 0; // >0: quit after this many frames (headless smoke test)
         int select_rec = -1;    // browser: start with this record selected (for headless checks)
