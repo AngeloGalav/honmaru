@@ -3005,3 +3005,18 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   screenshots (j5_fight_frame.md) + the sound decode (sound.md), differences listed as the gate
   requires. Deferred with notes: HUD (J6), native mixer port, MPEG-2 FMV, dynamic sky/sea textures,
   motion blur. If Angelo wants any of those inside J5, reopen from this entry.
+
+## 2026-12-08 (J6 start) - fight renderer extracted to src/render/ (t4r_render)
+- The SDL_GPU side of the calibrated renderer moved from `tools/t4r_fightshot/main.cpp` into
+  `src/render/fight_renderer.{h,cpp}` (the `render/` module ARCHITECTURE.md planned): `FightVertex`
+  (16-byte CPU-projected vertex) + `FightRenderer` owning targets, shaders and the four pipelines
+  (opaque / shadow depth prepass / shadow EQUAL blend / transparent) and the readback. The caller
+  projects and shades on the CPU and hands over `[opaque | shadow | transparent]`.
+- CMake: new `src/render/render.cmake` builds `t4r_render` (SPIR-V generation moved there from the
+  fightshot devtool); `t4r_engine` now links it. fightshot is now scene assembly only.
+- Verified byte-identical: ko_match1 and ko_round1_match2 renders match the pre-refactor PNGs
+  exactly (md5 `e6f3d6ee...` / `737d674a...`); engine `--shot` browser smoke passes
+  (`SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy`); tree/code guards clean.
+- Next (J6 trunk, this agent): a fight screen in the engine - scene assembly from the DISC
+  (MAPTK4 instance transforms resolved statically, camera from the J4 `view.cpp` core, light rig
+  source to find) instead of a RAM dump. Smart agent: menus/text/saves on branch `flow`.

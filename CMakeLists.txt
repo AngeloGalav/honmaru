@@ -27,6 +27,10 @@ find_package(ZLIB REQUIRED)
 add_library(t4r_png STATIC src/app/png.cpp)
 target_link_libraries(t4r_png PUBLIC t4r_base ZLIB::ZLIB)
 
+# The native fight renderer (SDL_GPU pipelines, CPU-projected vertices). Built before the engine,
+# which links it; t4r_fightshot uses it too.
+include(src/render/render.cmake)
+
 # The engine (plan J2): SDL3 window + loop, screen stack, asset browser, virtual pad, audio, VFS.
 option(T4R_BUILD_ENGINE "Build the engine (t4r_engine and the t4r app)" ON)
 if(T4R_BUILD_ENGINE)
@@ -34,7 +38,7 @@ if(T4R_BUILD_ENGINE)
   add_library(t4r_engine STATIC
     src/vfs/vfs.cpp src/input/pad.cpp src/audio/audio.cpp
     src/app/framebuffer.cpp src/app/browser.cpp src/app/engine.cpp)
-  target_link_libraries(t4r_engine PUBLIC t4r_disc t4r_fight t4r_png SDL3::SDL3)
+  target_link_libraries(t4r_engine PUBLIC t4r_disc t4r_fight t4r_png t4r_render SDL3::SDL3)
   add_executable(t4r src/app/main.cpp)
   target_link_libraries(t4r PRIVATE t4r_engine)
 endif()
