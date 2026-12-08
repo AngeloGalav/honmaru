@@ -9,6 +9,7 @@ Usage (in Docker, repo at /work, disc at /game):
     docker/dev.sh python3 -I tools/flow/t4flow.py menu    <iso>
     docker/dev.sh python3 -I tools/flow/t4flow.py options <iso>
     docker/dev.sh python3 -I tools/flow/t4flow.py chars   <iso>
+    docker/dev.sh python3 -I tools/flow/t4flow.py select  <iso> [eeMemory.bin]
     docker/dev.sh python3 -I tools/flow/t4flow.py stages  <iso>
     docker/dev.sh python3 -I tools/flow/t4flow.py slots   <iso> [eeMemory.bin]
     docker/dev.sh python3 -I tools/flow/t4flow.py survey  <iso> <lo>-<hi>
@@ -23,6 +24,7 @@ Usage (in Docker, repo at /work, disc at /game):
 `strings` prints the program's name tables (characters, menu items, BGM list).
 `menu`    prints the main-menu table; `options` the options pages and the bytes each item edits.
 `chars`   prints the select table (select slot -> costume files) and the per-file table with record numbers.
+`select`  prints the character-select grid (cells, characters, cursor neighbours) and the players' cursors.
 `stages`  prints the arcade stage candidate lists and the Story ladders.
 `slots`   prints the 120 resource slots with the record each fixed slot resolves to.
 `survey`  lists records in a range with their block directories (TIM2 sizes, 2DL/CAPT blocks, text).
@@ -56,6 +58,7 @@ PROGRAM_FONTS = (0x002BD100, 0x002BD130, 0x002BD160)  # fonts 6, 7, 8
 MAIN_MENU = 0x0030D4C8        # 11 items, 0x1C bytes
 OPTION_PAGES = 0x002B9DF0     # 15 pages, 0x18 bytes
 OPTIONS_BLOCK = 0x0036C2B8    # options / progress block (RAM)
+SELECT_GRID = 0x0030F078      # 20 cells x {u16 select slot, u8 up, down, left, right}
 SELECT = 0x002BA620           # 21 select slots, 12 bytes
 FILES = 0x0030E100            # 112 character files, 0x1C bytes
 SHORT_NAMES = 0x0031A5C8      # 25 pointers
@@ -286,6 +289,28 @@ def list_at(disc, a, el):
     return [tuple(disc.prog.bytes_at(p + el * i, el)) for i in range(n)] if n < 64 else None
 
 
+def cmd_select(disc, ee_path=None):
+    short = disc.names(SHORT_NAMES)
+    label = []
+    for c in range(22):
+        if c == 21:
+            label.append("RANDOM")
+            continue
+        p = disc.u32(SELECT + 12 * c)
+        nm = struct.unpack("<I", disc.prog.bytes_at(FILES + 0x1C * disc.u32(p) + 4, 4))[0]
+        label.append(short[nm])
+    cells = [struct.unpack("<HBBBB", disc.prog.bytes_at(SELECT_GRID + 6 * i, 6)) for i in range(20)]
+    for r in range(5):
+        print("  ".join("%2d %-10s" % (cells[4 * r + k][0], label[cells[4 * r + k][0]]) for k in range(4)))
+    for i, (c, up, dn, lf, rt) in enumerate(cells):
+        print("cell %2d select %2d up %2d down %2d left %2d right %2d" % (i, c, up, dn, lf, rt))
+    if ee_path:
+        ee = open(ee_path, "rb").read()
+        for pl in range(2):
+            cell, _cyc, c, _x, f = struct.unpack_from("<iiiii", ee, 0x0036C340 + 0x68 * pl)
+            print("player %d: cell %d select %d file %d decided %d" % (pl, cell, c, f, ee[0x0036C340 + 0x68 * pl + 0x22]))
+
+
 def cmd_stages(disc):
     for i in range(7):
         n, p = disc.u32(STAGE_CAND + 8 * i), disc.u32(STAGE_CAND + 8 * i + 4)
@@ -507,6 +532,8 @@ def main(argv):
         cmd_options(disc)
     elif cmd == "chars":
         cmd_chars(disc)
+    elif cmd == "select" and len(argv) in (3, 4):
+        cmd_select(disc, argv[3] if len(argv) == 4 else None)
     elif cmd == "stages":
         cmd_stages(disc)
     elif cmd == "slots" and len(argv) in (3, 4):

@@ -57,7 +57,7 @@ Their `eeMemory.bin` is extracted with host `zipfile` (text.md).
 | 1 | `fn 0x001E0728` | **attract**: ends with `fn 0x001DD7F8(1, 0)`, a CPU vs CPU fight | verified |
 | 2 | `fn 0x001E0AA0` | **main menu** (menus.md §2) | verified |
 | 3 | | options (menus.md §3) | verified |
-| 6 / 7 | `fn 0x001DDE48` | **pre-fight** (versus/loading screen). Mode 7 if `0x002A8C04` is set, else mode 6. Both request mode 4 | verified (Ghidra); capture `loading_screen_before_match_match2` shows `STAGE 2` |
+| 6 / 7 | `fn 0x001DDE48` requests; mode 6 handler `fn 0x001E4A68` | **character select, then the versus/loading screen** (sub-states in menus.md §8; the select is sub 2, verified by the `character_select` capture). Mode 7 if `0x002A8C04` is set, else mode 6. Both request mode 4 | verified (Ghidra); capture `loading_screen_before_match_match2` shows `STAGE 2` |
 | 4 | | **fight** (J4) | verified |
 | 9 | `fn 0x001EB908` | **results / name entry / ranking** (the `1ST`…`20TH`, `CHAMPION`, `NEW RECORD` strings) | verified (string xrefs) |
 | 0xB | `fn 0x001FD6F0` | **records loop** in attract: cycles the record pages listed at `0x003103B8` (0xFF-terminated), then alternates the title (mode 5) and a demo fight `fn 0x001DD7F8(10, 0)` | verified (Ghidra) |
@@ -207,7 +207,12 @@ selects costume k. (verified, captures below; earlier drafts named `0x0036C5E8`,
 
   The full list, with the other rivals and the excluded entries, is printed by `t4flow.py stages`.
 
-### 5.4 Tekken Force (verified capture, meanings inferred)
+### 5.4 Practice (capture)
+
+`practice_mode`: kind 7, mode 4: P1 KAZUYA file 57 vs P2 LAW file 5 on stage 0. The ladder arrays are not
+rewritten. (verified, `t4flow.py state`) Practice's menu text is record 9 (text.md §7).
+
+### 5.5 Tekken Force (verified capture, meanings inferred)
 
 `tekken_force` (kind 9): the ladder arrays hold stages **12, 13, 14, 15** and the entries COMBOT/1, KUMA/0,
 KAZUYA/0, HEIHACHI/1. The current fight is P2 = COMBOT file 73 on stage 12, i.e. entry 0. Inferred: stages 12–15
