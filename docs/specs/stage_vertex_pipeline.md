@@ -199,6 +199,10 @@ Every stored colour goes through `min(·, 255)` and then `ftoi0`.
 - word 3 = ADC only (fog 0; FGE is off in its PRIM);
 - kicks from `TOP+0x106`.
 
+**Beach floor layers (2026-12-08):** on the beach stage, 0x456 draws stacked floor layers whose `q0x0F.xy`
+scroll is advanced per tick by `fn 0x00181108` from the instance record's +0x94/+0x98; flag-0x2 floor
+polygons are clipped on the EE before upload. See [water.md](water.md).
+
 **Not decoded:** 0x312 (inferred to be character skinning, see
 [character_render.md](character_render.md)), 0x3B9 and 0x780. All three run every frame: per the VIF MSCAL count, 0x318 is called 116 times in attract, 0x3B9 26 times in attract and 80 times in mid_fight, 0x780 6 and 4 times (`build/vp_mscals.py`). An earlier draft named "0x37B"; that was a misreading.
 
