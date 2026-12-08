@@ -3,15 +3,17 @@
 //   t4r_fightshot <eeMemory.bin> <out.png> [--w N] [--h N] [--cx F] [--cy F] [--yup]
 //                 [--slot N] [--stage ADDR]... [--far F]  (--stage may repeat: containers are merged)
 //                 [--chars <iso>] [--crec P0,P1] [--drawn]  (also draw the skinned fighters)
+//                 [--nofog] [--nolight] [--fogcol r,g,b] [--tex] [--water] [--skip N] [--instcolor]
 //
 // Reads the camera from the slot table (docs/specs/camera.md §1) and the stage from the
 // loader-patched MAPTK4 in the capture (docs/formats/stage_geometry.md). Everything is projected on
 // the CPU with the camera spec's projection so the render tests that projection directly; the GPU
-// only rasterises screen-space triangles with depth. Vertex colour only for now (no textures, no
-// characters, no HUD) - the point is the geometry/projection comparison against the GS framebuffer.
+// only rasterises screen-space triangles with depth. Lighting/fog follow the VU1 colour path
+// (stage_vertex_pipeline.md §2); the per-frame water layers are skipped by default (water.md §4).
 //
-// Headless: SDL_VIDEODRIVER=dummy (or offscreen) and VK_ICD_FILENAMES=.../lvp_icd.x86_64.json for
-// lavapipe inside Docker. See docs/dev/PCSX2_CAPTURE.md for the reference captures.
+// Headless: SDL_VIDEODRIVER=offscreen (the dummy driver has no Vulkan in this SDL build) and
+// VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json for lavapipe inside Docker. See
+// docs/dev/PCSX2_CAPTURE.md for the reference captures.
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
@@ -63,6 +65,9 @@ struct Options {
     bool nolight = false;     // skip the lit-batch lighting (keep raw vertex colour)
     float fogcol[3] = {102, 110, 143}; // GS FOGCOL; not saved in .p2s states - fitted per stage
     bool tex = false;          // --tex: modulate strips by their texture (VRAM replayed from the dump)
+    bool water = false;        // --water: draw the black/grey water floor layers (0x456/0x3ED) too.
+                               // Default off: their textures are re-uploaded per frame (water.md §4),
+                               // so in a static capture they only paint dark grey over the sand.
     bool instcolor = false;    // --instcolor: colour = instance index (r = idx&255, g = idx>>8) for debugging
     std::vector<int> skip;     // --skip N (repeatable): drop those instances (debugging overlaps)
     const char* chars_iso = nullptr;   // --chars <iso>: also draw the two skinned fighters
@@ -226,6 +231,7 @@ int main(int argc, char** argv) {
         else if (a == "--nofog") opt.nofog = true;
         else if (a == "--nolight") opt.nolight = true;
         else if (a == "--tex") opt.tex = true;
+        else if (a == "--water") opt.water = true;
         else if (a == "--instcolor") opt.instcolor = true;
         else if (a == "--skip") opt.skip.push_back(int(next_num("--skip")));
         else if (a == "--fogcol")
@@ -796,6 +802,20 @@ int main(int argc, char** argv) {
         }
         for (const StageStrip& strip : stage.models[inst.model].strips) {
             const auto& sv = strip.verts;
+            if (!opt.water && strip.textured) {
+                // The water/foam floor layers (0x456/0x3ED, vertex colour black to (51,51,51), water.md
+                // §4) get their look from textures re-uploaded every frame - unrecoverable from a
+                // static save, so drop them instead of painting dark grey over the sand. The sand
+                // base layer (0x295, vertex (128,128,128)) and the sand grid stay.
+                bool water_layer = true;
+                for (const StageVertex& v : sv)
+                    if (v.rgba[0] + v.rgba[1] + v.rgba[2] >= 300) {
+                        water_layer = false;
+                        break;
+                    }
+                if (water_layer)
+                    continue;
+            }
             for (size_t k = 0; k + 2 < sv.size(); k++) {
                 tris_total++;
                 Vertex out[3];
@@ -1068,6 +1088,11 @@ int main(int argc, char** argv) {
         ct.clear_color = {0, 0, 0, 1};
 
         SDL_GPUDepthStencilState ds = {};
+        // LESS: nearer wins; coplanar ties go to the first drawn. The game uses ZTST GEQUAL (later
+        // coplanar layers win, water.md §4.1) but its top floor layers are dynamic-texture water
+        // we cannot reproduce; with the water layers skipped the sand grid (drawn first) winning
+        // the tie is the closest static match. (LEQUAL was tried: it lets the fighters' own inner
+        // surfaces win.)
         ds.compare_op = SDL_GPU_COMPAREOP_LESS;
         ds.enable_depth_test = true;
         ds.enable_depth_write = true;
