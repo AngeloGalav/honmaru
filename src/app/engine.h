@@ -30,8 +30,13 @@ public:
         int select_rec = -1;    // browser: start with this record selected (for headless checks)
         int select_item = 0;    // browser: and this texture (block/image) of it
         int stage_rec = 1014;   // fight: stage record (1014 = the ko_match1 beach, stage.md)
+        int stage = -1;         // fight: stage id (>= 0 overrides stage_rec: records 991 + 4s)
+        int file0 = 56;         // fight: P0 character file (modes.md §4.2)
+        int file1 = 13;         // fight: P1 character file
         int idle_motion = -1;   // fight: >= 0 overrides both fighters with this own-bank entry
         int ko_frame = -1;      // fight: scripted KO of P1 on this frame (-1 = none)
+        std::string ko_list;    // fight: "N,M,..." scripted KOs, one per round (overrides --ko)
+        std::string pad_script; // "frame:button,..." injected pad edges (front-end headless tests)
         int pose = 0;           // browser: character test pose 0..3 (bind, bend7, bend14, both)
         int motion = -1;        // browser: start playing this motion entry (-1 = first, or bends)
         float mtime = -1.f;     // browser: freeze the motion clock at this frame for --shot (-1 = play)
@@ -46,6 +51,7 @@ public:
 
     Vfs& vfs() { return *vfs_; }
     const Options& options() const { return opt_; }
+    Options& options_mut() { return opt_; } // the front-end sets the next fight's parameters
     Framebuffer& fb() { return fb_; }
     void quit() { quit_ = true; }
     void push_screen(std::unique_ptr<Screen> s) { stack_.push_back(std::move(s)); }

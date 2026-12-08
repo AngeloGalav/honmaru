@@ -3,7 +3,7 @@
 #include <algorithm>
 
 #include "app/engine.h"
-#include "app/fight_screen.h"
+#include "app/arcade_screen.h"
 #include "app/framebuffer.h"
 #include "disc/data_bin.h"
 #include "disc/elf.h"
@@ -82,8 +82,8 @@ void MenuScreen::on_pad(Engine& eng, uint32_t pressed) {
         cursor_ = (cursor_ + 1) % int(entries_.size());
     if (pressed & (kPadStart | kPadCross)) {
         int kind = entries_[size_t(cursor_)].kind;
-        if (kind == 0) { // ARCADE -> the fight screen
-            auto s = std::make_unique<FightScreen>();
+        if (kind == 0) { // ARCADE -> character select and the ladder
+            auto s = std::make_unique<ArcadeScreen>();
             std::string err;
             if (s->init(eng, err))
                 eng.push_screen(std::move(s));

@@ -29,6 +29,8 @@ public:
     bool init(Engine&, std::string& err);
     void draw(Engine&, Framebuffer&) override;
     void on_pad(Engine&, uint32_t pressed) override;
+    // Where to write the match result when the fight ends and self-quits: 1 P0 won, 2 P1, 3 tie.
+    void set_end_result(int* out) { end_result_ = out; }
 
 private:
     void* window_ = nullptr;    // hidden, claimed for the GPU device
@@ -46,8 +48,11 @@ private:
     FightState fight_;               // the live round state machine on an engine-owned RAM image
     bool fight_ok_ = false;
     bool start_edge_ = false;        // Start pressed since the last frame
-    int ko_frame_ = -1;              // --ko N: zero P1's health on frame N (a scripted KO demo)
+    std::vector<std::pair<int, int>> ko_frames_; // --ko: {frame, side} scripted KOs (1 = P1)
+    size_t ko_next_ = 0;             // next scripted KO to fire
     int stage_no_ = 5;               // stage number for the top line (from the stage record)
+    int* end_result_ = nullptr;      // written when the match ends (arcade ladder)
+    int over_frames_ = 0;            // frames since the match ended, before self-quitting
     int frame_ = 0;                  // frames drawn
     std::string info_;
     bool ready_ = false;

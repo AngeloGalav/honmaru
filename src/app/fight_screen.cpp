@@ -19,8 +19,24 @@
 namespace t4r {
 
 bool FightScreen::init(Engine& eng, std::string& err) {
-    const int rec = eng.options().stage_rec;
-    ko_frame_ = eng.options().ko_frame;
+    const int rec = eng.options().stage >= 0 ? 991 + 4 * eng.options().stage + 3
+                                             : eng.options().stage_rec;
+    const std::string kos =
+        eng.options().ko_list.empty() ? (eng.options().ko_frame >= 0
+                                             ? std::to_string(eng.options().ko_frame)
+                                             : std::string())
+                                      : eng.options().ko_list;
+    for (size_t a = 0; a < kos.size();) {
+        size_t comma = kos.find(',', a);
+        std::string e = kos.substr(a, comma == std::string::npos ? std::string::npos : comma - a);
+        a = comma == std::string::npos ? kos.size() : comma + 1;
+        int side = 1; // --ko N scripts P1's KO; "pN" scripts P0's (for loss-path tests)
+        if (!e.empty() && e[0] == 'p') {
+            side = 0;
+            e.erase(0, 1);
+        }
+        ko_frames_.push_back({std::stoi(e), side});
+    }
     if (rec < 0 || rec >= eng.vfs().index().count() || eng.vfs().index()[rec].empty()) {
         err = "stage record " + std::to_string(rec) + " is empty or out of range";
         return false;
@@ -102,24 +118,61 @@ bool FightScreen::init(Engine& eng, std::string& err) {
         trans.insert(trans.end(), scene.transparent.begin(), scene.transparent.end());
         tris += scene.triangles;
     }
-    // Fighters. For the beach, the ko_match1 pair at their capture spawn (fighter+0xE10 matrices,
-    // character_render.md; P1's y corrected from its knocked-down 959.68 to the ground 1421.0).
-    // Records: 657 Kazuya c0, 399 King c0 (modes.md select table). Stances from motion_entries.md
-    // §4: Kazuya's lives in the shared bank (rec 18) entry 415, King's is own-bank entry 0.
-    if (rec == 1014) {
+    // Fighters. The pair comes from the options' character files (default 56 KAZUYA, 13 KING);
+    // model record = 321 + 6·file (modes.md §4.2), stance motion from motion_entries.md §4. On the
+    // beach the pair stands at the ko_match1 capture spawn (fighter+0xE10 matrices,
+    // character_render.md; P1's y corrected from its knocked-down 959.68 to the ground 1421.0);
+    // other stages get a centre-stage placement under the overview camera.
+    {
+        struct Stance {
+            int file, bank, entry;
+        };
+        static const Stance kStance[] = {
+            {0, 1, 3},  {4, 1, 2},  {8, 1, 5},  {12, 1, 0}, {16, 1, 10}, {20, 1, 13},
+            {24, 1, 3}, {28, 1, 13}, {31, 1, 13}, {32, 1, 9}, {36, 1, 19}, {40, 1, 12},
+            {44, 1, 3}, {45, 1, 3}, {48, 1, 2}, {52, 1, 39}, {56, 2, 415}, {60, 1, 4},
+            {64, 1, 3}, {68, 1, 3}, {72, 2, 415}, {92, 2, 415},
+        };
+        auto stance = [](int file) -> Stance {
+            Stance best{file, 1, 0};
+            for (const Stance& s : kStance)
+                if (s.file <= file && s.file >= best.file)
+                    best = s;
+            return best;
+        };
         struct Spawn {
             int crec;
             bool shared;
             int entry;
             float x[16];
-        } spawns[] = {
-            {657, true, 415,
-             {0.32485694f, 0.f, -0.94576311f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.94576311f, 0.f,
-              0.32485694f, 0.f, -2048.2227f, 1421.0f, -15019.412f, 1.f}},
-            {399, false, 0,
-             {-0.44772625f, 0.f, 0.89417064f, 0.f, 0.f, 1.f, 0.f, 0.f, -0.89417064f, 0.f,
-              -0.44772625f, 0.f, -1116.1898f, 1421.0f, -14487.621f, 1.f}},
         };
+        const int files[2] = {eng.options().file0, eng.options().file1};
+        Spawn spawns[2];
+        for (int i = 0; i < 2; i++) {
+            Stance st = stance(files[i]);
+            spawns[i].crec = 321 + 6 * files[i];
+            spawns[i].shared = st.bank == 2;
+            spawns[i].entry = st.entry;
+        }
+        if (rec == 1014) {
+            static const float kBeach[2][16] = {
+                {0.32485694f, 0.f, -0.94576311f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.94576311f, 0.f,
+                 0.32485694f, 0.f, -2048.2227f, 1421.0f, -15019.412f, 1.f},
+                {-0.44772625f, 0.f, 0.89417064f, 0.f, 0.f, 1.f, 0.f, 0.f, -0.89417064f, 0.f,
+                 -0.44772625f, 0.f, -1116.1898f, 1421.0f, -14487.621f, 1.f},
+            };
+            for (int i = 0; i < 2; i++)
+                for (int k = 0; k < 16; k++)
+                    spawns[i].x[k] = kBeach[i][k];
+        } else {
+            const float off = radius * 0.12f + 60.f;
+            float base[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, center[0] - off, center[1], center[2], 1};
+            float turn[16] = {-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, center[0] + off, center[1], center[2], 1};
+            for (int k = 0; k < 16; k++)
+                spawns[0].x[k] = base[k];
+            for (int k = 0; k < 16; k++)
+                spawns[1].x[k] = turn[k];
+        }
         Bytes shared_bank;
         bool shared_ready = false;
         const int probe = eng.options().idle_motion; // >= 0: own-bank entry override (--idle)
@@ -153,8 +206,12 @@ bool FightScreen::init(Engine& eng, std::string& err) {
         if (elf.load(raw, terr) && text_.load_program(elf, terr) &&
             text_.load_record1(eng.vfs().read_record(1), terr))
             text_ok_ = true;
-        if (text_ok_)
-            fight_ok_ = fight_.init(elf, FightState::Options{}, terr);
+        if (text_ok_) {
+            FightState::Options fo;
+            fo.file[0] = u32(eng.options().file0);
+            fo.file[1] = u32(eng.options().file1);
+            fight_ok_ = fight_.init(elf, fo, terr);
+        }
     }
     // HUD sprites (records 1096/1097); the state comes from fight_ every frame.
     hud_ok_ = hud_.load(eng.vfs(), err);
@@ -185,10 +242,12 @@ bool FightScreen::init(Engine& eng, std::string& err) {
     }
     if (!rend_.create(dev_, rw_, rh_, verts_, opaque_n_, 0, err))
         return false;
-    char buf[128];
-    std::snprintf(buf, sizeof(buf), "stage rec %d, %zu tris, %s textures", rec, tris,
-                  have_vram ? "with" : "no");
-    info_ = buf;
+    if (getenv("T4R_FIGHT_DEBUG")) { // the stage line is a debug aid, not part of the screen
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "stage rec %d, %zu tris, %s textures", rec, tris,
+                      have_vram ? "with" : "no");
+        info_ = buf;
+    }
     ready_ = true;
     return true;
 }
@@ -205,8 +264,10 @@ void FightScreen::draw(Engine&, Framebuffer& fb) {
     // One frame of the live round state machine, then the HUD over the 3D frame at the game's
     // 640x448 coordinates: sprites, top line, then the announcement slots (hud.md §6).
     if (fight_ok_) {
-        if (ko_frame_ == frame_)
-            fight_.set_health(1, 0); // scripted KO (the round code ends the round itself)
+        if (ko_next_ < ko_frames_.size() && frame_ >= ko_frames_[ko_next_].first) {
+            fight_.set_health(ko_frames_[ko_next_].second, 0); // the round code ends the round
+            ko_next_++;
+        }
         fight_.tick(start_edge_);
         start_edge_ = false;
         hud_state_.timer = std::max(0, fight_.timer() / 60);
@@ -217,6 +278,12 @@ void FightScreen::draw(Engine&, Framebuffer& fb) {
             hud_state_.plate[i] = fight_.char_id(i);
         }
         hud_state_.rounds_to_win = fight_.rounds_to_win();
+        // Match over: after the fade states, report the result and self-quit (the arcade ladder
+        // drives the next fight). Without an end_result_ sink the screen just keeps rendering.
+        if (fight_.match_over() && fight_.state() >= 0x1D && ++over_frames_ > 90 && end_result_) {
+            *end_result_ = fight_.match_result() == 1 ? 1 : 2;
+            quit_requested = true;
+        }
     }
     if (hud_ok_)
         draw_fight_hud(hud_, hud_state_, reinterpret_cast<u32*>(rgba_.data()), rw_, rh_);

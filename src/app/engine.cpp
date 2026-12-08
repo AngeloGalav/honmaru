@@ -5,13 +5,36 @@
 #include <cstdio>
 
 #include "app/browser.h"
+#include "app/arcade_screen.h"
 #include "app/fight_screen.h"
 #include "app/menu_screen.h"
 #include "app/png.h"
 #include "app/screen.h"
+#include "app/select_screen.h"
 #include "app/text_screen.h"
 
 namespace t4r {
+
+namespace {
+// --pad "frame:button,..." pad edges for headless front-end tests (up/down/left/right/select/
+// start/triangle/circle/cross/square/l1/r1/l2/r2/l3/r3).
+uint32_t pad_bit(const std::string& s) {
+    static const struct {
+        const char* name;
+        uint32_t bit;
+    } kBits[] = {
+        {"up", kPadUp},     {"down", kPadDown},   {"left", kPadLeft},   {"right", kPadRight},
+        {"select", kPadSelect}, {"start", kPadStart}, {"l3", kPadL3},   {"r3", kPadR3},
+        {"l1", kPadL1},     {"r1", kPadR1},       {"l2", kPadL2},       {"r2", kPadR2},
+        {"triangle", kPadTriangle}, {"circle", kPadCircle}, {"cross", kPadCross},
+        {"square", kPadSquare},
+    };
+    for (const auto& b : kBits)
+        if (s == b.name)
+            return b.bit;
+    return 0;
+}
+} // namespace
 
 bool Engine::init(const Options& opt, std::string& err) {
     opt_ = opt;
@@ -48,6 +71,19 @@ bool Engine::init(const Options& opt, std::string& err) {
     }
     else if (opt.screen == "menu") {
         auto s = std::make_unique<MenuScreen>();
+        if (!s->init(*this, err))
+            return false;
+        push_screen(std::move(s));
+    }
+    else if (opt.screen == "select") {
+        auto s = std::make_unique<SelectScreen>();
+        SelectScreen::Out out;
+        if (!s->init(*this, out, err))
+            return false;
+        push_screen(std::move(s));
+    }
+    else if (opt.screen == "arcade") {
+        auto s = std::make_unique<ArcadeScreen>();
         if (!s->init(*this, err))
             return false;
         push_screen(std::move(s));
@@ -98,6 +134,18 @@ int Engine::run() {
     while (!quit_) {
         pump_events();
         uint32_t edges = pad_.edges();
+        // Inject scripted --pad edges for this frame.
+        for (size_t a = 0; a < opt_.pad_script.size();) {
+            size_t comma = opt_.pad_script.find(',', a);
+            std::string item =
+                opt_.pad_script.substr(a, comma == std::string::npos ? std::string::npos : comma - a);
+            a = comma == std::string::npos ? opt_.pad_script.size() : comma + 1;
+            size_t colon = item.find(':');
+            if (colon == std::string::npos)
+                continue;
+            if (std::stoi(item.substr(0, colon)) == frames)
+                edges |= pad_bit(item.substr(colon + 1));
+        }
         if (!stack_.empty())
             stack_.back()->on_pad(*this, edges);
         while (!stack_.empty() && stack_.back()->quit_requested)
@@ -113,9 +161,31 @@ int Engine::run() {
 }
 
 int Engine::run_shot() {
-    for (int i = 1; i < opt_.frames; i++) // --frames N: let the screen tick N-1 times first, then shoot
-        if (!stack_.empty())
+    // --frames N with --pad: feed the scripted edges each frame (screens pop and push like in run()),
+    // then draw the last frame and write the PNG.
+    auto scripted = [&](int frame) {
+        uint32_t edges = 0;
+        for (size_t a = 0; a < opt_.pad_script.size();) {
+            size_t comma = opt_.pad_script.find(',', a);
+            std::string item =
+                opt_.pad_script.substr(a, comma == std::string::npos ? std::string::npos : comma - a);
+            a = comma == std::string::npos ? opt_.pad_script.size() : comma + 1;
+            size_t colon = item.find(':');
+            if (colon != std::string::npos && std::stoi(item.substr(0, colon)) == frame)
+                edges |= pad_bit(item.substr(colon + 1));
+        }
+        return edges;
+    };
+    for (int i = 0; i < opt_.frames - 1; i++) {
+        if (!stack_.empty()) {
+            stack_.back()->on_pad(*this, scripted(i));
+            while (!stack_.empty() && stack_.back()->quit_requested)
+                stack_.pop_back();
+            if (stack_.empty())
+                break;
             stack_.back()->draw(*this, fb_);
+        }
+    }
     if (!stack_.empty())
         stack_.back()->draw(*this, fb_);
     if (!write_png(opt_.shot_path, fb_.width(), fb_.height(), fb_.pixels())) {

@@ -38,8 +38,15 @@ int main(int argc, char** argv) {
             opt.stage_rec = std::stoi(next("a record number"));
         else if (a == "--idle")
             opt.idle_motion = std::stoi(next("a motion entry"));
-        else if (a == "--ko")
-            opt.ko_frame = std::stoi(next("a frame number"));
+        else if (a == "--ko") {
+            const std::string v = next("a frame number or list");
+            if (v.find(',') != std::string::npos)
+                opt.ko_list = v;
+            else
+                opt.ko_frame = std::stoi(v);
+        }
+        else if (a == "--pad")
+            opt.pad_script = next("frame:button,...");
         else if (a == "--pose")
             opt.pose = std::stoi(next("0..3")) & 3;
         else if (a == "--motion")

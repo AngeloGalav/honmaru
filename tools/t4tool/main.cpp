@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -233,6 +234,40 @@ int cmd_tex(const Disc& disc, int rec, int section, const std::string& outdir) {
     std::printf("rec %d: %s %ux%u psm=%u (%zu images)\n", rec, out.c_str(), im.width, im.height, im.psm,
                 images.size());
     return 0;
+}
+
+// Every block of a block-directory record that is a one-picture TIM2 container, as PNGs
+// (front-end asset records: faces, portraits, plates).
+int cmd_pics(const Disc& disc, int rec, const std::string& outdir) {
+    if (rec < 0 || rec >= disc.index().count() || disc.index()[rec].empty()) {
+        std::fprintf(stderr, "record %d is empty or out of range\n", rec);
+        return 1;
+    }
+    Bytes data = disc.read_record_decompressed(rec);
+    auto blocks = block_dir_parse(data, disc.index()[rec].size);
+    if (blocks.empty()) {
+        std::fprintf(stderr, "rec %d is not a block directory\n", rec);
+        return 1;
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(outdir, ec);
+    ByteSpan whole(data);
+    int ok = 0;
+    for (size_t b = 0; b < blocks.size(); b++) {
+        ByteSpan c = whole.subspan(blocks[b].offset, blocks[b].size);
+        auto imgs = tim2_parse(c);
+        if (imgs.empty() || imgs[0].width == 0)
+            continue;
+        Bytes rgba;
+        if (!tim2_decode(c, imgs[0], rgba))
+            continue;
+        char name[160];
+        std::snprintf(name, sizeof name, "%s/rec%d_%02zu.png", outdir.c_str(), rec, b);
+        if (write_png(name, imgs[0].width, imgs[0].height, reinterpret_cast<const u32*>(rgba.data())))
+            std::printf("%s %ux%u\n", name, imgs[0].width, imgs[0].height);
+        ok++;
+    }
+    return ok ? 0 : 1;
 }
 
 // Write a glTF triangle list: POSITION, then NORMAL / COLOR_0 / TEXCOORD_0 for whichever vectors
@@ -562,6 +597,17 @@ int main(int argc, char** argv) {
             if (std::strcmp(argv[i], "-o") == 0)
                 outdir = argv[i + 1];
         return cmd_tex(disc, std::stoi(argv[3]), section, outdir);
+    }
+    if (cmd == "pics") {
+        if (argc < 4) {
+            usage();
+            return 2;
+        }
+        std::string outdir = "build/extract";
+        for (int i = 4; i + 1 < argc; i++)
+            if (std::strcmp(argv[i], "-o") == 0)
+                outdir = argv[i + 1];
+        return cmd_pics(disc, std::stoi(argv[3]), outdir);
     }
     if (cmd == "model") {
         if (argc < 4) {
