@@ -26,10 +26,16 @@ struct SceneCharacter {
     // Parse the CHRTK4 block of `rec` (mesh, colours, skeleton) and find the motion bank in the
     // record before it (costume pairs share one bank, so also try two back, skeleton.md §5.1).
     bool load(Vfs&, int rec, std::string& err);
+    // The shared motion bank (record 18): some characters' stances live there, not in their own
+    // bank (motion_entries.md §4: Kazuya/Combot stance = shared entry 415).
+    bool set_shared_bank(ByteSpan bank) {
+        sbank_ready_ = sbank_.parse(bank) && sbank_.is_body_bank();
+        return sbank_ready_;
+    }
     // Re-skin to motion `entry` at time `t` (entry < 0 = bind pose). The browser's path, verified
     // in J3 (skeleton.md §5.7/§5.8): channels 3.. are bone quaternions; 0/1 root travel and 2 body
-    // yaw are left to the caller's world matrix.
-    void set_motion(int entry, float t);
+    // yaw are left to the caller's world matrix. `shared` samples the shared bank instead.
+    void set_motion(int entry, float t, bool shared = false);
     int motion_entry() const { return motion_; }
     float motion_time() const { return mtime_; }
     size_t triangles() const { return pos_.size() / 3; }
@@ -46,6 +52,8 @@ struct SceneCharacter {
     std::vector<ChrTriangle> tris_;
     MotionBank mbank_;
     bool mbank_ready_ = false;
+    MotionBank sbank_; // the shared bank (record 18), when the caller set it
+    bool sbank_ready_ = false;
     int motion_ = -1;
     float mtime_ = 0.f;
     std::vector<std::array<float, 3>> pos_, nrm_;

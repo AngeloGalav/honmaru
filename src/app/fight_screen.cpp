@@ -11,6 +11,7 @@
 #include "app/engine.h"
 #include "base/bytes.h"
 #include "disc/data_bin.h"
+#include "disc/elf.h"
 #include "scene/fight_char.h"
 
 namespace t4r {
@@ -100,14 +101,29 @@ bool FightScreen::init(Engine& eng, std::string& err) {
     }
     // Fighters. For the beach, the ko_match1 pair at their capture spawn (fighter+0xE10 matrices,
     // character_render.md; P1's y corrected from its knocked-down 959.68 to the ground 1421.0).
-    // Idle = bank entry 0 at t = 0. Records: 657 Kazuya c0, 399 King c0 (modes.md select table).
+    // Records: 657 Kazuya c0, 399 King c0 (modes.md select table). Stances from motion_entries.md
+    // §4: Kazuya's lives in the shared bank (rec 18) entry 415, King's is own-bank entry 0.
     if (rec == 1014) {
-        struct Spawn { int crec; float x[16]; } spawns[] = {
-            {657, {0.32485694f, 0.f, -0.94576311f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.94576311f, 0.f,
-                   0.32485694f, 0.f, -2048.2227f, 1421.0f, -15019.412f, 1.f}},
-            {399, {-0.44772625f, 0.f, 0.89417064f, 0.f, 0.f, 1.f, 0.f, 0.f, -0.89417064f, 0.f,
-                   -0.44772625f, 0.f, -1116.1898f, 1421.0f, -14487.621f, 1.f}},
+        struct Spawn {
+            int crec;
+            bool shared;
+            int entry;
+            float x[16];
+        } spawns[] = {
+            {657, true, 415,
+             {0.32485694f, 0.f, -0.94576311f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.94576311f, 0.f,
+              0.32485694f, 0.f, -2048.2227f, 1421.0f, -15019.412f, 1.f}},
+            {399, false, 0,
+             {-0.44772625f, 0.f, 0.89417064f, 0.f, 0.f, 1.f, 0.f, 0.f, -0.89417064f, 0.f,
+              -0.44772625f, 0.f, -1116.1898f, 1421.0f, -14487.621f, 1.f}},
         };
+        Bytes shared_bank;
+        bool shared_ready = false;
+        const int probe = eng.options().idle_motion; // >= 0: own-bank entry override (--idle)
+        if (probe < 0) {
+            shared_bank = eng.vfs().read_record(18);
+            shared_ready = true;
+        }
         for (const Spawn& s : spawns) {
             SceneCharacter chr;
             std::string cerr;
@@ -115,13 +131,33 @@ bool FightScreen::init(Engine& eng, std::string& err) {
                 std::fprintf(stderr, "fight: P%zu: %s\n", size_t(&s - spawns), cerr.c_str());
                 continue;
             }
-            chr.set_motion(eng.options().idle_motion, 0.9f); // guard stance by default (J3-verified
-                                                             // on rec 321; entries differ per character)
+            bool use_shared = probe < 0 && s.shared;
+            if (use_shared && shared_ready)
+                chr.set_shared_bank(shared_bank);
+            chr.set_motion(probe >= 0 ? probe : s.entry, 0.9f, use_shared);
             build_char_scene(chr, cam, s.x, verts_);
         }
     }
     opaque_n_ = verts_.size();
     verts_.insert(verts_.end(), trans.begin(), trans.end());
+    // HUD text: the program tables and the record-1 atlas (text.md). Failure is not fatal -
+    // the 3D frame renders without the overlay.
+    {
+        Bytes raw = eng.vfs().disc().boot_elf(); // must outlive the ElfImage (it borrows these bytes)
+        ElfImage elf;
+        std::string terr;
+        if (elf.load(raw, terr) && text_.load_program(elf, terr) &&
+            text_.load_record1(eng.vfs().read_record(1), terr)) {
+            text_ok_ = true;
+            if (rec == 1014) {
+                std::vector<std::string> names = text_.short_names(elf);
+                if (names.size() == 25) {
+                    name0_ = names[8]; // KAZUYA (rec 657), KING (rec 399): the spawn pair
+                    name1_ = names[9];
+                }
+            }
+        }
+    }
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         err = std::string("SDL: ") + SDL_GetError();
         return false;
@@ -150,6 +186,16 @@ void FightScreen::draw(Engine&, Framebuffer& fb) {
         fb.clear(rgba(0, 0, 0));
         fb.text(8, 8, "fight: " + err, rgba(255, 80, 80));
         return;
+    }
+    // HUD text over the 3D frame, at the game's 640x448 coordinates (hud.md §5/§6: the top line
+    // as queued in ko_match1, ROUND 1 at its announcement slot position, names at the plates).
+    if (text_ok_) {
+        u32* p = reinterpret_cast<u32*>(rgba_.data());
+        text_.draw(p, rw_, rh_, 133, 4, 1, 4, 128, "  00:27:38");
+        text_.draw(p, rw_, rh_, 225, 186, 2, 10, 128, "ROUND 1");
+        text_.draw(p, rw_, rh_, 86, 57, 1, 7, 128, name0_);
+        if (!name1_.empty())
+            text_.draw(p, rw_, rh_, 557 - text_.measure(name1_, 1), 57, 1, 7, 128, name1_);
     }
     // Nearest-neighbour scale from rw_ x rh_ into the framebuffer (stretch, no letterbox, first cut).
     const u32* src = reinterpret_cast<const u32*>(rgba_.data());

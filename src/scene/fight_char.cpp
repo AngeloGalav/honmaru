@@ -81,16 +81,18 @@ void skin_normal(const float* skin, size_t nbones, const std::array<float, 4>& w
 }
 } // namespace
 
-void SceneCharacter::set_motion(int entry, float t) {
+void SceneCharacter::set_motion(int entry, float t, bool shared) {
     motion_ = entry;
     mtime_ = t;
+    const MotionBank& bank = shared && sbank_ready_ ? sbank_ : mbank_;
+    const bool bank_ready = shared ? (sbank_ready_ || entry < 0) : mbank_ready_;
     size_t n = tris_.size() * 3;
     pos_.resize(n);
     nrm_.resize(n);
     std::vector<float> skin;
-    if (entry >= 0 && mbank_ready_) {
+    if (entry >= 0 && bank_ready) {
         std::vector<float> chans;
-        motion_decode_time(mbank_, u32(entry), t, chans);
+        motion_decode_time(bank, u32(entry), t, chans);
         std::vector<std::pair<int, std::array<float, 9>>> rots;
         for (int c = 3; c < kMotionChannels; c++) {
             int bone = motion_channel_bone(c);

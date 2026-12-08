@@ -8,6 +8,7 @@
 #include "app/fight_screen.h"
 #include "app/png.h"
 #include "app/screen.h"
+#include "app/text_screen.h"
 
 namespace t4r {
 
@@ -34,6 +35,12 @@ bool Engine::init(const Options& opt, std::string& err) {
         push_screen(std::make_unique<BrowserScreen>());
     else if (opt.screen == "fight") {
         auto s = std::make_unique<FightScreen>();
+        if (!s->init(*this, err))
+            return false;
+        push_screen(std::move(s));
+    }
+    else if (opt.screen == "text") {
+        auto s = std::make_unique<TextScreen>();
         if (!s->init(*this, err))
             return false;
         push_screen(std::move(s));

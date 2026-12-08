@@ -14,6 +14,7 @@
 #include "input/pad.h"
 #include "render/fight_renderer.h"
 #include "scene/fight_scene.h"
+#include "scene/text.h"
 
 struct SDL_GPUDevice;
 
@@ -34,6 +35,9 @@ private:
     std::size_t opaque_n_ = 0;
     std::vector<std::uint8_t> rgba_; // per-frame readback (rw*rh*4)
     int rw_ = 640, rh_ = 448;        // the game's fight resolution
+    TextPrinter text_;               // HUD/announcement text over the 3D frame (hud.md)
+    bool text_ok_ = false;
+    std::string name0_, name1_;      // the spawn pair's short names (text.md §2.1)
     std::string info_;
     bool ready_ = false;
 };
