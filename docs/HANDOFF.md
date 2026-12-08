@@ -3079,7 +3079,14 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
 - **Menus:** on the options screen only the description is printer text; the items and title are pictures.
   Record 110 = name plates, 1096 = digit strip. The `2DL` field at +0x54 is a sprite id (main-menu ids
   100+i…).
-- Still needed:
-  - a state on the **character-select screen** and one during the **arcade ending** (`main_menu` turned out to
-    be the attract VS screen, and those two were not in the batch);
-  - a card holding a replay/combo save, for the replay key.
+- **Character select mapped (menus.md §8)** from the `character_select` capture:
+  - it is mode 6, sub 2;
+  - the 4×5 grid at `0x30F078` holds `{select slot, up/down/left/right neighbour}`; cell 8 = RANDOM;
+  - per-player state is at `0x36C340`;
+  - matches the screenshot cell by cell (`t4flow.py select`).
+- `practice_mode` noted (kind 7).
+- Angelo (2026-12-08): no ending, real main-menu or replay/combo captures are needed. Those items stay
+  inferred/unknown in the specs.
+- Next on `flow`:
+  - which records and positions draw the select and menu pictures (2DL sprite id → picture);
+  - then the front end in the engine.
