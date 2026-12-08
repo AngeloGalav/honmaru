@@ -23,7 +23,7 @@ public:
     void on_pad(Engine&, uint32_t pressed) override;
 
 private:
-    enum Phase { SELECT_P1, SELECT_P2, FIGHTING, DONE };
+    enum Phase { SELECT_P1, SELECT_P2, FIGHTING, CONTINUE, DONE };
 
     void build_ladder(Engine&);
     void build_arcade();
@@ -42,6 +42,10 @@ private:
     std::vector<int> team1_, team2_; // Team Battle: three picks each (kind 4)
     int team_i1_ = 0, team_i2_ = 0;  // Team Battle: the fighters currently on stage
     int slot_ = 0; // ladder slot being fought
+    int cur_opp_ = 0, cur_stage_ = 0; // the fight just shown (CONTINUE? retries it)
+    int cont_timer_ = 0; // CONTINUE? countdown frames (the game's is stage 16, modes.md §5.1)
+    bool cont_yes_ = true;
+    TextPrinter text_; // CONTINUE? screen text
     int fight_result_ = 0; // written by the fight screen: 0 not over, 1 P0 won, 2 P1 won, 3 tie
     int used_[22] = {};    // select slots already fought (ladders do not repeat opponents)
     int excluded_[22] = {}; // story ladder excluded slots (modes.md §5.3)

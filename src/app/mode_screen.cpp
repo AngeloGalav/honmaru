@@ -28,6 +28,11 @@ int ctz(int mask) {
 
 bool ModeScreen::init(Engine& eng, int kind, std::string& err) {
     kind_ = kind;
+    Bytes raw = eng.vfs().disc().boot_elf();
+    ElfImage elf;
+    if (!elf.load(raw, err) || !text_.load_program(elf, err) ||
+        !text_.load_record1(eng.vfs().read_record(1), err))
+        return false;
     if (!select1_.init(eng, sel1_, err))
         return false;
     if ((kind_ == 3 || kind_ == 4) && !select2_.init(eng, sel2_, err))
@@ -139,6 +144,8 @@ void ModeScreen::push_fight(Engine& eng, int opp_file, int stage) {
     o.file0 = kind_ == 4 ? team1_[size_t(team_i1_)] : sel1_.file;
     o.file1 = opp_file;
     o.stage = stage;
+    cur_opp_ = opp_file;
+    cur_stage_ = stage;
     fight_result_ = 0;
     auto s = std::make_unique<FightScreen>();
     std::string err;
@@ -271,10 +278,30 @@ void ModeScreen::draw(Engine& eng, Framebuffer& fb) {
                 quit_requested = true;
             } else
                 push_fight(eng, fights_[size_t(slot_)].first, fights_[size_t(slot_)].second);
+        } else if (kind_ == 0 || kind_ == 2 || kind_ == 6) {
+            // Lost: CONTINUE? (the game's stage-16 screen; the countdown length is ours).
+            phase_ = CONTINUE;
+            cont_timer_ = 600;
+            cont_yes_ = true;
         } else {
-            phase_ = DONE; // lost or drawn: CONTINUE? is open
+            phase_ = DONE;
             quit_requested = true;
         }
+        break;
+    case CONTINUE:
+        fb.clear(rgba(0, 0, 0));
+        if (--cont_timer_ <= 0) { // time up: NO
+            phase_ = DONE;
+            quit_requested = true;
+            break;
+        }
+        char buf[48];
+        std::snprintf(buf, sizeof buf, "CONTINUE? %d", (cont_timer_ + 59) / 60);
+        text_.draw(fb.pixels(), fb.width(), fb.height(), 220, 160, 1, 4, 128, buf);
+        text_.draw(fb.pixels(), fb.width(), fb.height(), 260, 220, 1, cont_yes_ ? 7 : 6, 128,
+                   "YES");
+        text_.draw(fb.pixels(), fb.width(), fb.height(), 260, 250, 1, cont_yes_ ? 6 : 7, 128,
+                   "NO");
         break;
     case DONE:
         quit_requested = true;
@@ -289,6 +316,18 @@ void ModeScreen::on_pad(Engine& eng, uint32_t pressed) {
         select1_.on_pad(eng, pressed);
     else if (phase_ == SELECT_P2)
         select2_.on_pad(eng, pressed);
+    else if (phase_ == CONTINUE) {
+        if (pressed & (kPadUp | kPadDown | kPadLeft | kPadRight))
+            cont_yes_ = !cont_yes_;
+        if (pressed & (kPadCircle | kPadCross | kPadStart)) {
+            if (cont_yes_)
+                push_fight(eng, cur_opp_, cur_stage_); // retry the same fight
+            else {
+                phase_ = DONE; // GAME OVER
+                quit_requested = true;
+            }
+        }
+    }
 }
 
 } // namespace t4r
