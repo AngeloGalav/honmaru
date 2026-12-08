@@ -3253,3 +3253,6 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   Open: setting unlock bits on arcade clears (the game's unlock rules are unresearched), reading
   `.ps2` card images directly (extract with `t4flow.py card` for now), rankings, CONTINUE?, the
   ending movie (FMV), the title/attract screen, victory/entrance poses.
+- **Arcade-clear unlock chain** (pushed with this entry): `ModeScreen::on_clear` replays fn 0x1EC248
+  (chain table 0x30F7E8 + slot lists 0x30F7A0, saves.md §5.2.2) after an Arcade/Story clear — KAZUYA
+  clear → JIN unlocked, verified through export → import → the select grid (`build/select_jin.png`).
