@@ -3211,3 +3211,20 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   Start feeds the pad edge, Select quits. ElfImage gained segments(). T4R_FIGHT_DEBUG prints the
   state per frame. Open: victory/entrance motions per state, the fade states 0x1C-0x1E presentation,
   results screen after match_over.
+- **Front-end: select + arcade ladder** (pushed with this entry). `src/app/select_screen.{h,cpp}`:
+  the 20-cell grid (table 0x30F078), select table 0x2BA620 (slot -> costume files), per-file table
+  0x30E100 — unlock state read from each file's unlock fn (+0x18: 0x1E2C88 = always), char ids from
+  +0x00; faces rec 111 (`?` tile = block 24), portraits 117, plates 110, background 118 (all decode
+  from the disc; layout ours). `src/app/arcade_screen.{h,cpp}`: the ladder (modes.md §5.2) — seven
+  random unlocked slots (never the player's, no repeats), slot 7 = HEIHACHI (select 13, file 52) on
+  stage 11, stages drawn per-slot from the candidate lists skipping used + stage 9. Win -> next
+  fight, lose/end -> menu (ending movie + CONTINUE? open). The menu's ARCADE entry pushes it;
+  FightScreen now takes file0/file1/stage from the options (stage s -> records 991+4s..994+4s),
+  spawns with each file's stance motion, and reports the match result to the ladder after the fade
+  states. Headless driving: `--pad "frame:button,..."` (run() and --shot), `--ko` takes a list,
+  `pN` scripts P0's KO. Verified end to end (`build/arcade_*.png`, `build/select.png`,
+  `build/menu_after_loss.png`): menu -> arcade -> select KAZUYA -> 8 fights (stages all distinct,
+  final HEIHACHI on STAGE 11, YOU WIN + pips from the live round state) -> menu; the loss path
+  returns to the menu. `t4tool pics` dumps every TIM2 block of a record. Open: the other menu kinds
+  (VS/Story/Survival/Practice/Training/Team/Tekken Force/Options/Theater), the title/attract screen,
+  victory/entrance poses, results screen, saves gating unlocks.
