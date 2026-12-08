@@ -3228,3 +3228,15 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   returns to the menu. `t4tool pics` dumps every TIM2 block of a record. Open: the other menu kinds
   (VS/Story/Survival/Practice/Training/Team/Tekken Force/Options/Theater), the title/attract screen,
   victory/entrance poses, results screen, saves gating unlocks.
+- **Front-end: every fighting mode + Options** (pushed with this entry). `src/app/arcade_screen` ->
+  `src/app/mode_screen.{h,cpp}`: one select-then-fight screen for kinds 0/2/3/4/6/7/8 — Arcade (the
+  ladder), Story (the chosen file's story index into the table at 0x2B8E60: fight count, fixed rivals
+  {slot, select, costume mask}, fixed stages, excluded slots — KAZUYA's ladder verified: slot 6 JIN,
+  7 HEIHACHI/1 on stage 9, 8 JIN/3 on stage 16), VS (two selects, one fight), Team Battle (three
+  picks per player, winner stays, three losses end it), Survival (random fights until a loss),
+  Practice/Training (one random opponent). `src/app/options_screen.{h,cpp}`: the 15 option pages at
+  0x2B9DF0 with the real items and choice names (DIFFICULTY LEVEL MEDIUM -> VERY HARD headless);
+  submenu items jump to page `default - 2` (verified), SETTINGS links step +2 (inferred); values live
+  in an engine-owned 0x100-byte block standing in for the game's options/progress block at 0x36C2B8
+  (saves.md §5 will read/write it). The menu pushes them (kinds 0/2/3/4/6/7/8/11); only TEKKEN FORCE
+  (minigame) and THEATER (FMV) stay unwired. `--screen story|vs|team|survival|practice|training|options`.
