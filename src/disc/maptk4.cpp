@@ -49,6 +49,7 @@ bool parse_model(ByteSpan c, size_t m, bool abs_tag, StageModel& out) {
     bool have_tex = false;
     bool s_grey = false, s_lit = false, s_bg = false;
     int s_colmode = 0;
+    u64 s_alpha1 = 0, s_test1 = 0;
     size_t p = m + 0x20;
     while (p + 4 <= end) {
         u32 w = rd32(c, p);
@@ -74,6 +75,8 @@ bool parse_model(ByteSpan c, size_t m, bool abs_tag, StageModel& out) {
                     s_grey = rdf(c, q + 52) == 0.0f;             // q3.w == 0: 128 grey, no colour
                     s_colmode = sz >= 96 ? int(rdf(c, q + 92))  // q5.w: colour mode
                                          : 0;
+                    s_alpha1 = rd64(c, q + 16);                  // q1: GS ALPHA_1
+                    s_test1 = sz >= 72 ? rd64(c, q + 64) : 0;    // q4: GS TEST_1
                 }
             } else if ((cmd & 0xF) == 0xE && reg == 6) {
                 col.assign(c.begin() + q, c.begin() + q + sz); // n × RGBA8
@@ -94,6 +97,8 @@ bool parse_model(ByteSpan c, size_t m, bool abs_tag, StageModel& out) {
                 s.lit = s_lit;
                 s.colmode = s_colmode;
                 s.background = s_bg;
+                s.alpha1 = s_alpha1;
+                s.test1 = s_test1;
                 for (size_t i = 0; i < nv; i++) {
                     StageVertex v;
                     v.uv = {vec[i * 9], vec[i * 9 + 1]};

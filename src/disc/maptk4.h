@@ -34,6 +34,11 @@ struct StageStrip { // one batch = one triangle strip (consecutive triples)
     bool lit = false;
     int colmode = 0;
     bool background = false;
+    // GS registers carried in the header: q1 = ALPHA_1 (0x42: 0x44 = (Cs-Cd)·As+Cd, stage_geometry.md
+    // §1.5), q4 = TEST_1 (0x47: bit 3 ATE, bits 0-2 method, 2 = alpha GEQUAL ref). Vertex alpha uses
+    // the GS convention 0x80 = 1.0.
+    u64 alpha1 = 0;
+    u64 test1 = 0;
 };
 
 struct StageModel {

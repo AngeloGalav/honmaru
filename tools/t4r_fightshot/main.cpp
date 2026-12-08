@@ -659,9 +659,10 @@ int main(int argc, char** argv) {
                     vlo = std::min(vlo, v.uv[1]);
                     vhi = std::max(vhi, v.uv[1]);
                 }
-                std::printf(" strip n=%zu tex=%d tbp0=%#x tw=%u th=%u psm=%#x uv[%.2f..%.2f]x[%.2f..%.2f]\n",
+                std::printf(" strip n=%zu tex=%d tbp0=%#x tw=%u th=%u psm=%#x uv[%.2f..%.2f]x[%.2f..%.2f] a1=%#llx t1=%#llx\n",
                             strip.verts.size(), int(strip.textured), strip.tex.tbp0, strip.tex.tw, strip.tex.th,
-                            strip.tex.psm, ulo, uhi, vlo, vhi);
+                            strip.tex.psm, ulo, uhi, vlo, vhi,
+                            (unsigned long long)strip.alpha1, (unsigned long long)strip.test1);
                 for (const StageVertex& v : strip.verts) {
                     float wp[3];
                     stage_xform(inst.world.data(), v.pos.data(), wp);
@@ -783,6 +784,7 @@ int main(int argc, char** argv) {
 
     // Build screen-space triangles (CPU projection).
     std::vector<Vertex> verts;
+    std::vector<Vertex> verts_t; // transparent strips (vertex alpha < 0x80): drawn last, no depth write
     size_t tris_total = 0, tris_drawn = 0, tris_near = 0;
     double ndc_min_x = 1e30, ndc_max_x = -1e30, ndc_min_y = 1e30, ndc_max_y = -1e30;
     unsigned long col_sum = 0;
@@ -850,7 +852,8 @@ int main(int argc, char** argv) {
                                        n[0] * W[2] + n[1] * W[6] + n[2] * W[10]};
                         shade_vertex(strip, rig, opt, nw, vw, rgba, has_tex, texel);
                     }
-                    out[j] = {nx, ny, dz, rgba[0], rgba[1], rgba[2], 255};
+                    out[j] = {nx, ny, dz, rgba[0], rgba[1], rgba[2],
+                              u8(std::min(255, int(sv[idx].rgba[3]) * 255 / 128))}; // GS: 0x80 = 1.0
                     if (opt.instcolor) {
                         int idx = int(&inst - stage.instances.data());
                         out[j].r = u8(idx & 0xff);
@@ -862,7 +865,10 @@ int main(int argc, char** argv) {
                     tris_near++;
                     continue;
                 }
-                verts.insert(verts.end(), out, out + 3);
+                if (out[0].a < 255 || out[1].a < 255 || out[2].a < 255)
+                    verts_t.insert(verts_t.end(), out, out + 3); // glass/reflection: ALPHA_1 0x44 blend
+                else
+                    verts.insert(verts.end(), out, out + 3);
                 tris_drawn++;
                 for (const Vertex& v : out) {
                     ndc_min_x = std::min(ndc_min_x, double(v.x));
@@ -968,6 +974,11 @@ int main(int argc, char** argv) {
             std::printf("P%d rec %d: %zu skinned triangles, %zu projected in\n", p, rec, tris.size(), added);
         }
     }
+    // Transparent strips go after everything opaque (painter order; the game draws blends last).
+    size_t opaque_n = verts.size();
+    verts.insert(verts.end(), verts_t.begin(), verts_t.end());
+    if (!verts_t.empty())
+        std::printf("transparent: %zu triangles (vertex alpha < 0x80), drawn last\n", verts_t.size() / 3);
     if (verts.empty()) {
         std::fprintf(stderr, "nothing to draw\n");
         return 1;
@@ -995,6 +1006,7 @@ int main(int argc, char** argv) {
     SDL_GPUTransferBuffer* upload = nullptr;
     SDL_GPUTransferBuffer* readback = nullptr;
     SDL_GPUGraphicsPipeline* pipeline = nullptr;
+    SDL_GPUGraphicsPipeline* pipeline_t = nullptr;
     do {
         device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, true, nullptr);
         if (!device) {
@@ -1153,13 +1165,41 @@ int main(int argc, char** argv) {
             SDL_CancelGPUCommandBuffer(cmdbuf);
             break;
         }
+        // Second pipeline: ALPHA_1 0x44 blend ((Cs-Cd)·As+Cd), depth-tested but no depth write,
+        // drawn after the opaque pass (glass, reflections).
+        {
+            SDL_GPUColorTargetBlendState tb = {};
+            tb.color_write_mask = blend.color_write_mask;
+            tb.enable_blend = true;
+            tb.color_blend_op = SDL_GPU_BLENDOP_ADD;
+            tb.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+            tb.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+            tb.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+            tb.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+            tb.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+            SDL_GPUColorTargetDescription ctd2 = ctd;
+            ctd2.blend_state = tb;
+            SDL_GPUGraphicsPipelineCreateInfo pi2 = pi;
+            pi2.depth_stencil_state.enable_depth_write = false;
+            pi2.target_info.color_target_descriptions = &ctd2;
+            pipeline_t = SDL_CreateGPUGraphicsPipeline(device, &pi2);
+            if (!pipeline_t) {
+                std::fprintf(stderr, "pipeline_t: %s\n", SDL_GetError());
+                SDL_CancelGPUCommandBuffer(cmdbuf);
+                break;
+            }
+        }
 
         SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmdbuf, &ct, 1, &di);
         SDL_BindGPUGraphicsPipeline(pass, pipeline);
         SDL_GPUBufferBinding binding = {};
         binding.buffer = vbo;
         SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
-        SDL_DrawGPUPrimitives(pass, Uint32(verts.size()), 1, 0, 0);
+        SDL_DrawGPUPrimitives(pass, Uint32(opaque_n), 1, 0, 0);
+        if (verts.size() > opaque_n) {
+            SDL_BindGPUGraphicsPipeline(pass, pipeline_t);
+            SDL_DrawGPUPrimitives(pass, Uint32(verts.size() - opaque_n), 1, Uint32(opaque_n), 0);
+        }
         SDL_EndGPURenderPass(pass);
 
         SDL_GPUTextureRegion region = {};
@@ -1199,6 +1239,7 @@ int main(int argc, char** argv) {
     } while (false);
 
     if (pipeline) SDL_ReleaseGPUGraphicsPipeline(device, pipeline);
+    if (pipeline_t) SDL_ReleaseGPUGraphicsPipeline(device, pipeline_t);
     if (readback) SDL_ReleaseGPUTransferBuffer(device, readback);
     if (upload) SDL_ReleaseGPUTransferBuffer(device, upload);
     if (vbo) SDL_ReleaseGPUBuffer(device, vbo);
