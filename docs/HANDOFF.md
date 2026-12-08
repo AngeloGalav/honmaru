@@ -2936,3 +2936,18 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
 - **Next:** fightshot (its owner): raise `--far`, draw the floor layers in chain order with their ALPHA and
   scroll, and use the clipped geometry or a near-plane clip of its own.
 
+## 2026-12-08 (later) - J5: beach floor blend state; textures are resident, not per-frame (branch `water`)
+- **water.md §8.** fightshot's merged instance 169 = container B inst 86 and 130 = B:47 (A has 83 instances).
+  The "sea" tiles with vertex colour (0,0,0) are **destination-alpha mask writers**:
+  - TEST ATST NEVER + AFAIL FB_ONLY, blend `(Cs−0)·As+Cd` with Cs = 0, so RGB is unchanged and the GS writes
+    the scrolling mask texture's alpha (CLUT 0x381D = ramp, α 0..128) into the frame buffer;
+  - the following layers blend with `Ad`: wet sand 0x2B47 `(Cs−Cd)·Ad+Cd`, reflection 0x3ED
+    `(Cs−0)·Ad+Cd`, foam 0x28C7 `(Cs−0)·Ad+Cd`.
+- **Per frame only the UV scroll changes** (§4.2). Headers and vertex colours are byte-identical across saves.
+  0x3B9/0x780 do not run; 0x312/0x37B draw character data only.
+- **No stage texture is re-uploaded per frame:** all 1,500+ image transfers in the frame target DBP ≥ 0x3B60.
+  The layer textures are the resident packets `0xBFE7E0` (T4, 0x28C7..) and `0xC3B840` (T8, 0x2CC7..), with
+  CLUTs at `0xCE2100..0xCEF580`. fightshot's dark tiles are MODULATE × (0,0,0), not missing uploads.
+- **Next (renderer owner):** add an alpha channel and draw the layers in chain order (mask: alpha-only
+  write; colour layers: `Ad` blends), with textures from the resident packets.
+- **Open:** FRAME_1.FBMSK (must allow alpha writes), the EE clipper address, instance 348.
