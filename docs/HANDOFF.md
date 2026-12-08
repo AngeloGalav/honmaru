@@ -3240,3 +3240,16 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   in an engine-owned 0x100-byte block standing in for the game's options/progress block at 0x36C2B8
   (saves.md §5 will read/write it). The menu pushes them (kinds 0/2/3/4/6/7/8/11); only TEKKEN FORCE
   (minigame) and THEATER (FMV) stay unwired. `--screen story|vs|team|survival|practice|training|options`.
+- **Saves: system data import/export + unlock gating** (pushed with this entry). `src/save/sysdata.{h,cpp}`:
+  the 0xC400 system-file codec (saves.md §5.1 — checksum byte, running scramble, size-field check).
+  The Engine owns the 0x88-byte options/progress block (the game's 0x36C2B8): `--import-sys <file>`
+  reads a system file's block at boot, `--export-sys <file>` writes one back on exit. OptionsScreen
+  edits that block (item defaults applied only when nothing was imported); SelectScreen's unlock
+  predicate now matches the game's (fn 0x1EC350, saves.md §5.2.1): progress files test
+  `byte(block+0x60+char id) & (1<<costume)`. Verified headless: a synthetic all-unlocked file fills
+  the outer select cells with faces (`build/select_unlocked.png`); the user's own card file (extracted
+  with `t4flow.py card`, all-zero bits) keeps the `?` tiles; an option set to VERY HARD survives
+  export → re-import and `t4flow.py sysdata` accepts the exported file (checksum ok, size 0xC400 ok).
+  Open: setting unlock bits on arcade clears (the game's unlock rules are unresearched), reading
+  `.ps2` card images directly (extract with `t4flow.py card` for now), rankings, CONTINUE?, the
+  ending movie (FMV), the title/attract screen, victory/entrance poses.
