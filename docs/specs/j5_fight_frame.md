@@ -56,10 +56,31 @@ exactly the unrecoverable ones, and LEQUAL made the fighters' own inner surfaces
 | Sky is flat grey, not a blue gradient | sky dome is grey128; its texture is dynamic (not in the save) |
 | No sea/foam animation, floor ~25/255 dark | water.md §4 dynamic textures + per-batch ALPHA not decoded |
 | No HUD, timer, KO text | J6 (menus/HUD) |
-| No fighter ground shadows | the 0x37D projective shadow pass (water.md §3) is not ported |
+| Ground shadows are a hard-edged approximation | §6: mesh projection, not the 0x37D shadow map (soft edges need the map) |
 | No motion blur on fast limbs | GS effect, not ported |
 | Wall has no graffiti detail | wall texture (tbp0 0x2a07) samples dark in the replay; `--tex` off by default |
 | FOGCOL (102,110,143) is fitted, not read | `.p2s` states do not save GS registers (HANDOFF 2026-12-08) |
+
+## 5b. Fighter ground shadows (2026-12-08, approximation)
+
+The game draws the fighters' ground shadows with the projective-texture pass `0x37D`
+(water.md §3): the ground is textured by a shadow map rendered from a light whose matrix lives
+in VU1 data memory, not in the save. Static equivalent implemented in `t4r_fightshot` (on by
+default, `--noshadows` off):
+
+- each fighter's skinned mesh is projected along `normalise(L0.x, L0.y·6, L0.z)` onto
+  `y = --ground + 2` and drawn black at α 55/255. The scene light `L0` (0.842, 0.258, −0.474)
+  is ~15° up, which would stretch the blob to 3× the fighter height; the reference blob sits
+  ~0.5× height from the feet, so the shadow light is steeper — **K=6 and α=55 are fitted to
+  `ko_match1`, not read** (blob: sand 165–215 → 105–150 luminance, mine 127 → 100).
+- the projected mesh is coplanar and self-overlapping, and coplanar depth ties are an epsilon
+  coin flip, so a plain blend pass stacks 2–3 blends per pixel. Two passes fix it: first draw
+  the shadow with a no-op blend (src ZERO, dst ONE) writing depth only, then re-draw it blended
+  with depth compare EQUAL — only the exact depth winner passes, so each pixel darkens exactly
+  once, and shadow behind opaque geometry fails EQUAL (as the real pass would).
+- verified: `ko_match1` blob position/darkness matches the reference within the fitted tolerance
+  (`build/ko_cmp_full.png`); `ko_round1_match2` shadows land on the y=0 pavement (`--ground 0`).
+- still differs: hard silhouette edges vs the map's soft blur, and no self-shadow softness.
 
 ## 5. Second stage check: `ko_round1_match2` (city, verified 2026-12-08)
 

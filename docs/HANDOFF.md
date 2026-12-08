@@ -2960,3 +2960,17 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   for the glass, which is drawn with α 51 in-game).
 - **Second stage (ko_round1_match2, city):** containers 0xcf16e0 + 0xcf6850, floor y=0, fighters
   657 + 729 auto-found; the glass panels between camera and arena now blend (j5_fight_frame.md §5).
+
+## 2026-12-08 (shadows) - J5: fighter ground shadows approximated in fightshot
+- `t4r_fightshot` now draws each fighter's ground shadow (on by default, `--noshadows` to skip):
+  the skinned mesh projected along `normalise(L0.x, L0.y*6, L0.z)` onto `y = --ground + 2`, black
+  at α 55/255. K and α are **fitted to the ko_match1 reference** (blob ~0.5x fighter height from
+  the feet, sand darkened by ~55/255), not read: the 0x37D shadow-map matrix is VU1 data memory,
+  not in the save. Method and checks in j5_fight_frame.md §5b.
+- Coplanar self-overlap needed a depth prepass (no-op blend, depth write) + a re-draw with depth
+  compare EQUAL: coplanar depth ties are an epsilon coin flip, and a plain blend pass stacked
+  2-3 blends per pixel (measured 127->77->48). One blend per pixel now (127->100 uniform).
+- Verified on both stages: ko_match1 blobs match the reference position/darkness within the fit;
+  ko_round1_match2 shadows land on the y=0 pavement with `--ground 0`.
+- Note: `build/ko_match1_shot.png` currently holds the reference `Screenshot.png`, not a render -
+  don't diff against it. The sound track is on branch `sound` (smart agent).

@@ -68,6 +68,15 @@ struct Options {
     bool water = false;        // --water: draw the black/grey water floor layers (0x456/0x3ED) too.
                                // Default off: their textures are re-uploaded per frame (water.md §4),
                                // so in a static capture they only paint dark grey over the sand.
+    bool shadows = true;       // --noshadows: skip the ground shadows (mesh projected along the
+                               // light direction onto --ground, the static equivalent of 0x37D)
+    float shadowk = 6.0f;      // --shadowk K: shadow light = normalise(L0.x, L0.y*K, L0.z). The scene
+                               // light L0 is ~15 deg up, but the 0x37D shadow map blob sits ~0.5x the
+                               // fighter height from the feet, so the shadow light is much steeper.
+                               // K=6 fits the ko_match1 reference; the real matrix is in VU1 dm (unknown).
+    float shadowa = 55.0f;     // --shadowa A: shadow blob alpha, SDL 0..255 scale (55 darkens sand
+                               // by ~55/255, matching the reference blob depth)
+    float ground = 400.0f;     // --ground Y: arena floor height (beach 400, city 0)
     bool instcolor = false;    // --instcolor: colour = instance index (r = idx&255, g = idx>>8) for debugging
     std::vector<int> skip;     // --skip N (repeatable): drop those instances (debugging overlaps)
     const char* chars_iso = nullptr;   // --chars <iso>: also draw the two skinned fighters
@@ -232,6 +241,10 @@ int main(int argc, char** argv) {
         else if (a == "--nolight") opt.nolight = true;
         else if (a == "--tex") opt.tex = true;
         else if (a == "--water") opt.water = true;
+        else if (a == "--noshadows") opt.shadows = false;
+        else if (a == "--shadowk") opt.shadowk = float(next_num("--shadowk"));
+        else if (a == "--shadowa") opt.shadowa = float(next_num("--shadowa"));
+        else if (a == "--ground") opt.ground = float(next_num("--ground"));
         else if (a == "--instcolor") opt.instcolor = true;
         else if (a == "--skip") opt.skip.push_back(int(next_num("--skip")));
         else if (a == "--fogcol")
@@ -380,6 +393,7 @@ int main(int argc, char** argv) {
     // Stage lighting globals (stage_vertex_pipeline.md §1.1: the xf colour rows are filled from
     // these per-instance; we use the globals directly).
     LightRig rig{};
+    float light0[3] = {0, 1, 0}; // rig.dir[0] copy: the char loop shadows `rig` with a CharRig
     {
         auto rq = [&](u32 a, float* out) {
             for (int k = 0; k < 3; k++)
@@ -387,6 +401,9 @@ int main(int argc, char** argv) {
         };
         for (int k = 0; k < 3; k++)
             rq(0x2C67B0 + 16 * k, rig.dir[k]);
+        light0[0] = rig.dir[0][0];
+        light0[1] = rig.dir[0][1];
+        light0[2] = rig.dir[0][2];
         rq(0x2C6770, rig.col[0]);
         rq(0x2C6780, rig.col[1]);
         rq(0x2C6790, rig.col[2]);
@@ -785,6 +802,7 @@ int main(int argc, char** argv) {
     // Build screen-space triangles (CPU projection).
     std::vector<Vertex> verts;
     std::vector<Vertex> verts_t; // transparent strips (vertex alpha < 0x80): drawn last, no depth write
+    std::vector<Vertex> verts_s; // ground shadows: blended, but depth-write so coplanar duplicates do not stack
     size_t tris_total = 0, tris_drawn = 0, tris_near = 0;
     double ndc_min_x = 1e30, ndc_max_x = -1e30, ndc_min_y = 1e30, ndc_max_y = -1e30;
     unsigned long col_sum = 0;
@@ -972,11 +990,58 @@ int main(int argc, char** argv) {
                 added++;
             }
             std::printf("P%d rec %d: %zu skinned triangles, %zu projected in\n", p, rec, tris.size(), added);
+            if (opt.shadows) {
+                // Ground shadow: the mesh projected along a steepened light travel direction onto
+                // y = --ground + 2 (the game's 0x37D pass projectively textures the ground with a
+                // shadow map, water.md §3; the map matrix is not in the save). The scene light is
+                // ~15 deg up, which would stretch the blob to 3x the fighter height; the
+                // reference blob sits ~0.5x height from the feet, so the shadow light is steeper:
+                // normalise(L0.x, L0.y*--shadowk, L0.z), fitted to ko_match1. Own pass with depth
+                // write so the self-overlapping triangles do not blend repeatedly to black.
+                float L[3] = {light0[0], light0[1] * opt.shadowk, light0[2]};
+                float ln = std::sqrt(L[0] * L[0] + L[1] * L[1] + L[2] * L[2]);
+                L[0] /= ln;
+                L[1] /= ln;
+                L[2] /= ln;
+                u8 sa = u8(std::max(0.0f, std::min(255.0f, opt.shadowa)));
+                float gy = opt.ground + 2.0f;
+                size_t sh = 0;
+                float bmin[3] = {1e30f, 1e30f, 1e30f}, bmax[3] = {-1e30f, -1e30f, -1e30f};
+                for (const CharTri& t : tris) {
+                    Vertex out[3];
+                    bool ok = L[1] > 1e-4f;
+                    for (int j = 0; ok && j < 3; j++) {
+                        const float* q0 = t.p[j].data();
+                        float s = (q0[1] - gy) / L[1];
+                        float q[3] = {q0[0] - s * L[0], gy, q0[2] - s * L[2]};
+                        for (int kk = 0; kk < 3; kk++) {
+                            bmin[kk] = std::min(bmin[kk], q[kk]);
+                            bmax[kk] = std::max(bmax[kk], q[kk]);
+                        }
+                        float nx, ny, dz, vw;
+                        if (!project(cam, opt, q, nx, ny, dz, vw))
+                            ok = false;
+                        else
+                            out[j] = {nx, ny, dz, 0, 0, 0, sa};
+                    }
+                    if (!ok)
+                        continue;
+                    verts_s.insert(verts_s.end(), out, out + 3);
+                    sh++;
+                }
+                std::printf("P%d: %zu shadow triangles, projected bbox x %.0f..%.0f z %.0f..%.0f\n", p, sh,
+                            bmin[0], bmax[0], bmin[2], bmax[2]);
+            }
         }
     }
-    // Transparent strips go after everything opaque (painter order; the game draws blends last).
+    // Draw order: opaque, then ground shadows (blend + depth write so coplanar shadow triangles
+    // do not stack), then transparent strips last (painter order; the game draws blends last).
     size_t opaque_n = verts.size();
+    size_t shadow_n = verts_s.size();
+    verts.insert(verts.end(), verts_s.begin(), verts_s.end());
     verts.insert(verts.end(), verts_t.begin(), verts_t.end());
+    if (!verts_s.empty())
+        std::printf("shadows: %zu triangles\n", shadow_n / 3);
     if (!verts_t.empty())
         std::printf("transparent: %zu triangles (vertex alpha < 0x80), drawn last\n", verts_t.size() / 3);
     if (verts.empty()) {
@@ -988,6 +1053,8 @@ int main(int argc, char** argv) {
         verts.push_back({-0.9f, -0.9f, 0.5f, 0, 255, 0, 255});
         verts.push_back({0.9f, -0.9f, 0.5f, 0, 255, 0, 255});
         verts.push_back({0.0f, 0.9f, 0.5f, 0, 255, 0, 255});
+        opaque_n = 3;
+        shadow_n = 0;
     }
 
     // --- SDL_GPU ---
@@ -1007,6 +1074,8 @@ int main(int argc, char** argv) {
     SDL_GPUTransferBuffer* readback = nullptr;
     SDL_GPUGraphicsPipeline* pipeline = nullptr;
     SDL_GPUGraphicsPipeline* pipeline_t = nullptr;
+    SDL_GPUGraphicsPipeline* pipeline_s = nullptr;
+    SDL_GPUGraphicsPipeline* pipeline_s2 = nullptr;
     do {
         device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, true, nullptr);
         if (!device) {
@@ -1189,6 +1258,54 @@ int main(int argc, char** argv) {
                 break;
             }
         }
+        // Shadow passes. The projected mesh is a pile of coplanar triangles at y = ground+2, and
+        // coplanar depth ties are an epsilon coin flip, so a plain blend pass stacks 2-3 blends
+        // per pixel. Instead: (s) write the shadow plane into the depth buffer with colour writes
+        // off, then (s2) re-draw it blended with depth test EQUAL: only the exact depth winner
+        // passes, so every shadow pixel darkens exactly once (and shadow behind opaque geometry
+        // fails EQUAL and is dropped, as the real 0x37D pass would).
+        {
+            SDL_GPUColorTargetDescription ctd3 = ctd;
+            SDL_GPUColorTargetBlendState zb = {};
+            zb.color_write_mask = blend.color_write_mask;
+            zb.enable_blend = true;
+            zb.color_blend_op = SDL_GPU_BLENDOP_ADD;
+            zb.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+            zb.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ZERO; // 0*Cs + 1*Cd = Cd: colour untouched,
+            zb.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE; // depth still written.
+            zb.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+            zb.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            ctd3.blend_state = zb;
+            SDL_GPUGraphicsPipelineCreateInfo pi3 = pi;
+            pi3.target_info.color_target_descriptions = &ctd3;
+            pipeline_s = SDL_CreateGPUGraphicsPipeline(device, &pi3);
+            if (!pipeline_s) {
+                std::fprintf(stderr, "pipeline_s: %s\n", SDL_GetError());
+                SDL_CancelGPUCommandBuffer(cmdbuf);
+                break;
+            }
+            SDL_GPUColorTargetBlendState sb = {};
+            sb.color_write_mask = blend.color_write_mask;
+            sb.enable_blend = true;
+            sb.color_blend_op = SDL_GPU_BLENDOP_ADD;
+            sb.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+            sb.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+            sb.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+            sb.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+            sb.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+            SDL_GPUColorTargetDescription ctd4 = ctd;
+            ctd4.blend_state = sb;
+            SDL_GPUGraphicsPipelineCreateInfo pi4 = pi;
+            pi4.depth_stencil_state.enable_depth_write = false;
+            pi4.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_EQUAL;
+            pi4.target_info.color_target_descriptions = &ctd4;
+            pipeline_s2 = SDL_CreateGPUGraphicsPipeline(device, &pi4);
+            if (!pipeline_s2) {
+                std::fprintf(stderr, "pipeline_s2: %s\n", SDL_GetError());
+                SDL_CancelGPUCommandBuffer(cmdbuf);
+                break;
+            }
+        }
 
         SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmdbuf, &ct, 1, &di);
         SDL_BindGPUGraphicsPipeline(pass, pipeline);
@@ -1196,9 +1313,16 @@ int main(int argc, char** argv) {
         binding.buffer = vbo;
         SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
         SDL_DrawGPUPrimitives(pass, Uint32(opaque_n), 1, 0, 0);
-        if (verts.size() > opaque_n) {
+        if (shadow_n) {
+            SDL_BindGPUGraphicsPipeline(pass, pipeline_s);
+            SDL_DrawGPUPrimitives(pass, Uint32(shadow_n), 1, Uint32(opaque_n), 0);
+            SDL_BindGPUGraphicsPipeline(pass, pipeline_s2);
+            SDL_DrawGPUPrimitives(pass, Uint32(shadow_n), 1, Uint32(opaque_n), 0);
+        }
+        if (verts.size() > opaque_n + shadow_n) {
             SDL_BindGPUGraphicsPipeline(pass, pipeline_t);
-            SDL_DrawGPUPrimitives(pass, Uint32(verts.size() - opaque_n), 1, Uint32(opaque_n), 0);
+            SDL_DrawGPUPrimitives(pass, Uint32(verts.size() - opaque_n - shadow_n), 1,
+                                   Uint32(opaque_n + shadow_n), 0);
         }
         SDL_EndGPURenderPass(pass);
 
@@ -1240,6 +1364,8 @@ int main(int argc, char** argv) {
 
     if (pipeline) SDL_ReleaseGPUGraphicsPipeline(device, pipeline);
     if (pipeline_t) SDL_ReleaseGPUGraphicsPipeline(device, pipeline_t);
+    if (pipeline_s) SDL_ReleaseGPUGraphicsPipeline(device, pipeline_s);
+    if (pipeline_s2) SDL_ReleaseGPUGraphicsPipeline(device, pipeline_s2);
     if (readback) SDL_ReleaseGPUTransferBuffer(device, readback);
     if (upload) SDL_ReleaseGPUTransferBuffer(device, upload);
     if (vbo) SDL_ReleaseGPUBuffer(device, vbo);
