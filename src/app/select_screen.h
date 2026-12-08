@@ -39,6 +39,7 @@ public:
     int file_at(int slot, int costume = 0) const;
     int story_index(int file) const { return file_story_[size_t(file)]; } // per-file table +0x14
     void set_cursor(int cell) { cursor_ = cell; }
+    void reset() { out_->decided = false; out_->slot = out_->file = -1; quit_requested = false; }
 
 private:
     struct Cell {

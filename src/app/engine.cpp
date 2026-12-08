@@ -9,6 +9,7 @@
 #include "app/mode_screen.h"
 #include "app/fight_screen.h"
 #include "app/menu_screen.h"
+#include "app/options_screen.h"
 #include "app/png.h"
 #include "app/screen.h"
 #include "app/select_screen.h"
@@ -70,6 +71,12 @@ bool Engine::init(const Options& opt, std::string& err) {
             return false;
         push_screen(std::move(s));
     }
+    else if (opt.screen == "options") {
+        auto s = std::make_unique<OptionsScreen>();
+        if (!s->init(*this, err))
+            return false;
+        push_screen(std::move(s));
+    }
     else if (opt.screen == "menu") {
         auto s = std::make_unique<MenuScreen>();
         if (!s->init(*this, err))
@@ -84,10 +91,15 @@ bool Engine::init(const Options& opt, std::string& err) {
         push_screen(std::move(s));
     }
     else if (opt.screen == "arcade" || opt.screen == "story" || opt.screen == "vs" ||
-             opt.screen == "survival" || opt.screen == "practice" || opt.screen == "training") {
+             opt.screen == "team" || opt.screen == "survival" || opt.screen == "practice" ||
+             opt.screen == "training") {
         // Game kinds (menus.md §2): the select-then-fight screens.
-        const std::map<std::string, int> kinds = {{"arcade", 0}, {"story", 2}, {"vs", 3},
-                                                  {"survival", 6}, {"practice", 7},
+        const std::map<std::string, int> kinds = {{"arcade", 0},
+                                                  {"story", 2},
+                                                  {"vs", 3},
+                                                  {"team", 4},
+                                                  {"survival", 6},
+                                                  {"practice", 7},
                                                   {"training", 8}};
         auto s = std::make_unique<ModeScreen>();
         if (!s->init(*this, kinds.at(opt.screen), err))

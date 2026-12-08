@@ -30,13 +30,16 @@ private:
     void build_story(Engine&);
     int random_opponent(); // random unlocked slot's file, never the player's or a used one
     int random_stage();    // random arcade stage (0..8)
-    void push_fight(Engine&);
+    void push_fight(Engine&, int opp_file, int stage);
+    void push_team_fight(Engine&); // Team Battle: team1_[team_i1_] vs team2_[team_i2_]
 
     int kind_ = 0;
     Phase phase_ = SELECT_P1;
     SelectScreen select1_, select2_;
     SelectScreen::Out sel1_, sel2_;
     std::vector<std::pair<int, int>> fights_; // {opponent file, stage}, built per kind
+    std::vector<int> team1_, team2_; // Team Battle: three picks each (kind 4)
+    int team_i1_ = 0, team_i2_ = 0;  // Team Battle: the fighters currently on stage
     int slot_ = 0; // ladder slot being fought
     int fight_result_ = 0; // written by the fight screen: 0 not over, 1 P0 won, 2 P1 won, 3 tie
     int used_[22] = {};    // select slots already fought (ladders do not repeat opponents)

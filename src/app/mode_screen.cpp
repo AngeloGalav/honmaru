@@ -29,7 +29,7 @@ bool ModeScreen::init(Engine& eng, int kind, std::string& err) {
     kind_ = kind;
     if (!select1_.init(eng, sel1_, err))
         return false;
-    if (kind_ == 3 && !select2_.init(eng, sel2_, err))
+    if ((kind_ == 3 || kind_ == 4) && !select2_.init(eng, sel2_, err))
         return false;
     return true;
 }
@@ -133,11 +133,11 @@ void ModeScreen::build_ladder(Engine& eng) {
     }
 }
 
-void ModeScreen::push_fight(Engine& eng) {
+void ModeScreen::push_fight(Engine& eng, int opp_file, int stage) {
     Engine::Options& o = eng.options_mut();
-    o.file0 = sel1_.file;
-    o.file1 = fights_[size_t(slot_)].first;
-    o.stage = fights_[size_t(slot_)].second;
+    o.file0 = kind_ == 4 ? team1_[size_t(team_i1_)] : sel1_.file;
+    o.file1 = opp_file;
+    o.stage = stage;
     fight_result_ = 0;
     auto s = std::make_unique<FightScreen>();
     std::string err;
@@ -150,8 +150,12 @@ void ModeScreen::push_fight(Engine& eng) {
     s->set_end_result(&fight_result_);
     eng.push_screen(std::move(s));
     phase_ = FIGHTING;
-    std::fprintf(stderr, "mode %d: fight %d file %d vs %d stage %d\n", kind_, slot_ + 1,
-                 o.file0, o.file1, o.stage);
+    std::fprintf(stderr, "mode %d: fight %d file %d vs %d stage %d\n", kind_, slot_ + 1, o.file0,
+                 o.file1, o.stage);
+}
+
+void ModeScreen::push_team_fight(Engine& eng) {
+    push_fight(eng, team2_[size_t(team_i2_)], random_stage());
 }
 
 void ModeScreen::draw(Engine& eng, Framebuffer& fb) {
@@ -163,12 +167,20 @@ void ModeScreen::draw(Engine& eng, Framebuffer& fb) {
                 quit_requested = true; // cancelled
                 break;
             }
-            if (kind_ == 3) {
+            if (kind_ == 4) { // Team Battle: three picks, then P2
+                team1_.push_back(sel1_.file);
+                if (team1_.size() < 3)
+                    select1_.reset();
+                else {
+                    select2_.set_cursor(10);
+                    phase_ = SELECT_P2;
+                }
+            } else if (kind_ == 3) {
                 select2_.set_cursor(10); // P2 starts on PAUL
                 phase_ = SELECT_P2;
             } else {
                 build_ladder(eng);
-                push_fight(eng);
+                push_fight(eng, fights_[0].first, fights_[0].second);
             }
         }
         break;
@@ -177,24 +189,39 @@ void ModeScreen::draw(Engine& eng, Framebuffer& fb) {
         if (select2_.quit_requested) {
             if (!sel2_.decided)
                 quit_requested = true;
-            else {
+            else if (kind_ == 4) {
+                team2_.push_back(sel2_.file);
+                if (team2_.size() < 3)
+                    select2_.reset();
+                else
+                    push_team_fight(eng);
+            } else {
                 build_ladder(eng);
-                push_fight(eng);
+                push_fight(eng, fights_[0].first, fights_[0].second);
             }
         }
         break;
     case FIGHTING:
         // The fight screen sits above us; this runs again once it pops.
-        if (fight_result_ == 1) {
+        if (kind_ == 4) { // winner stays, the loser sends in the next fighter
+            if (fight_result_ == 1)
+                team_i2_++;
+            else
+                team_i1_++;
+            if (team_i1_ >= 3 || team_i2_ >= 3) {
+                phase_ = DONE;
+                quit_requested = true;
+            } else
+                push_team_fight(eng);
+        } else if (fight_result_ == 1) {
             if (kind_ == 6) { // Survival: keep random fights coming until a loss
-                fights_.push_back({random_opponent(), random_stage()});
                 ++slot_;
-                push_fight(eng);
+                push_fight(eng, random_opponent(), random_stage());
             } else if (++slot_ >= int(fights_.size())) {
                 phase_ = DONE; // the ladder is over (ending movie is open)
                 quit_requested = true;
             } else
-                push_fight(eng);
+                push_fight(eng, fights_[size_t(slot_)].first, fights_[size_t(slot_)].second);
         } else {
             phase_ = DONE; // lost or drawn: CONTINUE? is open
             quit_requested = true;
