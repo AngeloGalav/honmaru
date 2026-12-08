@@ -13,6 +13,7 @@
 #include "app/mode_screen.h"
 #include "app/fight_screen.h"
 #include "app/menu_screen.h"
+#include "app/title_screen.h"
 #include "app/options_screen.h"
 #include "app/png.h"
 #include "app/screen.h"
@@ -123,6 +124,17 @@ bool Engine::init(const Options& opt, std::string& err) {
     }
     else if (opt.screen == "menu") {
         auto s = std::make_unique<MenuScreen>();
+        if (!s->init(*this, err))
+            return false;
+        push_screen(std::move(s));
+    }
+    else if (opt.screen == "title") {
+        // Boot flow: the title sits on top of the main menu (modes.md §3: title -> menu).
+        auto m = std::make_unique<MenuScreen>();
+        if (!m->init(*this, err))
+            return false;
+        push_screen(std::move(m));
+        auto s = std::make_unique<TitleScreen>();
         if (!s->init(*this, err))
             return false;
         push_screen(std::move(s));
