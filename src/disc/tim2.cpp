@@ -6,7 +6,6 @@ namespace t4r {
 
 namespace {
 constexpr size_t kHeaderSize = 16;
-constexpr size_t kTailSize = 32;
 } // namespace
 
 bool tim2_is_container(ByteSpan d) {
@@ -30,13 +29,14 @@ std::vector<Tim2Image> tim2_parse(ByteSpan c) {
         img.size = rd32(c, p + 0x0);
         img.clut_size = rd32(c, p + 0x4);
         img.data_size = rd32(c, p + 0x8);
+        img.hdr = rd16(c, p + 0xC);
         img.width = rd16(c, p + 0x14);
         img.height = rd16(c, p + 0x16);
         img.psm = c[p + 0x13];
-        if (img.size < kHeaderSize + kTailSize || p + img.size > c.size())
+        if (img.hdr < kHeaderSize || p + img.size > c.size())
             return {};
-        if (img.data_size + img.clut_size + kHeaderSize + kTailSize != img.size)
-            return {}; // on-disc containers pack exactly: header + pixels + clut + 32-byte tail
+        if (img.data_size + img.clut_size + img.hdr != img.size)
+            return {}; // on-disc containers pack exactly: header + pixels + clut
         if (img.psm != 4 && img.psm != 5)
             return {}; // only the two indexed formats are seen on disc
         u64 px = u64(img.width) * img.height * (img.psm == 4 ? 1 : 2) / 2; // bytes at 4/8 bpp
@@ -52,13 +52,13 @@ bool tim2_decode(ByteSpan c, const Tim2Image& img, Bytes& rgba_out) {
     if (img.psm != 4 && img.psm != 5)
         return false;
     size_t p = img.offset;
-    if (p + kHeaderSize + img.data_size + img.clut_size > c.size() || img.clut_size % 4)
+    if (p + img.hdr + img.data_size + img.clut_size > c.size() || img.clut_size % 4)
         return false;
-    size_t clut = p + kHeaderSize + img.data_size;
+    size_t clut = p + img.hdr + img.data_size;
     size_t n_clut = img.clut_size / 4;
     size_t npix = size_t(img.width) * img.height;
     rgba_out.assign(npix * 4, 0);
-    const u8* px = c.data() + p + kHeaderSize;
+    const u8* px = c.data() + p + img.hdr;
     for (size_t i = 0; i < npix; i++) {
         size_t idx;
         if (img.psm == 5) {

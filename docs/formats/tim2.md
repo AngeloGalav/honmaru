@@ -25,10 +25,10 @@ immediately (the game walks them with `p += *(u32*)p`, `fn @ 0x001EE2D0`).
 
 | Off | Type | Field |
 |---|---|---|
-| +0x00 | u32 | `size` = 16 + `data_size` + `clut_size` + 32 (verified on every image on the disc) |
+| +0x00 | u32 | `size` = `hdr` + `data_size` + `clut_size` (verified on every image on the disc) |
 | +0x04 | u32 | `clut_size` — CLUT bytes (RGBA32 entries: 64 → 16 colors, 1024 → 256 colors) |
 | +0x08 | u32 | `data_size` — pixel bytes = `round_up(w·h·bpp/8, 16)` (verified) |
-| +0x0c | u16 | `48` on every image seen (meaning unknown) |
+| +0x0c | u16 | `hdr` — section header length: **48 on every image on the disc** (72/72 scanned 2026-12-08), so the pixel data starts at +48 |
 | +0x0e | u16 | CLUT entry count (16 for 4bpp, 256 for 8bpp) |
 | +0x10 | u8 | 0 on the disc |
 | +0x11 | u8 | CLUT width code (1 on the disc; the game writes `(v−1)<<2` into TEXA) |
@@ -37,9 +37,13 @@ immediately (the game walks them with `p += *(u32*)p`, `fn @ 0x001EE2D0`).
 | +0x14 | u16 | width (true pixels, not log2) |
 | +0x16 | u16 | height |
 | +0x18 | — | 4 bytes, values seen `00 00 30 61` / `02 00 00 00` (unknown) |
-| +0x10+… | — | pixel data, **linear rows** (no GS swizzle — verified by rendering) |
+| +0x1c…+0x2f | — | 20 more header bytes (unused by the decoder) |
+| +`hdr` | — | pixel data, **linear rows** (no GS swizzle — verified by rendering) |
 | then | — | CLUT: `clut_size/4` RGBA32 entries (alpha used; 0 = transparent) |
-| then | — | 32-byte tail (zeros on the images checked) |
+
+(The earlier model — 16-byte header, pixels at +0x10, a 32-byte tail — fit the size equation but put the
+pixels 32 bytes early; a font atlas decoded that way is one cell rotated per row. Corrected 2026-12-08
+against `t4flow.py fonts`, whose `16 + hdr` offset renders the atlases correctly.)
 
 4bpp pixels pack **high nibble first** (verified: the font atlas decodes correctly; low-first is garbage).
 Out-of-range indices decode as transparent black.

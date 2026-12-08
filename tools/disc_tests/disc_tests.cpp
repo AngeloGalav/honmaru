@@ -85,18 +85,18 @@ static void test_blockdir_synthetic() {
 }
 
 static void test_tim2_synthetic() {
-    // One 8bpp image 2x1 (data rounded to 16), 2-entry CLUT, 32-byte tail.
-    Bytes c(16 + 16 + 16 + 8 + 32, 0);
+    // One 8bpp image 2x1 (data rounded to 16), 2-entry CLUT; header length 0x30 as on disc.
+    Bytes c(16 + 0x30 + 16 + 8, 0);
     memcpy(c.data(), "TIM2\x04\x00\x01\x00", 8);
-    u32 sec[5] = {16 + 16 + 8 + 32, 8, 16, 0, 0};
+    u32 sec[5] = {0x30 + 16 + 8, 8, 16, 0x30, 0}; // total, clut, data, hdr(+0xC), ncol(+0xE)
     memcpy(c.data() + 16, sec, sizeof(sec));
     c[16 + 0x13] = 5; // psm
     c[16 + 0x14] = 2; // width
     c[16 + 0x16] = 1; // height
-    c[16 + 16] = 0;   // pixel 0 -> CLUT[0]
-    c[16 + 17] = 1;   // pixel 1 -> CLUT[1]
+    c[16 + 0x30] = 0;     // pixel 0 -> CLUT[0]
+    c[16 + 0x30 + 1] = 1; // pixel 1 -> CLUT[1]
     const u8 clut[8] = {10, 20, 30, 255, 40, 50, 60, 128};
-    memcpy(c.data() + 16 + 16 + 16, clut, 8);
+    memcpy(c.data() + 16 + 0x30 + 16, clut, 8);
     auto images = tim2_parse(c);
     CHECK(images.size() == 1);
     CHECK(images[0].width == 2 && images[0].height == 1 && images[0].psm == 5);
@@ -105,8 +105,8 @@ static void test_tim2_synthetic() {
     CHECK(rgba.size() == 8);
     CHECK(rgba[0] == 10 && rgba[1] == 20 && rgba[2] == 30 && rgba[3] == 255);
     CHECK(rgba[4] == 40 && rgba[7] == 128);
-    // A bad size relation (no 32-byte tail) must not parse.
-    c[16] = u32(16 + 16 + 8);
+    // A bad size relation (total != hdr + data + clut) must not parse.
+    c[16] = u32(0x30 + 16);
     CHECK(tim2_parse(c).empty());
 }
 
