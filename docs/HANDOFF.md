@@ -2906,3 +2906,17 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   `--instcolor` (instance-id falsecolour map), UV/TEX0 columns in the `--only` strip dump.
 - **Open:** fence band ~80 px below the screenshot railing (per-instance data); sky-dome texture
   (dynamic); sea/foam blend (water agent); FOGCOL still fitted, not read.
+
+## 2026-12-08 (final) - J5: the ko_match1 frame calibration is DONE
+- New spec `docs/specs/j5_fight_frame.md`: feature-by-feature comparison of the fightshot render
+  against the save's `Screenshot.png`, with the reproduce command and the known-differences list
+  (sky texture, dynamic water layers, HUD, shadows, motion blur, wall graffiti, fitted FOGCOL).
+- The "fence band ~80 px low" note is **withdrawn**: `--instcolor` showed the band I compared was
+  the water-tile mosaic, and the wall (inst 274 = water.md's inst 191) draws at the right rows
+  (172–255 vs 173.6–254.8) and colour ((63,69,89) vs (75,80,106)) once `--far` covers it.
+- Floor: the black mosaic was the coplanar water layers without their per-frame textures; they are
+  now skipped by default (`--water` opts back in). Arena floor lands within ~25/255 of the
+  screenshot. Depth stays LESS (LEQUAL made the fighters' inner surfaces win - tried and reverted).
+- Merged state: `chars` = main + fighters + stage + calibration (all pushed). Merging `chars`→`main`
+  remains Angelo's call; the `water` branch's spec (water.md) is referenced from j5_fight_frame.md
+  and should ride along with the merge.

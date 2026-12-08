@@ -1,0 +1,62 @@
+# J5 calibration: the `ko_match1` fight frame vs the GS
+
+Status (2026-12-08): **calibrated.** `t4r_fightshot` renders the `saves/ko_match1` frame (stage +
+both fighters, one depth-resolved pass) and the result is compared feature-by-feature against the
+save's embedded `Screenshot.png`. What still differs is listed in §4 with its cause; everything
+there is a dynamic-texture or not-yet-ported system, not a geometry/projection error.
+
+Reproduce:
+
+```sh
+# extract (host python3; container python cannot read the zstd zip)
+python3 -I -c "import zipfile; z=zipfile.ZipFile('saves/ko_match1'); \
+  [open('build/ko_match1_'+n,'wb').write(z.read(n)) for n in ('eeMemory.bin','Screenshot.png')]"
+docker/dev.sh sh -c 'cd /work && VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json \
+  SDL_VIDEODRIVER=offscreen ./build/dev/t4r_fightshot build/ko_match1_ee.bin build/shot_cal.png \
+  --slot 0 --stage 0xcef9f0 --stage 0xd410c0 --chars "/game/SLUS-20328 (1.00).iso" \
+  --crec 657,399 --drawn'
+```
+
+The screenshot is 640×480 with the GS frame in rows `y·480/448`; comparisons below use 448-line
+coordinates.
+
+## 1. What matches (verified)
+
+| Feature | Screenshot | Render | How checked |
+| --- | --- | --- | --- |
+| Camera / projection | `sx = 320 + fx·x/z`, `sy = 224 + fy·y/z`, fx=686.2422 fy=640.4927 | same (CPU-projected) | camera.md §1, §4; cx/cy from GS XYOFFSET |
+| Backdrop wall rows (col 560) | 173.6–254.8 | 172–255 | water.md §1 (replay vs fightshot) |
+| Backdrop wall colour | (75,80,106) | (63,69,89) | box (380–560, 200–238); tint (56,62,79) + fog |
+| Kazuya silhouette | - | within 2–4 px | character_render.md §2.6 |
+| King silhouette | - | within 12 px | character_render.md §2.6 (airborne, fast frame) |
+| Palm trunk, fence line, horizon | - | aligned | 50% blend overlay (`build/j5_blend2.png`) |
+| Sand-grid texture | tan | tan | `--only 13 --tex`: tbp0 0x2360 PSMT4 1024² survives in the dump |
+
+## 2. Floor brightness
+
+Arena floor boxes (render vs screenshot): foreground (137,131,122) vs (155,148,145); mid
+(133,130,128) vs (162,166,177); bottom (129,128,126) vs ≈(150,145,140). The render is ~20–35/255
+darker and less blue: the game's top floor layers are the grey128/38/51 quads of water.md §4
+modulated by textures re-uploaded every frame (the sky's blue is their blue tint). The static
+capture cannot recover those textures (the VRAM window holds overwritten data), so the renderer
+draws the grey128 sand base and skips the water layers by default (`--water` draws them, black).
+
+## 3. Why the dark mosaic is gone
+
+The floor is a stack of coplanar y=400 layers (water.md §4.1). With their dynamic textures missing
+they rendered as a black/grey z-fighting mosaic; `--skip`/`--instcolor` debugging attributed the
+bands to instances 149–204 (container B 63..121). Skipping them (default) leaves one uniform base.
+Depth compare stays LESS: the game uses ZTST GEQUAL (later coplanar wins), but its later layers are
+exactly the unrecoverable ones, and LEQUAL made the fighters' own inner surfaces win (black pants).
+
+## 4. Known differences (the J5 gate's "differences listed")
+
+| Difference | Cause |
+| --- | --- |
+| Sky is flat grey, not a blue gradient | sky dome is grey128; its texture is dynamic (not in the save) |
+| No sea/foam animation, floor ~25/255 dark | water.md §4 dynamic textures + per-batch ALPHA not decoded |
+| No HUD, timer, KO text | J6 (menus/HUD) |
+| No fighter ground shadows | the 0x37D projective shadow pass (water.md §3) is not ported |
+| No motion blur on fast limbs | GS effect, not ported |
+| Wall has no graffiti detail | wall texture (tbp0 0x2a07) samples dark in the replay; `--tex` off by default |
+| FOGCOL (102,110,143) is fitted, not read | `.p2s` states do not save GS registers (HANDOFF 2026-12-08) |
