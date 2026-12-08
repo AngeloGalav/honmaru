@@ -2883,3 +2883,32 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
 - **Next:** wire `chars.*` into the SDL_GPU renderer (one draw: stage + fighters + depth), then
   the fence/sky discrepancies and the runtime water mesh.
 
+
+## 2026-12-08 - J5: the beach "sea band" is a backdrop wall; floor layers decoded (branch `water`)
+- **New spec `docs/specs/water.md`.** It comes from a full replay of `saves/ko_match1`'s VIF1 chain (start
+  `0x1000A0`, 1,546 tags) through `tools/vu/vu1.py`, with every kicked strip traced back to its DMA source.
+  The replay matches the screenshot: the wall rows at x=560 are 173–254 against 173.6–254.8.
+- **Correction to the previous entry.** The band between the dry sand and the horizon (rows ~165–255) is not
+  sea, foam or wet sand, and it is not runtime geometry:
+  - It is a **backdrop wall** in MAPTK4 `0xd410c0`: instances 191 and 192 (scaled ×13 / ×2.1 / ×13 at
+    z = −32500, 0x295, tint (56,62,79)), plus instance 203's two panels at the left edge.
+  - Its light top edge (the "foam line" / "railing") is the 2–4 px cap strip of instance 191.
+  - `t4r_fightshot` dropped it because `--far` defaults to 20000 and the wall is ≈ 22,000 deep. With
+    `--far 200000` it lands at rows 172–255. `main.cpp` was not touched; the fix belongs to its owner.
+- **Floor:**
+  - Container B instances 63..121 are three tiles (z ≈ −8293 / −18989 / −29272) × stacked layers at y = 400.
+    The layers use 0x295, 0x3ED and 0x456 (vertex colour 0 / 38 / 128 / 51).
+  - Their **animation is the UV scroll only.** `fn 0x00181108` adds the instance record's +0x94 / +0x98
+    times `dt` (`0x2C6884`) to node +0x78 / +0x7C and wraps into [0,1] when flag 0x400 is set. Speeds are
+    multiples of 1/8192 per tick; `t·8192` is a whole number in four match-1 saves.
+  - Large flag-0x2 floor polygons are **clipped on the EE** against the wide plane set
+    `0x2C66A0+0x190..+0x1C0`: new vertices lie on those planes, and ST is interpolated. They are emitted as
+    inline fan/strip batches.
+  - One 0x37D ground fan at y = 400 (`0x11E4C0`, inferred to be the shadow layer) is the frame's only other
+    runtime polygon.
+- **Ruled out (verified):** no generated or deformed mesh. All 3,405 strips come from container batches,
+  characters, or clipped copies. MHO and UNDNEW are never drawn. Layer matrices equal the container's.
+- **Open:** the EE clipper's address (candidates `0x0018D1D8`/`0x0018CEB8` under `0x001808E8`); instance 348
+  (flags 0x290, 216 inline batches); record +0x5C/+0x60 = 25000/30000 on 0x602 layers.
+- **Next:** fightshot (its owner): raise `--far`, draw the floor layers in chain order with their ALPHA and
+  scroll, and use the clipped geometry or a near-plane clip of its own.
