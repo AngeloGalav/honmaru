@@ -8,7 +8,7 @@ RUN apt-get update \
       ca-certificates git build-essential g++ cmake ninja-build pkg-config \
       python3 python3-venv zlib1g-dev \
       libx11-dev libxext-dev libxcursor-dev libxrandr-dev libxi-dev libxss-dev libxfixes-dev \
-      libxtst-dev libxrender-dev \
+      libxtst-dev libxrender-dev libasound-dev libpulse-dev \
       libvulkan1 mesa-vulkan-drivers glslang-tools \
  && rm -rf /var/lib/apt/lists/*
 
@@ -18,8 +18,9 @@ RUN apt-get update \
 
 # SDL3 (pinned tag), the engine's only platform layer (docs/ARCHITECTURE.md). Built static; the
 # dummy/offscreen video drivers make the engine run headless (--shot, tests) inside Docker and CI,
-# and the X11 backend (dlopened at runtime; libx11-dev/libxext-dev are needed only to build) lets
-# the same binary open a window on a desktop. find_package(SDL3) finds it under /usr/local.
+# and the X11 and ALSA/PulseAudio backends (dlopened at runtime; their -dev packages are needed
+# only to build) let the same binary open a window and make sound on a desktop.
+# find_package(SDL3) finds it under /usr/local.
 ARG SDL3_VERSION=release-3.4.22
 RUN git clone --depth 1 --branch ${SDL3_VERSION} https://github.com/libsdl-org/SDL /tmp/sdl3 \
  && cmake -S /tmp/sdl3 -B /tmp/sdl3/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
