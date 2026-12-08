@@ -7,6 +7,8 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates git build-essential g++ cmake ninja-build pkg-config \
       python3 python3-venv zlib1g-dev \
+      libx11-dev libxext-dev libxcursor-dev libxrandr-dev libxi-dev libxss-dev libxfixes-dev \
+      libxtst-dev libxrender-dev \
       libvulkan1 mesa-vulkan-drivers glslang-tools \
  && rm -rf /var/lib/apt/lists/*
 
@@ -14,15 +16,15 @@ RUN apt-get update \
 # Docker and CI, so the renderer can be verified headless (VK_ICD_FILENAMES selects it).
 # glslang-tools compiles the renderer's GLSL to SPIR-V (tools/shaders/gen.sh).
 
-# SDL3 (pinned tag), the engine's only platform layer (docs/ARCHITECTURE.md). Built static with the
-# backends the image has no headers for turned off; the dummy/offscreen video drivers make the engine
-# run headless (--shot, tests) inside Docker and CI. SDL_UNIX_CONSOLE_BUILD is SDL's documented way to
-# build without X11/Wayland headers. find_package(SDL3) finds it under /usr/local.
+# SDL3 (pinned tag), the engine's only platform layer (docs/ARCHITECTURE.md). Built static; the
+# dummy/offscreen video drivers make the engine run headless (--shot, tests) inside Docker and CI,
+# and the X11 backend (dlopened at runtime; libx11-dev/libxext-dev are needed only to build) lets
+# the same binary open a window on a desktop. find_package(SDL3) finds it under /usr/local.
 ARG SDL3_VERSION=release-3.4.22
 RUN git clone --depth 1 --branch ${SDL3_VERSION} https://github.com/libsdl-org/SDL /tmp/sdl3 \
  && cmake -S /tmp/sdl3 -B /tmp/sdl3/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
       -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
-      -DSDL_X11=OFF -DSDL_WAYLAND=OFF -DSDL_OFFSCREEN=ON -DSDL_UNIX_CONSOLE_BUILD=ON \
+      -DSDL_X11=ON -DSDL_WAYLAND=OFF -DSDL_OFFSCREEN=ON \
  && cmake --build /tmp/sdl3/build \
  && cmake --install /tmp/sdl3/build \
  && rm -rf /tmp/sdl3

@@ -49,10 +49,13 @@ uint32_t pad_bit(const std::string& s) {
 
 bool Engine::init(const Options& opt, std::string& err) {
     opt_ = opt;
-    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) {
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
         err = std::string("SDL: ") + SDL_GetError();
         return false;
     }
+    // Audio is optional: a machine with no working output still gets the game, silent.
+    if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
+        std::fprintf(stderr, "audio: %s (continuing without sound)\n", SDL_GetError());
     window_ = SDL_CreateWindow("Tekken 4 Revisited", opt.width, opt.height, SDL_WINDOW_RESIZABLE);
     if (!window_) {
         err = std::string("SDL window: ") + SDL_GetError();
