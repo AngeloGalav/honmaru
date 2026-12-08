@@ -119,7 +119,8 @@ it as a `0x1a0`-byte header plus block refs (via `fn_00257D48`) with GS-VRAM fix
 | Records | Content |
 |---|---|
 | 47–74 | the 27 FMV videos (record 59 empty), raw MPEG-2 program streams (`00 00 01 B3`), 2,104,741,888 bytes = 78.08 % of the archive |
-| 276–278 | music streams, raw, start `00 02 00 00` |
+| 276–278 | music streams, raw headerless stereo PS-ADPCM, 0x200-byte L/R interleave, 44.1 kHz ([specs/sound.md](../specs/sound.md)) |
+| 2, 3, 113–115, stage groups 991–1051, character groups | sound banks: raw headerless PS-ADPCM; sample tables in the program at `0x0031B190` ([specs/sound.md](../specs/sound.md)) |
 | 243–275 | FF 'TIM2' LZ77 archives → TIM2 texture containers (docs/formats/tim2.md) |
 | 279–894 | fighter files; decoded files contain the `CHRTK4` chunk magic (e.g. record 873 at +0x2190) |
 | 0, 1120 | unknown, high entropy |
