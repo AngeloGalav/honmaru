@@ -36,6 +36,8 @@ int main(int argc, char** argv) {
         }
         else if (a == "--stage")
             opt.stage_rec = std::stoi(next("a record number"));
+        else if (a == "--idle")
+            opt.idle_motion = std::stoi(next("a motion entry"));
         else if (a == "--pose")
             opt.pose = std::stoi(next("0..3")) & 3;
         else if (a == "--motion")

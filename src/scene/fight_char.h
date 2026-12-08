@@ -1,0 +1,60 @@
+#pragma once
+
+// Disc-side character assembly for the engine's fight screen: a CHRTK4 record becomes a skinned
+// triangle cloud in model space (bind mesh + colours sampled from the record's packet window +
+// skeleton + motion bank), and build_char_scene places it with a fighter world matrix (the game's
+// fighter+0xE10, character_render.md: the world transform enters as the bone root's parent).
+// The lighting is fightshot's calibrated stand-in (docs/specs/j5_fight_frame.md): a view-facing
+// wrap term, not the game's VU1 pass.
+
+#include <array>
+#include <string>
+#include <vector>
+
+#include "base/bytes.h"
+#include "disc/chrmesh.h"
+#include "disc/motion.h"
+#include "disc/skeleton.h"
+#include "render/fight_renderer.h"
+
+namespace t4r {
+
+class Vfs;
+struct SceneCamera;
+
+struct SceneCharacter {
+    // Parse the CHRTK4 block of `rec` (mesh, colours, skeleton) and find the motion bank in the
+    // record before it (costume pairs share one bank, so also try two back, skeleton.md §5.1).
+    bool load(Vfs&, int rec, std::string& err);
+    // Re-skin to motion `entry` at time `t` (entry < 0 = bind pose). The browser's path, verified
+    // in J3 (skeleton.md §5.7/§5.8): channels 3.. are bone quaternions; 0/1 root travel and 2 body
+    // yaw are left to the caller's world matrix.
+    void set_motion(int entry, float t);
+    int motion_entry() const { return motion_; }
+    float motion_time() const { return mtime_; }
+    size_t triangles() const { return pos_.size() / 3; }
+    const std::vector<std::array<float, 3>>& pos() const { return pos_; } // skinned, model space
+    const std::vector<std::array<float, 3>>& nrm() const { return nrm_; }
+    const std::vector<u32>& col() const { return col_; } // RGBA8888 little-endian (gs_vram.h)
+    bool bank_ready() const { return mbank_ready_; }
+    uint32_t bank_entries() const { return mbank_ready_ ? mbank_.entries() : 0; }
+
+  private:
+    Bytes data_;
+    ChrSkeleton sk_;
+    std::vector<float> bind_;
+    std::vector<ChrTriangle> tris_;
+    MotionBank mbank_;
+    bool mbank_ready_ = false;
+    int motion_ = -1;
+    float mtime_ = 0.f;
+    std::vector<std::array<float, 3>> pos_, nrm_;
+    std::vector<u32> col_;
+};
+
+// Append the character to `out`: world = local · X (row-vector 4x4, the fighter matrix), projected
+// by `cam`, lit by fightshot's view-facing term.
+void build_char_scene(const SceneCharacter&, const SceneCamera&, const float xform[16],
+                      std::vector<FightVertex>& out);
+
+} // namespace t4r

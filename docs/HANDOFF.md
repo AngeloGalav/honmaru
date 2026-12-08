@@ -3118,3 +3118,21 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
 - Next on `flow`:
   - which records and positions draw the select and menu pictures (2DL sprite id → picture);
   - then the front end in the engine.
+
+## 2026-12-08 (fight screen fighters) - skinned fighters join the disc-built beach
+- New `src/scene/fight_char.{h,cpp}`: CHRTK4 record -> mesh + packet-window colours + skeleton +
+  motion bank (rec-1/rec-2 search), `set_motion` = the browser's verified path (motion_decode_time
+  -> channel table -> chr_skin_rot_matrices). `build_char_scene` places it with the fighter's
+  world matrix (fighter+0xE10, character_render.md) and fightshot's view-facing light.
+- CHRTK4 model space settled empirically: y-down like the world, origin at the WAIST (head local
+  -1150, feet +728) - the fighter matrix y is waist height (P0 1421 -> feet 2149 = sand).
+- `chr_skin_point` is not alias-safe (it zeroes `out` first) - pass a temp, as the browser does.
+  That aliasing was the blow-apart; the browser was always right.
+- Motion entries do NOT align across characters: entry 27 = guard stance for Paul (321, J3) and
+  King (399), but a roll for Kazuya (657); entry 0 is a special slot for both. `--idle N` selects
+  the entry; the per-character idle/guard entry map is an open item that the J4 fight state will
+  supply properly (the game picks the motion, we should not).
+- Fighters' hand/face submeshes skin with the body bank and scatter (skeleton.md §5.5: separate
+  15/38-channel banks) - open; the body itself is correct.
+- `t4r --screen fight` now shows the beach + Kazuya + King from the ISO alone. King in his guard
+  stance (build/fight_idle.png); Kazuya rolls until his entry is mapped.

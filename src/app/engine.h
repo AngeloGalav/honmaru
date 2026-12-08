@@ -30,6 +30,7 @@ public:
         int select_rec = -1;    // browser: start with this record selected (for headless checks)
         int select_item = 0;    // browser: and this texture (block/image) of it
         int stage_rec = 1014;   // fight: stage record (1014 = the ko_match1 beach, stage.md)
+        int idle_motion = 27;   // fight: idle motion entry per fighter (27 = the J3 guard stance)
         int pose = 0;           // browser: character test pose 0..3 (bind, bend7, bend14, both)
         int motion = -1;        // browser: start playing this motion entry (-1 = first, or bends)
         float mtime = -1.f;     // browser: freeze the motion clock at this frame for --shot (-1 = play)

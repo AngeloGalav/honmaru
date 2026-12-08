@@ -11,6 +11,7 @@
 #include "app/engine.h"
 #include "base/bytes.h"
 #include "disc/data_bin.h"
+#include "scene/fight_char.h"
 
 namespace t4r {
 
@@ -97,9 +98,30 @@ bool FightScreen::init(Engine& eng, std::string& err) {
         trans.insert(trans.end(), scene.transparent.begin(), scene.transparent.end());
         tris += scene.triangles;
     }
+    // Fighters. For the beach, the ko_match1 pair at their capture spawn (fighter+0xE10 matrices,
+    // character_render.md; P1's y corrected from its knocked-down 959.68 to the ground 1421.0).
+    // Idle = bank entry 0 at t = 0. Records: 657 Kazuya c0, 399 King c0 (modes.md select table).
+    if (rec == 1014) {
+        struct Spawn { int crec; float x[16]; } spawns[] = {
+            {657, {0.32485694f, 0.f, -0.94576311f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.94576311f, 0.f,
+                   0.32485694f, 0.f, -2048.2227f, 1421.0f, -15019.412f, 1.f}},
+            {399, {-0.44772625f, 0.f, 0.89417064f, 0.f, 0.f, 1.f, 0.f, 0.f, -0.89417064f, 0.f,
+                   -0.44772625f, 0.f, -1116.1898f, 1421.0f, -14487.621f, 1.f}},
+        };
+        for (const Spawn& s : spawns) {
+            SceneCharacter chr;
+            std::string cerr;
+            if (!chr.load(eng.vfs(), s.crec, cerr)) {
+                std::fprintf(stderr, "fight: P%zu: %s\n", size_t(&s - spawns), cerr.c_str());
+                continue;
+            }
+            chr.set_motion(eng.options().idle_motion, 0.9f); // guard stance by default (J3-verified
+                                                             // on rec 321; entries differ per character)
+            build_char_scene(chr, cam, s.x, verts_);
+        }
+    }
     opaque_n_ = verts_.size();
     verts_.insert(verts_.end(), trans.begin(), trans.end());
-
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         err = std::string("SDL: ") + SDL_GetError();
         return false;
