@@ -42,6 +42,7 @@ bool OptionsScreen::init(Engine& eng, std::string& err) {
                          ? int(tgt - kOptionsBlock)
                          : -1;
             en.dflt = int(rd32(it, 8));
+            en.fn = int(rd32(it, 4)); // LOAD 0x1E2C60 / SAVE 0x1E2C40 on the memcard page
             en.label = elf_string(elf, rd32(it, 0xC));
             en.type = int(rd16(it, 0x10) & 0xFF);
             en.nchoices = int(rd16(it, 0x10) >> 8);
@@ -99,9 +100,13 @@ void OptionsScreen::draw(Engine&, Framebuffer& fb) {
             text_.draw(px, fw, fh, 360, y, 1, sel ? 7 : 6, 128, v);
         y += 24;
     }
+    if (saved_ > 0) {
+        saved_--;
+        text_.draw_centred(px, fw, fh, fw / 2, fh - 40, 1, 7, 128, saved_msg_, 1.0f);
+    }
 }
 
-void OptionsScreen::on_pad(Engine&, uint32_t pressed) {
+void OptionsScreen::on_pad(Engine& eng, uint32_t pressed) {
     if (!ready_)
         return;
     const auto& items = page_items();
@@ -132,6 +137,14 @@ void OptionsScreen::on_pad(Engine&, uint32_t pressed) {
         } else if (cur.type == 8 && page_ + 2 < int(pages_.size())) { // page link (inferred)
             page_ += 2;
             cursor_ = 0;
+        } else if (cur.type == 5) { // memory-card page: LOAD (fn 0x1E2C60) or SAVE (0x1E2C40)
+            const std::string& p = eng.options().export_sys;
+            std::string path = p.empty() ? "t4r_sysdata.bin" : p;
+            bool is_load = cur.fn == 0x001E2C60;
+            if (is_load ? eng.load_sys_file(path) : eng.write_sys_file(path)) {
+                saved_ = 120;
+                saved_msg_ = is_load ? "LOADED" : "SAVED";
+            }
         }
     }
     if (pressed & kPadSelect)

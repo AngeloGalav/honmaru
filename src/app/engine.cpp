@@ -63,35 +63,8 @@ bool Engine::init(const Options& opt, std::string& err) {
         return false;
     pad_.open();
     // --import-sys: read a system data file's options/progress block (saves.md §5).
-    if (!opt_.import_sys.empty()) {
-        std::ifstream f;
-        if (std::filesystem::is_regular_file(opt_.import_sys))
-            f.open(opt_.import_sys, std::ios::binary);
-        if (!f.is_open()) {
-            std::fprintf(stderr, "import-sys: cannot read %s\n", opt_.import_sys.c_str());
-        } else {
-            std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)),
-                                      std::istreambuf_iterator<char>());
-            if (card_is_card(data)) { // a whole card image: take the game's file out of it
-                std::string cerr;
-                if (!card_read_file(data, "BASLUS-20328Tekken-4/BASLUS-20328Tekken-4", data,
-                                    cerr)) {
-                    std::fprintf(stderr, "import-sys: %s\n", cerr.c_str());
-                    data.clear();
-                }
-            }
-            std::vector<uint8_t> plain;
-            std::string serr;
-            if (sys_decode(data.data(), data.size(), plain, serr)) {
-                std::memcpy(progress_, plain.data() + kProgressOff, kProgressSize);
-                progress_imported_ = true;
-                rankings_.resize(kRankingsSize);
-                std::memcpy(rankings_.data(), plain.data() + kRankingsFileOff, kRankingsSize);
-            } else {
-                std::fprintf(stderr, "import-sys: %s\n", serr.c_str());
-            }
-        }
-    }
+    if (!opt_.import_sys.empty() && !load_sys_file(opt_.import_sys))
+        std::fprintf(stderr, "import-sys: failed\n");
     if (!progress_imported_) { // fresh game: the rankings start at their per-character defaults
         rankings_.resize(kRankingsSize);
         ElfImage elf;
@@ -277,10 +250,38 @@ int Engine::run_shot() {
     return 0;
 }
 
-void Engine::export_sys() {
-    if (opt_.export_sys.empty())
-        return;
-    std::vector<uint8_t> plain(kSysSize, 0);
+bool Engine::load_sys_file(const std::string& path) {
+    // Read a system data file (or a whole card image) into the progress + rankings blocks.
+    std::ifstream f;
+    if (std::filesystem::is_regular_file(path))
+        f.open(path, std::ios::binary);
+    if (!f.is_open()) {
+        std::fprintf(stderr, "load-sys: cannot read %s\n", path.c_str());
+        return false;
+    }
+    std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)),
+                              std::istreambuf_iterator<char>());
+    if (card_is_card(data)) { // a whole card image: take the game's file out of it
+        std::string cerr;
+        if (!card_read_file(data, "BASLUS-20328Tekken-4/BASLUS-20328Tekken-4", data, cerr)) {
+            std::fprintf(stderr, "load-sys: %s\n", cerr.c_str());
+            return false;
+        }
+    }
+    std::vector<uint8_t> plain;
+    std::string serr;
+    if (!sys_decode(data.data(), data.size(), plain, serr)) {
+        std::fprintf(stderr, "load-sys: %s\n", serr.c_str());
+        return false;
+    }
+    std::memcpy(progress_, plain.data() + kProgressOff, kProgressSize);
+    progress_imported_ = true;
+    rankings_.resize(kRankingsSize);
+    std::memcpy(rankings_.data(), plain.data() + kRankingsFileOff, kRankingsSize);
+    return true;
+}
+
+bool Engine::write_sys_file(const std::string& path) {    std::vector<uint8_t> plain(kSysSize, 0);
     std::vector<uint8_t> buf(kSysSize);
     uint32_t sz = uint32_t(kSysSize);
     std::memcpy(plain.data() + 1, &sz, 4); // the size field is unaligned (saves.md §5.1)
@@ -288,9 +289,12 @@ void Engine::export_sys() {
     if (rankings_.size() == size_t(kRankingsSize))
         std::memcpy(plain.data() + kRankingsFileOff, rankings_.data(), kRankingsSize);
     sys_encode(plain.data(), buf.data());
-    std::ofstream f(opt_.export_sys, std::ios::binary);
+    std::ofstream f(path, std::ios::binary);
+    if (!f.is_open())
+        return false;
     f.write(reinterpret_cast<const char*>(buf.data()), kSysSize);
-    std::printf("wrote %s (%d bytes)\n", opt_.export_sys.c_str(), kSysSize);
+    std::printf("wrote %s (%d bytes)\n", path.c_str(), kSysSize);
+    return true;
 }
 
 } // namespace t4r

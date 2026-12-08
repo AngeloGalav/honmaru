@@ -63,11 +63,15 @@ public:
     Framebuffer& fb() { return fb_; }
     void quit() { quit_ = true; }
     void push_screen(std::unique_ptr<Screen> s) { stack_.push_back(std::move(s)); }
+    // Write the system data file (progress + rankings, saves.md §5.1) to `path`; true on success.
+    bool write_sys_file(const std::string& path);
+    // Read a system data file (or card image) into the progress + rankings blocks.
+    bool load_sys_file(const std::string& path);
 
-private:
+  private:
     void pump_events();
     void render_and_present();
-    void export_sys(); // --export-sys: write the progress block back (saves.md §5.1)
+    void export_sys() { if (!opt_.export_sys.empty()) write_sys_file(opt_.export_sys); }
 
     Options opt_;
     void* window_ = nullptr; // SDL_Window*
