@@ -32,6 +32,7 @@ Usage (in Docker, repo at /work, disc at /game):
 `card`    lists (and extracts) the files of a PCSX2 memory-card image.
 `sysdata` unscrambles the system save, checks its checksum and size, and lists its blocks (optionally against
           an EE dump taken after the save loaded).
+`stance`  per character file, the stance move (moveset indirect slot 1) and its motion (motion_entries.md).
 `hud`     HUD state of a fight capture (timer, health, pips) and the HUD picture banks 1096/1097.
 `state`   reads an EE RAM dump of a PCSX2 save state (extract eeMemory.bin first, with host python3 `zipfile`):
           mode/sub-mode, game kind, fighters' files, arcade ladder, text queue, option bytes.
@@ -434,6 +435,50 @@ def cmd_hud(disc, ee_path):
                                          for k, (o, s) in enumerate(blocks(d))))
 
 
+def lz77(src):
+    """Namco LZ77 (data_bin.md): flag byte LSB first below a stop bit; 1 = literal, 0 = big-endian
+    {count:5, distance:11} match (0 means 32 / 2048). Reads before the output start give zeros."""
+    out, i = bytearray(), 0
+    while i < len(src):
+        fl = src[i]
+        i += 1
+        if fl == 0:
+            break
+        for b in range(fl.bit_length() - 1):
+            if i >= len(src):
+                break
+            if (fl >> b) & 1:
+                out.append(src[i])
+                i += 1
+            else:
+                t = (src[i] << 8) | src[i + 1]
+                i += 2
+                dist, cnt = (t & 0x7FF) or 2048, (t >> 11) or 32
+                for _ in range(cnt):
+                    out.append(out[-dist] if len(out) >= dist else 0)
+    return bytes(out)
+
+
+MOVESET_BIAS = 0x1A0     # header words are file offsets minus 0x1A0 (motion_entries.md)
+
+
+def cmd_stance(disc):
+    """Per character file: moveset record 319+6f, indirect slot 1 (the stance move) and its motion."""
+    short = disc.names(SHORT_NAMES)
+    print("file  name         moveset  moves  stance id  motion (bank, index)")
+    for f in range(0x70):
+        nm = struct.unpack("<I", disc.prog.bytes_at(FILES + 0x1C * f + 4, 4))[0]
+        d = lz77(disc.record(319 + 6 * f))
+        if len(d) < 0x200:
+            continue
+        base = struct.unpack_from("<I", d, 0x11C)[0] + MOVESET_BIAS
+        n = struct.unpack_from("<I", d, 0x120)[0]
+        sid = struct.unpack_from("<I", d, 0x18)[0]
+        m = struct.unpack_from("<I", d, base + 0x34 * sid)[0] if sid < n else None
+        print("%4d  %-12s %7d  %5d  %9s  %s" % (f, short[nm] if nm < 25 else nm, 319 + 6 * f, n, hex(sid),
+                                               "(%d, %d)" % (m >> 14, m & 0x3FFF) if m is not None else "-"))
+
+
 def card_files(path):
     """Files of a PS2 memory-card image (Sony's FAT-like format, 512-byte pages with or without 16 ECC bytes)."""
     d = open(path, "rb").read()
@@ -563,6 +608,8 @@ def main(argv):
         cmd_survey(disc, lo, hi)
     elif cmd == "layout" and len(argv) == 5:
         cmd_layout(disc, int(argv[3]), int(argv[4]))
+    elif cmd == "stance":
+        cmd_stance(disc)
     elif cmd == "hud" and len(argv) == 4:
         cmd_hud(disc, argv[3])
     elif cmd == "state" and len(argv) == 4:

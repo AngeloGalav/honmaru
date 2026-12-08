@@ -3145,4 +3145,13 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   (ROUND/READY?/FIGHT!/K.O./result) with positions, colours, fonts and timings.
 - Verified on `ko_match1` with the new `t4flow.py hud` (timer 2830 → 47, P0 pip flash state matches).
 - Not in arcade: combo/counter text (none). Open: plate-index mapping, the practice DAMAGE overlay.
-- **Not started:** task 2, motion-entry semantics (idle/guard entry per character) - next on `flow`.
+
+## 2026-12-08 (J6 flow) - stance motion per character (docs/formats/motion_entries.md)
+- The game never indexes a bank directly: the motion is the current move record's `+0x00`
+  (`bank<<14 | index`, bank 2 = shared rec 18). The stance move is **indirect slot 1** of the moveset header
+  (`header+0x18`); movesets are records 319+6f (LZ77), header pointers = file offset - 0x1A0.
+- Verified on `round1_transition_match1` / `practice_mode`: Kazuya stance = **shared bank 415** (88 f),
+  King = own 0 (60 f), Law = own 2 (98 f). Full per-file table via the new `t4flow.py stance`.
+- This explains the fight-screen Kazuya roll: his stance is not in his own bank. Supersedes "entry 27 =
+  guard". Next (engine): `fight_char` needs shared-bank sampling + the stance from slot 1; other slots
+  (win/KO poses) are open.
