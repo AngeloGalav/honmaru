@@ -3089,3 +3089,32 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   bounds overview. `--shot` works headless (lavapipe).
 - Result: beach frame with correct geometry/horizon vs the fightshot reference; sky/sea read grey -
   their textures are runtime-generated (the J5 deferral), not in the disc packet window.
+## 2026-12-08 (J6 flow, captures) - system save decoded from a real card
+- Angelo supplied new PCSX2 states (main_menu, options_menu, timeattack_fight, team_battle, survival,
+  tekken_force, story_battle, story_intro_law) and a memory card `saves/Mcd001.ps2`.
+- **System save decoded (saves.md §5):**
+  - scramble: `c[i] = p[i] + 5·c[i−1] + 1` (mod 256), with a zero-sum checksum byte at +0 and a size field
+    0xC400 at +1;
+  - payload: options/progress `0x36C2B8` (0x88), four ranking tables `0x36C5F8` (0x2820), block C
+    `0x36EE28` (0x164), block D `0x35B240` (0x3C00), `.data` table `0x2CF560` (0xC8);
+  - verified: the card's file passes both load checks and equals RAM in every block
+    (`t4flow.py sysdata build/flow/Mcd001.ps2 build/flow/story_intro_law_ee.bin`);
+  - `t4flow.py card` reads PS2 card images.
+- **Ladders against captures:**
+  - Story uses the arcade arrays (Kazuya's 9-fight ladder matches story entry 15 exactly);
+  - Tekken Force uses stages 12–15;
+  - Time Attack looks like a fresh arcade ladder.
+- **Menus:** on the options screen only the description is printer text; the items and title are pictures.
+  Record 110 = name plates, 1096 = digit strip. The `2DL` field at +0x54 is a sprite id (main-menu ids
+  100+i…).
+- **Character select mapped (menus.md §8)** from the `character_select` capture:
+  - it is mode 6, sub 2;
+  - the 4×5 grid at `0x30F078` holds `{select slot, up/down/left/right neighbour}`; cell 8 = RANDOM;
+  - per-player state is at `0x36C340`;
+  - matches the screenshot cell by cell (`t4flow.py select`).
+- `practice_mode` noted (kind 7).
+- Angelo (2026-12-08): no ending, real main-menu or replay/combo captures are needed. Those items stay
+  inferred/unknown in the specs.
+- Next on `flow`:
+  - which records and positions draw the select and menu pictures (2DL sprite id → picture);
+  - then the front end in the engine.

@@ -107,7 +107,7 @@ the bindings also match the requests captured in `ko_match1`)
 | 74 | 40 | 17 | 23 8×8 TIM2 + `2DL` |
 | 75 | 41 | 1 | **font atlases** (text.md §5.2) |
 | 76 | 42 | 103 | screen sprite bank (§1) |
-| 77 | 43 | 1096 | menu parts |
+| 77 | 43 | 1096 | menu parts; block 0 is a 360×32 digit strip `∞ : 0–9` (verified, `t4tool tex … 1096`) |
 | 78 | 44 | 1097 | 24 × 128×18 TIM2 |
 | 79 | 45 | 240 | 24 × 128×18 TIM2 |
 | 80–89 | 46–55 | 109, 110, 117, 111, 239, 112, 242, 238, 1098, 241 | title/menu pictures, plates, portraits, faces, screens (§5) |
@@ -133,7 +133,7 @@ records listed are the ones bound in the `charsel` dump. (verified, `t4flow.py s
 | Record(s) | Contents |
 |---|---|
 | 109 | title/menu pictures |
-| 110 | 24 × 184×23 TIM2 (inferred: menu item plates) |
+| 110 | 24 × 184×23 TIM2: **character name plates** (block 0 = `PAUL`) (verified, `t4tool tex … 110`) |
 | 111, 239 | 27 × 56×51 8 bpp TIM2 (inferred: select-screen faces) |
 | 112 | 40 × 256×144 TIM2 |
 | 117 | 28 × 248×307 TIM2: **character portraits** |
@@ -143,7 +143,7 @@ records listed are the ones bound in the `charsel` dump. (verified, `t4flow.py s
 | 241, 242 | full-screen pictures |
 | 243–275 | LZ-compressed TIM2 faces (inferred: one per character file) |
 | 1095 | 64×64 TIM2 |
-| 1096 | menu parts |
+| 1096 | menu parts; block 0 is a 360×32 digit strip `∞ : 0–9` (verified, `t4tool tex … 1096`) |
 | 1099 | 44 × 56×56 TIM2 + `2DL` |
 | 1100 | 18 × 248×8 TIM2 + `2DL` |
 | 1101–1108 | 80×80 TIM2 sets + `2DL` |
@@ -171,7 +171,7 @@ Each sprite is 0x100 bytes:
 |---|---|---|
 | +0x00 | `{0, index, −1, 1}` | verified values; meaning inferred |
 | +0x10 | 4×4 float matrix; the translation z orders the layers (−449, −448, … back to front) | verified values; meaning inferred |
-| +0x54 | texture index into the neighbouring TIM2 set | verified (indices match the pictures' sizes) |
+| +0x54 | **sprite id**: 0–3, 10–13, 20 in record 118; 5, 7, 100–1xx, 110, 1000, 2007 in record 1109 | verified values; inferred: the program looks sprites up by id, and the main-menu ids 100+i, 200+i, 400+i, 500+i (§2) are such ids. The picture each sprite uses is not yet located in the node |
 | +0x80 | primitive header `{2, −1, 0x20, 1}` | verified values |
 | +0x90, +0xD0 | two vertices: `{float x, y, z, w; float r, g, b, a (0.5 = 0x80); u32 u, v}`, uv in 1/16 texels | verified |
 
@@ -182,10 +182,59 @@ cursor/arrow parts placed by the program).
 Ruled out: the program never compares the `2DL ` magic (`grep` of `build/re/disasm.s` for the word, and of the
 `.data` strings), so the block is located by position (block 1 of its record).
 
-## 7. Screens not yet mapped
+## 7. The options screen (capture `options_menu`)
 
-- **Character select**: the `charsel`/`char2` dumps turned out to be attract fights (game kind 10, mode 4), not
-  the select screen. The select screen's handler, cursor grid and portrait placement are **unknown**. A capture
-  taken on the select screen is the next step.
+- The capture is mode 3, sub 2 (verified, `t4flow.py state`). The screen shows the title `OPTIONS`, the seven
+  page-0 items and a description box.
+- The **only queued text** is the description, `Adjust game settings such as Difficulty and Round Time.`, in
+  font 6, colour 7, at (36, 361). So the title and the items are **pictures**, not printer text. The screen
+  reads `GAME OPTIONS` while the table's label is `GAME OPTION`. (verified)
+- The item pictures are not yet tied to a record. Candidates: 432×32 strips in 1109–1119 (slots 99–107).
+
+## 8. Character select (capture `character_select`)
+
+The select screen is **mode 6, sub-state 2**. Mode 6 is not only the versus/loading screen: its handler
+`fn 0x001E4A68` steps through these sub-states. (verified: `t4flow.py state` reads mode (6, 14, 2), sub 2, kind 0
+ARCADE; Ghidra)
+
+| Sub | Work | Status |
+|---|---|---|
+| 0 | set up: select state, the 2D banks, sound for the game kind; → 1 | verified (Ghidra) |
+| 1 | wait for the screen's resources to load; → 2 | verified |
+| 2 | **select**: each frame, run both players' cursors (`fn 0x001E4680`). When both have decided, wait for their fighter files (`fn 0x002025C0(0/1)`) and → 3 | verified |
+| 3 | hold the screen; → 4 | verified |
+| 4 | finish; request mode 4 (fight) | verified |
+
+Grid (verified: `t4flow.py select`, matching the screenshot cell by cell). The table at `0x0030F078` has 20
+cells, 4 columns × 5 rows, each `{u16 select slot, u8 up, u8 down, u8 left, u8 right}`. The four bytes are the
+neighbouring cells, wrapping at the edges. Slot 21 is **RANDOM**.
+
+| | col 0 | col 1 | col 2 | col 3 |
+|---|---|---|---|---|
+| row 0 | KUMA | HWOARANG | YOSHIMITSU | JULIA |
+| row 1 | VIOLET | XIAOYU | MARDUK | LEI |
+| row 2 | RANDOM | KAZUYA | PAUL | JIN |
+| row 3 | NINA | STEVE | CHRISTIE | BRYAN |
+| row 4 | HEIHACHI | KING | LAW | COMBOT |
+
+- The middle columns hold the ten starting characters. The outer cells show a `?` picture until unlocked. In the
+  capture, all outer cells except RANDOM are `?`. (verified, screenshot)
+- **Per-player state**: two 0x68-byte records at `0x0036C340` (`fn 0x001E4FD8`):
+  - +0x00 cell, +0x08 select slot, +0x10 character file, +0x22 decided flag;
+  - +0x24 mask of select slots (0x7FFFF = slots 0–18);
+  - +0x04 a counter that cycles 0–20 every third frame (`fn 0x001E36B8`). Inferred: it rotates through the
+    slots in the mask so that every portrait is preloaded in turn. (verified values; meanings inferred from the
+    capture and Ghidra)
+- In the capture, P1 is on cell 9, slot 14 KAZUYA, file 56, not yet decided, and the left portrait and the name
+  plate show KAZUYA. P2 is not joined (Arcade, 1P). (verified)
+- On decide, the game kind's ladder builder runs (`fn 0x001E4070`): Arcade `fn 0x001E8950`, Story `fn
+  0x001E9438`, and others (`fn 0x001E8E10`, `0x001E98E8`, `0x001E9728`). The countdown (27 in the screenshot) is
+  drawn with the digit strip of record 1096 (inferred from the strip's glyphs).
+
+## 9. Screens not yet mapped
+
+- The old `charsel`/`char2` dumps are attract fights (game kind 10, mode 4); the select screen is §8. The
+  `main_menu` save is the attract **VS screen** (STEVE vs PAUL, `Get Ready for the Next
+  Battle`), mode 4 with kind 1, not the main menu. Which records draw the select screen's portraits and cells, and where they are placed, is still unknown.
 - Records 105/106, 103/238 and 1120: formats unknown.
 - How the `2DL` sprites are drawn (which routine consumes them): unknown.
