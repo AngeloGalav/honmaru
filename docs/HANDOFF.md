@@ -3256,3 +3256,7 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
 - **Arcade-clear unlock chain** (pushed with this entry): `ModeScreen::on_clear` replays fn 0x1EC248
   (chain table 0x30F7E8 + slot lists 0x30F7A0, saves.md §5.2.2) after an Arcade/Story clear — KAZUYA
   clear → JIN unlocked, verified through export → import → the select grid (`build/select_jin.png`).
+- **Rankings block** (pushed with this entry): `src/save/rankings.{h,cpp}` — defaults (verified vs the
+  card) + the survival insert (fn 0x1EA330). The Engine imports/exports it at +0x8D of the system file;
+  a Survival run records its win count (verified: 8 wins → `KAZ 56 8` above the default 7s). Also
+  `--lose-fight N` scripts a ladder loss.
