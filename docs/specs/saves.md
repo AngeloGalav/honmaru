@@ -1,6 +1,6 @@
 # Memory-card saves (J6)
 
-Status: **first pass, 2026-12-08.** This spec covers the three kinds of save file (system data, replays,
+Status: **first pass, 2026-12-08; system data decoded and checked against a real card the same day.** This spec covers the three kinds of save file (system data, replays,
 personal combos): their directory and file names, sizes, icons and titles, the job runner that writes them, and
 what the system data contains as far as it is known. Addresses are `SLUS_203.28`'s. The PS2 memory-card format
 itself (icon.sys, directory entries) is Sony's and is only referenced here.
@@ -11,6 +11,8 @@ Markers: **verified** (with the command or capture), **inferred**, **unknown**.
 docker/dev.sh python3 -I tools/flow/t4flow.py slots   "/game/SLUS-20328 (1.00).iso"      # slots 115-118
 docker/dev.sh python3 -I tools/flow/t4flow.py options "/game/SLUS-20328 (1.00).iso"      # the options block
 docker/dev.sh python3 -I tools/flow/t4flow.py state   "/game/SLUS-20328 (1.00).iso" build/flow/ko_match1_ee.bin
+docker/dev.sh python3 -I tools/flow/t4flow.py card    build/flow/Mcd001.ps2 [outdir]          # list/extract
+docker/dev.sh python3 -I tools/flow/t4flow.py sysdata build/flow/Mcd001.ps2 build/flow/story_intro_law_ee.bin
 docker/ghidra.sh decompile 0x002318E0 0x002319F8 0x00231D08 0x0022CDA8              # reading only
 ```
 
@@ -95,19 +97,65 @@ offset at +0xDC, and the data pointer and size at +0xE0/+0xE4. The port is selec
 (verified, Ghidra `fn 0x00231970`) The libmc functions are at `0x00294440`–`0x002951AC` (labelled by
 `tools/re`, `sceMcUdCheckNewCard` among them).
 
-## 5. What the system data holds
+## 5. The system data file (verified against a real card)
 
-| Fact | Status |
-|---|---|
-| The payload is the 0xC400-byte resource 0x99 buffer. | verified |
-| The options block `0x0036C2B8` (menus.md §3.1: options, button maps, display, autosave, the THEATER flag at +0x75, the progress bits used by the unlock functions) and the ladder state right after it (`0x0036C578`, `0x0036C5A0`) are the game's persistent state. | verified (layout); inferred that they are what is saved |
-| The records/ranking tables shown in mode 0xB/9 (best times, survival counts, `1ST`…`20TH` names) are saved too. | inferred |
-| The routine that serializes the block into the 0xC400 buffer, and the buffer's layout (header, checksum). | **unknown**: not found by xrefs to `0x0036C2B8` (the ten referencing functions are option getters/setters and resets: `fn 0x001E1A20`, `0x001E1E88`, `0x001E1F98`, `0x001E2050`…`0x001E22B8`) |
+The card image was saved by the game under PCSX2 (`saves/Mcd001.ps2`, the user's own; copy it to `build/flow/`).
+`t4flow.py card` lists exactly one directory, `BASLUS-20328Tekken-4`, holding `icon.sys` (964 bytes),
+`system.ico` (15,504) and `BASLUS-20328Tekken-4` (50,176). This confirms §1 and §3. (verified)
+
+### 5.1 Scrambling and check (verified: Ghidra `fn 0x0022D108` save, `fn 0x0022D5C0` load; `t4flow.py sysdata`)
+
+On save (card driver state 0x16), the 0xC400-byte buffer `p` is filled (§5.2) and then:
+
+1. `p[0] = −(p[1] + … + p[0xC3FF]) mod 256`, so that all bytes sum to 0 mod 256.
+2. In place, for i = 1 … 0xC3FF: `c[i] = (p[i] + 5·c[i−1] + 1) mod 256`, with `c[0] = p[0]`.
+
+Load reverses step 2 (`p[i] = c[i] − 5·c[i−1] − 1`). It then requires the byte sum to be 0 and the u32 at
++1 to be 0xC400. If either check fails, the load is refused (the job sets its error flag). Otherwise it copies
+the blocks back into RAM. The card's file passes both checks.
+
+### 5.2 Layout of the plain buffer
+
+| Off | Size | Contents | RAM source (copied verbatim) |
+|---|---|---|---|
+| +0x0000 | 1 | checksum byte (§5.1) | — |
+| +0x0001 | 4 | u32 0xC400 (unaligned) | — |
+| +0x0005 | 0x88 | options and progress block (menus.md §3.1) | `0x0036C2B8` (`fn 0x001E2050`) |
+| +0x008D | 0x2820 | rankings (§5.3) | `0x0036C5F8` (`fn 0x001EA970`) |
+| +0x28AD | 0x164 | block C: 7 words + 19 × 16-byte per-character rows (inferred: play counters; reset by `fn 0x001EA980`) | `0x0036EE28` (`fn 0x001EAB50`) |
+| +0x2A11 | 0x3C00 | block D: 20 × 0x300 bytes (reset by `fn 0x001B2280`; it changes during fights in the captures) | `0x0035B240` (`fn 0x001B22D8`) |
+| +0x6611 | 0xC8 | table E, inside the program's `.data`; written back on load | `0x002CF560` |
+| +0x66D9 | 0x5D27 | unused: zero in the card's file | — |
+
+The file decoded from the card equals RAM in all five blocks for the `story_intro_law` capture (0 differing
+bytes). The other captures differ only in a few option bytes and in block D, because they were taken in other
+sessions. In this card's file, blocks C, D and E are all zero. (verified, `sysdata … story_intro_law_ee.bin`)
+
+### 5.3 Rankings (layout verified; which mode owns each table inferred)
+
+Every entry is 12 bytes: `{char name[4] (three letters + NUL), u32 character file, u32 value}`. There are 19
+character rows in select order c = 0…18 (§ modes.md 4.1). The defaults use the first three letters of the
+character's name and its costume-0 file.
+
+| Off in block | Shape | Order (from the insert routine) | Default value | Inferred mode |
+|---|---|---|---|---|
+| +0x0000 | 19 × 20 | lower first (`fn 0x001EA288` ranks) | 356,400 (99:00.00 at 60 Hz) | Time Attack best times |
+| +0x11D0 | 19 × 20 | higher first (`fn 0x001EA330` inserts) | 7 | Survival win counts |
+| +0x23A0 | 19 × 4 | lower first (`fn 0x001EA4C0`) | 10,800 (3:00.00) | a per-character best time (unknown mode) |
+| +0x2730 | 1 × 20 | higher first (`fn 0x001EA650`) | 30,000 | Tekken Force score (defaults cycle the 10 starting characters) |
+
+- An insert shifts the lower entries down and records the new place in `0x0036EE18` (flag), `0x0036EE1C`
+  (character) and `0x0036EE20` (rank). The name entry screen (mode 9) then fills in the name.
+- Inferred from the comparison directions and the defaults: the mode labels, and the time unit (frames).
 
 ## 6. Ruled out / next
 
-- Ruled out: a block copy from `0x0036C2B8` into the save buffer inside the card routines. No routine in
-  `0x0022E040`–`0x00232000` references the block's address. The serializer goes through a pointer (inferred:
-  `fn 0x001E2050` returns the block's address).
-- Next: a PCSX2 memory-card image (`.ps2`) holding a Tekken 4 save, to decode the 0xC400 layout against a
-  capture of `0x0036C2B8`; the combo save's payload size; and the meaning of states 0x16/0x1A.
+- Ruled out: the encoded file appears in no RAM capture (searched 18 dumps). The scrambling happens in the
+  buffer right before the write (§5.1), and the buffer is overwritten afterwards.
+- Next:
+  - a card holding a replay and a combo, to check the replay key (§2) and get their payload sizes;
+  - captures after a Time Attack/Survival record, to confirm the ranking table owners and units;
+  - the meaning of blocks C, D and E;
+  - the job runner's start states 0x16/0x1A. In the card driver (`fn 0x0022E040`, state word `0x01CD53AC`),
+    driver state 0x16 scrambles and writes and 0x19→0x1A reads and unscrambles. Those are the driver's own
+    states, not the job's, and which job states reach them is unknown.

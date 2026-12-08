@@ -14,6 +14,8 @@ Usage (in Docker, repo at /work, disc at /game):
     docker/dev.sh python3 -I tools/flow/t4flow.py survey  <iso> <lo>-<hi>
     docker/dev.sh python3 -I tools/flow/t4flow.py layout  <iso> <record> <block>
     docker/dev.sh python3 -I tools/flow/t4flow.py state   <iso> <eeMemory.bin>
+    docker/dev.sh python3 -I tools/flow/t4flow.py card    <card.ps2> [outdir]
+    docker/dev.sh python3 -I tools/flow/t4flow.py sysdata <card.ps2 | save file> [eeMemory.bin]
 
 `fonts`   prints the nine font descriptors and writes PNGs of the record-1 atlases (fonts 1-5, with one of the 25
           colour palettes) and of the program's own glyph sets (fonts 6-8). Write them under build/: game data.
@@ -25,6 +27,9 @@ Usage (in Docker, repo at /work, disc at /game):
 `slots`   prints the 120 resource slots with the record each fixed slot resolves to.
 `survey`  lists records in a range with their block directories (TIM2 sizes, 2DL/CAPT blocks, text).
 `layout`  prints the sprites of a 2DL layout block.
+`card`    lists (and extracts) the files of a PCSX2 memory-card image.
+`sysdata` unscrambles the system save, checks its checksum and size, and lists its blocks (optionally against
+          an EE dump taken after the save loaded).
 `state`   reads an EE RAM dump of a PCSX2 save state (extract eeMemory.bin first, with host python3 `zipfile`):
           mode/sub-mode, game kind, fighters' files, arcade ladder, text queue, option bytes.
 
@@ -345,10 +350,10 @@ def cmd_layout(disc, n, b):
     offs = struct.unpack_from("<%dI" % count, x, 0x30)
     for i, off in enumerate(offs):
         e = x[off:off + 0x100]
-        tex = struct.unpack_from("<I", e, 0x54)[0]
+        tex = struct.unpack_from("<I", e, 0x54)[0]  # sprite id (menus.md section 6)
         m = struct.unpack_from("<16f", e, 0x10)
         v = [struct.unpack_from("<4f4f2I", e, 0x90 + 0x40 * k) for k in range(2)]
-        print("sprite %2d tex %2d z %8.1f  (%7.1f,%7.1f) uv(%g,%g) -> (%7.1f,%7.1f) uv(%g,%g) rgba %s" % (
+        print("sprite %2d id %4d z %8.1f  (%7.1f,%7.1f) uv(%g,%g) -> (%7.1f,%7.1f) uv(%g,%g) rgba %s" % (
             i, tex, m[14], v[0][0], v[0][1], v[0][8] / 16, v[0][9] / 16, v[1][0], v[1][1], v[1][8] / 16,
             v[1][9] / 16, tuple(round(c * 255) for c in v[0][4:8])))
 
@@ -384,11 +389,111 @@ def cmd_state(disc, path):
     print("options block +0x00..+0x33:", ee[OPTIONS_BLOCK:OPTIONS_BLOCK + 0x34].hex(" "))
 
 
+def card_files(path):
+    """Files of a PS2 memory-card image (Sony's FAT-like format, 512-byte pages with or without 16 ECC bytes)."""
+    d = open(path, "rb").read()
+    raw = 528 if len(d) % 528 == 0 else 512
+    page = lambda n: d[n * raw:n * raw + 512]  # noqa: E731
+    sb = page(0) + page(1)
+    if not sb.startswith(b"Sony PS2 Memory Card Format"):
+        raise SystemExit("not a PS2 memory-card image")
+    plen, ppc = struct.unpack_from("<HH", sb, 0x28)
+    alloc, root = struct.unpack_from("<I", sb, 0x34)[0], struct.unpack_from("<I", sb, 0x3C)[0]
+    ifc = struct.unpack_from("<32I", sb, 0x50)
+    per = plen * ppc // 4
+    clus = lambda c: b"".join(page(c * ppc + i) for i in range(ppc))  # noqa: E731
+
+    def fat(n):
+        ind = struct.unpack_from("<I", clus(ifc[n // per // per]), 4 * ((n // per) % per))[0]
+        return struct.unpack_from("<I", clus(ind), 4 * (n % per))[0]
+
+    def read(c, length):
+        out = bytearray()
+        while len(out) < length:
+            out += clus(alloc + c)
+            v = fat(c)
+            if v == 0xFFFFFFFF or not v & 0x80000000:
+                break
+            c = v & 0x7FFFFFFF
+        return bytes(out[:length])
+
+    def walk(c, n, prefix):
+        data = read(c, n * 512)
+        for i in range(n):
+            e = data[i * 512:(i + 1) * 512]
+            mode, length, cl = struct.unpack_from("<H", e, 0)[0], struct.unpack_from("<I", e, 4)[0], \
+                struct.unpack_from("<I", e, 0x10)[0]
+            name = e[0x40:0x60].split(b"\0")[0].decode("ascii", "replace")
+            if not mode & 0x8000 or name in (".", ".."):
+                continue
+            if mode & 0x20:
+                yield from walk(cl, length, prefix + name + "/")
+            else:
+                yield prefix + name, read(cl, length)
+    yield from walk(root, struct.unpack_from("<I", read(root, 512), 4)[0], "")
+
+
+SYS_SIZE = 0xC400
+SYS_BLOCKS = (("options/progress", 0x0036C2B8, 0x0005, 0x88), ("rankings", 0x0036C5F8, 0x008D, 0x2820),
+              ("stats C", 0x0036EE28, 0x28AD, 0x164), ("block D", 0x0035B240, 0x2A11, 0x3C00),
+              ("table E (.data)", 0x002CF560, 0x6611, 0xC8))
+
+
+def sys_unscramble(c):
+    """saves.md section 5: p[0] = c[0]; p[i] = c[i] - 5 c[i-1] - 1 (mod 256)."""
+    p = bytearray(len(c))
+    p[0] = c[0]
+    for i in range(1, len(c)):
+        p[i] = (c[i] - 5 * c[i - 1] - 1) & 0xFF
+    return bytes(p)
+
+
+def cmd_card(path, outdir):
+    for name, data in card_files(path):
+        print("%-48s %6d" % (name, len(data)))
+        if outdir:
+            dst = os.path.join(outdir, name)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, "wb") as f:
+                f.write(data)
+
+
+def cmd_sysdata(path, ee_path):
+    c = open(path, "rb").read()
+    if len(c) == 8650752 or len(c) == 8388608:
+        c = dict(card_files(path)).get("BASLUS-20328Tekken-4/BASLUS-20328Tekken-4")
+    p = sys_unscramble(c)
+    size = struct.unpack_from("<I", p, 1)[0]
+    print("size %d, checksum %s, size field 0x%X (%s)" % (len(p), "ok" if sum(p) & 0xFF == 0 else "BAD", size,
+                                                        "ok" if size == SYS_SIZE else "BAD"))
+    ee = open(ee_path, "rb").read() if ee_path else None
+    for name, ram, off, n in SYS_BLOCKS:
+        b = p[off:off + n]
+        diff = "" if ee is None else "  differs from RAM in %d bytes" % sum(
+            1 for k in range(n) if ee[ram + k] != b[k])
+        print("+0x%04X %-16s %5d bytes from RAM 0x%08X, %5d non-zero%s" % (off, name, n, ram, sum(1 for x in b if x),
+                                                                         diff))
+    print("+0x66D9..0xC3FF non-zero bytes:", sum(1 for x in p[0x66D9:] if x))
+    print("options:", p[5:5 + 0x34].hex(" "))
+    titles = ("time (lower first)", "count (higher first)", "time (lower first)", "score (higher first)")
+    for t, (start, rows, per) in enumerate(((0x8D, 19, 20), (0x8D + 0x11D0, 19, 20), (0x8D + 0x23A0, 19, 4),
+                                            (0x8D + 0x2730, 1, 20))):
+        e = [struct.unpack_from("<4sII", p, start + 12 * k) for k in range(min(per, 3))]
+        print("ranking %d: %d x %d entries, %s; first %s" % (t + 1, rows, per, titles[t],
+                                                            [(n.split(b"\0")[0].decode("latin-1"), f, v) for n, f, v in e]))
+
+
 def main(argv):
     if len(argv) < 3:
         print(__doc__)
         return 2
     cmd, iso = argv[1], argv[2]
+    if cmd == "card" and len(argv) in (3, 4):
+        cmd_card(argv[2], argv[3] if len(argv) == 4 else None)
+        return 0
+    if cmd == "sysdata" and len(argv) in (3, 4):
+        cmd_sysdata(argv[2], argv[3] if len(argv) == 4 else None)
+        return 0
     disc = Disc(iso)
     if cmd == "fonts" and len(argv) in (4, 5):
         cmd_fonts(disc, argv[3], int(argv[4]) if len(argv) == 5 else 6)
