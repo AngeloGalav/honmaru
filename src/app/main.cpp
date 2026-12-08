@@ -47,6 +47,8 @@ int main(int argc, char** argv) {
         }
         else if (a == "--pad")
             opt.pad_script = next("frame:button,...");
+        else if (a == "--lose-fight")
+            opt.lose_fight = std::stoi(next("a fight number"));
         else if (a == "--import-sys")
             opt.import_sys = next("a system data file");
         else if (a == "--export-sys")

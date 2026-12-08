@@ -8,6 +8,7 @@
 #include "app/fight_screen.h"
 #include "app/framebuffer.h"
 #include "disc/elf.h"
+#include "save/rankings.h"
 
 namespace t4r {
 
@@ -146,6 +147,8 @@ void ModeScreen::push_fight(Engine& eng, int opp_file, int stage) {
     o.stage = stage;
     cur_opp_ = opp_file;
     cur_stage_ = stage;
+    if (o.lose_fight == slot_ + 1)
+        o.ko_list = "p200,p700"; // scripted loss (headless tests)
     fight_result_ = 0;
     auto s = std::make_unique<FightScreen>();
     std::string err;
@@ -210,6 +213,21 @@ void ModeScreen::on_clear(Engine& eng) {
     if (l.size() >= 8)
         apply(rd32(l, 4), int(rd32(l, 0)));
     std::fprintf(stderr, "mode %d: cleared with char %d, slot %u\n", kind_, cid, slot);
+}
+
+void ModeScreen::record_survival(Engine& eng) {
+    // The survival run ends: insert the win count into ranking table 2 (fn 0x001EA330).
+    if (kind_ != 6 || !sel1_.decided || eng.rankings().size() != size_t(kRankingsSize))
+        return;
+    Bytes raw = eng.vfs().disc().boot_elf();
+    ElfImage elf;
+    std::string err;
+    if (!elf.load(raw, err))
+        return;
+    int cid = select1_.char_id_of(sel1_.file);
+    std::string nm = short_name(elf, cid);
+    int r = rankings_insert_survival(eng.rankings().data(), cid, nm.c_str(), sel1_.file, slot_);
+    std::fprintf(stderr, "mode 6: %d wins (%s), ranking slot %d\n", slot_, nm.c_str(), r);
 }
 
 void ModeScreen::draw(Engine& eng, Framebuffer& fb) {
@@ -291,6 +309,7 @@ void ModeScreen::draw(Engine& eng, Framebuffer& fb) {
     case CONTINUE:
         fb.clear(rgba(0, 0, 0));
         if (--cont_timer_ <= 0) { // time up: NO
+            record_survival(eng);
             phase_ = DONE;
             quit_requested = true;
             break;
@@ -323,6 +342,7 @@ void ModeScreen::on_pad(Engine& eng, uint32_t pressed) {
             if (cont_yes_)
                 push_fight(eng, cur_opp_, cur_stage_); // retry the same fight
             else {
+                record_survival(eng);
                 phase_ = DONE; // GAME OVER
                 quit_requested = true;
             }

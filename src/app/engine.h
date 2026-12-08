@@ -36,6 +36,7 @@ public:
         int idle_motion = -1;   // fight: >= 0 overrides both fighters with this own-bank entry
         int ko_frame = -1;      // fight: scripted KO of P1 on this frame (-1 = none)
         std::string ko_list;    // fight: "N,M,..." scripted KOs, one per round (overrides --ko)
+        int lose_fight = -1;    // front-end tests: P0 loses ladder fight N (1-based) instead of --ko
         std::string pad_script; // "frame:button,..." injected pad edges (front-end headless tests)
         std::string import_sys; // system data file to import the options/progress block from
         std::string export_sys; // write the options/progress block back to this file on exit
@@ -55,6 +56,7 @@ public:
     // The options/progress block standing in for the game's at 0x36C2B8 (saves.md §5.2): option
     // bytes at +0x00.., unlock bits at +0x60+char id (bit = costume, fn 0x001EC350).
     uint8_t* progress() { return progress_; }
+    std::vector<uint8_t>& rankings() { return rankings_; } // the rankings block (saves.md §5.3)
     bool progress_imported() const { return progress_imported_; }
     const Options& options() const { return opt_; }
     Options& options_mut() { return opt_; } // the front-end sets the next fight's parameters
@@ -71,6 +73,7 @@ private:
     void* window_ = nullptr; // SDL_Window*
     std::unique_ptr<Vfs> vfs_;
     uint8_t progress_[0x88] = {}; // the options/progress block (saves.md §5.2)
+    std::vector<uint8_t> rankings_; // the rankings block, 0x2820 once initialized (§5.3)
     bool progress_imported_ = false; // --import-sys filled it (else screens apply defaults)
     Pad pad_;
     AudioDevice audio_;

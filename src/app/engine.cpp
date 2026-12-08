@@ -18,6 +18,7 @@
 #include "app/screen.h"
 #include "app/select_screen.h"
 #include "app/text_screen.h"
+#include "save/rankings.h"
 #include "save/sysdata.h"
 
 namespace t4r {
@@ -74,10 +75,19 @@ bool Engine::init(const Options& opt, std::string& err) {
             if (sys_decode(data.data(), data.size(), plain, serr)) {
                 std::memcpy(progress_, plain.data() + kProgressOff, kProgressSize);
                 progress_imported_ = true;
+                rankings_.resize(kRankingsSize);
+                std::memcpy(rankings_.data(), plain.data() + kRankingsFileOff, kRankingsSize);
             } else {
                 std::fprintf(stderr, "import-sys: %s\n", serr.c_str());
             }
         }
+    }
+    if (!progress_imported_) { // fresh game: the rankings start at their per-character defaults
+        rankings_.resize(kRankingsSize);
+        ElfImage elf;
+        std::string eerr;
+        if (elf.load(vfs_->disc().boot_elf(), eerr))
+            rankings_init_defaults(elf, rankings_.data());
     }
     std::string aerr;
     if (!audio_.open(aerr)) // not fatal: headless runs have no real audio
@@ -249,6 +259,8 @@ void Engine::export_sys() {
     uint32_t sz = uint32_t(kSysSize);
     std::memcpy(plain.data() + 1, &sz, 4); // the size field is unaligned (saves.md §5.1)
     std::memcpy(plain.data() + kProgressOff, progress_, kProgressSize);
+    if (rankings_.size() == size_t(kRankingsSize))
+        std::memcpy(plain.data() + kRankingsFileOff, rankings_.data(), kRankingsSize);
     sys_encode(plain.data(), buf.data());
     std::ofstream f(opt_.export_sys, std::ios::binary);
     f.write(reinterpret_cast<const char*>(buf.data()), kSysSize);
