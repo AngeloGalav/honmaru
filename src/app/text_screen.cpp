@@ -47,8 +47,8 @@ void TextScreen::draw(Engine&, Framebuffer& fb) {
     text_.draw(fb.pixels(), fb.width(), fb.height(), 8, 240, 6, 7, 128, "font6 abc 0123456789");
     text_.draw(fb.pixels(), fb.width(), fb.height(), 8, 264, 7, 7, 128, "font7 abc 0123456789");
     text_.draw(fb.pixels(), fb.width(), fb.height(), 8, 292, 8, 7, 128, "font8 abc 0123456789");
-    text_.draw(fb.pixels(), fb.width(), fb.height(), 225, 330, 2, 10, 128, "ROUND 1");
-    text_.draw(fb.pixels(), fb.width(), fb.height(), 164, 366, 3, 7, 128, "FIGHT!");
+    text_.draw_centred(fb.pixels(), fb.width(), fb.height(), 320, 344, 2, 10, 128, "ROUND 1", 1.0f);
+    text_.draw_centred(fb.pixels(), fb.width(), fb.height(), 320, 392, 3, 7, 128, "FIGHT!", 1.5f);
     if (names_.size() == 25)
         text_.draw(fb.pixels(), fb.width(), fb.height(), 8, 424, 1, 7, 128,
                    names_[8] + " vs " + names_[9]);

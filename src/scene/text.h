@@ -41,6 +41,12 @@ public:
     void draw(u32* px, int w, int h, int x, int y, int font, int colour, int alpha,
               const std::string& text) const;
 
+    // Announcement draw (hud.md §6): `text` centred at (cx, cy), every glyph nearest-neighbour
+    // scaled by `scale` (glyph size and advance scale together). Used for ROUND / READY? / FIGHT! /
+    // K.O., which the game draws one glyph per character from the record-1 atlas at 30/60 px x scale.
+    void draw_centred(u32* px, int w, int h, int cx, int cy, int font, int colour, int alpha,
+                      const std::string& text, float scale) const;
+
     // The 25 short upper-case character names (table 0x31A5C8, text.md §2.1), indexed by name index.
     std::vector<std::string> short_names(const ElfImage& elf) const;
 

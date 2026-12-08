@@ -19,6 +19,17 @@ constexpr int kIndexRows = 44, kIndexCols = 0xC0;
 
 // GS MODULATE at 8-bit fixed point (0x80 = 1.0): out = texel * vertex / 0x80, clamped.
 int modulate(int texel, int vertex) { return std::min(255, texel * vertex / 0x80); }
+
+// Alpha-blend src RGBA (alpha 0/255) over dst u32 (R,G,B,A memory order) with global alpha/128.
+inline void blend(u32* dst, const u8* s, int alpha) {
+    if (!s[3] || alpha <= 0)
+        return;
+    int a = std::min(alpha, 128);
+    u32 dv = *dst;
+    int dr = dv & 0xFF, dg = (dv >> 8) & 0xFF, db = (dv >> 16) & 0xFF;
+    u32 r = dr + (s[0] - dr) * a / 128, g = dg + (s[1] - dg) * a / 128, b = db + (s[2] - db) * a / 128;
+    *dst = r | (g << 8) | (b << 16) | (255u << 24);
+}
 } // namespace
 
 bool TextPrinter::load_program(const ElfImage& elf, std::string& err) {
@@ -271,6 +282,46 @@ void TextPrinter::draw(u32* px, int w, int h, int x, int y, int font, int colour
             }
         }
         x += g.adv;
+    }
+}
+
+void TextPrinter::draw_centred(u32* px, int w, int h, int cx, int cy, int font, int colour, int alpha,
+                               const std::string& text, float scale) const {
+    if (!have_prog_ || font < 0 || font > 8 || scale <= 0.f)
+        return;
+    const u8* s = reinterpret_cast<const u8*>(text.data());
+    std::vector<Glyph> gs;
+    int total = 0, maxh = 0;
+    for (size_t i = 0; i < text.size();) {
+        u8 b = s[i];
+        if (b < 0x20) {
+            i++;
+            continue;
+        }
+        int used = 1;
+        Glyph g = glyph(font, s + i, text.size() - i, colour, used);
+        i += used;
+        total += g.adv;
+        maxh = std::max(maxh, g.h);
+        gs.push_back(std::move(g));
+    }
+    int x = cx - int(total * scale) / 2, y = cy - int(maxh * scale) / 2;
+    for (const Glyph& g : gs) {
+        int sw = std::max(1, int(g.w * scale)), sh = std::max(1, int(g.h * scale));
+        for (int dy = 0; dy < sh; dy++) {
+            int py = y + dy;
+            if (py < 0 || py >= h)
+                continue;
+            int sy = g.h ? dy * g.h / sh : 0;
+            for (int dx = 0; dx < sw; dx++) {
+                int pxx = x + dx;
+                if (pxx < 0 || pxx >= w)
+                    continue;
+                int sx = g.w ? dx * g.w / sw : 0;
+                blend(px + size_t(py) * w + pxx, g.px.data() + (size_t(sy) * g.w + sx) * 4, alpha);
+            }
+        }
+        x += int(g.adv * scale);
     }
 }
 
