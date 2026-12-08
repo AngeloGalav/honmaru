@@ -3033,3 +3033,5 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
 - So the engine can build the beach scene from rec 1014 + the packet block, no RAM needed; the only
   loader decision to reproduce is the per-batch program choice (still **unknown** rule; default 0x295
   renders everything except the water layers, which the renderer skips by default anyway).
+- LIGHT pointer: rec 1014's `LIGHT` container (+0x79820) holds the main light dir (0.8418, 0.2578,
+  -0.4743) + colour (0.8, 0.8, 0.8) = the RAM rig; framing/fog/ambient still open (stage.md §LIGHT).

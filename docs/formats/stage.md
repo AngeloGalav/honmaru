@@ -76,8 +76,20 @@ not a single flat vertex/index split; a block classification scan shows FLOAT/mi
 a milestone-level decode (needs the MAPTK4 loader). Loader route: the request-kind switch in
 `fn @ 0x00202D78`.
 
-## MHO container (mesh geometry) — rec 998 @ +0x4a4140, v0.005, size 0x1c950
+## LIGHT container (rec 1014 @ +0x79820 — partial, 2026-12-08)
 
+**Verified** (scratch `build/lightcmp.cpp`, `build/lightdump.cpp`): rec 1014 (the `ko_match1` beach) holds
+one `LIGHT  \0  0.002\0` container at +0x79820, and it contains the fight's main light rig as read from
+RAM (`stage_vertex_pipeline.md` §1.1): the record at +0x79ae0 carries the main light direction
+(0.8418, 0.2578, −0.4743) = RAM `0x2C67B0` L0 and colour (0.8, 0.8, 0.8) = RAM `0x2C6770`. The container
+is a run of ~0x30-byte records of shape {pos vec3-ish, dir vec3, colour vec3} (many are point/area lights
+with positions like (1189.6, 13022.7) and dirs like (−0.999, −0.0061, 0)).
+
+**Open**: the exact record framing and which record the loader copies to `0x2C67B0`; the fog base/slope
+(289.2857 / −0.00571) and the ambient (10.9, 13.3, 19.2) were **not** found in this container (the fog
+`.w` fields here are 0) — they are computed or stored elsewhere (**unknown**).
+
+## MHO container (mesh geometry) — rec 998 @ +0x4a4140, v0.005, size 0x1c950
 **Verified**: the stage's actual mesh geometry lives in an `MHO` container that MAPTK4 references via
 its `+0x74` field (0x336c00 → rec+0x4a4130, 0x10 before the MHO stamp). The block earlier logged as
 the "MAPTK4 trailer" **is** this MHO header. Header (rec 998):
