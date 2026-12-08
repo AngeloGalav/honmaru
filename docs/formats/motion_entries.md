@@ -88,3 +88,10 @@ entries 3 and 0. Entry 27 is some other stance-like motion. (inferred: what 27 i
 - The record's frame count comes from the motion header, not from the disc record's `+0x1C`.
 - Open: the meaning of the other indirect slots (guard-back, crouch, win and KO poses); win poses are
   probably chosen by the round-end code (round_flow.md state 9) through move ids, **unknown**.
+- Win-screen capture facts (`saves/fights/you_win_screen_match1`, fighters at `u32@0x2A9420/24`):
+  the winner's current record (`fighter+0xC0`) is PAUL move id **900**, LAW **1534** — neither is an
+  indirect-table slot (slots 0–11 read from the RAM header), no per-char id table was found in the
+  program image or the moveset, and record `+0x04 = 0x842` is just the standing/crouching flag
+  (frame_data.md). Round-end action 7 (`fn 0x198DD0` → `fn 0x1A72E8`) picks the win **camera** shot,
+  not the motion. The motion-id selection is inside the per-fighter action machine — open.
+  (verified: `build/youwin_mem.bin` reads)
