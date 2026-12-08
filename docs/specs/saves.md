@@ -131,6 +131,14 @@ The file decoded from the card equals RAM in all five blocks for the `story_intr
 bytes). The other captures differ only in a few option bytes and in block D, because they were taken in other
 sessions. In this card's file, blocks C, D and E are all zero. (verified, `sysdata … story_intro_law_ee.bin`)
 
+### 5.2.1 Unlock bits (verified, Ghidra `fn 0x001EC350`/`0x001E2FA0`/`0x001E2F80`/`0x001EC0A0`)
+
+The per-file table's progress unlock (`+0x18 == 0x001EC350`) tests one bit of the options/progress
+block: `byte(block + 0x60 + char id) & (1 << costume)`, where the char id is the file table `+0x00`
+and the costume is `+0x02` (`fn 0x001EC0A0` returns `(block + off + 0x60) & mask`). The `always`
+(`0x001E2C88`) and `never` (`0x001E2C80`) entries are constant 1 and 0. The user's card has all of
+`+0x60..+0x71` zero, matching the `?` tiles in the select captures. (verified)
+
 ### 5.3 Rankings (layout verified; which mode owns each table inferred)
 
 Every entry is 12 bytes: `{char name[4] (three letters + NUL), u32 character file, u32 value}`. There are 19
