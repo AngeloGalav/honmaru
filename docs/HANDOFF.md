@@ -2974,3 +2974,21 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   ko_round1_match2 shadows land on the y=0 pavement with `--ground 0`.
 - Note: `build/ko_match1_shot.png` currently holds the reference `Screenshot.png`, not a render -
   don't diff against it. The sound track is on branch `sound` (smart agent).
+## 2026-12-08 - J5: sound track opened (branch `sound`, `docs/specs/sound.md`)
+- **Banks:** headerless raw PS-ADPCM DATA.BIN records (no VAG/Namco header). Their sample tables are in the
+  program: 55 bank descriptors at `0x0031B190` `{table ptr, size, kind, first index, count}` (0 common = rec 2,
+  1–30 stage/system slots, 31–54 characters), pointing to 8-byte entries `{u32 offset, u16 pitch, u8, u8}` at
+  `0x0031B728`. Verified: every character bank's samples end on the end flag right before the next entry;
+  King's sample 0 decodes to a clean 0.52 s, 16 kHz WAV (`tools/sound/t4snd.py wav`, output in build/ only).
+- **SPU2 (ko_match1):** sound RAM at `SPU2.bin` + 0x10004; voice records 0x108 bytes at 0x210214 (core 0) /
+  0x2121D4 (core 1). Banks 0, 6 (beach, rec 1011), 34 (King) and 46 (Kazuya) are loaded; every keyed-on SFX
+  voice starts exactly on a table entry, at the table's pitch (`t4snd.py voices`).
+- **Music:** records 276–278 are headerless stereo PS-ADPCM, 0x200-byte L/R blocks, played at pitch 0xEB2
+  through two 0x400-byte rings. ko_match1 plays rec 278 at ≈0x2A19400 (≈876 s in). Track table and per-stage
+  selection: **not found** (searched the ELF, EE and IOP RAM; ruled-out list in the spec).
+- **EE driver:** SIF RPC client 0x01CCA440. Command 0x100 sends a per-frame byte-coded command stream (opcode
+  table with operand sizes in the spec, meanings unknown); 0x200 = sector reads; 0x600/0x1100/0x2100/0x2200/
+  0x3000–0x3300/0x8000 are listed, still unread.
+- **Next:** read the 0x3000–0x3300 callers (`0x00227BD8`) for the music track selection; read the bank loader
+  (`0x002241B4`) for the stage→slot mapping; decode the opcodes (IOP driver image, or log streams against
+  known sounds); then the native mixer.
