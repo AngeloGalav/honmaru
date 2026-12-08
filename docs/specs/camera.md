@@ -131,7 +131,11 @@ shot table at `*(block+0x1e1) + 0x18c` — `0x90`-byte entries, camera position 
 cameras). The live camera position is not stored verbatim in the stage record (the beach capture's `C`
 is absent from record 1014), so the table is stage-RAM data whose origin in the record is **unknown**.
 Until it is mapped, non-beach stages keep the bounds overview (a fixed side camera was tried and lands
-inside the geometry). (inferred: Ghidra `fn 0x001C1240`; verified: beach record 1014 float search)
+inside the geometry). The `ko_match1` capture holds the runtime-built shot list near `0x940A10`:
+`0x90`-byte entries, camera look-at `(x, y, z, 1)` at `+0x00` (the beach default repeats
+(−2048.22, 1421.00, −15019.41)), a link pointer at `+0x10`, orthonormal rows at `+0x20`/`+0x60`/`+0x70`
+and a `(dist, 0, 0, 1)` at `+0x50` (130.0/230.0). It is built at runtime by the director family, so the
+stage-record origin still needs the loader traced. (verified: `ko_match1_ee.bin` float scan)
 
 ## 7. To-do
 

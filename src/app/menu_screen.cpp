@@ -81,7 +81,9 @@ void MenuScreen::on_pad(Engine& eng, uint32_t pressed) {
         cursor_ = (cursor_ + int(entries_.size()) - 1) % int(entries_.size());
     if (pressed & kPadDown)
         cursor_ = (cursor_ + 1) % int(entries_.size());
-    if (pressed & (kPadStart | kPadCross)) {
+    // Confirm: the game's menu accepts the whole face-button + Start group (fn 0x1E0AA0 state 3
+    // tests the press-edge word & 0x8F0; input.md's bit map).
+    if (pressed & (kPadStart | kPadCross | kPadCircle)) {
         int kind = entries_[size_t(cursor_)].kind;
         if (kind == 0 || kind == 2 || kind == 3 || kind == 4 || kind == 6 || kind == 7 ||
             kind == 8) {

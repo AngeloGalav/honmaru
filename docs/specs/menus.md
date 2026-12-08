@@ -48,6 +48,10 @@ count at `gp−0x52DC`. Entry: `{char *name, u8 kind, u8 needs two pads, u16 des
 
 - A kind below 9 calls `fn 0x001DD7F8(kind, pad mask)`, which starts the game kind (modes.md §2). (verified,
   Ghidra)
+- Input (state 3): the cursor moves by press-edge bits 14 − 12 (down − up) of the word at `−0x6b48`;
+  confirm is that word `& 0x8F0` — the face-button bits plus Select and Start (bit 11 = Start,
+  input.md) — so **any face button or Start confirms**, and the choice launches `fn 0x001E2138`.
+  (verified, Ghidra `fn 0x001E0AA0`; bit names inferred per input.md)
 - Leaving the menu idle for **0x1E1 = 481 frames** sets sub-state 9 and calls `fn 0x00196F60(1)`, which returns
   to the attract loop. (verified, Ghidra)
 
