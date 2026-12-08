@@ -26,8 +26,8 @@ container's python cannot read the zstd members:
 |---|---|
 | Strings are byte strings ending in NUL. Bytes 0x20–0x7E are ASCII. `\n` (0x0A) starts a new line. | verified (Ghidra: printer `0x0022BAF8`; every string in `build/re/strings.tsv`) |
 | A byte ≥ 0x80 is a **lead byte** when the 128-byte table at `0x0030F9D0`, indexed by `byte − 0x80`, is non-zero (test `fn 0x001EC678`). A lead byte and the next byte form one 16-bit code `lead << 8 \| trail`. | verified (Ghidra) |
-| The table's value is a **glyph row**: 0x81–0x84 → rows 1–4, 0x87–0x9F → rows 5–0x1D, 0xE0–0xEA → 0x1E–0x28, 0xED–0xEE → 0x29–0x2A, **0xF0 → 0x2B**. Those are Shift-JIS lead bytes, plus 0xF0 for icons (§6). | verified (`t4flow.py fonts` prints nothing for it; dump `0x30F9D0`) |
-| Bytes 0x80, 0x85, 0x86, 0xA3, 0xA6, 0xB0, 0xB7, 0xB8, 0xBD, 0xBE, 0xC3, 0xC6, 0xD0, 0xD7, 0xD8, 0xDD, 0xDE and 0xF1–0xFF are 0xFF in the table: they are treated as lead bytes, but no glyph exists for them. | verified (table dump) |
+| The table's value is a **glyph row**: 0x81–0x84 → rows 1–4, 0x87–0x9F → rows 5–0x1D, 0xE0–0xEA → 0x1E–0x28, 0xED–0xEE → 0x29–0x2A, **0xF0 → 0x2B**. Those are Shift-JIS lead bytes, plus 0xF0 for icons (§6). | verified (dump the 128 bytes at `0x30F9D0`) |
+| Bytes 0x80, 0x85, 0x86, 0xA3, 0xA6, 0xB0, 0xB7, 0xB8, 0xBD, 0xBE, 0xC3, 0xC6, 0xD0, 0xD7, 0xD8, 0xDD, 0xDE, 0xEB, 0xEC, 0xEF and 0xF1–0xFF are 0xFF in the table: they are treated as lead bytes, but no glyph exists for them. | verified (table dump) |
 | The remaining bytes 0xA0–0xDF are **single-byte accented Latin** in fonts 6 and 7: byte `b` shows Latin-1 `b + 0x20` (0xA0 À … 0xDF ÿ), except 0xA5 = Œ, 0xB5 = œ, 0xC5 = ¡, 0xD5 = ¿, 0xDF = °. NTSC-U text does not use them (inferred: they serve the PAL languages). | verified (glyphs rendered: `t4flow.py fonts` → `program_font6.png`, glyphs 96–145) |
 | Japanese text (character names, option titles, memory-card titles) is **Shift-JIS (cp932)** and decodes cleanly with Python's `cp932`. Examples: `0x0031A7C8` スティーブ, `0x0030D740` オプション, `0x0031F340` 鉄拳４システムデータ. | verified (`build/re/strings.tsv`) |
 
@@ -129,13 +129,13 @@ Advance of one character (`fn 0x0022C228`):
 - any other two-byte code: `advance`.
 
 The width table is followed by a second 256-byte table at `widths + 0x100`: a **per-character y offset** added
-to the glyph's y (`fn 0x0022C280`). It is 1 for fonts 6/8 and 2 for font 7 on `g j p q y`, and 0 elsewhere.
-(verified, `fonts` dump)
+to the glyph's y (`fn 0x0022C280`). It is 1 (font 6) or 2 (font 7) on `g j p q y`,
+also non-zero on the accented bytes shown as § and Ç, and 0 elsewhere. (verified: dump `0x2CEBE8+0x100`, `0x2CEDE8+0x100`)
 
 Proportional widths, font 6, 0x20–0x7E (verified): `8 5 7 12 12 14 13 5 7 7 8 11 5 9 5 9 | 12×10 digits | 5 5 11
 11 11 10 17 | A–Z 14 13 15 13 11 11 14 13 4 10 13 11 17 14 14 13 14 13 12 12 13 13 17 13 13 13 | 7 8 7 12 11 6 |
-a–z 12 12 12 12 12 7 12 10 4 7 11 4 17 12 12 12 12 8 11 8 10 10 15 12 12 12 | 9 5 9 13`. Fonts 7 and 8 are listed by
-`t4flow.py fonts` in the same way.
+a–z 12 12 12 12 12 7 12 10 4 7 11 4 17 12 12 12 12 8 11 8 10 10 15 12 12 12 | 9 5 9 13`. Fonts 7 and 8 use the same layout
+at their own addresses.
 
 ## 5. Glyph sources and how a glyph is drawn
 
