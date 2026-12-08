@@ -3266,3 +3266,7 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   added at (336,224), blinking PRESS P1 START); Start fades to the menu after 0xB4 frames, no input
   loops (attract demo unwired). The default `--screen` is now `title`, so a plain run is boot → title →
   menu. Verified: build/title.png, build/title_to_menu.png, all 12 screens smoke-tested.
+- **Boot flow verified end to end** (pushed with this entry): a plain run is title → Start → menu →
+  Cross (cursor starts on ARCADE) → select → Circle → arcade fight 1 (build/boot_fight.png). Added
+  T4R_PAD_DEBUG (prints injected pad edges per frame). Note: the menu confirm is Cross, select is
+  Circle/Start.
