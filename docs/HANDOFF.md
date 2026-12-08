@@ -2949,3 +2949,14 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
 - Merged state: `chars` = main + fighters + stage + calibration (all pushed). Merging `chars`→`main`
   remains Angelo's call; the `water` branch's spec (water.md) is referenced from j5_fight_frame.md
   and should ride along with the merge.
+
+## 2026-12-08 (even later) - honmaru renamed; chars merged to main; city stage + alpha pass
+- Project renamed **honmaru** (README/AGENTS; remote now `AngeloGalav/honmaru`). `chars` and `water`
+  merged into `main`.
+- **Alpha pass:** the batch header's GS ALPHA_1 (q1) / TEST_1 (q4) are parsed into `StageStrip`.
+  Vertex alpha is the GS convention (0x80 = 1.0): fightshot draws α<0x80 strips in a second
+  pipeline (SRC_ALPHA blend, no depth write) after the opaque pass. TEST_1 0x51809's alpha method
+  is ALWAYS (bits 0-2 = 1) - nothing is discarded (the docs' "GEQUAL 0x80" reading does not hold
+  for the glass, which is drawn with α 51 in-game).
+- **Second stage (ko_round1_match2, city):** containers 0xcf16e0 + 0xcf6850, floor y=0, fighters
+  657 + 729 auto-found; the glass panels between camera and arena now blend (j5_fight_frame.md §5).

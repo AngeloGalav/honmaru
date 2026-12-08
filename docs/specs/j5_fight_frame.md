@@ -26,7 +26,7 @@ coordinates.
 | --- | --- | --- | --- |
 | Camera / projection | `sx = 320 + fx·x/z`, `sy = 224 + fy·y/z`, fx=686.2422 fy=640.4927 | same (CPU-projected) | camera.md §1, §4; cx/cy from GS XYOFFSET |
 | Backdrop wall rows (col 560) | 173.6–254.8 | 172–255 | water.md §1 (replay vs fightshot) |
-| Backdrop wall colour | (75,80,106) | (63,69,89) | box (380–560, 200–238); tint (56,62,79) + fog |
+| Backdrop wall colour | (75,80,106) | (101,102,106) | box (380–560, 200–238); tint (56,62,79) + fog + blended cap strips |
 | Kazuya silhouette | - | within 2–4 px | character_render.md §2.6 |
 | King silhouette | - | within 12 px | character_render.md §2.6 (airborne, fast frame) |
 | Palm trunk, fence line, horizon | - | aligned | 50% blend overlay (`build/j5_blend2.png`) |
@@ -60,3 +60,12 @@ exactly the unrecoverable ones, and LEQUAL made the fighters' own inner surfaces
 | No motion blur on fast limbs | GS effect, not ported |
 | Wall has no graffiti detail | wall texture (tbp0 0x2a07) samples dark in the replay; `--tex` off by default |
 | FOGCOL (102,110,143) is fitted, not read | `.p2s` states do not save GS registers (HANDOFF 2026-12-08) |
+
+## 5. Second stage check: `ko_round1_match2` (city, verified 2026-12-08)
+
+The same pipeline (no per-stage code) renders the city stage: MAPTK4 `0xcf16e0` + `0xcf6850`, camera
+slot 0 (same slot table), fighters auto-found (Kazuya 657, Marduk 729). The floor here is y=0 and the
+arena is behind **glass panels** (inst 304/311, vertex α 0..102, ALPHA_1 0x44): with the alpha pass
+they blend instead of hiding the scene, matching the screenshot's see-through glass. What still
+differs is the same list as §4 (dynamic storefront/floor textures → flat grey geometry; night lighting
+comes from those textures).
