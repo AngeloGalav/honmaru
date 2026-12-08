@@ -3155,3 +3155,25 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
 - This explains the fight-screen Kazuya roll: his stance is not in his own bank. Supersedes "entry 27 =
   guard". Next (engine): `fight_char` needs shared-bank sampling + the stance from slot 1; other slots
   (win/KO poses) are open.
+
+## 2026-12-08 (HUD text) - the text printer renders; TIM2 header length corrected
+- New `src/scene/text.{h,cpp}`: the CPU text printer of text.md. Fonts 1-5 from the record-1
+  atlases (block 0 = 360x671 fonts 2-5, block 1 = 96x187 font 1, blocks 2-26 = the 25 CLUTs);
+  fonts 6-8 from the program glyph sets (0x2BD100/30/60). GS MODULATE blend (texel*vertex/0x80),
+  alpha = texel_a * alpha/128. Shift-JIS lead-byte pairing via the 0x30F9D0 table; lower folds to
+  upper for the atlases. `--screen text` draws the text.md §3.1 capture strings for verification
+  (build/text_demo.png): blue STAGE 2, silver GAME OVER, cyan timer all match the captures.
+- **TIM2 format fix**: the image-section header is `hdr` bytes long (u16 at +0x0C, **48 on all 72
+  disc sections**), pixels at +hdr, CLUT after pixels, no 32-byte tail. The old 16+tail model fit
+  the size equation but read pixels 32 bytes early (atlases came out one cell rotated per row).
+  Fixed `src/disc/tim2.{h,cpp}`, the synthetic test, and docs/formats/tim2.md. This had silently
+  shifted every `tim2_decode` image (browser TIM2 preview, t4tool tex) - none were load-bearing.
+- The fight screen overlays the HUD (hud.md positions): top-line timer, ROUND 1, name plates
+  (KAZUYA/KING from the 0x31A5C8 short-name table). Fighters now take their **real stance** from
+  motion_entries.md §4 (the flow agent's table): Kazuya = shared bank (rec 18) entry 415, King =
+  own bank entry 0. `SceneCharacter` gained `set_shared_bank`/`set_motion(...,shared)`; rec 18 is
+  the shared bank directly (1665 entries at offset 0). build/fight_stance.png: both stand in their
+  fighting stances on the disc-built beach, no save file.
+- Branch note: the flow agent finished both dispatched tasks (HUD spec c6694ef, stance map
+  40e5a78) and left the checkout on `flow`; main fast-forwards to it. `--idle N` still probes an
+  own-bank entry for both fighters.
