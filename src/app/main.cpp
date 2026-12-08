@@ -65,6 +65,8 @@ int main(int argc, char** argv) {
             opt.width = std::stoi(next("a number"));
         else if (a == "--height")
             opt.height = std::stoi(next("a number"));
+        else if (a == "--fullscreen")
+            opt.fullscreen = true;
         else if (!a.empty() && a[0] == '-') {
             std::fprintf(stderr, "unknown option %s\n", a.c_str());
             return 2;
@@ -77,7 +79,8 @@ int main(int argc, char** argv) {
     }
     if (opt.iso.empty()) {
         std::fprintf(stderr, "usage: t4r <iso> [--screen browser] [--shot out.png] [--mod dir]"
-                             " [--width N] [--height N] [--frames N] [--select rec[:tex]]\n");
+                             " [--width N] [--height N] [--fullscreen] [--frames N]"
+                             " [--select rec[:tex]]\n");
         return 2;
     }
 

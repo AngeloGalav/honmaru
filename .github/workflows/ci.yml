@@ -32,3 +32,19 @@ jobs:
         run: docker/dev.sh ./build/dev/t4r_diffharness --selftest
       - name: Disc tests (skip without a disc)
         run: docker/dev.sh ./build/dev/t4r_disc_tests
+
+  release:
+    # The Linux preview tarball (plan J7): built on every main push and on demand, published as a
+    # workflow artifact (not a GitHub release — publishing stays Angelo's call).
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dev image
+        run: docker build -t tekken4-dev:local -f docker/dev.Dockerfile docker
+      - name: Package
+        run: docker/release.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: t4r-linux-x86_64
+          path: build/release/*.tar.gz

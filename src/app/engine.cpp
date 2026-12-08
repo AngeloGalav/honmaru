@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -52,12 +53,16 @@ bool Engine::init(const Options& opt, std::string& err) {
         err = std::string("SDL: ") + SDL_GetError();
         return false;
     }
-    window_ = SDL_CreateWindow("Tekken 4 Revisited", opt.width, opt.height, 0);
+    window_ = SDL_CreateWindow("Tekken 4 Revisited", opt.width, opt.height, SDL_WINDOW_RESIZABLE);
     if (!window_) {
         err = std::string("SDL window: ") + SDL_GetError();
         return false;
     }
-    fb_.resize(opt.width, opt.height);
+    if (opt.fullscreen)
+        SDL_SetWindowFullscreen((SDL_Window*)window_, true);
+    // The game always renders at the GS resolution (640x448); render_and_present scales that to the
+    // window, letterboxed. Screens therefore draw in the game's own coordinates at any window size.
+    fb_.resize(kGameWidth, kGameHeight);
     vfs_ = std::make_unique<Vfs>();
     if (!vfs_->open(opt.iso, opt.mod_dir, err))
         return false;
@@ -169,9 +174,17 @@ void Engine::render_and_present() {
     SDL_Surface* win = SDL_GetWindowSurface((SDL_Window*)window_);
     if (!win)
         return;
+    SDL_FillSurfaceRect(win, nullptr, SDL_MapSurfaceRGB(win, 0, 0, 0));
+    // Fit the 640x448 frame into the window, keeping the 10:7 aspect (letterbox bars stay black).
+    SDL_Rect dst;
+    float s = std::min(float(win->w) / fb_.width(), float(win->h) / fb_.height());
+    dst.w = int(fb_.width() * s);
+    dst.h = int(fb_.height() * s);
+    dst.x = (win->w - dst.w) / 2;
+    dst.y = (win->h - dst.h) / 2;
     SDL_Surface* src = SDL_CreateSurfaceFrom(fb_.width(), fb_.height(), SDL_PIXELFORMAT_RGBA32, fb_.pixels(),
                                              int(fb_.pitch()));
-    SDL_BlitSurface(src, nullptr, win, nullptr);
+    SDL_BlitSurfaceScaled(src, nullptr, win, &dst, SDL_SCALEMODE_NEAREST);
     SDL_DestroySurface(src);
     SDL_UpdateWindowSurface((SDL_Window*)window_);
 }

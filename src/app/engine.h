@@ -18,6 +18,9 @@ union SDL_Event;
 
 namespace t4r {
 
+// The game's drawing resolution (GS 640x448, camera.md §4); the window shows a scaled copy.
+constexpr int kGameWidth = 640, kGameHeight = 448;
+
 class Screen;
 
 class Engine {
@@ -26,6 +29,7 @@ public:
         std::string iso, mod_dir, shot_path;
         std::string screen = "title"; // boot flow: title over the main menu
         int width = 1280, height = 720;
+        bool fullscreen = false; // SDL fullscreen desktop, letterboxed from 640x448
         int frames = 0; // >0: quit after this many frames (headless smoke test)
         int select_rec = -1;    // browser: start with this record selected (for headless checks)
         int select_item = 0;    // browser: and this texture (block/image) of it
