@@ -3277,3 +3277,7 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   per-stage shot table at *(block+0x1e1)+0x18c (0x90 entries, camera xyz at +0x70) - mapping it is
   the path to per-stage cameras. Open J6 items now: victory/entrance poses, the shot tables, and the
   blocked tracks (FMV ending/theater, Tekken Force, attract CPU demo).
+- **Menu confirm + VS/Story verified** (pushed with this entry): the menu confirms on any face button
+  or Start (fn 0x1E0AA0 & 0x8F0, menus.md §2) — Circle now works like Cross. VS (KAZUYA vs PAUL) and
+  Story (JIN → HEIHACHI) verified end to end. Win-pose selection probed and recorded in
+  motion_entries.md §5 (stays open); camera.md §6 has the runtime shot list structure.
