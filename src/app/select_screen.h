@@ -59,6 +59,10 @@ private:
     std::vector<int> slot_files_[21]; // select slot -> costume files
     int slot_charid_[21] = {};        // select slot -> char id (the asset index)
     bool file_always_[0x70] = {};     // file -> unlock fn is "always" (modes.md §4.2)
+    u32 file_fn_[0x70] = {};          // file -> unlock fn (per-file table +0x18)
+    int file_charid_[0x70] = {};      // file -> char id (+0x00, the unlock byte index)
+    int file_costume_[0x70] = {};     // file -> costume (+0x02, the unlock bit)
+    const uint8_t* progress_ = nullptr; // the engine's options/progress block (saves.md §5.2)
     int file_story_[0x70] = {};       // file -> story ladder index (per-file table +0x14)
     // Per-block RGBA8 pictures: faces (rec 111), portraits (rec 117), name plates (rec 110).
     std::vector<Pic> faces_, portraits_, plates_;

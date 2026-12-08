@@ -36,7 +36,7 @@ private:
     TextPrinter text_;
     std::vector<std::vector<Item>> pages_;
     std::vector<std::string> titles_;
-    u8 bytes_[0x100] = {}; // the engine's options block (stands in for 0x36C2B8)
+    uint8_t* prog_ = nullptr; // the engine's options/progress block (0x88 bytes)
     int page_ = 0;
     int cursor_ = 0;
     bool ready_ = false;

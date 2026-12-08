@@ -13,6 +13,7 @@ namespace t4r {
 namespace {
 constexpr u32 kPages = 0x002B9DF0; // 15 x 0x18 (menus.md §3)
 constexpr u32 kOptionsBlock = 0x0036C2B8; // the game's options/progress block (RAM)
+constexpr int kBlockSize = 0x88; // its size (saves.md §5.2)
 } // namespace
 
 bool OptionsScreen::init(Engine& eng, std::string& err) {
@@ -22,6 +23,7 @@ bool OptionsScreen::init(Engine& eng, std::string& err) {
         return false;
     if (!text_.load_program(elf, err) || !text_.load_record1(eng.vfs().read_record(1), err))
         return false;
+    prog_ = eng.progress();
     for (int pg = 0; pg < 15; pg++) {
         ByteSpan p = elf.at(kPages + 0x18 * u32(pg), 0x18);
         if (p.size() < 0x18)
@@ -36,8 +38,9 @@ bool OptionsScreen::init(Engine& eng, std::string& err) {
                 break;
             Item en;
             u32 tgt = rd32(it, 0);
-            en.off = tgt >= kOptionsBlock && tgt < kOptionsBlock + 0x100 ? int(tgt - kOptionsBlock)
-                                                                        : -1;
+            en.off = tgt >= kOptionsBlock && tgt < kOptionsBlock + kBlockSize
+                         ? int(tgt - kOptionsBlock)
+                         : -1;
             en.dflt = int(rd32(it, 8));
             en.label = elf_string(elf, rd32(it, 0xC));
             en.type = int(rd16(it, 0x10) & 0xFF);
@@ -48,8 +51,8 @@ bool OptionsScreen::init(Engine& eng, std::string& err) {
                 en.choices.push_back(s ? elf_string(elf, s) : std::string());
             }
             page.push_back(std::move(en));
-            if (en.off >= 0)
-                bytes_[size_t(en.off)] = u8(en.dflt);
+            if (en.off >= 0 && !eng.progress_imported())
+                prog_[size_t(en.off)] = uint8_t(en.dflt); // fresh game: item defaults
         }
         pages_.push_back(std::move(page));
     }
@@ -64,7 +67,7 @@ bool OptionsScreen::init(Engine& eng, std::string& err) {
 std::string OptionsScreen::value_text(const Item& it) const {
     if (it.off < 0)
         return "";
-    int v = bytes_[size_t(it.off)];
+    int v = prog_[size_t(it.off)];
     if (v < int(it.choices.size()) && !it.choices[size_t(v)].empty())
         return it.choices[size_t(v)];
     return std::to_string(v);
@@ -110,11 +113,11 @@ void OptionsScreen::on_pad(Engine&, uint32_t pressed) {
     const Item& cur = items[size_t(cursor_)];
     int span = cur.nchoices > 0 ? cur.nchoices : 2;
     if (cur.off >= 0 && (cur.type == 3 || cur.type == 4 || cur.type == 6)) {
-        int v = bytes_[size_t(cur.off)];
+        int v = prog_[size_t(cur.off)];
         if (pressed & kPadLeft)
-            bytes_[size_t(cur.off)] = u8((v + span - 1) % span);
+            prog_[size_t(cur.off)] = uint8_t((v + span - 1) % span);
         if (pressed & kPadRight)
-            bytes_[size_t(cur.off)] = u8((v + 1) % span);
+            prog_[size_t(cur.off)] = uint8_t((v + 1) % span);
     }
     if (pressed & (kPadCircle | kPadCross)) {
         if (cur.type == 10) // EXIT
@@ -122,7 +125,7 @@ void OptionsScreen::on_pad(Engine&, uint32_t pressed) {
         else if (cur.type == 9) { // DEFAULT: reset this page's bytes
             for (const Item& it : items)
                 if (it.off >= 0)
-                    bytes_[size_t(it.off)] = u8(it.dflt);
+                    prog_[size_t(it.off)] = uint8_t(it.dflt);
         } else if (cur.type == 1 && cur.dflt >= 2 && cur.dflt - 2 < int(pages_.size())) {
             page_ = cur.dflt - 2; // submenu: the target page is default - 2 (verified on page 0)
             cursor_ = 0;

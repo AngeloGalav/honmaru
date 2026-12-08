@@ -19,6 +19,7 @@ constexpr u32 kSelect = 0x002BA620; // 21 x {u32 files, s16 count, u16, u16 name
 constexpr u32 kFiles = 0x0030E100;  // per-file table (modes.md §4.2)
 constexpr u32 kShortNames = 0x31A5C8;
 constexpr u32 kUnlockAlways = 0x001E2C88; // per-file table +0x18: the "always available" fn
+constexpr u32 kUnlockProgress = 0x001EC350; // +0x18: unlocked by the progress bit (fn 0x1EC350)
 constexpr int kRandomSlot = 21;
 constexpr size_t kQuestionFace = 24; // the "?" face tile (rec 111 block 24; 25 is the red variant)
 
@@ -88,9 +89,13 @@ bool SelectScreen::init(Engine& eng, Out& out, std::string& err) {
         err = "select grid table too short";
         return false;
     }
+    progress_ = eng.progress();
     for (int f = 0; f < 0x70; f++) { // unlock state and story index from the per-file table
         ByteSpan fe = elf.at(kFiles + 0x1C * u32(f), 0x1C);
         file_always_[f] = fe.size() >= 0x1C && rd32(fe, 0x18) == kUnlockAlways;
+        file_fn_[f] = fe.size() >= 0x1C ? rd32(fe, 0x18) : 0;
+        file_charid_[f] = fe.size() >= 0x1C ? int(rd16(fe, 0)) : -1;
+        file_costume_[f] = fe.size() >= 0x1C ? int(rd16(fe, 2)) : 0;
         file_story_[f] = fe.size() >= 0x1C ? int(rd32(fe, 0x14)) : -1;
     }
     for (int i = 0; i < 21; i++) { // remember each slot's file list and char id
@@ -138,9 +143,15 @@ int SelectScreen::cell_of(int slot) const {
 bool SelectScreen::unlocked(int slot) const {
     if (slot == kRandomSlot)
         return true;
-    for (int f : slot_files_[size_t(slot)])
-        if (file_always_[size_t(f)])
+    for (int f : slot_files_[size_t(slot)]) {
+        if (file_fn_[size_t(f)] == kUnlockAlways)
             return true;
+        // Progress unlock: byte +0x60+char id, bit = costume (fn 0x001EC350, saves.md §5.2).
+        if (file_fn_[size_t(f)] == kUnlockProgress && progress_ &&
+            file_charid_[size_t(f)] >= 0 && file_charid_[size_t(f)] < 0x28 &&
+            (progress_[0x60 + size_t(file_charid_[size_t(f)])] >> file_costume_[size_t(f)]) & 1)
+            return true;
+    }
     return false;
 }
 
@@ -148,9 +159,12 @@ int SelectScreen::file_at(int slot, int costume) const {
     const auto& v = slot_files_[size_t(slot)];
     if (v.empty())
         return -1;
-    // The first always-available costume (progress unlocks are not wired yet).
+    // The first unlocked costume (progress bits included).
     for (int f : v)
-        if (file_always_[size_t(f)])
+        if (file_always_[size_t(f)] ||
+            (file_fn_[size_t(f)] == kUnlockProgress && progress_ &&
+             ((progress_[0x60 + size_t(file_charid_[size_t(f)])] >>
+               file_costume_[size_t(f)]) & 1)))
             return f;
     return v[size_t(std::min(costume, int(v.size()) - 1))];
 }

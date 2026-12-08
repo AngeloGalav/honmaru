@@ -3,7 +3,11 @@
 #include <SDL3/SDL.h>
 
 #include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <map>
+#include <vector>
 
 #include "app/browser.h"
 #include "app/mode_screen.h"
@@ -14,6 +18,7 @@
 #include "app/screen.h"
 #include "app/select_screen.h"
 #include "app/text_screen.h"
+#include "save/sysdata.h"
 
 namespace t4r {
 
@@ -54,6 +59,26 @@ bool Engine::init(const Options& opt, std::string& err) {
     if (!vfs_->open(opt.iso, opt.mod_dir, err))
         return false;
     pad_.open();
+    // --import-sys: read a system data file's options/progress block (saves.md §5).
+    if (!opt_.import_sys.empty()) {
+        std::ifstream f;
+        if (std::filesystem::is_regular_file(opt_.import_sys))
+            f.open(opt_.import_sys, std::ios::binary);
+        if (!f.is_open()) {
+            std::fprintf(stderr, "import-sys: cannot read %s\n", opt_.import_sys.c_str());
+        } else {
+            std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)),
+                                      std::istreambuf_iterator<char>());
+            std::vector<uint8_t> plain;
+            std::string serr;
+            if (sys_decode(data.data(), data.size(), plain, serr)) {
+                std::memcpy(progress_, plain.data() + kProgressOff, kProgressSize);
+                progress_imported_ = true;
+            } else {
+                std::fprintf(stderr, "import-sys: %s\n", serr.c_str());
+            }
+        }
+    }
     std::string aerr;
     if (!audio_.open(aerr)) // not fatal: headless runs have no real audio
         std::fprintf(stderr, "audio: %s (continuing without sound)\n", aerr.c_str());
@@ -175,6 +200,7 @@ int Engine::run() {
         if (opt_.frames > 0 && ++frames >= opt_.frames)
             quit_ = true;
     }
+    export_sys();
     return 0;
 }
 
@@ -211,7 +237,22 @@ int Engine::run_shot() {
         return 1;
     }
     std::printf("wrote %s (%dx%d)\n", opt_.shot_path.c_str(), fb_.width(), fb_.height());
+    export_sys();
     return 0;
+}
+
+void Engine::export_sys() {
+    if (opt_.export_sys.empty())
+        return;
+    std::vector<uint8_t> plain(kSysSize, 0);
+    std::vector<uint8_t> buf(kSysSize);
+    uint32_t sz = uint32_t(kSysSize);
+    std::memcpy(plain.data() + 1, &sz, 4); // the size field is unaligned (saves.md §5.1)
+    std::memcpy(plain.data() + kProgressOff, progress_, kProgressSize);
+    sys_encode(plain.data(), buf.data());
+    std::ofstream f(opt_.export_sys, std::ios::binary);
+    f.write(reinterpret_cast<const char*>(buf.data()), kSysSize);
+    std::printf("wrote %s (%d bytes)\n", opt_.export_sys.c_str(), kSysSize);
 }
 
 } // namespace t4r

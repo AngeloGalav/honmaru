@@ -47,6 +47,10 @@ int main(int argc, char** argv) {
         }
         else if (a == "--pad")
             opt.pad_script = next("frame:button,...");
+        else if (a == "--import-sys")
+            opt.import_sys = next("a system data file");
+        else if (a == "--export-sys")
+            opt.export_sys = next("a path");
         else if (a == "--pose")
             opt.pose = std::stoi(next("0..3")) & 3;
         else if (a == "--motion")
