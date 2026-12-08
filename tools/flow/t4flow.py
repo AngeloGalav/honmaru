@@ -292,9 +292,6 @@ def cmd_stages(disc):
         print("  %2d fights %d opponents %s stages %s excluded %s" % (
             k, disc.u32(a), list_at(disc, a + 0x20, 3), list_at(disc, a + 0x28, 3),
             [x[0] for x in list_at(disc, a + 0x30, 1)]))
-    print("movies (movie m = record 47+m):")
-    for m in range(28):
-        print("  movie %2d record %d" % (m, 47 + m))
 
 
 def cmd_slots(disc, ee_path=None):
