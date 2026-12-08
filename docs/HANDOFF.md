@@ -3074,3 +3074,18 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   - formats of records 103/238, 105/106 and 1120;
   - Team, Survival and Time Attack rules; mode 0xC;
   - then a front-end path in the engine (title → menu → arcade ladder).
+
+## 2026-12-08 (engine fight screen) - `t4r --screen fight` renders the beach from the disc, no save
+- New `src/scene/fight_scene.{h,cpp}` (in t4r_engine): MAPTK4 + camera + lights -> FightRenderer lists.
+  Shading mirrors fightshot's calibrated path (grey128, texture MODULATE with black-texel fallback,
+  one-light diffuse + colour modes, fog); water layers skipped by the same data rule.
+- View convention settled (camera.md §1): row 1 is view-DOWN, built as right = up x forward,
+  down = forward x right; screen y grows with view y (fightshot's ydown path). Verified against the
+  ko_match1 slot-0 matrix: the game's matrix is exactly that construction from C/T/up=(0,-1,0).
+- New `src/app/fight_screen.{h,cpp}`: owns a hidden-window SDL_GPU device (as fightshot), builds every
+  MAPTK4 in the record (default 1014, `--stage N`), samples the record's packet window for textures
+  (block +0x04 == 0x20, same recipe as t4tool model), renders 640x448 and blits to the framebuffer.
+  Camera for 1014 is the capture's slot-0 C/T (a fact, not a save dependency); other stages get a
+  bounds overview. `--shot` works headless (lavapipe).
+- Result: beach frame with correct geometry/horizon vs the fightshot reference; sky/sea read grey -
+  their textures are runtime-generated (the J5 deferral), not in the disc packet window.

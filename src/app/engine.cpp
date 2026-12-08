@@ -5,6 +5,7 @@
 #include <cstdio>
 
 #include "app/browser.h"
+#include "app/fight_screen.h"
 #include "app/png.h"
 #include "app/screen.h"
 
@@ -31,6 +32,12 @@ bool Engine::init(const Options& opt, std::string& err) {
         std::fprintf(stderr, "audio: %s (continuing without sound)\n", aerr.c_str());
     if (opt.screen == "browser")
         push_screen(std::make_unique<BrowserScreen>());
+    else if (opt.screen == "fight") {
+        auto s = std::make_unique<FightScreen>();
+        if (!s->init(*this, err))
+            return false;
+        push_screen(std::move(s));
+    }
     else {
         err = "unknown screen: " + opt.screen;
         return false;

@@ -1,0 +1,41 @@
+#pragma once
+
+// The engine's fight screen (J6): the stage built from the disc (src/scene/fight_scene.h) rendered by
+// the calibrated FightRenderer, with a fixed overview camera for now - the J4 view core takes the camera
+// once the fight state is wired in. It owns an offscreen SDL_GPU device (a hidden window, as
+// t4r_fightshot does): the engine presents by software blit, so this works headless too.
+
+#include <array>
+#include <string>
+#include <vector>
+
+#include "app/screen.h"
+#include "disc/gs_vram.h"
+#include "input/pad.h"
+#include "render/fight_renderer.h"
+#include "scene/fight_scene.h"
+
+struct SDL_GPUDevice;
+
+namespace t4r {
+
+class FightScreen : public Screen {
+public:
+    ~FightScreen() override;
+    bool init(Engine&, std::string& err);
+    void draw(Engine&, Framebuffer&) override;
+    void on_pad(Engine&, uint32_t pressed) override;
+
+private:
+    void* window_ = nullptr;    // hidden, claimed for the GPU device
+    SDL_GPUDevice* dev_ = nullptr;
+    FightRenderer rend_;
+    std::vector<FightVertex> verts_;
+    std::size_t opaque_n_ = 0;
+    std::vector<std::uint8_t> rgba_; // per-frame readback (rw*rh*4)
+    int rw_ = 640, rh_ = 448;        // the game's fight resolution
+    std::string info_;
+    bool ready_ = false;
+};
+
+} // namespace t4r
