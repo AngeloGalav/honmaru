@@ -39,6 +39,19 @@ private:
     TexAtlas atlas_;
     std::vector<FightVertex> verts_;
     std::size_t opaque_n_ = 0;
+    // Animated part of the frame: the stage lists are built once, the fighters re-skinned and
+    // re-projected every frame (their stance loop until the fight core drives their motions).
+    struct Fighter {
+        SceneCharacter chr;
+        bool shared = false;
+        int entry = 0;
+        float xform[16];
+    };
+    void rebuild_vertices();
+    std::vector<FightVertex> stage_opaque_, stage_trans_;
+    std::vector<Fighter> fighters_;
+    SceneCamera cam_;
+    bool animate_ = false; // T4R_ANIMATE: re-skin the fighters every frame (research aid)
     std::vector<std::uint8_t> rgba_; // per-frame readback (rw*rh*4)
     int rw_ = 640, rh_ = 448;        // the game's fight resolution
     TextPrinter text_;               // HUD/announcement text over the 3D frame (hud.md)

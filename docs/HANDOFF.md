@@ -3346,3 +3346,17 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   - fighters spawn overlapping (ko_match1 mid-fight positions); Kazuya's pants lack the dragon
     print (texture not in the record's packet window); the sky is flat (dynamic texture);
   - stage numbering on the top line uses the stage id, not the ladder stage.
+- **Beach round-start shot (later, same day, verified from a capture):** camera slot 0 C/T and both
+  fighters' +0xE10 matrices read from `saves/fights/round2_transition_match1` (its screenshot is
+  ROUND 2 / READY?; reader: fighter bases at u32 0x2A9420/24, camera slots 0x1CC96B0 + 0x150·n).
+  `--screen fight` now frames like that screenshot: fighters ~1940 units apart facing each other,
+  palms + graffiti trunk on the right, fence at the top. The old ko_match1 values were a
+  mid-fight KO, which is why the fighters overlapped.
+- **Fighter animation (blocked on research):** the frame is now rebuilt per frame when
+  `T4R_ANIMATE=1`, but playing the stance entries over time turns both fighters upside down within
+  ~40 frames - the stance map (motion_entries.md §4) or the motion decode past the first frames
+  (skeleton.md §5.5) is wrong. Default stays the static t = 0.9 pose.
+- **Still open from the round-start comparison:** the sea and wet sand (dynamic water layers,
+  water.md) leave grey patches on the left; Kazuya's dragon print and some hand/tail textures are
+  missing or take the wrong CLUT (textures not in the record's packet window, or the second
+  texture bank); no fighter shadows in the engine screen; front-end screens are not the game's.

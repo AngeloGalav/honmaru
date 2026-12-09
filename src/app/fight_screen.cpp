@@ -102,23 +102,25 @@ bool FightScreen::init(Engine& eng, std::string& err) {
     SceneCamera cam;
     float eye[3], target[3], up[3] = {0.f, -1.f, 0.f};
     if (rec == 1014) {
-        eye[0] = -1955.8181f; eye[1] = 1393.1431f; eye[2] = -10679.5088f;
-        target[0] = -1364.7397f; target[1] = 1414.9095f; target[2] = -14635.5420f;
+        // Round-start shot: saves/fights/round2_transition_match1 (ROUND 2 / READY? on screen),
+        // camera slot 0 C/T (camera.md §1), fx/fy as the ko_match1 values (identical there).
+        eye[0] = -4102.4932f; eye[1] = 2381.5327f; eye[2] = -18830.9082f;
+        target[0] = -5047.7119f; target[1] = 1449.9990f; target[2] = -14660.9766f;
     } else {
         eye[0] = center[0] + radius; eye[1] = center[1] - radius; eye[2] = center[2] + radius;
         target[0] = center[0]; target[1] = center[1]; target[2] = center[2];
     }
     scene_look_at(cam, eye, target, up);
+    cam_ = cam;
 
     // One scene per container; the renderer wants [all opaque | all transparent].
     SceneLights lights; // beach rig (stage.md §LIGHT); other stages: open
-    std::vector<FightVertex> trans;
     size_t tris = 0;
     for (const Stage& stage : stages) {
         StageScene scene;
         build_stage_scene(stage, cam, lights, have_vram ? &vram : nullptr, scene, &atlas_);
-        verts_.insert(verts_.end(), scene.opaque.begin(), scene.opaque.end());
-        trans.insert(trans.end(), scene.transparent.begin(), scene.transparent.end());
+        stage_opaque_.insert(stage_opaque_.end(), scene.opaque.begin(), scene.opaque.end());
+        stage_trans_.insert(stage_trans_.end(), scene.transparent.begin(), scene.transparent.end());
         tris += scene.triangles;
     }
     // Fighters. The pair comes from the options' character files (default 56 KAZUYA, 13 KING);
@@ -158,11 +160,13 @@ bool FightScreen::init(Engine& eng, std::string& err) {
             spawns[i].entry = st.entry;
         }
         if (rec == 1014) {
+            // Round-start placement: fighter+0xE10 in round2_transition_match1 (fighter bases at
+            // u32 0x2A9420/24, character_render.md §2.1), the frame the round-start camera shows.
             static const float kBeach[2][16] = {
-                {0.32485694f, 0.f, -0.94576311f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.94576311f, 0.f,
-                 0.32485694f, 0.f, -2048.2227f, 1421.0f, -15019.412f, 1.f},
-                {-0.44772625f, 0.f, 0.89417064f, 0.f, 0.f, 1.f, 0.f, 0.f, -0.89417064f, 0.f,
-                 -0.44772625f, 0.f, -1116.1898f, 1421.0f, -14487.621f, 1.f},
+                {-0.2207f, 0.f, 0.9753f, 0.f, 0.f, 1.f, 0.f, 0.f, -0.9753f, 0.f, -0.2207f, 0.f,
+                 -4077.4043f, 1472.9998f, -14457.4336f, 1.f},
+                {0.2151f, 0.f, -0.9766f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.9766f, 0.f, 0.2151f, 0.f,
+                 -6005.0542f, 1492.8596f, -14860.7422f, 1.f},
             };
             for (int i = 0; i < 2; i++)
                 for (int k = 0; k < 16; k++)
@@ -184,21 +188,22 @@ bool FightScreen::init(Engine& eng, std::string& err) {
             shared_ready = true;
         }
         for (const Spawn& s : spawns) {
-            SceneCharacter chr;
+            Fighter f;
             std::string cerr;
-            if (!chr.load(eng.vfs(), s.crec, cerr)) {
+            if (!f.chr.load(eng.vfs(), s.crec, cerr)) {
                 std::fprintf(stderr, "fight: P%zu: %s\n", size_t(&s - spawns), cerr.c_str());
                 continue;
             }
-            bool use_shared = probe < 0 && s.shared;
-            if (use_shared && shared_ready)
-                chr.set_shared_bank(shared_bank);
-            chr.set_motion(probe >= 0 ? probe : s.entry, 0.9f, use_shared);
-            build_char_scene(chr, cam, s.x, verts_, &atlas_);
+            f.shared = probe < 0 && s.shared;
+            if (f.shared && shared_ready)
+                f.chr.set_shared_bank(shared_bank);
+            f.entry = probe >= 0 ? probe : s.entry;
+            std::memcpy(f.xform, s.x, sizeof f.xform);
+            fighters_.push_back(std::move(f));
         }
     }
-    opaque_n_ = verts_.size();
-    verts_.insert(verts_.end(), trans.begin(), trans.end());
+    animate_ = getenv("T4R_ANIMATE") != nullptr;
+    rebuild_vertices();
     // HUD text and the live fight state: the program tables and the record-1 atlas (text.md), and
     // the round state machine on its engine-owned RAM image (round_flow.md). Failure is not fatal -
     // the 3D frame renders without the overlay.
@@ -260,10 +265,34 @@ bool FightScreen::init(Engine& eng, std::string& err) {
     return true;
 }
 
+void FightScreen::rebuild_vertices() {
+    verts_ = stage_opaque_;
+    for (Fighter& f : fighters_) {
+        // Static pose (t = 0.9) by default: played over time, the stance entries turn the fighters
+        // upside down within ~40 frames (verified 2026-12-09), so either the stance map or the
+        // motion decode past the first frames is wrong (motion.md §5.5 codec is open).
+        // T4R_ANIMATE=1 loops the entry at one motion frame per display frame, for that research.
+        u32 n = f.chr.frame_count(f.entry, f.shared);
+        float t = animate_ && n > 1 ? float(frame_ % int(n - 1)) : 0.9f;
+        f.chr.set_motion(f.entry, t, f.shared);
+        build_char_scene(f.chr, cam_, f.xform, verts_, &atlas_);
+    }
+    opaque_n_ = verts_.size();
+    verts_.insert(verts_.end(), stage_trans_.begin(), stage_trans_.end());
+}
+
 void FightScreen::draw(Engine& eng, Framebuffer& fb) {
     if (!ready_)
         return;
     std::string err;
+    if (frame_ > 0 && animate_) {
+        rebuild_vertices();
+        if (!rend_.set_vertices(dev_, verts_, opaque_n_, 0, err)) {
+            fb.clear(rgba(0, 0, 0));
+            fb.text(8, 8, "fight: " + err, rgba(255, 80, 80));
+            return;
+        }
+    }
     if (!rend_.render(dev_, rgba_, err)) {
         fb.clear(rgba(0, 0, 0));
         fb.text(8, 8, "fight: " + err, rgba(255, 80, 80));

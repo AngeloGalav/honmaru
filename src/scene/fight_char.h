@@ -40,6 +40,12 @@ struct SceneCharacter {
     // yaw are left to the caller's world matrix. `shared` samples the shared bank instead.
     void set_motion(int entry, float t, bool shared = false);
     int motion_entry() const { return motion_; }
+    // Frames in `entry` of the own (or shared) bank; 0 when the bank or entry is missing.
+    u32 frame_count(int entry, bool shared = false) const {
+        const MotionBank& b = shared && sbank_ready_ ? sbank_ : mbank_;
+        bool ready = shared ? sbank_ready_ : mbank_ready_;
+        return ready && entry >= 0 && u32(entry) < b.entries() ? b.frame_count(u32(entry)) : 0;
+    }
     float motion_time() const { return mtime_; }
     size_t triangles() const { return pos_.size() / 3; }
     const std::vector<std::array<float, 3>>& pos() const { return pos_; } // skinned, model space
