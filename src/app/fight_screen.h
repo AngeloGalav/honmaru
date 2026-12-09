@@ -36,6 +36,7 @@ private:
     void* window_ = nullptr;    // hidden, claimed for the GPU device
     SDL_GPUDevice* dev_ = nullptr;
     FightRenderer rend_;
+    TexAtlas atlas_;
     std::vector<FightVertex> verts_;
     std::size_t opaque_n_ = 0;
     std::vector<std::uint8_t> rgba_; // per-frame readback (rw*rh*4)

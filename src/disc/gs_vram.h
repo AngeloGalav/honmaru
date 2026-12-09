@@ -24,6 +24,12 @@ struct GsVram {
     // Returns RGBA8888 as u32 little-endian (R,G,B,A); CLUT alpha (stored 0) is forced to 0xff.
     u32 sample(u32 tbp0, u32 tbw, u32 psm, u32 cbp, u32 x, u32 y) const;
 
+    // The two halves of sample(): the texel's CLUT index, and CLUT entry idx (RGBA, alpha forced 0xff).
+    u32 index(u32 tbp0, u32 tbw, u32 psm, u32 x, u32 y) const;
+    u32 clut_entry(u32 cbp, u32 psm, u32 idx) const;
+    u32 clut_entry_raw(u32 cbp, u32 psm, u32 idx) const; // alpha as stored (GS scale, 0x80 = 1.0)
+    u32 clut_alpha(u32 cbp, u32 psm, u32 idx) const;
+
     // Sample with normalised UV (as the strips store them): x = s·TW, y = t·TH wrapped by the
     // CLAMP_1 modes (wms/wmt: 0 repeat, 1 clamp to [0,N), 2 clamp to [min,max], 3 mask region).
     u32 sample_uv(u32 tbp0, u32 tbw, u32 psm, u32 cbp, u32 tw, u32 th, u32 wms, u32 wmt, u32 minu, u32 maxu,

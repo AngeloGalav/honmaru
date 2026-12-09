@@ -32,7 +32,8 @@ bool SceneCharacter::load(Vfs& vfs, int rec, std::string& err) {
         return false;
     }
     // Colours: each vertex's UV sampled in the packet window before the mesh block (browser path).
-    GsVram vram;
+    vram_ = std::make_shared<GsVram>();
+    GsVram& vram = *vram_;
     gsvram_load_packets(vram, data_, 0, size_t(blk.data() - data_.data()));
     col_.reserve(tris_.size() * 3);
     for (const ChrTriangle& t : tris_)
@@ -124,7 +125,7 @@ void SceneCharacter::set_motion(int entry, float t, bool shared) {
 }
 
 void build_char_scene(const SceneCharacter& chr, const SceneCamera& cam, const float xform[16],
-                      std::vector<FightVertex>& out) {
+                      std::vector<FightVertex>& out, TexAtlas* atlas) {
     const float* cm = cam.view.data();
     const auto& pos = chr.pos();
     const auto& nrm = chr.nrm();
@@ -152,9 +153,19 @@ void build_char_scene(const SceneCharacter& chr, const SceneCamera& cam, const f
             float nz = nw[0] * cm[2] + nw[1] * cm[6] + nw[2] * cm[10];
             float lit = 0.35f + 0.65f * (nl > 0 ? std::fabs(nz) / nl : 1.f); // fightshot's stand-in
             u32 c = col[k + j];
-            tri[j] = {nx, ny, dz, u8(std::min(255.0f, float(c & 0xff) * lit)),
-                      u8(std::min(255.0f, float((c >> 8) & 0xff) * lit)),
-                      u8(std::min(255.0f, float((c >> 16) & 0xff) * lit)), 255};
+            const ChrTriangle& tr = chr.tris()[k / 3];
+            FightVertex fv{nx, ny, dz, 0, 0, 0, 255};
+            if (atlas && chr.vram() &&
+                atlas->apply(*chr.vram(), tr.tex, tr.uv[j][0], tr.uv[j][1], fv)) {
+                u8 g = u8(std::min(255.0f, 128.0f * lit)); // GS MODULATE scale: 128 = texel as is
+                fv.r = fv.g = fv.b = g;
+            } else {
+                fv.r = u8(std::min(255.0f, float(c & 0xff) * lit));
+                fv.g = u8(std::min(255.0f, float((c >> 8) & 0xff) * lit));
+                fv.b = u8(std::min(255.0f, float((c >> 16) & 0xff) * lit));
+            }
+            fv.w = atlas ? vz : 1.0f;
+            tri[j] = fv;
         }
         if (ok)
             out.insert(out.end(), tri, tri + 3);

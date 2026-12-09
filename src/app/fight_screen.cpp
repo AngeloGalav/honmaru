@@ -116,7 +116,7 @@ bool FightScreen::init(Engine& eng, std::string& err) {
     size_t tris = 0;
     for (const Stage& stage : stages) {
         StageScene scene;
-        build_stage_scene(stage, cam, lights, have_vram ? &vram : nullptr, scene);
+        build_stage_scene(stage, cam, lights, have_vram ? &vram : nullptr, scene, &atlas_);
         verts_.insert(verts_.end(), scene.opaque.begin(), scene.opaque.end());
         trans.insert(trans.end(), scene.transparent.begin(), scene.transparent.end());
         tris += scene.triangles;
@@ -194,7 +194,7 @@ bool FightScreen::init(Engine& eng, std::string& err) {
             if (use_shared && shared_ready)
                 chr.set_shared_bank(shared_bank);
             chr.set_motion(probe >= 0 ? probe : s.entry, 0.9f, use_shared);
-            build_char_scene(chr, cam, s.x, verts_);
+            build_char_scene(chr, cam, s.x, verts_, &atlas_);
         }
     }
     opaque_n_ = verts_.size();
@@ -245,6 +245,11 @@ bool FightScreen::init(Engine& eng, std::string& err) {
     }
     if (!rend_.create(dev_, rw_, rh_, verts_, opaque_n_, 0, err))
         return false;
+    if (atlas_.height() > 0 && !rend_.set_atlas(dev_, atlas_.width(), atlas_.height(),
+                                                 atlas_.indices().data(), atlas_.clut_rows(),
+                                                 atlas_.cluts().data(), err))
+        return false;
+    rend_.set_fog_colour(lights.fogcol[0], lights.fogcol[1], lights.fogcol[2]);
     if (getenv("T4R_FIGHT_DEBUG")) { // the stage line is a debug aid, not part of the screen
         char buf[128];
         std::snprintf(buf, sizeof(buf), "stage rec %d, %zu tris, %s textures", rec, tris,

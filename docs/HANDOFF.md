@@ -3313,3 +3313,36 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   fighters up through the original's own init instead of the synthetic stand-ins) is the next
   playability step, bigger than an input port. The prompt's fn attributions (0x1ABBD8 family) were
   wrong: 0x1ABBD8 is the title/demo PRESS START handler; 0x19B24C/0x19FA08 are function ends.
+
+## 2026-12-09 - visual fidelity pass 1: CLUT order, per-pixel textures in the fight renderer
+- Angelo: "it doesn't look at all like the original ... looks like a fangame rather than a port".
+  Reference frames: every `.p2s` in `saves/` carries the original's `Screenshot.png` (extract to
+  `build/ref/`); they are the ground truth for this pass.
+- **TIM2 CSM1 CLUT order (fixed, verified):** 8bpp CLUTs were read linearly; they are GS CSM1
+  (docs/formats/tim2.md). Select faces, portraits and menu art lost their speckled false colours.
+  `t4r_disc_tests` 65 passed (tim2 sweep 1982 images, 0 bad).
+- **Fight renderer textures per pixel (new):** the renderer only had vertex colours (each vertex
+  sampled one texel), which is why stages and fighters looked flat. Now:
+  - `src/scene/tex_atlas.{h,cpp}`: textures stay indexed as on the GS - one R8_UINT index atlas
+    (4096 wide) + one 256-wide CLUT image; keyed per window/TBP0/TBW/PSM/TW/TH and per CBP.
+  - `FightVertex` grew w (perspective-correct UV like STQ), texel UV, atlas rect, CLUT row, fog,
+    flags (wrap modes; CLAMP 2 = clamp in a sub-rect, 3 approximated as repeat). Old 7-value
+    initialisers still mean "untextured, w = 1, no fog" (t4r_fightshot unchanged).
+  - Fragment shader: 4 index taps -> CLUT -> bilinear, MODULATE `colour * texel / 128`, alpha
+    test (texel alpha < 0x40 discarded; chrtk4.md TEST_1 is GEQUAL 0x80), fog after MODULATE
+    (uniform fog colour), as the GS orders them.
+  - CLUT alpha is now kept (GS scale x2); a CLUT with zero alpha throughout stays opaque.
+  - Background strips (q0.w != 0: sky dome, far backdrop) keep the vertex-colour path: their
+    textures are re-uploaded per frame (water.md) and the disc window holds other data there
+    (verified: textured, they render as white blocks).
+  - Result (`--screen fight`, beach): palm trunk and fronds textured with cut-outs, King's jaguar
+    mask/tail spots, belt, hair strands; stage wall/floor textured.
+- **Still wrong vs the captures (next):**
+  - front end layouts are invented (menu, select, title: "layout ours", 2DL not decoded) - the
+    `character_select` capture shows 3D panels, the sky backdrop, a "CHOOSE YOUR FIGHTER" banner and
+    a countdown; the title shows PRESS START twice;
+  - the fight frame is built once at init: fighters never animate (the vertex list must be rebuilt
+    per frame from the fight state; `FightRenderer::set_vertices` now exists for that);
+  - fighters spawn overlapping (ko_match1 mid-fight positions); Kazuya's pants lack the dragon
+    print (texture not in the record's packet window); the sky is flat (dynamic texture);
+  - stage numbering on the top line uses the stage id, not the ladder stage.

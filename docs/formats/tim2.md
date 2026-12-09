@@ -45,6 +45,12 @@ immediately (the game walks them with `p += *(u32*)p`, `fn @ 0x001EE2D0`).
 pixels 32 bytes early; a font atlas decoded that way is one cell rotated per row. Corrected 2026-12-08
 against `t4flow.py fonts`, whose `16 + hdr` offset renders the atlases correctly.)
 
+**256-colour CLUTs are in GS CSM1 order** (the CLUT format byte +0x12 is 3, without the 0x80 CSM2
+bit): within every 32 entries, entries 8–15 and 16–23 are swapped, so index `i` reads CLUT entry
+`(i & ~0x18) | ((i & 8) << 1) | ((i & 0x10) >> 1)`. **Verified 2026-12-09** by decoding: read linearly,
+the select-screen faces (rec 111) and the menu art (rec 118) come out speckled with wrong colours; with
+the swap they match the `character_select` capture's faces. 16-colour CLUTs are unaffected.
+
 4bpp pixels pack **high nibble first** (verified: the font atlas decodes correctly; low-first is garbage).
 Out-of-range indices decode as transparent black.
 

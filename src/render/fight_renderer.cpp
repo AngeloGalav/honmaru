@@ -1,5 +1,7 @@
 #include "render/fight_renderer.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstring>
 
 #include "fight_spv.h"  // generated from tools/shaders/*.glsl (tools/shaders/gen.sh)
@@ -47,42 +49,39 @@ bool FightRenderer::create(SDL_GPUDevice* device, int w, int h, const std::vecto
     sh_ci.code_size = kFightFragSpvWords * 4;
     sh_ci.code = reinterpret_cast<const Uint8*>(kFightFragSpv);
     sh_ci.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+    sh_ci.num_samplers = 2;
+    sh_ci.num_uniform_buffers = 1;
     fs_ = SDL_CreateGPUShader(device, &sh_ci);
     if (!vs_ || !fs_) {
         err = std::string("shaders: ") + SDL_GetError();
         return false;
     }
 
-    size_t vbytes = total_n_ * sizeof(FightVertex);
-    SDL_GPUTransferBufferCreateInfo tb_ci = {};
-    tb_ci.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-    tb_ci.size = Uint32(vbytes);
-    upload_ = SDL_CreateGPUTransferBuffer(device, &tb_ci);
-    tb_ci.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
-    tb_ci.size = Uint32(w) * Uint32(h) * 4;
-    readback_ = SDL_CreateGPUTransferBuffer(device, &tb_ci);
-    SDL_GPUBufferCreateInfo buf_ci = {};
-    buf_ci.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
-    buf_ci.size = Uint32(vbytes);
-    vbo_ = SDL_CreateGPUBuffer(device, &buf_ci);
-    if (!upload_ || !readback_ || !vbo_) {
-        err = std::string("buffers: ") + SDL_GetError();
-        return false;
+    {
+        SDL_GPUTransferBufferCreateInfo tb_ci = {};
+        tb_ci.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+        tb_ci.size = Uint32(w) * Uint32(h) * 4;
+        readback_ = SDL_CreateGPUTransferBuffer(device, &tb_ci);
+        if (!readback_) {
+            err = std::string("readback: ") + SDL_GetError();
+            return false;
+        }
     }
-    void* up = SDL_MapGPUTransferBuffer(device, upload_, true);
-    std::memcpy(up, verts.data(), vbytes);
-    SDL_UnmapGPUTransferBuffer(device, upload_);
-
-    SDL_GPUCommandBuffer* cmdbuf = SDL_AcquireGPUCommandBuffer(device);
-    SDL_GPUBufferRegion dst_region = {};
-    dst_region.buffer = vbo_;
-    dst_region.size = Uint32(vbytes);
-    SDL_GPUTransferBufferLocation src_loc = {};
-    src_loc.transfer_buffer = upload_;
-    SDL_GPUCopyPass* upload_pass = SDL_BeginGPUCopyPass(cmdbuf);
-    SDL_UploadToGPUBuffer(upload_pass, &src_loc, &dst_region, false);
-    SDL_EndGPUCopyPass(upload_pass);
-    SDL_SubmitGPUCommandBuffer(cmdbuf);
+    {
+        SDL_GPUSamplerCreateInfo sci = {};
+        sci.min_filter = SDL_GPU_FILTER_NEAREST;
+        sci.mag_filter = SDL_GPU_FILTER_NEAREST;
+        sci.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+        sci.address_mode_u = sci.address_mode_v = sci.address_mode_w =
+            SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        sampler_ = SDL_CreateGPUSampler(device, &sci);
+        const std::uint8_t zero[16] = {};
+        std::vector<std::uint32_t> white(256, 0xFFFFFFFFu);
+        if (!sampler_ || !set_atlas(device, 4, 4, zero, 1, white.data(), err))
+            return false;
+    }
+    if (!set_vertices(device, verts, opaque_n, shadow_n, err))
+        return false;
 
     SDL_GPUDepthStencilState ds = {};
     // LESS: nearer wins; coplanar ties go to the first drawn. The game uses ZTST GEQUAL (later
@@ -109,8 +108,8 @@ bool FightRenderer::create(SDL_GPUDevice* device, int w, int h, const std::vecto
     vbd.slot = 0;
     vbd.pitch = sizeof(FightVertex);
     vbd.input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
-    SDL_GPUVertexAttribute attrs[3] = {};
-    for (int j = 0; j < 3; j++)
+    SDL_GPUVertexAttribute attrs[8] = {};
+    for (int j = 0; j < 8; j++)
         attrs[j].buffer_slot = 0;
     attrs[0].location = 0;
     attrs[0].format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
@@ -121,11 +120,27 @@ bool FightRenderer::create(SDL_GPUDevice* device, int w, int h, const std::vecto
     attrs[2].location = 2;
     attrs[2].format = SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM;
     attrs[2].offset = 12;
+    attrs[3].location = 3;
+    attrs[3].format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT;
+    attrs[3].offset = offsetof(FightVertex, w);
+    attrs[4].location = 4;
+    attrs[4].format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
+    attrs[4].offset = offsetof(FightVertex, u);
+    attrs[5].location = 5;
+    attrs[5].format = SDL_GPU_VERTEXELEMENTFORMAT_USHORT4;
+    attrs[5].offset = offsetof(FightVertex, rx);
+    attrs[6].location = 6;
+    attrs[6].format = SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM;
+    attrs[6].offset = offsetof(FightVertex, fog);
+    attrs[7].location = 7;
+    attrs[7].format = SDL_GPU_VERTEXELEMENTFORMAT_USHORT2;
+    attrs[7].offset = offsetof(FightVertex, fog); // .y = clut row
+    static_assert(sizeof(FightVertex) == 40, "FightVertex layout is part of the shader interface");
     SDL_GPUVertexInputState vis = {};
     vis.vertex_buffer_descriptions = &vbd;
     vis.num_vertex_buffers = 1;
     vis.vertex_attributes = attrs;
-    vis.num_vertex_attributes = 3;
+    vis.num_vertex_attributes = 8;
 
     SDL_GPUColorTargetDescription ctd = {};
     ctd.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
@@ -234,8 +249,15 @@ bool FightRenderer::render(SDL_GPUDevice* device, std::vector<std::uint8_t>& out
     ct.store_op = SDL_GPU_STOREOP_STORE;
     ct.clear_color = {0, 0, 0, 1};
 
+    SDL_PushGPUFragmentUniformData(cmdbuf, 0, fog_, sizeof fog_);
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmdbuf, &ct, 1, &di);
     SDL_BindGPUGraphicsPipeline(pass, pipeline_);
+    SDL_GPUTextureSamplerBinding tsb[2] = {};
+    tsb[0].texture = atlas_;
+    tsb[0].sampler = sampler_;
+    tsb[1].texture = clut_tex_;
+    tsb[1].sampler = sampler_;
+    SDL_BindGPUFragmentSamplers(pass, 0, tsb, 2);
     SDL_GPUBufferBinding binding = {};
     binding.buffer = vbo_;
     SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
@@ -283,7 +305,115 @@ bool FightRenderer::render(SDL_GPUDevice* device, std::vector<std::uint8_t>& out
     return true;
 }
 
+bool FightRenderer::set_vertices(SDL_GPUDevice* device, const std::vector<FightVertex>& verts,
+                                 std::size_t opaque_n, std::size_t shadow_n, std::string& err) {
+    if (opaque_n + shadow_n > verts.size()) {
+        err = "opaque_n + shadow_n exceeds the vertex count";
+        return false;
+    }
+    total_n_ = verts.size();
+    opaque_n_ = opaque_n;
+    shadow_n_ = shadow_n;
+    size_t vbytes = std::max<size_t>(total_n_, 3) * sizeof(FightVertex);
+    if (vbytes > vbo_cap_) {
+        if (upload_) SDL_ReleaseGPUTransferBuffer(device, upload_);
+        if (vbo_) SDL_ReleaseGPUBuffer(device, vbo_);
+        vbo_cap_ = vbytes + vbytes / 4;
+        SDL_GPUTransferBufferCreateInfo tb_ci = {};
+        tb_ci.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        tb_ci.size = Uint32(vbo_cap_);
+        upload_ = SDL_CreateGPUTransferBuffer(device, &tb_ci);
+        SDL_GPUBufferCreateInfo buf_ci = {};
+        buf_ci.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
+        buf_ci.size = Uint32(vbo_cap_);
+        vbo_ = SDL_CreateGPUBuffer(device, &buf_ci);
+        if (!upload_ || !vbo_) {
+            err = std::string("buffers: ") + SDL_GetError();
+            return false;
+        }
+    }
+    if (verts.empty())
+        return true;
+    size_t bytes = verts.size() * sizeof(FightVertex);
+    void* up = SDL_MapGPUTransferBuffer(device, upload_, true);
+    std::memcpy(up, verts.data(), bytes);
+    SDL_UnmapGPUTransferBuffer(device, upload_);
+    SDL_GPUCommandBuffer* cmdbuf = SDL_AcquireGPUCommandBuffer(device);
+    SDL_GPUBufferRegion dst_region = {};
+    dst_region.buffer = vbo_;
+    dst_region.size = Uint32(bytes);
+    SDL_GPUTransferBufferLocation src_loc = {};
+    src_loc.transfer_buffer = upload_;
+    SDL_GPUCopyPass* upload_pass = SDL_BeginGPUCopyPass(cmdbuf);
+    SDL_UploadToGPUBuffer(upload_pass, &src_loc, &dst_region, true);
+    SDL_EndGPUCopyPass(upload_pass);
+    SDL_SubmitGPUCommandBuffer(cmdbuf);
+    return true;
+}
+
+namespace {
+SDL_GPUTexture* upload_texture(SDL_GPUDevice* device, SDL_GPUTextureFormat fmt, int w, int h, int bpp,
+                               const void* data, std::string& err) {
+    SDL_GPUTextureCreateInfo ci = {};
+    ci.type = SDL_GPU_TEXTURETYPE_2D;
+    ci.format = fmt;
+    ci.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    ci.width = Uint32(w);
+    ci.height = Uint32(h);
+    ci.layer_count_or_depth = 1;
+    ci.num_levels = 1;
+    SDL_GPUTexture* tex = SDL_CreateGPUTexture(device, &ci);
+    SDL_GPUTransferBufferCreateInfo tb = {};
+    tb.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    tb.size = Uint32(w) * Uint32(h) * Uint32(bpp);
+    SDL_GPUTransferBuffer* up = SDL_CreateGPUTransferBuffer(device, &tb);
+    if (!tex || !up) {
+        err = std::string("atlas: ") + SDL_GetError();
+        if (up) SDL_ReleaseGPUTransferBuffer(device, up);
+        if (tex) SDL_ReleaseGPUTexture(device, tex);
+        return nullptr;
+    }
+    std::memcpy(SDL_MapGPUTransferBuffer(device, up, false), data, tb.size);
+    SDL_UnmapGPUTransferBuffer(device, up);
+    SDL_GPUCommandBuffer* cb = SDL_AcquireGPUCommandBuffer(device);
+    SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cb);
+    SDL_GPUTextureTransferInfo src = {};
+    src.transfer_buffer = up;
+    src.pixels_per_row = Uint32(w);
+    src.rows_per_layer = Uint32(h);
+    SDL_GPUTextureRegion dst = {};
+    dst.texture = tex;
+    dst.w = Uint32(w);
+    dst.h = Uint32(h);
+    dst.d = 1;
+    SDL_UploadToGPUTexture(cp, &src, &dst, false);
+    SDL_EndGPUCopyPass(cp);
+    SDL_SubmitGPUCommandBuffer(cb);
+    SDL_ReleaseGPUTransferBuffer(device, up);
+    return tex;
+}
+} // namespace
+
+bool FightRenderer::set_atlas(SDL_GPUDevice* device, int w, int h, const std::uint8_t* indices,
+                              int clut_rows, const std::uint32_t* cluts, std::string& err) {
+    if (atlas_)
+        SDL_ReleaseGPUTexture(device, atlas_);
+    if (clut_tex_)
+        SDL_ReleaseGPUTexture(device, clut_tex_);
+    atlas_ = upload_texture(device, SDL_GPU_TEXTUREFORMAT_R8_UINT, w, h, 1, indices, err);
+    clut_tex_ = upload_texture(device, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 256, clut_rows, 4, cluts,
+                               err);
+    return atlas_ && clut_tex_;
+}
+
 void FightRenderer::destroy(SDL_GPUDevice* device) {
+    if (atlas_) SDL_ReleaseGPUTexture(device, atlas_);
+    if (clut_tex_) SDL_ReleaseGPUTexture(device, clut_tex_);
+    clut_tex_ = nullptr;
+    if (sampler_) SDL_ReleaseGPUSampler(device, sampler_);
+    atlas_ = nullptr;
+    sampler_ = nullptr;
+    vbo_cap_ = 0;
     if (pipeline_) SDL_ReleaseGPUGraphicsPipeline(device, pipeline_);
     if (pipeline_t_) SDL_ReleaseGPUGraphicsPipeline(device, pipeline_t_);
     if (pipeline_s_) SDL_ReleaseGPUGraphicsPipeline(device, pipeline_s_);

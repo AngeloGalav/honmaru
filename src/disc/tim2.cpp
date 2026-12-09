@@ -69,6 +69,10 @@ bool tim2_decode(ByteSpan c, const Tim2Image& img, Bytes& rgba_out) {
         }
         if (idx >= n_clut)
             continue; // out-of-range indices stay transparent black
+        // 256-colour CLUTs are stored in the GS CSM1 order (the CLUT format byte +0x12 has no 0x80
+        // "CSM2" bit): within every 32 entries the second and third groups of 8 are swapped.
+        if (img.psm == 5 && !(c[p + 0x12] & 0x80))
+            idx = (idx & ~size_t(0x18)) | ((idx & 0x08) << 1) | ((idx & 0x10) >> 1);
         const u8* e = c.data() + clut + idx * 4;
         u8* o = rgba_out.data() + i * 4;
         o[0] = e[0];

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 namespace t4r {
 
@@ -72,8 +73,10 @@ bool is_water_layer(const StageStrip& strip) {
 // stage_vertex_pipeline.md §2.2/§2.3 for one light: diffuse + colour mode, then fog toward fogcol
 // (background batches skip it). Mirrors fightshot's shade_vertex; the grey128 selection and texture
 // MODULATE happen per-vertex in build_stage_scene before this runs.
+// fog_out != null: return the GS fog factor (255 = none) instead of mixing it into the colour, so the
+// GPU applies it after the texture MODULATE as the GS does.
 void shade(const StageStrip& strip, const SceneLights& lights, const float n_world[3], float w_view,
-           u8 rgba[4]) {
+           u8 rgba[4], u8* fog_out = nullptr) {
     float c[3];
     for (int j = 0; j < 3; j++)
         c[j] = rgba[j];
@@ -91,9 +94,14 @@ void shade(const StageStrip& strip, const SceneLights& lights, const float n_wor
         for (int j = 0; j < 3; j++)
             c[j] = std::min(out[j], 255.0f);
     }
+    if (fog_out)
+        *fog_out = 255;
     if (!strip.background) {
         float f = lights.fog_base + lights.fog_slope * w_view;
         f = std::min(std::max(f, 0.0f), 255.0f);
+        if (fog_out)
+            *fog_out = u8(f);
+        else
         for (int j = 0; j < 3; j++)
             c[j] = c[j] * (f / 255.0f) + lights.fogcol[j] * (1.0f - f / 255.0f);
     }
@@ -121,7 +129,7 @@ void stage_bounds(const Stage& stage, float center[3], float& radius) {
 }
 
 void build_stage_scene(const Stage& stage, const SceneCamera& cam, const SceneLights& lights,
-                       const GsVram* vram, StageScene& out) {
+                       const GsVram* vram, StageScene& out, TexAtlas* atlas) {
     out.opaque.clear();
     out.transparent.clear();
     out.triangles = 0;
@@ -151,7 +159,13 @@ void build_stage_scene(const Stage& stage, const SceneCamera& cam, const SceneLi
                     u8 rgba[4] = {sv.rgba[0], sv.rgba[1], sv.rgba[2], 255};
                     if (strip.grey128)
                         rgba[0] = rgba[1] = rgba[2] = 128; // grey128 batches ignore vertex colour
-                    if (vram && strip.textured) {
+                    FightVertex fv{0, 0, 0, 0, 0, 0, 0};
+                    // Background batches (sky dome, far backdrop: q0.w != 0) sample textures the game
+                    // re-uploads every frame (water.md, j5_fight_frame.md); the disc window holds
+                    // other data at those DBPs, so they keep the calibrated vertex-colour path.
+                    bool per_pixel = atlas && vram && strip.textured && !strip.background &&
+                                     atlas->apply(*vram, strip.tex, sv.uv[0], sv.uv[1], fv);
+                    if (!per_pixel && vram && strip.textured && !strip.background) {
                         const GsTex& t = strip.tex;
                         u32 texel = vram->sample_uv(t.tbp0, t.tbw, t.psm, t.cbp, t.tw, t.th, t.wms,
                                                    t.wmt, t.minu, t.maxu, t.minv, t.maxv, sv.uv[0],
@@ -162,9 +176,18 @@ void build_stage_scene(const Stage& stage, const SceneCamera& cam, const SceneLi
                             for (int q = 0; q < 3; q++)
                                 rgba[q] = u8(float(rgba[q]) * float((texel >> (8 * q)) & 0xff) / 255.0f);
                     }
-                    shade(strip, lights, nw, vz, rgba);
-                    tri[j] = {nx, ny, dz, rgba[0], rgba[1], rgba[2],
-                              u8(std::min(255, int(sv.rgba[3]) * 255 / 128))}; // GS: 0x80 = 1.0
+                    u8 fog = 255;
+                    shade(strip, lights, nw, vz, rgba, atlas ? &fog : nullptr);
+                    fv.x = nx;
+                    fv.y = ny;
+                    fv.depth = dz;
+                    fv.r = rgba[0];
+                    fv.g = rgba[1];
+                    fv.b = rgba[2];
+                    fv.a = u8(std::min(255, int(sv.rgba[3]) * 255 / 128)); // GS: 0x80 = 1.0
+                    fv.w = atlas ? vz : 1.0f;
+                    fv.fog = fog;
+                    tri[j] = fv;
                 }
                 if (!ok)
                     continue;

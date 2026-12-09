@@ -8,6 +8,7 @@
 // wrap term, not the game's VU1 pass.
 
 #include <array>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -15,7 +16,9 @@
 #include "disc/chrmesh.h"
 #include "disc/motion.h"
 #include "disc/skeleton.h"
+#include "disc/gs_vram.h"
 #include "render/fight_renderer.h"
+#include "scene/tex_atlas.h"
 
 namespace t4r {
 
@@ -42,6 +45,8 @@ struct SceneCharacter {
     const std::vector<std::array<float, 3>>& pos() const { return pos_; } // skinned, model space
     const std::vector<std::array<float, 3>>& nrm() const { return nrm_; }
     const std::vector<u32>& col() const { return col_; } // RGBA8888 little-endian (gs_vram.h)
+    const std::vector<ChrTriangle>& tris() const { return tris_; }
+    const GsVram* vram() const { return vram_.get(); } // the record's texture window
     bool bank_ready() const { return mbank_ready_; }
     uint32_t bank_entries() const { return mbank_ready_ ? mbank_.entries() : 0; }
 
@@ -58,11 +63,12 @@ struct SceneCharacter {
     float mtime_ = 0.f;
     std::vector<std::array<float, 3>> pos_, nrm_;
     std::vector<u32> col_;
+    std::shared_ptr<GsVram> vram_;
 };
 
 // Append the character to `out`: world = local · X (row-vector 4x4, the fighter matrix), projected
 // by `cam`, lit by fightshot's view-facing term.
 void build_char_scene(const SceneCharacter&, const SceneCamera&, const float xform[16],
-                      std::vector<FightVertex>& out);
+                      std::vector<FightVertex>& out, TexAtlas* atlas = nullptr);
 
 } // namespace t4r

@@ -200,26 +200,41 @@ void GsVram::upload(ByteSpan payload, u32 dbp, u32 dbw, u32 psm, u32 w, u32 h) {
     }
 }
 
-u32 GsVram::sample(u32 tbp0, u32 tbw, u32 psm, u32 cbp, u32 x, u32 y) const {
-    u32 idx;
-    int cx, cy;
+u32 GsVram::index(u32 tbp0, u32 tbw, u32 psm, u32 x, u32 y) const {
     if (psm == 0x14) {
         int nib;
         size_t a = pa4(tbp0, tbw, x, y, &nib);
-        idx = (mem[a] >> (nib * 4)) & 0xF;
+        return (mem[a] >> (nib * 4)) & 0xF;
+    }
+    if (psm == 0x13)
+        return mem[pa8(tbp0, tbw, x, y)];
+    return 0;
+}
+
+u32 GsVram::clut_entry_raw(u32 cbp, u32 psm, u32 idx) const {
+    int cx, cy;
+    if (psm == 0x14) {
         cx = int(idx) % 8; // 16-colour CT32 CLUT: 8 across, 2 rows
         cy = int(idx) / 8;
-    } else if (psm == 0x13) {
-        idx = mem[pa8(tbp0, tbw, x, y)];
+    } else {
         // 256-colour CT32 CLUT: 8 across, colour pairs of 16 in x, 2-row bands (GS CLUT layout).
         cx = int((idx & 7) | ((idx & 0x10) >> 1));
         cy = int((idx >> 5) * 2 + ((idx & 8) >> 3));
-    } else {
-        return 0xFF000000u;
     }
     size_t ca = pa32(cbp, 1, u32(cx), u32(cy));
-    u32 c = u32(mem[ca]) | (u32(mem[ca + 1]) << 8) | (u32(mem[ca + 2]) << 16) | (u32(mem[ca + 3]) << 24);
-    return c | 0xFF000000u;
+    return u32(mem[ca]) | (u32(mem[ca + 1]) << 8) | (u32(mem[ca + 2]) << 16) | (u32(mem[ca + 3]) << 24);
+}
+
+u32 GsVram::clut_alpha(u32 cbp, u32 psm, u32 idx) const {
+    return clut_entry_raw(cbp, psm, idx) >> 24;
+}
+
+u32 GsVram::clut_entry(u32 cbp, u32 psm, u32 idx) const { return clut_entry_raw(cbp, psm, idx) | 0xFF000000u; }
+
+u32 GsVram::sample(u32 tbp0, u32 tbw, u32 psm, u32 cbp, u32 x, u32 y) const {
+    if (psm != 0x14 && psm != 0x13)
+        return 0xFF000000u;
+    return clut_entry(cbp, psm, index(tbp0, tbw, psm, x, y));
 }
 
 u32 GsVram::sample_uv(u32 tbp0, u32 tbw, u32 psm, u32 cbp, u32 tw, u32 th, u32 wms, u32 wmt, u32 minu,

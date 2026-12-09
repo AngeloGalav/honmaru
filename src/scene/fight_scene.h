@@ -14,6 +14,7 @@
 #include "disc/gs_vram.h"
 #include "disc/maptk4.h"
 #include "render/fight_renderer.h"
+#include "scene/tex_atlas.h"
 
 namespace t4r {
 
@@ -55,8 +56,10 @@ struct StageScene {
 // Build the vertex lists from a parsed container. vram may be null (no textures: vertex colour only);
 // otherwise strips sample the record's packet window at their disc DBPs (stage_geometry.md §1.5) and a
 // pure-black texel falls back to the vertex colour (the upload was not in the window).
+// With an atlas, textured strips are textured per pixel (texture packed into the atlas, UVs + w for
+// perspective) and fog is left to the GPU (after MODULATE); without one, the per-vertex fallback.
 void build_stage_scene(const Stage&, const SceneCamera&, const SceneLights&, const GsVram* vram,
-                       StageScene& out);
+                       StageScene& out, TexAtlas* atlas = nullptr);
 
 // The scene extent from the instance translations (bbox centre and radius) - enough to place a camera.
 void stage_bounds(const Stage&, float center[3], float& radius);
