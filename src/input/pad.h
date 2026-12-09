@@ -29,9 +29,20 @@ enum PadButton : uint32_t {
     kPadSquare = 1u << 15,
 };
 
+// The game's raw pad word from held kPad* bits plus stick axes (the fight code feeds this
+// through the ported pad pipeline once per frame). Bit layout: docs/specs/input.md.
+// The left stick folds into the direction bits — a port choice: the original read the DS2
+// analog bytes through a separate path.
+uint32_t pad_game_raw(uint32_t buttons, int16_t lx = 0, int16_t ly = 0);
+
 struct PadState {
     uint32_t buttons = 0;
     int16_t lx = 0, ly = 0, rx = 0, ry = 0; // -32768..32767
+
+    // The game's raw pad word (docs/specs/input.md): bit0 L1, bit1 L2, bit2 R1, bit3 R2,
+    // bit4 Triangle, bit5 Circle, bit6 Cross, bit7 Square, bit8 Select, bit9 L3, bit10 R3,
+    // bit11 Start, bit12 Up, bit13 Right, bit14 Down, bit15 Left.
+    uint32_t game_raw() const { return pad_game_raw(buttons, lx, ly); }
 };
 
 class Pad {

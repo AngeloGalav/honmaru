@@ -255,7 +255,7 @@ bool FightScreen::init(Engine& eng, std::string& err) {
     return true;
 }
 
-void FightScreen::draw(Engine&, Framebuffer& fb) {
+void FightScreen::draw(Engine& eng, Framebuffer& fb) {
     if (!ready_)
         return;
     std::string err;
@@ -271,8 +271,9 @@ void FightScreen::draw(Engine&, Framebuffer& fb) {
             fight_.set_health(ko_frames_[ko_next_].second, 0); // the round code ends the round
             ko_next_++;
         }
-        fight_.tick(start_edge_);
-        start_edge_ = false;
+        // The live pad drives the fighters: the held bits (plus the --pad script) become the
+        // game raw word and go through the ported pump in FightState::tick (input.md).
+        fight_.tick(pad_game_raw(eng.pad_held(), eng.pad_state().lx, eng.pad_state().ly));
         hud_state_.timer = std::max(0, fight_.timer() / 60);
         for (int i = 0; i < 2; i++) {
             hud_state_.hp[i] = fight_.hp(i);
@@ -345,8 +346,7 @@ void FightScreen::draw(Engine&, Framebuffer& fb) {
 void FightScreen::on_pad(Engine&, uint32_t pressed) {
     if (pressed & kPadSelect)
         quit_requested = true;
-    if (pressed & kPadStart)
-        start_edge_ = true;
+    // Start is no longer special: it flows to the round code through the raw pad word.
 }
 
 FightScreen::~FightScreen() {

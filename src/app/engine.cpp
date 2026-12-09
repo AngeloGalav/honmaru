@@ -195,23 +195,30 @@ void Engine::render_and_present() {
     SDL_UpdateWindowSurface((SDL_Window*)window_);
 }
 
+// The --pad script: "frame:button,..." edges injected on each frame (headless tests).
+uint32_t Engine::script_bits(int frame) {
+    uint32_t bits = 0;
+    for (size_t a = 0; a < opt_.pad_script.size();) {
+        size_t comma = opt_.pad_script.find(',', a);
+        std::string item =
+            opt_.pad_script.substr(a, comma == std::string::npos ? std::string::npos : comma - a);
+        a = comma == std::string::npos ? opt_.pad_script.size() : comma + 1;
+        size_t colon = item.find(':');
+        if (colon == std::string::npos)
+            continue;
+        if (std::stoi(item.substr(0, colon)) == frame)
+            bits |= pad_bit(item.substr(colon + 1));
+    }
+    return bits;
+}
+
 int Engine::run() {
     int frames = 0;
     while (!quit_) {
         pump_events();
-        uint32_t edges = pad_.edges();
-        // Inject scripted --pad edges for this frame.
-        for (size_t a = 0; a < opt_.pad_script.size();) {
-            size_t comma = opt_.pad_script.find(',', a);
-            std::string item =
-                opt_.pad_script.substr(a, comma == std::string::npos ? std::string::npos : comma - a);
-            a = comma == std::string::npos ? opt_.pad_script.size() : comma + 1;
-            size_t colon = item.find(':');
-            if (colon == std::string::npos)
-                continue;
-            if (std::stoi(item.substr(0, colon)) == frames)
-                edges |= pad_bit(item.substr(colon + 1));
-        }
+        const uint32_t script = script_bits(frames);
+        uint32_t edges = pad_.edges() | script;
+        held_ = pad_.state().buttons | script; // script bits count as held for that frame
         if (!stack_.empty())
             stack_.back()->on_pad(*this, edges);
         if (std::getenv("T4R_PAD_DEBUG"))
@@ -232,24 +239,13 @@ int Engine::run() {
 int Engine::run_shot() {
     // --frames N with --pad: feed the scripted edges each frame (screens pop and push like in run()),
     // then draw the last frame and write the PNG.
-    auto scripted = [&](int frame) {
-        uint32_t edges = 0;
-        for (size_t a = 0; a < opt_.pad_script.size();) {
-            size_t comma = opt_.pad_script.find(',', a);
-            std::string item =
-                opt_.pad_script.substr(a, comma == std::string::npos ? std::string::npos : comma - a);
-            a = comma == std::string::npos ? opt_.pad_script.size() : comma + 1;
-            size_t colon = item.find(':');
-            if (colon != std::string::npos && std::stoi(item.substr(0, colon)) == frame)
-                edges |= pad_bit(item.substr(colon + 1));
-        }
-        return edges;
-    };
     for (int i = 0; i < opt_.frames - 1; i++) {
         if (!stack_.empty()) {
-            stack_.back()->on_pad(*this, scripted(i));
-            if (std::getenv("T4R_PAD_DEBUG") && (scripted(i) || i > opt_.frames - 3))
-                std::fprintf(stderr, "shot f=%d edges=0x%x stack=%zu\n", i, scripted(i),
+            const uint32_t script = script_bits(i);
+            held_ = script;
+            stack_.back()->on_pad(*this, script);
+            if (std::getenv("T4R_PAD_DEBUG") && (script || i > opt_.frames - 3))
+                std::fprintf(stderr, "shot f=%d edges=0x%x stack=%zu\n", i, script,
                              stack_.size());
             while (!stack_.empty() && stack_.back()->quit_requested)
                 stack_.pop_back();

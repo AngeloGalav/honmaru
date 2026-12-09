@@ -47,7 +47,6 @@ private:
     bool hud_ok_ = false;
     FightState fight_;               // the live round state machine on an engine-owned RAM image
     bool fight_ok_ = false;
-    bool start_edge_ = false;        // Start pressed since the last frame
     std::vector<std::pair<int, int>> ko_frames_; // --ko: {frame, side} scripted KOs (1 = P1)
     size_t ko_next_ = 0;             // next scripted KO to fire
     int stage_no_ = 5;               // stage number for the top line (from the stage record)

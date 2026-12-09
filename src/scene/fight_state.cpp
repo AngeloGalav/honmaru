@@ -6,6 +6,8 @@
 #include <cstdio>
 
 #include "disc/elf.h"
+#include "fight/frame.h"
+#include "fight/input.h"
 #include "fight/round.h"
 
 namespace t4r {
@@ -30,6 +32,13 @@ FightState* s_self = nullptr;
 u32 trampoline(std::span<u8> ram, u32 addr, const u32* args, u32 n) {
     (void)ram;
     return s_self->hook(addr, args, n);
+}
+
+// The frame spine's hooks carry the calling spine address too (frame.h); the interpreter call
+// the engine makes does not care which spine routine asked.
+u32 frame_trampoline(std::span<u8> ram, u32 from, u32 addr, const u32* args, u32 n) {
+    (void)from;
+    return trampoline(ram, addr, args, n);
 }
 
 } // namespace
@@ -87,27 +96,43 @@ bool FightState::init(const ElfImage& elf, const Options& opt, std::string& err)
     return true;
 }
 
-void FightState::tick(bool start0, bool start1) {
+void FightState::tick(uint32_t raw0, uint32_t raw1) {
     ++frame_;
     const s32 st = state();
     const s32 sf = state_frames();
     // The engine stands in for the walk-in and victory moves the fight core would play: Start edges
     // carry the entrances (states 1/2) and the between-round wait (0xB) along, and the match-end
     // state (0xA) gets its "victory move finished" (+0x272) once the result text has shown.
+    uint32_t force = 0;
     if ((st == 0 && frame_ == 2) || st == 1 || st == 2 || (st == 0xB && sf >= 0x82))
-        start0 = true;
+        force = 0x800; // the Start bit in the game's raw layout (input.md)
     if (st == 0xA && sf >= 0x82 + 30)
         for (int i = 0; i < 2; i++)
             wr8(ram_, kF0 + 0xF20 * u32(i) + 0x272, 1);
-    wr32(ram_, kPadEdge, start0 ? 0x800u : 0u);
-    wr32(ram_, kPadEdge + 4, start1 ? 0x800u : 0u);
+    // The per-frame pad pump (fn 0x197800): raw/edge/pulse/on/mapped globals from the raw words.
+    fight::input_frame(ram_, raw0, raw1);
+    if (force) { // the synthetic entrance edges, on top of the real ones (edge semantics as before)
+        wr32(ram_, kPadEdge, rd32(ram_, kPadEdge) | force);
+        wr32(ram_, kPadEdge + 4, rd32(ram_, kPadEdge + 4) | force);
+    }
 
     s_self = this;
     fight::round_tick(ram_, fight::RoundHooks{trampoline});
-    if (getenv("T4R_FIGHT_DEBUG"))
-        std::fprintf(stderr, "f%d st=%d sf=%d sub=%d t=%d hp %d/%d pip %d/%d\n", frame_, int(state()),
-                     int(state_frames()), int(rd32(ram_, kSubRequest)), int(timer()), hp(0), hp(1),
-                     wins(0), wins(1));
+    // Live: the frame spine (fn 0x19AA48, frame_spine.md) drives the fighters' per-frame code —
+    // command recognition, moves, hits — through the interpreter, exactly like sub-mode 13.
+    if (state() == 5)
+        fight::fight_frame(ram_, fight::FrameHooks{frame_trampoline});
+    if (getenv("T4R_FIGHT_DEBUG")) {
+        float x0, x1; // the fighters' world x (obj+0x30): proof that input moves them
+        std::memcpy(&x0, &ram_[kF0 + 0x30], 4);
+        std::memcpy(&x1, &ram_[kF0 + 0xF20 + 0x30], 4);
+        std::fprintf(stderr,
+                     "f%d st=%d sf=%d sub=%d t=%d hp %d/%d pip %d/%d x %.1f/%.1f mp=%x in=%x "
+                     "ctl=%d cpu=%d\n",
+                     frame_, int(state()), int(state_frames()), int(rd32(ram_, kSubRequest)),
+                     int(timer()), hp(0), hp(1), wins(0), wins(1), x0, x1, rd32(ram_, 0x356040),
+                     rd32(ram_, kF0 + 0x6D4), rd32(ram_, kF0 + 0x6D0), ram_[kF0 + 0x19D]);
+    }
 
     // The sub-mode handshake (the header comment).
     const u32 sub = rd32(ram_, kSubRequest);

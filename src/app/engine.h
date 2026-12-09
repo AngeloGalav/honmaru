@@ -57,6 +57,10 @@ public:
     int run();
 
     Vfs& vfs() { return *vfs_; }
+    // The pad bits held this frame (virtual pad + the --pad script) and the full pad state:
+    // the fight screen feeds these through the ported pad pipeline every frame (input.md).
+    uint32_t pad_held() const { return held_; }
+    const PadState& pad_state() const { return pad_.state(); }
     // The options/progress block standing in for the game's at 0x36C2B8 (saves.md §5.2): option
     // bytes at +0x00.., unlock bits at +0x60+char id (bit = costume, fn 0x001EC350).
     uint8_t* progress() { return progress_; }
@@ -74,6 +78,7 @@ public:
 
   private:
     void pump_events();
+    uint32_t script_bits(int frame); // the --pad script bits for this frame
     void render_and_present();
     void export_sys() { if (!opt_.export_sys.empty()) write_sys_file(opt_.export_sys); }
 
@@ -84,6 +89,7 @@ public:
     std::vector<uint8_t> rankings_; // the rankings block, 0x2820 once initialized (§5.3)
     bool progress_imported_ = false; // --import-sys filled it (else screens apply defaults)
     Pad pad_;
+    uint32_t held_ = 0; // pad + script bits held on the current frame
     AudioDevice audio_;
     Framebuffer fb_;
     std::vector<std::unique_ptr<Screen>> stack_;

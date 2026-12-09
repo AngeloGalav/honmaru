@@ -44,6 +44,26 @@ uint32_t gamepad_button(SDL_GamepadButton b) {
 }
 } // namespace
 
+// kPad* bit -> game raw bit (docs/specs/input.md: the pad driver stores the DS2 button
+// bytes byte-swapped, so the D-pad lands in the high nibble and Start is bit 11).
+uint32_t pad_game_raw(uint32_t buttons, int16_t lx, int16_t ly) {
+    static constexpr uint8_t kGameBit[16] = {12, 14, 15, 13, 8, 11, 9, 10, 0, 2, 1, 3, 4, 5, 6, 7};
+    uint32_t raw = 0;
+    for (int i = 0; i < 16; i++)
+        if (buttons & (1u << i))
+            raw |= 1u << kGameBit[i];
+    constexpr int16_t kDead = 8000; // stick-to-direction dead zone (port choice)
+    if (ly < -kDead)
+        raw |= 1u << 12;
+    if (ly > kDead)
+        raw |= 1u << 14;
+    if (lx < -kDead)
+        raw |= 1u << 15;
+    if (lx > kDead)
+        raw |= 1u << 13;
+    return raw;
+}
+
 void Pad::open() {
     int n = 0;
     SDL_JoystickID* ids = SDL_GetJoysticks(&n);

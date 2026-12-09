@@ -37,8 +37,9 @@ public:
 
     bool init(const ElfImage&, const Options&, std::string& err);
 
-    // One frame at 60 Hz. start0/start1 are the Start-button edges of ports 0/1 this frame.
-    void tick(bool start0, bool start1 = false);
+    // One frame at 60 Hz. raw0/raw1 are the ports' game raw pad words (input.md): the engine
+    // feeds them through the ported pad pipeline (fight/input.h) exactly like the original pump.
+    void tick(uint32_t raw0, uint32_t raw1 = 0);
 
     // Demo aid: script a KO by zeroing a fighter's health (the round code ends the round itself).
     void set_health(int side, s32 hp) { wr32(ram_, kF0 + 0xF20 * u32(side) + 0x6BC, u32(hp)); }
