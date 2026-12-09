@@ -58,9 +58,62 @@ So a held button pulses every 4 frames after 20 frames of hold, and the counter 
 pulse keeps coming (*inferred*: charge moves and menu repeat). Store `pulse` at `0x356030 + 4p`,
 `on` at `0x356038 + 4p`.
 
-## Open
+## Raw bit layout — verified 2026-12-09
 
-- Which raw bit is which button (*inferred* only: bits 12–15 are the direction pairs from the
-  cancel rule; the countdown mask hints bits 4–8, 11 are start/select/analog).
-- The consumers: the fighter's command recognition reads these globals (gp-relative −0x6b48/−0x6b40
-  region) — not yet mapped; the menu code uses the merged globals.
+The pad driver (`fn @ 0x00221110`) stores `~((byte2 << 8) | byte3)` of the button struct at
+`0x1CC9C80 + 0x14p + 0x10` — the two DS2 button bytes byte-swapped — and the pad read
+`fn @ 0x00221540` returns that u16. So the raw word is (verified, four independent checks):
+
+| bit | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+| --- | - | - | - | - | - | - | - | - |
+| | L1 | L2 | R1 | R2 | Triangle | Circle | Cross | Square |
+
+| bit | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 |
+| --- | - | - | -- | -- | -- | -- | -- | -- |
+| | Select | L3 | R3 | Start | Up | Right | Down | Left |
+
+The checks: the title's PRESS START is `edge & 0x800` (`fn @ 0x001ABBD8`, 0x1ABE8C) and its
+second check `& 0x100` = Select; the countdown mask `& 0xFFFFF70F` clears exactly the four face
+bits + Select + Start; the remap cancel pairs (12&14, 13&15) are up+down and right+left; the
+command tables at `0x30A090` flip only the 13/15 pair across the two side entries (a side flip
+swaps left↔right and keeps up/down). Engine conversion: `pad_game_raw()` (`src/input/pad.cpp`);
+the left stick folds into the direction bits (port choice, dead zone 8000).
+
+## Consumers — verified 2026-12-09
+
+The pump `fn @ 0x00197800` is unconditional for both ports; the fighters consume the **mapped
+word** `0x356040 + 4p` through their per-frame tick, in the frame spine's hit phase
+(`fn @ 0x0019AA48` → `fn @ 0x00197E18` → `fn @ 0x00197DD0` per fighter):
+
+- `+0x6D0 == 0` — reacquire: `fn @ 0x0019E700` sets `+0x6D4 = kMapped[port & 1]`, `+0x6CC = 0x20`,
+  `+0x6CA = +0x6CE = 0` and clears the input rings (`fn @ 0x0019D838`: the u16 rings at
+  `+0x6EA`/`+0x8EA`, 0x100 entries, and `+0xAEA`/`+0xCEA`/`+0xD1C`/`+0xD4E`, 0x19 entries).
+- `+0x6D0 ∈ {1, 2}` — the live tick `fn @ 0x0019F200`. Its command matcher
+  `fn @ 0x0019DA48(obj, side, mapped, edge)` writes `+0x6D4 = mapped` (0x19DCFC), matches the
+  direction nibble against the tables at `0x30A090` (stride 0x12, entry 0/1 = the two sides) and
+  latches the attack/direction state at `+0x268..+0x26A`. The high word `0x7FFFFFFF` in `+0x6D4`
+  is the AI-takeover sentinel (written at 0x19F2EC/0x19F3F8).
+- `+0x6D0 >= 3` — the fighter's input code does not run at all.
+- CPU fighters get `+0x6D4` written directly by the AI decider `fn @ 0x00253FF0` (called from
+  `fn @ 0x0019F200`); the pad word for their port is irrelevant in the live phase.
+- `+0x6D0` setters: `fn @ 0x00199C78(state)` (all fighters; state 0 also zeroes `+0x6D4`),
+  `fn @ 0x00199D08` (the two main fighters), `fn @ 0x00199D28`. The ported round flow sets 1 then
+  2 on the way into the live phase (`src/fight/round.cpp`, the `0x199D08(1)` comment).
+- `fn @ 0x0019B0D8` (round reset only, from `fn @ 0x00199E08`): for a CPU fighter it writes the AI
+  word from the array at `*(0x3577C0)` (stride 8, `+0x20`/`+0x24`/`+0x30`) into `kMapped[port]`;
+  for a human it stashes the current pad word there instead.
+
+## Live wiring (engine) — 2026-12-09
+
+`FightState::tick` now calls `fight::input_frame(ram_, raw0, raw1)` every frame (the ported pump,
+diff-tested) with the SDL pad converted by `pad_game_raw`; the frame spine
+(`fight::fight_frame`) is called in the live state as the integration point for the fighter tick.
+
+**Blocker for playable fights:** the live engine stubs every original callee
+(`FightState::hook` default → 0), so the spine's fighter code — the matcher above included —
+does not execute; `+0x6D4` stays 0 while `0x356040` tracks the pad (verified:
+`T4R_FIGHT_DEBUG=1 t4r … --screen fight --pad "400:right,…" 2>&1` shows `mp=2000 in=0`).
+Playable fights need the J4 live wiring: run the original per-frame code in the interpreter
+(the `tools/diffharness` `Ee` + the `fight_frame_spine` leaves) over the engine image, and set the
+fighters up through the original's own init instead of the synthetic stand-ins. That is the
+deferred item "wiring the live J4 fight state to drive the fighters" (HANDOFF 2026-12-08).
