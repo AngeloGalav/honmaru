@@ -53,7 +53,6 @@ precedence over both.
 | `tools/check_program_code.py` | Finds the program's instruction words in the tree (rule 1, needs the disc) | yes |
 | `tools/check_tree.py` | Disc-free guard: no game data, no decompiler output (`FUN_`, `undefined4`, `param_1`, …) | yes |
 | `tools/ghidra/` | Ghidra headless scripts and runner (`docs/dev/GHIDRA.md`) | yes |
-| `.github/workflows/ci.yml` | CI: tree guard, checker self-test, build, interpreter self-tests | yes |
 | `CMakeLists.txt` | `t4r_base` and the developer tools; the engine (`t4r_engine`, `t4r`) lands at J2 | yes |
 | `docs/` | `HANDOFF.md`, `PLAN-*.md`, `REVERSE_ENGINEERING.md`, `ARCHITECTURE.md`, `FORMATS.md`, `formats/`, `specs/`, `behaviour/`, `dev/` | yes |
 | `docker/dev.Dockerfile`, `docker/dev.sh` | Dev image `tekken4-dev:local`; one-shot commands with the repo at `/work` and the game at `/game` (read-only) | yes |

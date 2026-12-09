@@ -11,6 +11,7 @@
 - **Pre-commit hook** `.githooks/pre-commit`. Enable it once per clone with `git config core.hooksPath .githooks`.
   It takes the disc from `$T4R_DISC`, otherwise the first `game/*.iso`, and refuses the commit without a disc.
   Never bypass it (`--no-verify`).
-- **CI** `.github/workflows/ci.yml`: the disc-free checks on pushes to `main` and on pull requests, in the
-  same dev image.
+- **CI**: none. `.github/workflows/ci.yml` was removed 2026-12-09 (Angelo: the GitHub Actions budget is
+  spent). The disc-free checks it ran (tree guard, checker self-test, build, interpreter self-tests) are
+  covered locally by the pre-commit hook and the commands in this file.
 - Unit tests that read real data (from J1 on) take the disc from `T4R_DISC` and skip without it.

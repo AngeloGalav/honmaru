@@ -3395,3 +3395,10 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   kind 1). The new state is mode 2 from 5 (verified) and shows the real MODE SELECT screen; facts
   in PLAN-J8-fidelity.md §6.1. Requested captures: title, round starts on stages 6/7/8/11, two
   idle-stance states a second apart and one mid-move state (J8.1 ground truth).
+
+## 2026-12-09 — D19: GitHub Actions CI removed
+
+- **Decision (Angelo, 2026-12-09):** the Actions budget is spent, so `.github/workflows/ci.yml` is
+  deleted (D19 in the plan §7). Nothing else changes: the pre-commit hook still runs the code checker
+  and the interpreter self-tests before every commit, and `docs/dev/TESTING.md` lists the disc-free
+  commands to run by hand. `AGENTS.md`'s layout table drops the CI row.
