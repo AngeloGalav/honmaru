@@ -3298,3 +3298,18 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   SDL_Init (silent start instead of no start). Remaining J7: settings file (vs flags), frame pacing
   check on real hardware, and the release checklist. The big playability gap is the pad→fighter
   command-recognition port (fn 0x1ABBD8 family reads the pad words; nothing ports them yet).
+- **Pad→fighter chain mapped and the live pump wired** (2026-12-09, supersedes the correction note
+  above): the command recognition does **not** need a port — it is original code that runs per frame
+  inside the interpreter once the fight spine runs: `0x197E18 → 0x197DD0` dispatches on `+0x6D0`
+  (0 = reacquire `0x19E700`, 1..2 = tick `0x19F200`, ≥3 = frozen) and `0x19DA48` writes
+  `+0x6D4 = kMapped[port]` and matches the tables at `0x30A090` (input.md, all verified). The raw
+  word layout is verified (bit 11 Start, high nibble the D-pad — four independent checks). Wired:
+  `FightState::tick` now runs the ported `fight::input_frame` with the SDL pad (`pad_game_raw`,
+  left stick → directions) every frame, and `fight::fight_frame` is called in the live state; the
+  pump is proven live (`T4R_FIGHT_DEBUG` shows `mp=2000` on a scripted right hold, KO regression
+  passes). **Blocker for playable fights:** the live engine stubs every original callee
+  (`FightState::hook` default → 0), so the fighter tick never executes — the deferred J4 live
+  wiring (run the spine's callees in the `Ee` interpreter over the engine image, and set the
+  fighters up through the original's own init instead of the synthetic stand-ins) is the next
+  playability step, bigger than an input port. The prompt's fn attributions (0x1ABBD8 family) were
+  wrong: 0x1ABBD8 is the title/demo PRESS START handler; 0x19B24C/0x19FA08 are function ends.
