@@ -9,7 +9,7 @@ it at runtime. First target: **Linux x86-64**. Windows, PS Vita and later 3DS fo
 
 Before changing code, running a tool or starting research, read **[docs/HANDOFF.md](docs/HANDOFF.md)**
 (current state and next step), then **[docs/PLAN-2026-12-02.md](docs/PLAN-2026-12-02.md)** (method, milestones
-J0–J10, decisions), then **[docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md)** (the rules and the
+J0–J11, decisions), then **[docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md)** (the rules and the
 research loop). Where the handoff and the plan disagree, the handoff wins. Angelo's recent instructions take
 precedence over both.
 
