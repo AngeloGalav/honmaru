@@ -3387,3 +3387,7 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
 - **Next:** J8.1 (motion over time: the stance flip) and J8.5 can start; quick wins seen in the
   side-by-sides: the HUD's black panel, the capture text queue for announcements, character CLUT
   pairing (Marduk).
+- Correction (same day): `saves/old/mid_fight` and `mid_fight2` were not in the first export; added
+  (20 fight captures now). The "missing captures" list was too long - the KO spark, YOU WIN and VS
+  screens were already captured; only the title screen and stages outside 0-5/12 are uncovered
+  (PLAN-J8-fidelity.md §6.1).

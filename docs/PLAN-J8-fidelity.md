@@ -167,7 +167,7 @@ Tools: `tools/refframes/refframes.py` (export + `--inventory`), `t4r --from-stat
 `tools/refframes/framecmp.py`, `tools/refframes/run_all.sh`. Commands:
 
 ```sh
-docker/dev.sh python3 -I tools/refframes/refframes.py build/ref saves/fights/* saves/main_menu \
+docker/dev.sh python3 -I tools/refframes/refframes.py build/ref saves/fights/* saves/old/* saves/main_menu \
     saves/character_select saves/options_menu saves/story_battle saves/practice_mode saves/survival \
     saves/team_battle saves/timeattack_fight saves/tekken_force saves/story_intro_law
 docker/dev.sh sh tools/refframes/run_all.sh          # build/j8/<capture>_side.png + .txt
@@ -202,10 +202,15 @@ Verified: on `round2_transition_match1` both stances match the screenshot's silh
 | `timeattack_fight` | 4/14/6 | 13/31/9 | 5 | 57, 69 | 0 | 58 |
 | `tekken_force` | 4/14/6 | 13/31/9 | 9 | 57, 73 | 12 | 57 |
 | `story_intro_law` | 4/14/6 | 28/31/27 | 2 STORY | 5, 68 | 0 | 57 |
+| `old/mid_fight` | 4/14/6 | 13/31/9 | 0 ARCADE | 57, 13 | 5 | 43 |
+| `old/mid_fight2` | 4/14/6 | 13/31/9 | 0 ARCADE | 4, 16 | 0 | 48 |
 
-Stages with a reference: 0, 1, 2, 3, 4, 5, 12. **Missing references (D16, Angelo to capture):** the title
-screen, the real main menu (`main_menu` shows the VS screen), a hit spark close-up, results/you-win
-menus after a match, and a round start on each stage not listed above.
+What the screenshots already cover (checked by eye 2026-12-09): fights on stages 0, 1, 2, 3, 4, 5 and 12,
+round-start (`round1/2_transition`), KO with its hit spark (`ko_round1_match2`), time-up, YOU WIN
+(`you_win_screen_match1`), the VS / "Get Ready for the Next Battle" screen (`main_menu`,
+`loading_screen_before_match_match2`), the options menu, character select, a story intro and an attract
+demo. **Not covered:** the title screen, the main mode menu (Angelo, 2026-12-08: not needed), and the
+stages not listed above. D16 requests stay limited to those.
 
 ### 6.2 Baseline scores (mean absolute error /255; D17 tolerance 12)
 
@@ -229,6 +234,8 @@ menus after a match, and a round start on each stage not listed above.
 | `timeattack_fight` | 49.2 | 73.2 | 43.7 | 44.6 |
 | `timeout_match3` | 49.4 | 71.4 | 43.7 | 43.2 |
 | `you_win_screen_match1` | 46.1 | 76.7 | 38.0 | 29.8 |
+| `old/mid_fight` | 45.5 | 67.7 | 45.9 | 49.1 |
+| `old/mid_fight2` | 42.5 | 75.3 | 34.7 | 37.9 |
 
 What the side-by-sides show (inspected: `round2_transition_match1`, `timeout_match3`, `ko_round1_match2`):
 
