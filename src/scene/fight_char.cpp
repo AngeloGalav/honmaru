@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include "disc/data_bin.h"
 #include "disc/gs_vram.h"
@@ -87,9 +88,6 @@ void SceneCharacter::set_motion(int entry, float t, bool shared) {
     mtime_ = t;
     const MotionBank& bank = shared && sbank_ready_ ? sbank_ : mbank_;
     const bool bank_ready = shared ? (sbank_ready_ || entry < 0) : mbank_ready_;
-    size_t n = tris_.size() * 3;
-    pos_.resize(n);
-    nrm_.resize(n);
     std::vector<float> skin;
     if (entry >= 0 && bank_ready) {
         std::vector<float> chans;
@@ -105,23 +103,47 @@ void SceneCharacter::set_motion(int entry, float t, bool shared) {
         }
         chr_skin_rot_matrices(sk_, bind_, rots, skin);
     }
+    apply_skin(skin, sk_.count(), false);
+}
+
+void SceneCharacter::set_skin(const std::vector<float>& skin, size_t nbones) {
+    motion_ = -1;
+    apply_skin(skin, nbones, true);
+}
+
+void SceneCharacter::apply_skin(const std::vector<float>& skin, size_t nbones, bool world) {
+    const size_t n = tris_.size() * 3;
+    pos_.resize(n);
+    nrm_.resize(n);
+    const float nan = std::numeric_limits<float>::quiet_NaN();
     size_t k = 0;
-    for (const ChrTriangle& tr : tris_)
+    for (const ChrTriangle& tr : tris_) {
+        bool ok = true;
+        for (int j = 0; j < 3; j++)
+            for (int q = 0; q < 4; q++)
+                ok = ok && (!(tr.w[j][q] > 0.f) || tr.bone[j][q] < nbones || skin.empty());
         for (int j = 0; j < 3; j++, k++) {
             std::array<float, 3> p = tr.pos[j], nn = tr.nrm[j];
+            if (!ok) {
+                pos_[k] = {nan, nan, nan}; // projection rejects it: the triangle is dropped
+                nrm_[k] = nn;
+                continue;
+            }
             if (!skin.empty()) {
                 std::array<float, 3> p2;
                 chr_skin_point(skin.data(), tr.w[j], tr.bone[j], p, p2); // not alias-safe
                 p = p2;
                 std::array<float, 3> n2;
-                skin_normal(skin.data(), sk_.count(), tr.w[j], tr.bone[j], nn, n2);
+                skin_normal(skin.data(), nbones, tr.w[j], tr.bone[j], nn, n2);
                 nn = n2;
             }
-            for (float& v : p)
-                v = std::isfinite(v) && std::fabs(v) < 5000.f ? v : 0.f; // browser's guard
+            if (!world) // the browser's guard against stray model-space points
+                for (float& v : p)
+                    v = std::isfinite(v) && std::fabs(v) < 5000.f ? v : 0.f;
             pos_[k] = p;
             nrm_[k] = nn;
         }
+    }
 }
 
 void build_char_scene(const SceneCharacter& chr, const SceneCamera& cam, const float xform[16],

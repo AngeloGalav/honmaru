@@ -39,6 +39,11 @@ struct SceneCharacter {
     // in J3 (skeleton.md §5.7/§5.8): channels 3.. are bone quaternions; 0/1 root travel and 2 body
     // yaw are left to the caller's world matrix. `shared` samples the shared bank instead.
     void set_motion(int entry, float t, bool shared = false);
+    // Pose from a capture (J8.0 --from-state): one skinning matrix per rig bone, S_k = B_k^-1 · W_k
+    // (row-vector; character_render.md §2.1: W = rig+0x18C record +0x40, B = rig+0x194), so the
+    // skinned points are already in world space (draw with an identity fighter matrix). Triangles
+    // that name a bone past `nbones` are dropped.
+    void set_skin(const std::vector<float>& skin, size_t nbones);
     int motion_entry() const { return motion_; }
     // Frames in `entry` of the own (or shared) bank; 0 when the bank or entry is missing.
     u32 frame_count(int entry, bool shared = false) const {
@@ -57,6 +62,7 @@ struct SceneCharacter {
     uint32_t bank_entries() const { return mbank_ready_ ? mbank_.entries() : 0; }
 
   private:
+    void apply_skin(const std::vector<float>& skin, size_t nbones, bool world);
     Bytes data_;
     ChrSkeleton sk_;
     std::vector<float> bind_;

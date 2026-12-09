@@ -46,11 +46,14 @@ private:
         bool shared = false;
         int entry = 0;
         float xform[16];
+        bool captured = false; // posed from a --from-state capture (skinned straight to world)
     };
     void rebuild_vertices();
     std::vector<FightVertex> stage_opaque_, stage_trans_;
     std::vector<Fighter> fighters_;
     SceneCamera cam_;
+    std::vector<std::pair<size_t, size_t>> fighter_ranges_; // each fighter's span in verts_
+    bool from_state_ = false; // --from-state: the HUD comes from the capture, no live round flow
     bool animate_ = false; // T4R_ANIMATE: re-skin the fighters every frame (research aid)
     std::vector<std::uint8_t> rgba_; // per-frame readback (rw*rh*4)
     int rw_ = 640, rh_ = 448;        // the game's fight resolution

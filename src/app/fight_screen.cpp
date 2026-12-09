@@ -8,17 +8,66 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <sstream>
 
 #include "app/engine.h"
 #include "app/png.h"
 #include "base/bytes.h"
 #include "disc/data_bin.h"
 #include "disc/elf.h"
+#include "disc/skeleton.h"
 #include "scene/fight_char.h"
 
 namespace t4r {
 
+namespace {
+// state.txt of a tools/refframes export: "key v1 v2 ..." per line.
+std::map<std::string, std::vector<std::string>> read_state(const std::string& path) {
+    std::map<std::string, std::vector<std::string>> st;
+    std::ifstream f(path);
+    for (std::string line; std::getline(f, line);) {
+        std::istringstream ls(line);
+        std::string key, v;
+        ls >> key;
+        while (ls >> v)
+            st[key].push_back(v);
+    }
+    return st;
+}
+
+std::vector<float> state_floats(const std::map<std::string, std::vector<std::string>>& st,
+                                const std::string& key) {
+    std::vector<float> out;
+    if (auto it = st.find(key); it != st.end())
+        for (const std::string& v : it->second)
+            out.push_back(std::stof(v));
+    return out;
+}
+} // namespace
+
 bool FightScreen::init(Engine& eng, std::string& err) {
+    // --from-state: the capture's own stage, fighters, camera, pose and HUD (J8.0).
+    from_state_ = !eng.options().from_state.empty();
+    std::map<std::string, std::vector<std::string>> cap;
+    Bytes cap_ram;
+    if (from_state_) {
+        const std::string dir = eng.options().from_state;
+        cap = read_state(dir + "/state.txt");
+        std::ifstream f(dir + "/ee.bin", std::ios::binary);
+        cap_ram.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+        if (cap.empty() || cap_ram.size() < (32u << 20)) {
+            err = "--from-state " + dir + ": state.txt or ee.bin missing (run tools/refframes)";
+            return false;
+        }
+        Engine::Options& o = eng.options_mut();
+        o.stage = int(state_floats(cap, "stage").at(0));
+        auto files = state_floats(cap, "files");
+        o.file0 = int(files.at(0));
+        o.file1 = int(files.at(1));
+    }
     const int rec = eng.options().stage >= 0 ? 991 + 4 * eng.options().stage + 3
                                              : eng.options().stage_rec;
     const std::string kos =
@@ -110,6 +159,19 @@ bool FightScreen::init(Engine& eng, std::string& err) {
         eye[0] = center[0] + radius; eye[1] = center[1] - radius; eye[2] = center[2] + radius;
         target[0] = center[0]; target[1] = center[1]; target[2] = center[2];
     }
+    if (from_state_) { // the capture's live camera slot: C/T through the game's view builder
+        int slot = int(state_floats(cap, "cam_slot").at(0));
+        if (slot < 0)
+            slot = 0;
+        auto ct = state_floats(cap, "cam" + std::to_string(slot) + "_ct");
+        auto focal = state_floats(cap, "cam" + std::to_string(slot) + "_focal");
+        for (int i = 0; i < 3; i++) {
+            eye[i] = ct.at(size_t(i));
+            target[i] = ct.at(size_t(3 + i));
+        }
+        cam.fx = focal.at(0);
+        cam.fy = focal.at(1);
+    }
     scene_look_at(cam, eye, target, up);
     cam_ = cam;
 
@@ -199,11 +261,66 @@ bool FightScreen::init(Engine& eng, std::string& err) {
                 f.chr.set_shared_bank(shared_bank);
             f.entry = probe >= 0 ? probe : s.entry;
             std::memcpy(f.xform, s.x, sizeof f.xform);
+            const size_t p = size_t(&s - spawns);
+            auto rig = state_floats(cap, "p" + std::to_string(p) + "_rig");
+            if (from_state_ && rig.size() == 3) {
+                // S_k = B_k^-1 · W_k from the capture's rig (character_render.md §2.1).
+                const u32 nb = u32(rig[0]), bones = u32(rig[1]), bind = u32(rig[2]);
+                if (nb > 0 && nb < 512 && size_t(bones) + size_t(nb) * 0x90 <= cap_ram.size() &&
+                    size_t(bind) + size_t(nb) * 0x40 <= cap_ram.size()) {
+                    std::vector<float> skin(size_t(nb) * 16);
+                    for (u32 k = 0; k < nb; k++) {
+                        float b[16], bi[16], w[16];
+                        std::memcpy(b, cap_ram.data() + bind + 0x40 * k, sizeof b);
+                        std::memcpy(w, cap_ram.data() + bones + 0x90 * k + 0x40, sizeof w);
+                        mat4_inv_rigid(b, bi);
+                        mat4_mul(bi, w, skin.data() + 16 * size_t(k));
+                    }
+                    f.chr.set_skin(skin, nb);
+                    f.captured = true;
+                    static const float kIdentity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+                    std::memcpy(f.xform, kIdentity, sizeof f.xform);
+                }
+            }
             fighters_.push_back(std::move(f));
         }
     }
     animate_ = getenv("T4R_ANIMATE") != nullptr;
     rebuild_vertices();
+    if (from_state_) {
+        // HUD straight from the capture (hud.md fields; tools/refframes state.txt).
+        hud_state_.timer = std::max(0, int(state_floats(cap, "timer").at(0)) / 60);
+        for (int p = 0; p < 2; p++) {
+            auto h = state_floats(cap, "p" + std::to_string(p) + "_hud");
+            auto c = state_floats(cap, "p" + std::to_string(p) + "_char");
+            if (h.size() == 3) {
+                hud_state_.hp[p] = int(h[0]);
+                hud_state_.maxhp[p] = std::max(1, int(h[1]));
+                hud_state_.wins[p] = int(h[2]);
+            }
+            if (!c.empty())
+                hud_state_.plate[p] = int(c[0]);
+        }
+        // Comparison regions for tools/refframes/framecmp.py: each fighter's projected bounds.
+        if (!eng.options().shot_path.empty()) {
+            std::ofstream rf(eng.options().shot_path + ".regions");
+            rf << "hud 0 0 640 64\n";
+            for (size_t i = 0; i < fighter_ranges_.size(); i++) {
+                float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+                for (size_t k = fighter_ranges_[i].first; k < fighter_ranges_[i].second; k++) {
+                    float px = (verts_[k].x + 1.f) * 0.5f * float(rw_);
+                    float py = (1.f - verts_[k].y) * 0.5f * float(rh_);
+                    x0 = std::min(x0, px), x1 = std::max(x1, px);
+                    y0 = std::min(y0, py), y1 = std::max(y1, py);
+                }
+                x0 = std::max(x0, 0.f), y0 = std::max(y0, 0.f);
+                x1 = std::min(x1, float(rw_ - 1)), y1 = std::min(y1, float(rh_ - 1));
+                if (x1 > x0 && y1 > y0) // on screen (clamped); a fighter fully off screen has no region
+                    rf << "p" << i << " " << int(x0) << " " << int(y0) << " " << int(x1 - x0 + 1) << " "
+                       << int(y1 - y0 + 1) << "\n";
+            }
+        }
+    }
     // HUD text and the live fight state: the program tables and the record-1 atlas (text.md), and
     // the round state machine on its engine-owned RAM image (round_flow.md). Failure is not fatal -
     // the 3D frame renders without the overlay.
@@ -267,6 +384,7 @@ bool FightScreen::init(Engine& eng, std::string& err) {
 
 void FightScreen::rebuild_vertices() {
     verts_ = stage_opaque_;
+    fighter_ranges_.clear();
     for (Fighter& f : fighters_) {
         // Static pose (t = 0.9) by default: played over time, the stance entries turn the fighters
         // upside down within ~40 frames (verified 2026-12-09), so either the stance map or the
@@ -274,8 +392,11 @@ void FightScreen::rebuild_vertices() {
         // T4R_ANIMATE=1 loops the entry at one motion frame per display frame, for that research.
         u32 n = f.chr.frame_count(f.entry, f.shared);
         float t = animate_ && n > 1 ? float(frame_ % int(n - 1)) : 0.9f;
-        f.chr.set_motion(f.entry, t, f.shared);
+        if (!f.captured)
+            f.chr.set_motion(f.entry, t, f.shared);
+        const size_t first = verts_.size();
         build_char_scene(f.chr, cam_, f.xform, verts_, &atlas_);
+        fighter_ranges_.push_back({first, verts_.size()});
     }
     opaque_n_ = verts_.size();
     verts_.insert(verts_.end(), stage_trans_.begin(), stage_trans_.end());
@@ -300,7 +421,7 @@ void FightScreen::draw(Engine& eng, Framebuffer& fb) {
     }
     // One frame of the live round state machine, then the HUD over the 3D frame at the game's
     // 640x448 coordinates: sprites, top line, then the announcement slots (hud.md §6).
-    if (fight_ok_) {
+    if (fight_ok_ && !from_state_) {
         if (ko_next_ < ko_frames_.size() && frame_ >= ko_frames_[ko_next_].first) {
             fight_.set_health(ko_frames_[ko_next_].second, 0); // the round code ends the round
             ko_next_++;
@@ -332,7 +453,7 @@ void FightScreen::draw(Engine& eng, Framebuffer& fb) {
                       (sec / 60) % 60, sec % 60);
         text_.draw(reinterpret_cast<u32*>(rgba_.data()), rw_, rh_, 133, 4, 1, 4, 128, top);
         // Announcement slots: the caller queued a left/top corner; draw_centred wants the centre.
-        for (const FightState::Slot& s : fight_.slots()) {
+        for (const FightState::Slot& s : from_state_ ? std::vector<FightState::Slot>() : fight_.slots()) {
             float scale;
             int alpha;
             if (!FightState::slot_anim(s, scale, alpha))

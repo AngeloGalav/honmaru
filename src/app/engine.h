@@ -33,6 +33,7 @@ public:
         int frames = 0; // >0: quit after this many frames (headless smoke test)
         int select_rec = -1;    // browser: start with this record selected (for headless checks)
         int select_item = 0;    // browser: and this texture (block/image) of it
+        std::string from_state; // fight: render a capture's moment (J8.0; tools/refframes export dir)
         int stage_rec = 1014;   // fight: stage record (1014 = the ko_match1 beach, stage.md)
         int stage = -1;         // fight: stage id (>= 0 overrides stage_rec: records 991 + 4s)
         int file0 = 56;         // fight: P0 character file (modes.md §4.2)

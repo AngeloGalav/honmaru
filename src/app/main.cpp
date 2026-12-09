@@ -34,7 +34,10 @@ int main(int argc, char** argv) {
             opt.select_rec = r;
             opt.select_item = it;
         }
-        else if (a == "--stage")
+        else if (a == "--from-state") {
+            opt.from_state = next("a tools/refframes export directory");
+            opt.screen = "fight";
+        } else if (a == "--stage")
             opt.stage_rec = std::stoi(next("a record number"));
         else if (a == "--idle")
             opt.idle_motion = std::stoi(next("a motion entry"));

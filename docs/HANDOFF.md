@@ -3372,3 +3372,18 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   **D17** (tolerances), **D18** (how to make fighters live). None acted on.
 - **Next step:** J8.0 (reference harness) needs no decision and can start; J8.1.1 (the motion flip)
   is research that needs none either.
+
+## 2026-12-09 - J8.0 done: reference harness (D15-D18 decided)
+- Angelo (2026-12-09): **yes to D15-D18** - fidelity is J8 (Windows J9, Vita J10, 3DS J11; the J7
+  release waits for J8.1), new captures will come (D16), tolerances 3 px / 12/255 / 1e-3 (D17),
+  port the fighter init (D18). Recorded in plan §7; CLAUDE.md says J0-J11.
+- New: `tools/refframes/refframes.py` (exports each .p2s to `build/ref/<name>/`: screenshot, ee.bin,
+  state.txt; `--inventory`), `t4r --from-state <dir>` (stage, files, camera slot 0, pose from the rig,
+  HUD from RAM; writes `<shot>.regions` with the fighters' screen boxes), `tools/refframes/framecmp.py`
+  (side-by-side + error map + whole/grid/region scores), `tools/refframes/run_all.sh` (the batch).
+- **Verified:** all 18 mode-4 captures render and score; the slot-0 look-at equals the stored view
+  matrix; poses match the screenshots' silhouettes. Inventory, baseline scores and the observed
+  differences: PLAN-J8-fidelity.md §6.
+- **Next:** J8.1 (motion over time: the stance flip) and J8.5 can start; quick wins seen in the
+  side-by-sides: the HUD's black panel, the capture text queue for announcements, character CLUT
+  pairing (Marduk).

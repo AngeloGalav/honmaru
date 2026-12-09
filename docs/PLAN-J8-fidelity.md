@@ -3,6 +3,9 @@
 Written 2026-12-09, after Angelo: "it doesn't look at all like the original game ... it's everything, the
 effects, the position of the things. It looks like a fangame rather than a port."
 
+Decisions D15–D18 (plan §7) were accepted by Angelo on 2026-12-09: J8 numbering, new captures, the
+proposed tolerances (3 px, 12/255 region mean, 1e-3 per bone), and porting the fighter init.
+
 Convention as in `PLAN-2026-12-02.md`: **verified** = measured here (command given), **inferred**, **unknown**.
 This plan claims nothing works; each job closes only on its criterion.
 
@@ -45,7 +48,8 @@ Verification is visual and numeric, against the captures:
 - **Same-state rendering:** the engine renders *the capture's* moment, not a lookalike. Camera, fighters,
   pose and screen state come from the capture's RAM (`--from-state <p2s>`, J8.0).
 - **Score:** a comparison tool reports per-feature positions (px) and colour error (/255) per region,
-  plus a side-by-side PNG. Each job states its tolerance (D17).
+  plus a side-by-side PNG. Tolerances (D17): positions within 3 px, region colour mean error within 12/255 at 640×448,
+  per-bone matrices within 1e-3.
 
 ## 3. Jobs
 
@@ -62,6 +66,7 @@ after J8.0.
 - Inventory: which capture covers which screen/stage; list the missing ones (D16).
 
 **Criterion:** every fight capture renders side by side with a score; the inventory is in this doc.
+**Met 2026-12-09** (§6).
 
 ### J8.1 — Fighters move (the biggest single gap)
 
@@ -155,3 +160,86 @@ difference is in `KNOWN_DIFFERENCES.md` with its cause, and no screen element re
 - **Unresearched areas** (effects, sprite bank 103, record 105/106's unknown format) may hide more formats.
 - **Missing references:** with no capture of the title or the real main menu, those screens can only be
   checked by reading the code (D16).
+
+## 6. J8.0 results (verified 2026-12-09)
+
+Tools: `tools/refframes/refframes.py` (export + `--inventory`), `t4r --from-state <dir>`,
+`tools/refframes/framecmp.py`, `tools/refframes/run_all.sh`. Commands:
+
+```sh
+docker/dev.sh python3 -I tools/refframes/refframes.py build/ref saves/fights/* saves/main_menu \
+    saves/character_select saves/options_menu saves/story_battle saves/practice_mode saves/survival \
+    saves/team_battle saves/timeattack_fight saves/tekken_force saves/story_intro_law
+docker/dev.sh sh tools/refframes/run_all.sh          # build/j8/<capture>_side.png + .txt
+```
+
+`--from-state` takes the stage, both fighter files, camera slot 0 (C/T through the view builder; checked
+equal to the stored slot matrix to 1e-3 on three captures, and both fighters project to the same pixels),
+the fighters' pose (S_k = B_k^-1 W_k from the rig, as t4r_fightshot) and the HUD values from the capture.
+Verified: on `round2_transition_match1` both stances match the screenshot's silhouettes.
+
+### 6.1 Capture inventory
+
+| Capture | Mode (cur/pend/prev) | Sub | Kind | Files | Stage | Timer s |
+|---|---|---|---|---|---|---|
+| `attract_demo` | 4/14/1 | 13/31/9 | 1 | 56, 29 | 3 | 40 |
+| `ko_final_round_match2` | 4/14/6 | 13/31/12 | 0 ARCADE | 56, 68 | 4 | 46 |
+| `ko_match1` | 4/14/6 | 13/31/12 | 0 ARCADE | 56, 13 | 5 | 47 |
+| `ko_round1_match2` | 4/14/6 | 13/31/9 | 0 ARCADE | 56, 68 | 4 | 47 |
+| `loading_screen_before_match_match2` | 4/14/6 | 7/31/6 | 0 ARCADE | 56, 68 | 4 | 47 |
+| `replay_match1` | 4/14/6 | 13/31/12 | 0 ARCADE | 56, 13 | 5 | 47 |
+| `round1_transition_match1` | 4/14/6 | 13/31/9 | 0 ARCADE | 56, 13 | 5 | 60 |
+| `round2_transition_match1` | 4/14/6 | 13/31/12 | 0 ARCADE | 56, 13 | 5 | 60 |
+| `timeout_match3` | 4/14/6 | 13/31/9 | 0 ARCADE | 56, 68 | 2 | 0 |
+| `you_win_screen_match1` | 4/14/6 | 13/31/12 | 0 ARCADE | 56, 13 | 5 | 47 |
+| `main_menu` (shows the VS screen) | 4/14/1 | 7/31/6 | 1 | 65, 0 | 8 | 0 |
+| `character_select` | 6/14/2 | 2/31/1 | 0 ARCADE | 0, 0 | 0 | 0 |
+| `options_menu` | 3/14/2 | 2/31/1 | 6 | 57, 4 | 5 | 57 |
+| `story_battle` | 4/14/6 | 13/31/9 | 2 STORY | 57, 29 | 0 | 60 |
+| `practice_mode` | 4/14/6 | 13/31/9 | 7 PRACTICE | 57, 5 | 0 | 99 |
+| `survival` | 4/14/6 | 13/31/9 | 6 SURVIVAL | 57, 4 | 5 | 59 |
+| `team_battle` | 4/14/7 | 13/31/9 | 4 TEAM | 57, 56 | 1 | 59 |
+| `timeattack_fight` | 4/14/6 | 13/31/9 | 5 | 57, 69 | 0 | 58 |
+| `tekken_force` | 4/14/6 | 13/31/9 | 9 | 57, 73 | 12 | 57 |
+| `story_intro_law` | 4/14/6 | 28/31/27 | 2 STORY | 5, 68 | 0 | 57 |
+
+Stages with a reference: 0, 1, 2, 3, 4, 5, 12. **Missing references (D16, Angelo to capture):** the title
+screen, the real main menu (`main_menu` shows the VS screen), a hit spark close-up, results/you-win
+menus after a match, and a round start on each stage not listed above.
+
+### 6.2 Baseline scores (mean absolute error /255; D17 tolerance 12)
+
+| Capture | whole | HUD band | P0 | P1 |
+|---|---|---|---|---|
+| `attract_demo` | 53.9 | 75.1 | 44.4 | 53.0 |
+| `ko_final_round_match2` | 55.8 | 87.2 | 57.2 | 57.0 |
+| `ko_match1` | 55.0 | 69.6 | 51.3 | 57.3 |
+| `ko_round1_match2` | 59.6 | 95.5 | 60.9 | 45.0 |
+| `loading_screen_before_match_match2` | 71.0 | 85.0 | 72.3 | 71.0 |
+| `main_menu` (VS screen) | 101.6 | 84.3 | – | – |
+| `practice_mode` | 43.5 | 71.8 | 30.1 | 42.6 |
+| `replay_match1` | 49.7 | 83.9 | 46.0 | 50.1 |
+| `round1_transition_match1` | 42.7 | 80.9 | 42.0 | 47.4 |
+| `round2_transition_match1` | 52.7 | 82.0 | 44.0 | 50.2 |
+| `story_battle` | 56.0 | 81.2 | 42.7 | 50.0 |
+| `story_intro_law` | 75.5 | 92.5 | – | 75.5 |
+| `survival` | 40.5 | 73.4 | 36.9 | 36.6 |
+| `team_battle` | 55.4 | 63.8 | 56.7 | 51.1 |
+| `tekken_force` | 49.2 | 66.2 | 40.3 | 40.2 |
+| `timeattack_fight` | 49.2 | 73.2 | 43.7 | 44.6 |
+| `timeout_match3` | 49.4 | 71.4 | 43.7 | 43.2 |
+| `you_win_screen_match1` | 46.1 | 76.7 | 38.0 | 29.8 |
+
+What the side-by-sides show (inspected: `round2_transition_match1`, `timeout_match3`, `ko_round1_match2`):
+
+- **Geometry and pose agree**: fighters at the same pixels and in the same stance as the screenshots.
+- **HUD band**: ours draws an opaque black panel behind the bars; the original shows the stage through it
+  (J8.4).
+- **Fighter colour**: wrong CLUTs on some costumes (Marduk's arm/shorts cyan/green instead of skin/purple),
+  missing prints (Kazuya's dragon), flat light (J8.2).
+- **Stage colour**: beach sand grey instead of bright, sea/sky absent; city glass railings drawn opaque;
+  sky regions dark (J8.3).
+- **Presentation**: the queued announcer text (`TIME UP`, `K.O.`, `ROUND 2 READY?`) and `CREDIT 0` /
+  `INSERT COIN` are not drawn; the top line shows the stage id where the game shows the ladder stage
+  (J8.4). The capture's text queue (`0x01CD07A0`, t4flow.py state) can feed `--from-state` there.
+- Not measured yet: the per-feature pixel positions D17 asks for (the region scores are colour only).
