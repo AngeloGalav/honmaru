@@ -3391,3 +3391,7 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   (20 fight captures now). The "missing captures" list was too long - the KO spark, YOU WIN and VS
   screens were already captured; only the title screen and stages outside 0-5/12 are uncovered
   (PLAN-J8-fidelity.md §6.1).
+- Angelo replaced `saves/main_menu` (the old one had timed out into the attract VS screen: mode 4,
+  kind 1). The new state is mode 2 from 5 (verified) and shows the real MODE SELECT screen; facts
+  in PLAN-J8-fidelity.md §6.1. Requested captures: title, round starts on stages 6/7/8/11, two
+  idle-stance states a second apart and one mid-move state (J8.1 ground truth).

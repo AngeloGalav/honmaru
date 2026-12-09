@@ -192,7 +192,7 @@ Verified: on `round2_transition_match1` both stances match the screenshot's silh
 | `round2_transition_match1` | 4/14/6 | 13/31/12 | 0 ARCADE | 56, 13 | 5 | 60 |
 | `timeout_match3` | 4/14/6 | 13/31/9 | 0 ARCADE | 56, 68 | 2 | 0 |
 | `you_win_screen_match1` | 4/14/6 | 13/31/12 | 0 ARCADE | 56, 13 | 5 | 47 |
-| `main_menu` (shows the VS screen) | 4/14/1 | 7/31/6 | 1 | 65, 0 | 8 | 0 |
+| `main_menu` (replaced 2026-12-09: the mode menu) | 2/14/5 | 7/31/4 | 0 | 0, 0 | 0 | 0 |
 | `character_select` | 6/14/2 | 2/31/1 | 0 ARCADE | 0, 0 | 0 | 0 |
 | `options_menu` | 3/14/2 | 2/31/1 | 6 | 57, 4 | 5 | 57 |
 | `story_battle` | 4/14/6 | 13/31/9 | 2 STORY | 57, 29 | 0 | 60 |
@@ -207,10 +207,15 @@ Verified: on `round2_transition_match1` both stances match the screenshot's silh
 
 What the screenshots already cover (checked by eye 2026-12-09): fights on stages 0, 1, 2, 3, 4, 5 and 12,
 round-start (`round1/2_transition`), KO with its hit spark (`ko_round1_match2`), time-up, YOU WIN
-(`you_win_screen_match1`), the VS / "Get Ready for the Next Battle" screen (`main_menu`,
-`loading_screen_before_match_match2`), the options menu, character select, a story intro and an attract
-demo. **Not covered:** the title screen, the main mode menu (Angelo, 2026-12-08: not needed), and the
-stages not listed above. D16 requests stay limited to those.
+(`you_win_screen_match1`), the VS / "Get Ready for the Next Battle" screen
+(`loading_screen_before_match_match2`), the mode menu (`main_menu`), the options menu, character select, a story intro and an attract
+demo. **Not covered:** the title screen and stages 6 LABORATORY, 7 PARKING AREA, 8 UNDERGROUND, 11 HON-MARU
+(requested from Angelo with idle-stance and mid-move states for J8.1, 2026-12-09).
+
+The mode menu capture (mode 2 from 5, verified) shows: a `MODE SELECT` header bar with the logo, rows
+with coloured markers, `ARCADE / TIME ATTACK` as one row with a submenu arrow, VS BATTLE greyed, no
+THEATER row, a preview picture with the mode name, and a description box. The engine's menu has none of
+this (J8.5).
 
 ### 6.2 Baseline scores (mean absolute error /255; D17 tolerance 12)
 
@@ -221,7 +226,6 @@ stages not listed above. D16 requests stay limited to those.
 | `ko_match1` | 55.0 | 69.6 | 51.3 | 57.3 |
 | `ko_round1_match2` | 59.6 | 95.5 | 60.9 | 45.0 |
 | `loading_screen_before_match_match2` | 71.0 | 85.0 | 72.3 | 71.0 |
-| `main_menu` (VS screen) | 101.6 | 84.3 | – | – |
 | `practice_mode` | 43.5 | 71.8 | 30.1 | 42.6 |
 | `replay_match1` | 49.7 | 83.9 | 46.0 | 50.1 |
 | `round1_transition_match1` | 42.7 | 80.9 | 42.0 | 47.4 |
