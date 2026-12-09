@@ -3360,3 +3360,15 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   water.md) leave grey patches on the left; Kazuya's dragon print and some hand/tail textures are
   missing or take the wrong CLUT (textures not in the record's packet window, or the second
   texture bank); no fighter shadows in the engine screen; front-end screens are not the game's.
+
+## 2026-12-09 - J8 (fidelity) planned: docs/PLAN-J8-fidelity.md
+- Angelo asked for a plan "something like a J8" after the fangame-look report. Written:
+  `docs/PLAN-J8-fidelity.md` - the gap table vs the captures (§1), the "no invented presentation"
+  rule and same-state comparison method (§2), jobs J8.0 reference harness, J8.1 fighters move,
+  J8.2 fighter look, J8.3 stage look, J8.4 fight presentation, J8.5 front end from the game's data,
+  J8.6 effects, J8.7 sound in the app (§3), order and exit criterion (§4).
+- Plan §5 has the J8 row; §7 has the open decisions **D15** (numbering: fidelity = J8, Windows/Vita/
+  3DS -> J9-J11, J7 release waits for J8.1), **D16** (captures for screens with no reference),
+  **D17** (tolerances), **D18** (how to make fighters live). None acted on.
+- **Next step:** J8.0 (reference harness) needs no decision and can start; J8.1.1 (the motion flip)
+  is research that needs none either.
