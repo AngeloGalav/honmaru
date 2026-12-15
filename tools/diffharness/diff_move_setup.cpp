@@ -301,4 +301,53 @@ DIFF_TEST(fight_move_setup_e2e, "fn_001A25A8 vs t4r::fight::move_setup (all call
              ", launches " + std::to_string(launched));
 }
 
+DIFF_TEST(move_speed_scale_reset, "fn_001A1530 vs t4r::fight::move_speed_scale_reset") {
+    ctx.iterations = std::min(ctx.iterations, 200);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        ee.w32(0x35609C, u32(ctx.rng.range(0, 0xFFFFFFFF)));
+        ee.call(0x001A1530, {});
+        std::vector<u8> ram(0x358000);
+        ee.read_bytes(0, ram.data(), ram.size());
+        fight::move_speed_scale_reset(ram);
+        ctx.sample();
+        ctx.expect_eq(ee.r32(0x35609C), rd32(ByteSpan(ram), 0x35609C), [&] { return "word"; });
+    }
+}
+
+DIFF_TEST(move_speed_scale_set, "fn_001A14F8 vs t4r::fight::move_speed_scale_set") {
+    ctx.iterations = std::min(ctx.iterations, 2000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const u32 v = u32(ctx.rng.range(0, 0xFFFFFFFF));
+        ee.w32(0x35609C, u32(ctx.rng.range(0, 0xFFFFFFFF)));
+        std::vector<u8> ram(0x358000);
+        ee.read_bytes(0, ram.data(), ram.size());
+        ee.call(0x001A14F8, {Arg::integer(v)});
+        const u64 orig_word = ee.r32(0x35609C);  // the original leaves v0 undefined; no caller reads
+                                                 // it, so only the stored word is compared
+        fight::move_speed_scale_set(ram, v);
+        ctx.sample();
+        ctx.expect_eq(orig_word, rd32(ByteSpan(ram), 0x35609C), [&] { return "word"; });
+    }
+}
+
+DIFF_TEST(move_speed_scale_f, "fn_001A1558 vs t4r::fight::move_speed_scale_f") {
+    ctx.iterations = std::min(ctx.iterations, 2000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        // Small magnitudes: cvt.s.w is exact there, and the game only ever stores small values.
+        const u32 v = u32(s32(ctx.rng.range(-0x10000, 0x10000))) & 0xFFFFFFFFu;
+        ee.w32(0x35609C, v);
+        const u64 orig = ee.call(0x001A1558, {}).f0;
+        std::vector<u8> ram(0x358000);
+        ee.read_bytes(0, ram.data(), ram.size());
+        ctx.sample();
+        ctx.expect_eq(orig, fight::move_speed_scale_f(ByteSpan(ram)), [&] { return "bits"; });
+    }
+}
+
 } // namespace t4r::diff

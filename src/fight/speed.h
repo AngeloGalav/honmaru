@@ -24,4 +24,20 @@ void speed_mode_schedule(std::span<u8> ram, u32 fighter);
 // docs/specs/move_setup.md "fn @ 0x182820".
 void speed_smooth(std::span<u8> ram, u32 fighter);
 
+// The original's 0x1B0EC0(fighter): the per-frame countdown of the speed-mode field +0xEB4,
+// player fighters only (mode fighter+0x4C == 0, else it returns mode untouched). With the gate
+// u16 fighter+0xEB8 nonzero it first adds move_speed_scale_f() to +0xEB4. Then bank =
+// bank_entry_u16(+0xEB0 with the gate masked to 14 bits when it has bit 0x4000, else +0xEAC with
+// the full gate); when float(bank) <
+// +0xEB4 it settles to 1.0 (gate 0, +0xEBA 3, +0x2D2 = rand % 60). It then decrements +0xEBA
+// when nonzero. If the global 0x2A8BF8 == 0xA, or the (re-read) gate is nonzero, it returns.
+// Otherwise a settled +0xEB4 of 1.0 counts +0x2D2 down (on underflow: +0x2D2 3, +0xEB4 2.0,
+// gate 0, +0xEBA 3); a settled 2.0 counts +0x2D2 down (on underflow: gate 0, +0xEBA 0, +0xEB4
+// 1.0, +0x2D2 = rand % 60). Returns the last v0 (mode, gate, a counter, or a draw).
+u32 speed_mode_countdown(std::span<u8> ram, u32 fighter);
+
+// The original's 0x1A03B0(fighter): is the move id u16@(u32@(fighter+0xC0) + 0x14) one of
+// 0x562C/0x562E? (the speed_smooth special cases; move_setup.md).
+bool move_id_is_562c_562e(ByteSpan ram, u32 fighter);
+
 } // namespace t4r::fight

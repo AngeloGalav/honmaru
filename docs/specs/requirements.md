@@ -189,7 +189,7 @@ then the bone group of `B.rec+0x2c` with p, §3.7):
 | 0x79 / 0x7a | `(s16)B+0x40` == / ≠ p |
 | 0x7b / 0x7c | `(s16)A+0x42` == / ≠ p |
 | 0x7d / 0x7e | `(s16)B+0x42` == / ≠ p |
-| 0x7f | p ≠ 0: `A+0x19d == p`. p == 0: 1 if `A+0x19d == 0`; else needs `u32@0x2A8BF8 == 7` and (`u32@0x2AF1F8 == 2`, or `u32@0x2AF1F8 == 0` and `u32@0x2AF248 == 10`) — raw-checked `0x1B6420` |
+| 0x7f | p ≠ 0: `A+0x19d == p`. p == 0: 1 if `A+0x19d == 0`; else needs `u32@0x2A8BF8 == 7` and (`u32@0x2AF1F8 == 2`, or `u32@0x2AF1F8 == 0` and `u32@0x2AF248 == 10`) — raw-checked `0x1B6420`; the `0x2AF248` getter `0x1AC2E8` is ported: `flow_get_2af248`, diff test `flow_get_2af248` |
 | 0x80 | `B+0x19d == p` |
 | 0x81 | `u16@(0x30E102 + 0x1c·(s16)A+0x48) == p` |
 | 0x82 | `(s32)A+0x50 == p` |
@@ -215,7 +215,7 @@ then the bone group of `B.rec+0x2c` with p, §3.7):
 | 0x83 | `u32@0x1CC9CB8` (non-zero) |
 | 0x84 | `fn @ 0x25C520(A) == p` (demo recorder: u16 at `+0x12` of A's node in the list `*(u32@0x357468)+0x1b0`, −1 if absent) |
 | 0x85 | `u16@0x2AE60E == p` |
-| 0x86 | `p0 = u32@0x2AF5B0` non-null and `(s16)p0+0x32 == 9` |
+| 0x86 | `p0 = u32@0x2AF5B0` non-null and `(s16)p0+0x32 == 9` — the `0x2AF5B0` getter `0x1AD460` is ported: `flow_get_2af5b0`, diff test `flow_get_2af5b0` |
 | 0x87 | `(s32)T ≥ p + (u16)A+0x2e2 % 90` (unsigned `%`, signed compare; raw-checked `0x1B6510`) |
 | 0x88 / 0x89 | demo active and `u32@(*(u32@0x357468) + 0x1db4)` / `+0x1db0` non-zero |
 | 0xbb | `rand() % p == 0` with the runtime LCG `fn @ 0x2A2538` (signed `%`; **advances the RNG**) |
@@ -231,7 +231,7 @@ then the bone group of `B.rec+0x2c` with p, §3.7):
 | 0xcc | `u32@0x2A8BF8 == 2` |
 | 0xcd | `u32@0x2A8C28 == p` |
 | 0xce / 0xcf | `u32@0x357D5C` == / ≠ p |
-| 0xd0 / 0xd1 | `u32@0x3577E0` == / ≠ p |
+| 0xd0 / 0xd1 | `u32@0x3577E0` == / ≠ p (getter `0x1A7270`, ported: `flow_get_3577e0`) |
 | 0xd3 | p = 0: 0 (`fn @ 0x1EB8F8` returns 1); p = 1, 2: 1 (`0x1EB8F0`/`0x1EB900` return 0); other p: 0 |
 | 0xd4 | `u8@0x2A8C15` |
 | 0xd5 | `u8@0x2A8C16 == p` |
@@ -304,8 +304,14 @@ holding raw right `0x2000` produced `+0x6cc = 0x10`, numpad 4). `state`
 - `+0x6d4` = the last `state`. `+0x268/+0x269/+0x26a` latch □ pressed / △ pressed / □+△ held with one pressed
   (cleared when neither is pressed), only while `+0x179 == 0` or all three are clear.
 - History (`0x19D8D8`): ring of 256 frames, write index `+0x6dc` (0..255, next slot): `+0x6ea[i]` = `+0x6ca`,
-  `+0x8ea[i]` = `+0x6cc`, `+0xaea[i]` = `+0x6ce`. A 25-slot change-only log lives at `+0xcea/+0xd1c/+0xd4e`
-  (index `+0x6e0`; not read by the matcher). `fn @ 0x0019D838` clears all of it.
+  `+0x8ea[i]` = `+0x6cc`, `+0xaea[i]` = `+0x6ce`. A 25-slot change-only log lives at `+0xcea/+0xd1c/+0xd4e` (index
+  `+0x6e0`; not read by the matcher). The log fires only on a change: with `+0x6d8` set, held buttons
+  (`+0x6ca & 0xf0` vs the masked `+0x6e4`) or held direction (`+0x6cc` vs `+0x6e6`) — a held-button change logs
+  the masked buttons with a zero new-direction and zeroes `+0x6e8`; with `+0x6d8` clear, any change of the
+  packed `{+0x6ca, +0x6cc}` vs `{+0x6e4, +0x6e6}` or of `+0x6ce` vs `+0x6e8`, logging the full words. A logged
+  frame advances `+0x6e0` (wraps past `0x17`) and refreshes `+0x6e4/+0x6e6` (+ `+0x6e8`, except the
+  held-button path). Returns the new `+0x6dc`. (ported: `input_history_record`, diff test `input_history_record`)
+  `fn @ 0x0019D838` clears all of it.
 
 ### 4.2 One step `{u16 dir, u16 btn}` against one frame `(K, D, P)` = (`+0x6ca`, `+0x6cc`, `+0x6ce`)
 
@@ -381,8 +387,11 @@ Raw-code details the port reproduces (verified by the diff tests `fight_transiti
 **Siblings (read):** `fn @ 0x001A06F0` is the same walk (same `0x8003`/`0x8004` call and return) for
 entries **with** the positional ids: it requires `0x1B4F38` to be non-zero, and has no globals, no cache clear
 and no `0x3fff`/`0x10` continuation; it returns the first fired entry whose class type is not `0x2400`, or the
-end. `fn @ 0x001A0840` walks only entries whose list contains id **0x76** (constant 1) and checks the window,
-`0x19DD08` and `0x1A4460`. Single callers: `fn @ 0x001A1BF8` → `0x1A04C0`, `fn @ 0x001A1948` → `0x1A06F0`,
+end. `fn @ 0x001A0840` (ported: `transition_walk_76`, diff test `fight_transition_walk_76`) walks only
+entries whose list contains id **0x76** (the gate `0x1B4FC8(e, 0x76)` runs first) and checks the window,
+`0x19DD08` and `0x1A4460`; it returns the first fired entry whose class type is not `0x2400`, **0** when a
+`0x2400`-class entry fired (the scan continues past it), and the end entry when nothing fired.
+Single callers: `fn @ 0x001A1BF8` → `0x1A04C0`, `fn @ 0x001A1948` → `0x1A06F0`,
 `fn @ 0x001A1A90` → `0x1A0840`; `0x1A1BF8` is called from `fn @ 0x001A16F8` and five times from
 `fn @ 0x001A6348`.
 
@@ -461,7 +470,7 @@ below −π → + 2π. The gp constants it uses (`0x3550AC..0x355120`) are only 
 | 0x87 / 0x88 | `F+0x16c` / `F+0x16e` = p |
 | 0x89 | float `F+0x04 = pf` |
 | 0x8a | `F+0x04 = floor(F+0xe00) + pf`, `F+0xe04 +=` (new − old `F+0x04`) |
-| 0x8b / 0x8c | `fn @ 0x18DE48(F+0x3c, 0)`: `u32@(0x357AC8 + 4·port) = 0`, `u32@(0x357AD0 + 4·port) = 0` / `fn @ 0x193A90(u32 F+0xf08, 0)` (scene graph, outside the fight core) |
+| 0x8b / 0x8c | `fn @ 0x18DE48(F+0x3c, 0)`: `u32@(0x357AC8 + 4·port) = 0`, `u32@(0x357AD0 + 4·port) = 0` (ported: `flow_clear_357ac8_set_357ad0`, diff test `flow_clear_357ac8_set_357ad0`) / `fn @ 0x193A90(u32 F+0xf08, 0)` (scene graph, outside the fight core; its callee `0x18FD20(node, v)` sets `node+0 = 1`, `node+1 = v` and returns 1 — ported: `scene_node_mark`, diff test `scene_node_mark`) |
 | 0x91 | if `F+0x4c == 0` and `(s32)p < u32(u32(F+0xf08)+0x1e8)`: `u32(F+0xf08)+0x1f0 = p`, `F+0x320 = p` |
 | 0x96..0x99 / 0x9a..0x9d | `fn @ 0x1A8110(F / O, p, 0..3)` |
 | 0x9e / 0x9f | `u32@0x357850` / `u32@0x357854` = p |

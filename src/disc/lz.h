@@ -20,6 +20,11 @@ namespace t4r {
 // ends at its 0 flag; if it would run past src or grow past max_output, throws FormatError).
 size_t namco_lz_decompress(ByteSpan src, size_t start, Bytes& out, size_t max_output = size_t(64) << 20);
 
+// The original routine at 0x197CC8 in its own interface: decompress the stream at ram[src..] into
+// ram[dst..] byte by byte (matches may overlap the output written so far) until the terminating 0
+// flag. Returns the number of output bytes written (the original's v0).
+u32 namco_lz_decompress_ram(std::span<u8> ram, u32 src, u32 dst);
+
 // True if the decoded record is an FF 'TIM2' archive: a TIM2 container compressed with the LZ77 above,
 // stream starting at offset 0 — the first flag byte 0xFF simply emits the 7 header bytes "TIM2 04 00 01"
 // as literals, so decompressing from 0 yields the whole container (verified: output starts "TIM2").

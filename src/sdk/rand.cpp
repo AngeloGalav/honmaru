@@ -1,5 +1,8 @@
 #include "sdk/rand.h"
 
+#include "base/ee_float.h"
+#include "sdk/cvt.h"
+
 namespace t4r::sdk {
 
 u32 rand_lcg(std::span<u8> ram) {
@@ -9,6 +12,12 @@ u32 rand_lcg(std::span<u8> ram) {
     return next & 0x7FFFFFFF;
 }
 
+void rand_lcg_seed(std::span<u8> ram, u32 v) { wr32(ram, rd32(ram, 0x304B94) + 0x58, v); }
+
+u32 rand_float_0_to_1(std::span<u8> ram) {
+    return ee::div(ee::from_int(s32(rand_lcg(ram))), 0x4F000000u);
+}
+
 s32 rand_pick(std::span<u8> ram, s32 n) {
     const u32 r = rand_lcg(ram);
     const u32 state = rd32(ram, 0x3569D8);
@@ -16,6 +25,14 @@ s32 rand_pick(std::span<u8> ram, s32 n) {
     const s32 prod = s32(u32(n) * ((r + state) & 0x7FFFu)); // the mult writes rd = low
     const s32 p = n >= 0 ? prod : n + 0x7FFF; // the movn keys on n, not on the product
     return p >> 15; // arithmetic
+}
+
+u32 errno_location(ByteSpan ram) { return rd32(ram, 0x304B94); }
+
+u32 libm_error_handler(std::span<u8> ram, u32 rec) {
+    const u64 x = rd64(ram, rec + 8);
+    (void)double_compare_regs(x, x);  // the dead self-compare the original keeps
+    return 0;
 }
 
 } // namespace t4r::sdk

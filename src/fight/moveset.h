@@ -42,4 +42,12 @@ u32 moveset_record(ByteSpan ram, u32 fighter, u32 id);
 // own-character header at fighter+0x54 (no context/opponent fallback).
 u32 moveset_record_alt(ByteSpan ram, u32 fighter, u32 id);
 
+// fn @ 0x185650(bank, idx): the u16 behind entry idx of a motion or hand bank (fighter_setup.md
+// "Hand banks" — the callers pass f+0xEB0/0xEBC/0xEC0/0xED4 with the move word masked to 14 bits,
+// and compare the result against a frame counter). With i = idx when 0 <= idx < u16@(bank+2) and 0
+// otherwise, it returns u16@(bank + (u32@(bank + 4·i + 8) & ~1)) — the same directory indirection
+// as the moveset setup (word >> 1, times 2, from bank). It returns 0 when bank is odd, when
+// u16@(bank+4) < u16@(bank+6), or when u16@(bank+4) >= 0x101; what those two words mean is unknown.
+u32 bank_entry_u16(ByteSpan ram, u32 bank, u32 idx);
+
 } // namespace t4r::fight

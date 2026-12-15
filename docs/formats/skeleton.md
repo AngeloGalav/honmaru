@@ -563,6 +563,52 @@ contents).**
 - So it is the renderer's palette, possibly from the previous frame. Its writer and slot table belong
   to J5. §5.6's "live locals" and 8.7° residual came from it and are superseded by the 0x2DBA50 match.
 
+**The body writer, 0x182D28(id, f, recs, nodes) (verified: ported as `fight::body_write`, diff test
+`fight_body_write`, 2000 randomized iterations bit-exact on two captures; 2026-12-09).** The first
+argument is unused. In order:
+
+1. The fighter matrix f+0xE10 ← its pending copy f+0xDD0 (64 bytes).
+2. For c = 22 down to 3: node[table[c]] ← quaternion→matrix (0x252C28) of record c. The table is the
+   s16[23] at 0x2DBA00: {0, 0, 0, 0, 1, 13, 0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 18, 19, 20}.
+   Channel 6 maps to node 0 and writes it, and channel 3 overwrites it afterwards (the loop runs down).
+3. N1 = a copy of node 1 (channel 4's rotation). Node 2 ← the rest rotation (0x18D9E0) of
+   rest-table entry 2. The rest table is at rig+0x1A0, 12 bytes per node, and equals the skeleton's
+   euler angles (verified: every bone, stance_a, both fighters).
+4. Four points: A = (−130, 400, 0, 1) and B = (ch6.x, 0, 0, 1) through node 13's local; C = (130, −400,
+   0, 1) and D = (400, 0, 0, 1) through N1. The constants are f32[4] at 0x32A520/30/40.
+5. Node 1's rotation rows:
+   - r0 = normalize(C + A); r1 = D made orthogonal to r0 and normalised; r2 = r0 × r1.
+   - Then r0 = normalize(B + D); r2 made orthogonal to r0 and normalised; r1 = r2 × r0.
+   - The translation row is kept.
+6. E = (130, 0, 0, 1) through the new node 1.
+   - Frame: r0 = normalize(C − E), r1 from D − E (Gram–Schmidt), r2 = r0 × r1.
+   - Then r0 = normalize(D − E), r2 re-orthogonalised, r1 = r2 × r0.
+   - Node 2 = that frame (row 3 = node 2's translation), orthonormalised by 0x2519A0, then times the
+     rigid inverse of node 1 (0x18DD88, translation kept).
+7. Nodes 17 and 21 (the toes) ← rest rotations from entries 17 and 21 (0x18D9E0).
+
+Helpers:
+- 0x18D9E0(dst, e) writes rows 0–2 of Rx(e0)·Ry(e1)·Rz(e2) (row vectors, the same order as the
+  engine's `local_rot`) and dst+0x3C = 1.0. Row 3's x, y and z are untouched. The sines come from the
+  VU0 polynomial 0x18D968.
+- Its y step multiplies the VU0 register vf9 left by the caller by +0, so only the sign of a zero lane
+  can depend on earlier code. Diff test `fight_euler_matrix`: 20000 samples, bit-exact.
+
+**Which pass moves which bone (verified, harness on `stance_a` P0: 0x1833D0 run with `--stop` /
+`--stub`, nodes diffed against the engine's decode with `t4r_posecmp`):**
+- After 0x182D28, every channel-driven node equals the engine's quaternion, except node 1 (and node 2,
+  not in the table): the spine solve above.
+- 0x18B5E8 (head aim, `fight::head_aim`, ported in J5) changes nodes 0, 3 and 4.
+- 0x187808 (body collision, `fight::body_collision`, J4) changes the legs (14–16, 18–20).
+- 0x1B8798 changes nothing in a standing pose.
+- The capture's own node locals composed with the engine's hierarchy give its world matrices exactly
+  (0.0 over every bone). The world error left is therefore all in local passes:
+  - the two above;
+  - the hands (bones 55–84, 15-channel banks at f+0xEBC/+0xEC0, entries f+0xECC, times f+0xEC4, written
+    by 0x184028/0x1842F8, the left hand mirrored into 70–84);
+  - the face (85–110, which also moves their translations);
+  - the extra bones (111+).
+
 **The world matrices (verified):** 0x183170 writes locals only. After it runs, 87 of 110 nodes fail
 W = L·W_parent, so the hierarchy is composed later, outside this call.
 

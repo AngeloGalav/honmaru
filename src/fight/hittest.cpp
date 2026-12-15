@@ -109,4 +109,8 @@ u32 hit_test(std::span<u8> ram, u32 attacker, u32 defender, u32 slot) {
     return 0;
 }
 
+u32 hit_test_s16(std::span<u8> ram, u32 attacker, u32 defender, u32 slot) {
+    return u32(s16(hit_test(ram, attacker, defender, slot)));
+}
+
 } // namespace t4r::fight

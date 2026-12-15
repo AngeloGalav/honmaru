@@ -31,7 +31,9 @@ bits in and out, every arithmetic step through the shared PS2 float model `t4r::
 `ret = core(y, x)`. With the version global ≠ −1: if `isnanf(x)` or `isnanf(y)` → return `ret`;
 if `x != 0` or `y != 0` → return `ret`. So the return value is always the core's — **except**
 when both are zero (any signs): then the wrapper builds a DOMAIN exception ("atan2f") and calls
-the error handlers (`fn @ 0x29A290`, errno via `fn @ 0x2A1868` = EDOM, `fn @ 0x29DEC0`) and
+the error handlers (`fn @ 0x29A290`, errno via `fn @ 0x2A1868` = EDOM, `fn 0x2A1868` returns
+`u32@0x304B94`, the libc block whose word +0 is errno; ported: `sdk::errno_location`, diff test
+`sdk_errno_location`, `fn @ 0x29DEC0`) and
 returns their `f0`, which is **+0.0** (verified: all four sign combinations of (±0, ±0) return
 `0x00000000`). The port reproduces the return value only; the errno write is not ported, so
 callers that diff whole RAM must not feed it (0, 0).

@@ -17,7 +17,10 @@ Traced with a whole game frame from a mid-fight memory image (`--load build/mid_
 `fn @ 0x197EE0(flag)` (the movement phase's last fighter step, also called by `0x198DD0` with 1):
 
 1. `0x2075F8()`. For P0 then P1: when the flag is set or `0x215E60(0x40, side)` is non-zero,
-   `0x1833D0(fighter)`.
+   `0x1833D0(fighter)`. Its countdown `u16@0x357978` is set to `0x36` by `0x207550(a0, a1)`
+   (ported: `flow_set_357978_36_207550`), which also copies 16 bytes from `a0` to `0x1B21920`
+   and stores `{cvt.s.w(lbu a1+0..2), stack garbage}` at `0x1B217D0` and `0x1B21820`
+   (verified by diff test; the 4th word is dead data).
 2. Replay hooks on `0x2DFBB8` (only when `u32@0x2DFBBC == 0x2DFC18`), `0x1A6270()` unless
    `0x1A8F70()`, `0x1B8C88(P0, P1)` unless `0x1A8F70()`, `0x1B9398(P0, P1)`, more replay hooks.
 3. For P0 then P1 (same gate): `0x182B08(f)`, `0x193800(f+0xF08, f+0x660)`.
@@ -35,6 +38,9 @@ Traced with a whole game frame from a mid-fight memory image (`--load build/mid_
 4. `f+0xE74` and `f+0xE90 > 0`: a scaled push `f+0xE7C..E84 · (f+0xE98 / f+0xE90)` (flag `0x8000000`
    in the move record's `+0x28` clears it); with that flag, `f+0xE64 = f+0x4 − floor(f+0x0)`.
 5. `0x183170(f)`.
+
+The push block is reset by `fn @ 0x255E08(f)` (ported: `fighter_clear_root_push`): `f+0x30`/`f+0x38`
+zeroed, the `0x255DE0` copy, then `f+0x26E`, `f+0xE74` and `f+0xE7C..0xE98` zeroed.
 
 **`fn @ 0x183170(f)`**: evaluates the skeleton (22 bones of 0x90 bytes at `skel+0x18C`, `0x182D28`,
 `0x18D9E0`, `0x183B88`, `0x1842F8`, `0x2586A8`, the `f+0xE74` blend with `0x1D4DD8`…), then
@@ -63,7 +69,8 @@ layers, 0 mismatches, 2026-12-05).
 
 ### 2.2 `fn @ 0x18AC68(out, point, mask)`: highest or lowest surface of the masked objects (verified)
 
-Walks the collision objects of the list at `u32@0x3579D8` (getter `0x213F80`): `+0x30` s32 count,
+Walks the collision objects of the list at `u32@0x3579D8` (getter `0x213F80`, ported:
+`flow_get_3579d8`, diff test `flow_get_3579d8`): `+0x30` s32 count,
 `+0x34` the first object. An object is laid out like a floor cell except that `+0x10` holds its
 **flags** and `+0x18` its **byte size** (the next object is `object + size`).
 
@@ -96,9 +103,17 @@ stages and states, return value, P, A, B and the whole state area `0x1CE6600..0x
 
 **State.** S = `0x1CE6630 + 0x310·side + 0x70·bone` (a push vector at S+0x00, a second at S+0x10, the
 held point x/z at S+0x40/+0x48, the held floor heights S+0x44 (under A) and S+0x4C (under B), the held
-ceiling reference S+0x60, an offset at S+0x50). R = `0x1CE6DA0 + 0x54·side + 0xC·bone` = {flags of the
-object found, floor height, ceiling height}. The near-floor mask `u32@(0x1CE6D60 + 16·side)` and the
-near-ceiling masks `u32@(0x1CE6D80 + 16·side)` (+4: the previous frame's) have one bit per bone. The
+ceiling reference S+0x60, an offset at S+0x50). R = `0x1CE6DA0 + 0x54·side + 0xC·bone` (the side
+block address comes from `fn 0x186C68(side)`, which masks the side with 1 — ported:
+`flow_addr_1ce6da0`, diff test `flow_addr_1ce6da0`) = {flags of the
+object found, floor height, ceiling height}. The near-floor mask `u32@(0x1CE6D60 + 16·side)` (getter `fn 0x186BE8(side)`, which masks the side
+with 1 — ported: `near_floor_mask`, diff test `near_floor_mask`; the +8 "gained" word has getter
+`fn 0x186BC8(side)` — ported: `near_floor_gained`, diff test `near_floor_gained`) and the
+near-ceiling masks `u32@(0x1CE6D80 + 16·side)` (+4: the previous frame's; getter
+`fn 0x186C28(side)` — ported: `near_ceiling_mask`, diff test `near_ceiling_mask`; the +8
+"gained" word has getter `fn 0x186C08(side)` — ported: `near_ceiling_gained`, diff test
+`near_ceiling_gained`; the +C "lost" word has getter `fn 0x186C48(side)` — ported:
+`near_ceiling_lost`, diff test `near_ceiling_lost`) have one bit per bone. The
 hold distance² `f32@0x357408` and the hold tolerance `f32@0x357404` are set by `0x187808`.
 
 Vector helpers (VU0 macro, each lane rounded like the FPU): `0x1D4CF8` add xyzw, `0x1D4D18` add xyz
@@ -205,6 +220,9 @@ Runs in `0x197EE0` after `0x1B8C88`. Port `t4r::fight::body_layer_clamp`; diff t
 2. For P0 then P1, `0x1B8C18(f)`: c = `0x18A750(f+0xE00, 5)` (the lowest layer-5 surface). When
    `c < f+0xE04`: `0x1AC4F0(f)`, which sets `u32@0x2AF5A8 = 120` when `f+0x4C == 0`, `f+0x19D == 1` and
    `u32@0x2A8BF8 == 7`; then `f+0x654 = c − f+0xE04`. Otherwise `f+0x654` keeps its old value.
+   Ported as `body_layer5_clamp` (diff test `body_layer5_clamp`, 4000, the fighter block and
+   `0x2AF5A8` compared, 0 mismatches, 2026-12-10); `body_layer_clamp` calls it with `0x1AC4F0`
+   inlined, and the standalone port takes a hook for it.
 3. linked: m = the smaller `+0x654` (P1's on a tie), and both `+0xE04 += m`; otherwise each
    `+0xE04 += its own +0x654`.
 
@@ -220,7 +238,9 @@ aimed at the boundaries; `out`, the whole fighter and the return value compared;
 Helpers:
 
 - `0x1D4E90` normalises xyz: the FPU accumulator sum x·x + y·y + z·z, then `rsqrt(1, ·)`, xyz times it,
-  w = 0.
+  w = 0. The scale is also left in `v0` (`mfc1`), and callers read it (`0x1B9824`). Ported as
+  `t4r::fight::vec::normalize3_to` (it returns the scale), diff test `vec_normalize3_to`; the
+  routine reads all of xyz before it writes, so `dst` may alias `src`.
 - `0x1B73F8(out, n, k, p)` projects p onto the plane (n, k) along n. With
   t = (−n·p) − (−n·k), each written as a negated first product minus the other two, and
   nn = (nx² + ny²) + nz², it gives `out = t·n/nn + p` and w = 1.
@@ -292,7 +312,10 @@ mutations caught.
      each object with bit 1 of `+0x5C` whose x-z circle (`+0x60`/`+0x68`, radius `+0x6C`) meets the
      query circle: `√(dx² + dz²) − radius − ρ ≤ 0`.
    - Adding is done by `0x206618`: no duplicates, at most 255 entries, 8 bytes per entry,
-     `object+0x54` = its slot.
+     `object+0x54` = its slot (ported: `circle_list_add`, diff test `circle_list_add`; it returns
+     1 when already listed, 0 when full, else the new count). The per-object step is `0x194FD8`
+     (bit 0 of `+0x5C`, then the add to `0x2C5600`; ported: `scene_add_if_5c_bit`, diff test
+     `scene_add_if_5c_bit`).
 
    Ported separately (§5.6, `scene_circle_query`); the wall push still calls it through `WallHooks`.
 3. Up to 100 passes; a pass that moves nothing ends the loop. Each pass walks the list from
@@ -323,7 +346,9 @@ compared, 0 mismatches, 2026-12-05. Five mutations caught.
 2. The six points: bone k = `u32@(0x2AFD40 + 4k)`, point = the quad at `skel + 0x90·bone + 0x70` with
    `skel = *(*(f+0xF08) + 0x18C)`. A copy of the starting points is kept.
 3. Stage mode `u32@0x2A8BF8 == 7` with `0x1AD788()` true ends here: `f+0x5B0` and `f+0x650` are left
-   as they were. `0x1AD788()` is (`u32@0x2AE618 ≠ 0` and `u32@0x2AE61C == 0`) or `u32@0x2AF140 ≠ 0`.
+   as they were. `0x1AD788()` is (`u32@0x2AE618 ≠ 0` and `u32@0x2AE61C == 0`) or `u32@0x2AF140 ≠ 0`
+   (the `0x2AF140` getter `0x1AD4B0` is ported: `flow_get_2af140`, diff test `flow_get_2af140`).
+   `0x1AD788` itself is ported too: `flow_wall_gate_2ae618_2af140`, diff test of the same name.
 4. Up to 100 passes, each over the points k = 0..5:
    - out = `0x1B8450(f, point k, ·, k, f32@(0x2AFD58 + 4k))`;
    - d = out − point k, with y = w = 0;
@@ -366,8 +391,10 @@ The list it builds decides **which** quads §5.3 tests and **in which order**. P
 after another, so the order matters for exactness. All five callers pass a query of type 2
 (`q+0x70`), a circle in x-z: centre = q's translation `q+0x30` (a 16-byte vector), radius ρ = `q+0x40`.
 
-1. Scene s is the 12-byte entry `0x2C6E88 + 12s`: `+0` the loose-object holder, `+8` the root object
-   (a 4x4 matrix with the grid pointer at `+0x44`).
+1. Scene s is the 12-byte entry `0x2C6E88 + 12s`: `+0` the loose-object holder (getter `fn 0x209E58(s)`
+   — ported: `scene_holder_object`, diff test `scene_holder_object`), `+8` the root object
+   (a 4x4 matrix with the grid pointer at `+0x44`; getter `fn 0x209E38(s)` — ported:
+   `scene_root_object`, diff test `scene_root_object`).
 2. The list is emptied: count `u32@0x2C5E14` = 0, end `u32@0x2C5DF8` = `0x2C5600`. The centre
    (all 16 bytes) is stored at `0x2C5E00`.
 3. The grid query `0x1962A0(grid, owner)` (handler 2 of `0x2C5040`), with the root's matrix as owner:
@@ -375,7 +402,8 @@ after another, so the order matters for exactness. All five callers pass a query
      row-major (index = row · columns + column).
    - The centre goes into the grid's frame: p = centre times the inverse of the owner's matrix
      (`0x1D58F0`: the 3x3 part transposed, w = 0; the translation row = −t·R accumulated from 0, its w
-     kept; then `0x1D5750`).
+     kept; then `0x1D5750`). `0x1D58F0` is ported as `vec::rigid_inverse` and dispatched as
+     `vec::rigid_inverse_to` (diff test `vec_rigid_inverse_to`).
    - Origin: x0 = −(columns · side·0.5), z0 = −(rows · side·0.5).
    - The cell range: for each of p.x − ρ, p.z − ρ, p.x + ρ, p.z + ρ, d = value − origin. The index is 0
      when d < 0, n − 1 when n·side ≤ d, else the truncated d / side.
@@ -396,7 +424,8 @@ after another, so the order matters for exactness. All five callers pass a query
    - Type 5 is a nested grid `obj+0x44`, queried under the object's own matrix.
 5. **Adding `0x206618`/`0x206688`:** nothing when the object is already listed or 255 entries are
    full. Otherwise entry = {object, word}, `obj+0x54` = the entry's address, count + 1, and
-   end = `0x2C5600` + 8·count.
+   end = `0x2C5600` + 8·count. The two stores are `fn 0x2065A0(entry, object)`: `*entry = object`,
+   `object+0x54 = entry` (ported: `circle_list_link`, diff test `circle_list_link`).
 6. **The loose objects `0x1951C8`:** the holder's `+0x3C` count and `+0x40` array of 0x80-byte
    objects. An object with bit 0 of `+0x5C` is added when d − `+0x6C` − ρ ≤ 0, with
    d = √(dx·dx + dz·dz) (multiply-accumulate) and dx, dz = object `+0x60`/`+0x68` − the centre.
@@ -738,7 +767,9 @@ Constants (`0x355B48..0x355B94`): decay 0.9; pitch clamp ±π/6; 1e-5 (three pla
 2. Recompose bones 0–16 and 18–20 in that order. `W(2)` is copied to the frame (not used later).
 3. Unless paused: the seven step offsets (+0x50) × 0.9 (last first), then **the feet**. With the move
    record `r = u32@(f+0xC0)`: `r+0x30 = 0` → both feet off. Otherwise, while `s16 f+0x9C < 2`, the
-   motion is sampled at frame `byte r+0x31 − 1` (`0x253E28`, into the bones at `0x1D40EA0`) and
+   motion is sampled at frame `byte r+0x31 − 1` (`0x253E28`, into the bones at `0x1D40EA0`;
+   `fn 0x253F38(i)` returns the i-th sample's bone address, `0x1D40EA0 + 0x90·i` — ported:
+   `motion_sample_ptr`, diff test `motion_sample_ptr`) and
    `lift = floor(sample bone 0's translation)`; for each foot k (bone `b = byte r+0x2C+2k`): on, but
    off unless b is 8, 12, 16 or 20 (knees 6, 10, 14, 18; steps 2, 3, 0, 1) and `u16 f+0x154` is
    0x706, 0x412 (below 0x707) or 0x800 (above). The sampled foot D and knee C get `y += lift`; +0x60
@@ -803,11 +834,17 @@ Constants (`0x355B48..0x355B94`): decay 0.9; pitch clamp ±π/6; 1e-5 (three pla
 
 **Helpers** (all VU0 macro or FPU code): `0x18DCC0`/`0x18D968` build rows 0–2 of a z rotation from
 the Sony sine polynomial at π/2 ∓ a and `±√(1 − c²)` (one multiply, one subtraction, VU `vsqrt`);
-`0x252FE0` takes the quaternion's largest squared component (x, y or z by strict comparisons, else z)
-and signs the others by the off-diagonal sums/differences; `0x252F28` is the quaternion product
-`(a × b + b·a.w + a·b.w, a.w·b.w − a·b)`; `0x297DA8` is asinf (kernel `0x298658`: the acosf
-polynomials, |x| < 0.5 direct, above via the libm `sqrtf` with the split at 0.975). The EE multiplier
-is not symmetric, so the port keeps every product's operand order.
+`0x18DB50(dst, e)` (ported: `euler_matrix_zyx`, diff test `euler_matrix_zyx`) writes rows 0–2 of
+`Rz(e[2]) Ry(e[1]) Rx(e[0])` (row vectors) with the same macro per angle — the caller's own π/2 ∓ a
+shift (constants `f32@0x355BB0/BB4/BB8`, all π/2) plus `0x18D968` is exactly `vu_sincos`; the z step
+builds rows 0–1 only (row 2 is `(0,0,1,0)`), the y step multiplies them and contributes its own third
+row `(s,0,c,0)` as the product's row 2, and the x step's first row is the implicit `(1,0,0,0)` — its
+`vmaddaw.x` adds `B.x·1.0` to lane x only. `sqc2` writes rows 0–2 at `dst`, `dst+0x10`, `dst+0x20`;
+row 3 is untouched. `0x252FE0` takes the quaternion's largest squared component (x, y or z by strict
+comparisons, else z) and signs the others by the off-diagonal sums/differences; `0x252F28` is the
+quaternion product `(a × b + b·a.w + a·b.w, a.w·b.w − a·b)`; `0x297DA8` is asinf (kernel `0x298658`:
+the acosf polynomials, |x| < 0.5 direct, above via the libm `sqrtf` with the split at 0.975). The EE
+multiplier is not symmetric, so the port keeps every product's operand order.
 
 **Stale stack (fact).** The head's rotation matrix shares the frame slot `sp+0x10` with the IK
 inverses and the toe rotations, and only rows 0–2 are written; `0x18DD88` reads row 3 too. Row 3 is

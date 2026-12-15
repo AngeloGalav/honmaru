@@ -43,7 +43,7 @@ count at `gp−0x52DC`. Entry: `{char *name, u8 kind, u8 needs two pads, u16 des
 | 6 | TRAINING | 8 | |
 | 7 | TEKKEN FORCE -ASSAULT- | 9 | goes through the memory-card states first (saves.md §4) |
 | 8 | OPTIONS | 11 | → mode 3 |
-| 9 | THEATER | 12 | → mode 0xD; listed only when options-block byte `+0x75` is set (`fn 0x001EC490`) |
+| 9 | THEATER | 12 | → mode 0xD; listed only when options-block byte `+0x75` is set (`fn 0x001EC490` — ported: `options_theater_flag`, diff test `options_theater_flag`) |
 | 10 | TIME ATTACK | 5 | not a separate menu row (ids[1] = −1): reached from ARCADE |
 
 - A kind below 9 calls `fn 0x001DD7F8(kind, pad mask)`, which starts the game kind (modes.md §2). (verified,
@@ -91,6 +91,8 @@ The bytes the options pages edit. `ko_match1` holds the defaults. (verified, `t4
   Unknown which mode reads it.
 - `fn 0x001E1E88` resets all 15 pages and clears the bytes `+0x35–0x39` and `+0x78–0x81` (inferred: progress
   counters). `fn 0x001E1F98` applies the current values: sound, display and the pad maps. (verified, Ghidra)
+  The byte `+0x39` (`0x36C2F1`) has getter `0x1E2248` (ported: `flow_get_36c2f1`, diff test
+  `flow_get_36c2f1`) and a set-to-1 helper `0x1E2258`.
 - Page 0 (OPTIONS) links GAME OPTION, SOUND OPTION, CONTROLLER SETUP, RECORDS, ADJUST DISPLAY,
   MEMORY CARD (PS2) and EXIT. Page 6 (MEMORY CARD) holds LOAD (`fn 0x001E2C60`), SAVE (`fn 0x001E2C40`) and
   AUTO SAVE. (verified)

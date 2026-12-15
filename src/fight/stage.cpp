@@ -185,8 +185,24 @@ u32 stage_floor_height(ByteSpan ram, u32 point) { return stage_floor_height_at(r
 u32 stage_layer_min_height(ByteSpan ram, u32 point, u32 layer) {
     return stage_layer_min_height_at(ram, stage_point(ram, point), layer);
 }
+
+u32 stage_min_height_56(ByteSpan ram, u32 point) {
+    if (rd32(ram, kCollisionOff) == 1) return rd32(ram, 0x356C44);  // +max float, no query
+    const u32 a = stage_layer_min_height(ram, point, 5);
+    const u32 b = stage_layer_min_height(ram, point, 6);
+    return ee::compare(b, a) < 0 ? b : a;  // c.lt.s f0, f20: NaN keeps layer 5's value
+}
 u32 stage_layer_max_height(ByteSpan ram, u32 point, u32 layer) {
     return stage_layer_max_height_at(ram, stage_point(ram, point), layer);
+}
+u32 stage_max_height_floor_1_4(ByteSpan ram, u32 point) {
+    if (rd32(ram, kCollisionOff) == 1) return 0;  // mtc1 $zero, $f20: no query
+    u32 best = stage_floor_height(ram, point);
+    const u32 l1 = stage_layer_max_height(ram, point, 1);
+    if (ee::compare(best, l1) < 0) best = l1;  // c.lt.s f20, f21
+    const u32 l4 = stage_layer_max_height(ram, point, 4);
+    if (ee::compare(best, l4) < 0) best = l4;  // c.lt.s f20, f0
+    return best;
 }
 u32 stage_object_height(std::span<u8> ram, u32 out, u32 point, u32 mask) {
     return stage_object_height_at(ram, out, stage_point(ram, point), mask);

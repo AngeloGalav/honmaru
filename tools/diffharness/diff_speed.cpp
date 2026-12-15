@@ -56,6 +56,59 @@ DIFF_TEST(speed_mode_schedule, "fn_001B1048 vs t4r::fight::speed_mode_schedule")
     }
 }
 
+DIFF_TEST(speed_mode_countdown, "fn_001B0EC0 vs t4r::fight::speed_mode_countdown") {
+    ctx.iterations = std::min(ctx.iterations, 2000);
+    // kRam reaches the speed-scale global 0x35609C and the rng pointer 0x304B94; only the low
+    // region (fighter, banks, rng block) is compared.
+    constexpr u32 kRam2 = 0x359000;
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        Rng& r = ctx.rng;
+        const u32 f = 0x11000, bankA = 0x16000, bankB = 0x17000, rng = 0x18000;
+        ee.w32(0x304B94, rng);
+        ee.w32(rng + 0x58, u32(r.range(0, 0x7fffffff)));  // the LCG state
+        ee.w32(0x35609C, u32(r.range(0, 0x2000)));        // the move_speed_scale_f source
+        // The 0x2A8BF8 == 0xA early return, hit about a third of the time.
+        ee.w32(0x2A8BF8, r.chance(0.33) ? 0xAu : u32(r.range(0, 0xffffffff)));
+        // Two valid banks so bank_entry_u16 stays in bounds whatever the gate index is. The
+        // entry count reaches 8 so a masked gate index (gate & 0x3FFF) can be a valid entry that
+        // differs from the unmasked one (which clamps to 0) — that is what caught the mask bug.
+        for (u32 bank : {bankA, bankB}) {
+            ee.w16(bank + 2, u16(r.range(1, 8)));
+            ee.w16(bank + 4, u16(r.range(0, 0x101)));
+            ee.w16(bank + 6, u16(r.range(0, 0x101)));
+            for (u32 i = 0; i < 8; i++)
+                ee.w32(bank + 8 + 4 * i, 2 * u32(r.range(0, 0x40)));
+            for (u32 p = bank + 0x28; p < bank + 0x100; p += 2)
+                ee.w16(p, u16(r.range(0, 0xffff)));
+        }
+        ee.w32(f + 0x4C, r.chance(0.8) ? 0u : u32(r.range(1, 9)));  // mode
+        ee.w32(f + 0xEAC, bankA);
+        ee.w32(f + 0xEB0, bankB);
+        // The gate: often zero; else a low index, or bit 0x4000 set with a small low index (so
+        // the masked index is a valid bank entry distinct from the unmasked clamp-to-0).
+        ee.w16(f + 0xEB8, u16(r.chance(0.5) ? 0
+                                            : (r.chance(0.5) ? r.range(1, 0x3fff)
+                                                             : 0x4000 + r.range(0, 7))));
+        const u32 settled[] = {0x3F800000u, 0x40000000u};  // 1.0 / 2.0
+        ee.w32(f + 0xEB4, r.chance(0.7) ? settled[r.range(0, 1)]
+                                        : u32(r.range(0, 0xffffffff)));
+        ee.w16(f + 0xEBA, u16(r.range(-3, 3)));
+        ee.w16(f + 0x2D2, u16(r.range(0, 0xffff)));
+        std::vector<u8> base(kRam2);
+        ee.read_bytes(0, base.data(), kRam2);
+        const u64 orig_ret = ee.call(0x001B0EC0, {Arg::integer(f)}).v0.lo;
+        std::vector<u8> orig(kRam2);
+        ee.read_bytes(0, orig.data(), kRam2);
+        std::vector<u8> port = base;
+        const u32 ours = fight::speed_mode_countdown(port, f);
+        ctx.sample();
+        ctx.expect_eq(u64(s64(s32(u32(orig_ret)))), u64(s64(s32(ours))), [&] { return "v0"; });
+        compare_ram(ctx, orig, port);
+    }
+}
+
 DIFF_TEST(speed_smooth, "fn_00182820 vs t4r::fight::speed_smooth") {
     ctx.iterations = std::min(ctx.iterations, 2000);
     constexpr u32 kRam2 = 0x358000; // reaches the game-state global 0x357830

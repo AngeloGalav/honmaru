@@ -43,39 +43,37 @@ bool mode_is2(ByteSpan ram) { return rd32(ram, 0x3577C8) == 2; }
 // The original's 0x1AC2D8.
 u32 global_2af1f8(ByteSpan ram) { return rd32(ram, 0x2AF1F8); }
 
-// The original's 0x1AC448.
-bool mode7_flag(ByteSpan ram) { return rd32(ram, 0x2A8BF8) == 7 && rd32(ram, 0x2AF20C) == 1; }
+} // namespace
 
-// The original's 0x1B23B0(id, rec, delta): true when the tbl15c entry (rec+0x15c, 4-byte
-// {u16 start, u16 flag} entries) is flagged, or the id appears in the tbl13c list
-// (rec+0x13c, u16s terminated by 0) from the entry's start index. The second scan after a
-// match is the original's own shape (0x1B2410), kept verbatim.
 u32 blend_check(ByteSpan ram, u32 id, u32 rec, s32 delta) {
     const u32 tbl15c = rd32(ram, rec + 0x15C);
     const u32 tbl13c = rd32(ram, rec + 0x13C);
     id &= 0xFFFF;
     const u32 e = tbl15c + u32(delta) * 4;
     u32 a1 = rd16(ram, e);
-    const u32 v1 = rd16(ram, e + 2) != 0 ? 1u : 0u;
+    const bool flagged = rd16(ram, e + 2) != 0;
+    // The original runs two scan loops (0x1B23E4 / 0x1B2410) selected by the flag; both walk
+    // the same list and only differ in how the outcome is flipped.
     for (;;) {
         const u32 x = rd16(ram, tbl13c + a1 * 2);
-        if (x == 0)
-            return v1;
-        if (x == id)
-            break;
-        a1++;
-    }
-    for (;;) {
-        const u32 x = rd16(ram, tbl13c + a1 * 2);
-        if (x == 0)
-            return 0;
-        if (x == id)
-            return 1;
+        if (x == 0) {
+            return flagged ? 1u : 0u; // list ends without the id
+        }
+        if (x == id) {
+            return flagged ? 0u : 1u; // the id appears
+        }
         a1++;
     }
 }
 
-} // namespace
+// The original's 0x1AC448.
+bool mode7_flag(ByteSpan ram) { return rd32(ram, 0x2A8BF8) == 7 && rd32(ram, 0x2AF20C) == 1; }
+
+bool mode7_state_flag(ByteSpan ram) {
+    if (rd32(ram, 0x2A8BF8) != 7 || rd32(ram, 0x2AF1F8) != 0) return false;
+    const u32 s = rd32(ram, 0x2AF248);
+    return s == 5 || s == 10;
+}
 
 // The original's 0x1AAA60(fighter, pose).
 void pose_slot_apply(std::span<u8> ram, u32 fighter, u32 pose) {
@@ -117,6 +115,12 @@ void pose_slot_apply(std::span<u8> ram, u32 fighter, u32 pose) {
     }
     wr32(ram, s1, 0x78);
     wr32(ram, s1 + 4, pose);
+}
+
+void pose_slot_timers_clear(std::span<u8> ram) {
+    for (u32 bank = 0; bank < 2; bank++)
+        for (u32 slot = 0; slot < 8; slot++)
+            wr32(ram, 0x2AE944 + bank * 64 + slot * 8, 0);
 }
 
 void pose_eval(std::span<u8> ram, u32 fighter, u32 src) {
@@ -177,49 +181,101 @@ void pose_eval(std::span<u8> ram, u32 fighter, u32 src) {
                 const u32 tbl15c = rd32(ram, rec + 0x15C);
                 const u32 t1 = tbl164 + u32(f0) * 4;
                 s32 t0 = s32(rd16(ram, t1)); // entries left in the blend list
+                const s32 t0_init = t0;      // the frame's first entry is t0 == t0_init
                 u32 s3 = rd16(ram, t1 + 2);  // index into tbl13c
                 const u32 s3_init = s3;
                 s32 s2 = s32(rd32(ram, fighter + 0xD84)); // ring index, walked backwards
                 u32 s1 = id;
-                s32 e0 = 0;
-                u32 v1 = rd16(ram, tbl13c + s3 * 2);
-                if (v1 == 0) {
-                    apply = true;
+                s32 e0 = 0;                // consecutive blend retries (0x1B25DC)
+                u32 s5 = s3 * 2;           // fixed until the frame tail (0x1B25F4)
+                bool applyFlag = false;    // the original's 0(sp)+0x1C
+                u32 v1 = rd16(ram, tbl13c + s5);
+
+                // The blend walk (0x1B25F4..0x1B290C). Each halfword of the tbl13c list at
+                // s3 gates one entry of the frame: 0 applies the pose; 0xFFFF is a blend
+                // entry whose next halfword names an id (below u19) or a tbl15c index
+                // (checked by blend_check); any other value below u19 must name the current
+                // id; a value at or above u19 indexes tbl15c and consults its list. A
+                // failed blend steps the ring back one slot and retries with that id.
+                enum Step { kLoop, kTail, kEnd };
+                Step step = kLoop;
+                if (v1 == 0) { // the terminator applies the pose (0x1B2600..0x1B2610)
+                    applyFlag = true;
+                    step = kEnd;
                 }
-                while (!apply) {
+                // The failed-blend retry (0x1B27D0..0x1B2870): the id becomes the ring slot
+                // one back; exactly one condition steps s3 back (the blend result when the
+                // next halfword indexes tbl15c, the id mismatch when it does not); the
+                // second consecutive failure gives up unless s3 is back at the frame's
+                // start.
+                auto retry824 = [&]() {
+                    const s32 r = s2 > 0 ? s2 - 1 : s2 + 15;
+                    const u32 rv = rd16(ram, ring + u32(r) * 2);
+                    const u32 h = rd16(ram, tbl13c + s5 + 2);
+                    s1 = rv;
+                    if (h >= u19) {
+                        if (blend_check(ram, rv, rec, s32(h) - s32(u19)) == 0)
+                            s3--;
+                    } else if (h != rv) {
+                        s3--;
+                    }
+                    e0++;
+                    s2 = r; // 0x1B285C delay slot, runs on every path
+                    if (e0 < 2) {
+                        s3++; // 0x1B28DC
+                        step = kTail;
+                    } else if (s3 == s3_init) {
+                        step = kEnd; // 0x1B2864
+                    } else {
+                        s3++; // 0x1B2870
+                        step = kTail;
+                    }
+                };
+                while (step == kLoop) {
                     if (v1 == 0xFFFF) {
-                        // Blend entry: the next tbl13c halfword names the current id directly
-                        // (below u19) or indexes tbl15c through fn_1B23B0 (0x1B261C..0x1B26F8).
-                        // On failure the walk steps back one ring slot and retries with that id.
-                        const u32 a0 = rd16(ram, tbl13c + s3 * 2 + 2);
-                        const bool pass = a0 < u19
-                                             ? a0 == s1
-                                             : blend_check(ram, s1, rec, s32(a0) - s32(u19)) != 0;
-                        if (!pass) {
+                        // Blend entry (0x1B2620..0x1B26F8): a pass moves to the next entry
+                        // (the s3++ at 0x1B2678 is a likely-branch delay slot, so it runs
+                        // only when the test passes); a failure retries through the ring
+                        // (without the retry counter).
+                        const u32 h = rd16(ram, tbl13c + s5 + 2);
+                        const bool pass =
+                            h < u19 ? h == s1
+                                    : blend_check(ram, s1, rec, s32(h) - s32(u19)) != 0;
+                        if (pass) {
+                            s3++; // 0x1B2678
+                        } else {
                             const s32 r = s2 > 0 ? s2 - 1 : s2 + 15;
                             const u32 rv = rd16(ram, ring + u32(r) * 2);
-                            if (a0 < u19) {
-                                if (a0 != rv)
+                            if (h >= u19) {
+                                if (blend_check(ram, rv, rec, s32(h) - s32(u19)) == 0)
                                     s3--;
-                            } else if (blend_check(ram, rv, rec, s32(a0) - s32(u19)) == 0)
+                            } else if (h != rv) {
                                 s3--;
+                            }
                             s2 = r;
                             s1 = rv;
+                            s3++; // 0x1B28DC
                         }
+                        step = kTail;
                     } else if (v1 < u19) {
-                        // Past-frame entry: keep only when it names the current id (0x1B28B0).
-                        if (v1 != s1)
-                            break;
-                        s2--;
-                        if (s2 <= -1)
-                            s2 += 16;
-                        s1 = rd16(ram, ring + u32(s2) * 2);
+                        // A plain id gate (0x1B28B0): it must name the current id, else the
+                        // frame is over; a match steps the ring back and moves on.
+                        if (v1 != s1) {
+                            step = kEnd;
+                        } else {
+                            s2 = s2 > 0 ? s2 - 1 : s2 + 15;
+                            s1 = rd16(ram, ring + u32(s2) * 2);
+                            s3++; // 0x1B28DC
+                            step = kTail;
+                        }
                     } else {
                         const u32 e = tbl15c + (v1 - u19) * 4;
                         const u32 ea = rd16(ram, e);
-                        if (rd16(ram, e + 2) == 0) {
-                            // Scan the tbl13c list at ea for the id; found → ring step back,
-                            // not found → next frame (0x1B2874..0x1B28AC).
+                        const u32 flag = rd16(ram, e + 2);
+                        if (flag == 0) {
+                            // Scan the list at ea for the id (0x1B2874..0x1B28D8): the
+                            // terminator ends the frame; a hit steps the ring back one
+                            // slot (0x1B28AC, wrapped at 0x1B28BC) and moves on.
                             u32 j = ea;
                             bool found = false;
                             for (;;) {
@@ -233,95 +289,79 @@ void pose_eval(std::span<u8> ram, u32 fighter, u32 src) {
                                 j++;
                             }
                             if (!found) {
-                                break;
+                                step = kEnd;
+                            } else {
+                                s2 = s2 > 0 ? s2 - 1 : s2 + 15;
+                                s1 = rd16(ram, ring + u32(s2) * 2);
+                                s3++; // 0x1B28DC
+                                step = kTail;
                             }
-                            s2--;
-                            if (s2 <= -1)
-                                s2 += 16;
-                            s1 = rd16(ram, ring + u32(s2) * 2);
                         } else {
-                            // The id must be absent from the list at ea (0x1B2740..0x1B275C):
-                            // a hit ends the frame. On the frame's first entry an empty ring
-                            // slot at function entry also ends it (0x1B272C), and the entry
-                            // after s3 is never consulted (0x1B2768 jumps to the failure).
-                            const bool first = t0 == s32(rd16(ram, t1));
-                            if (first && old == 0)
-                                break;
-                            u32 j = ea;
-                            bool found = false;
-                            for (;;) {
-                                const u32 x = rd16(ram, tbl13c + j * 2);
-                                if (x == 0)
-                                    break;
-                                if (x == s1) {
-                                    found = true;
-                                    break;
-                                }
-                                j++;
-                            }
-                            if (found) {
-                                break;
-                            }
-                            const u32 a0 = rd16(ram, tbl13c + s3 * 2 + 2);
-                            // s0 starts 1 (0x1B277C) but the delay-slot movn at 0x1B2788
-                            // zeroes it whenever a0 != 0. So: a0 == 0 passes; 0 < a0 < u19
-                            // passes only when a0 == s1 (0x1B27C4); a0 >= u19 passes on the
-                            // blend_check result (0x1B27AC).
-                            const bool pass =
-                                !first &&
-                                (a0 == 0 ||
-                                 (a0 < u19
-                                      ? a0 == s1
-                                      : blend_check(ram, s1, rec, s32(a0) - s32(u19)) != 0));
-                            if (!pass) {
-                                // Step back one ring slot and retry with that id; the third
-                                // failure gives up unless s3 is back at its start, and
-                                // otherwise rescans from the xor'd index (0x1B27D0..0x1B28D8).
-                                const s32 r = s2 > 0 ? s2 - 1 : s2 + 15;
-                                const u32 rv = rd16(ram, ring + u32(r) * 2);
-                                const s32 s3_before = s3;
-                                s1 = rv;
-                                if (a0 < u19) {
-                                    if (a0 != rv)
-                                        s3--;
-                                } else if (blend_check(ram, rv, rec, s32(a0) - s32(u19)) == 0)
-                                    s3--;
-                                e0++;
-                                if (e0 < 2) {
-                                    s2 = r;
-                                } else if (s3 == s3_init) {
-                                    break;
-                                } else {
-                                    u32 k = a0 < u19 ? (a0 ^ rv) : u32(s3_before - 1);
-                                    bool found2 = false;
-                                    for (;;) {
-                                        const u32 x = rd16(ram, tbl13c + k * 2);
-                                        if (x == 0)
-                                            break;
-                                        if (x == s1) {
-                                            found2 = true;
-                                            break;
-                                        }
-                                        k++;
-                                    }
-                                    if (!found2 && a0 == 0)
+                            // Flagged blend (0x1B2704..0x1B27C8): scan the list at ea; the
+                            // id ends the frame; the terminator hands over to the next
+                            // halfword check, or on the frame's first entry to the ring
+                            // retry (the delay slot at 0x1B276C clears the pass flag, so
+                            // the first entry always retries through the ring).
+                            if (t0 == t0_init && old == 0) {
+                                step = kEnd; // empty ring slot at function entry (0x1B272C)
+                            } else {
+                                u32 j = ea;
+                                bool term = false;
+                                for (;;) {
+                                    const u32 x = rd16(ram, tbl13c + j * 2);
+                                    if (x == 0) {
+                                        term = true;
                                         break;
-                                    s2 = s2 > 0 ? s2 - 1 : s2 + 15;
-                                    s1 = rd16(ram, ring + u32(s2) * 2);
-                                    s3++; // 0x1B2870: this path steps s3 twice
+                                    }
+                                    if (x == s1)
+                                        break;
+                                    j++;
+                                }
+                                if (!term) {
+                                    step = kEnd; // the id appears (0x1B275C)
+                                } else if (t0 == t0_init) {
+                                    // The pass flag is cleared at 0x1B276C, so the frame's
+                                    // first entry always retries through the ring.
+                                    retry824();
+                                } else {
+                                    // The next-halfword check (0x1B2770..0x1B27C8): it
+                                    // passes when the halfword is 0, names the id, or
+                                    // (as a tbl15c index) blend_check passes; the s3++ at
+                                    // 0x1B27CC is a likely-branch delay slot, so it runs
+                                    // only when the test passes.
+                                    const u32 h = rd16(ram, tbl13c + s5 + 2);
+                                    bool pass;
+                                    if (h < u19)
+                                        pass = h == 0 || h == s1;
+                                    else
+                                        pass = blend_check(ram, s1, rec, s32(h) - s32(u19)) != 0;
+                                    if (pass) {
+                                        s3++; // 0x1B27CC
+                                        step = kTail;
+                                    } else {
+                                        retry824();
+                                    }
                                 }
                             }
                         }
                     }
-                    s3++;
-                    t0--;
-                    if (t0 < 0) {
-                        break;
+                    if (step == kTail) { // 0x1B28E0
+                        t0--;
+                        if (t0 < 0) {
+                            step = kEnd;
+                        } else {
+                            s5 = s3 * 2;
+                            v1 = rd16(ram, tbl13c + s5);
+                            if (v1 == 0) {
+                                applyFlag = true; // 0x1B2900..0x1B2904
+                                step = kEnd;
+                            } else {
+                                step = kLoop; // next entry (0x1B28F8 → 0x1B2618)
+                            }
+                        }
                     }
-                    v1 = rd16(ram, tbl13c + s3 * 2);
-                    if (v1 == 0)
-                        apply = true;
                 }
+                apply = applyFlag; // 0x1B290C
                 if (apply) {
                     // The pose applies (0x1B290C..0x1B2A00).
                     if (rd8(ram, fighter + 0x19D) == 0) {

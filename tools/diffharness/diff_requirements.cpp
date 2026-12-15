@@ -20,7 +20,7 @@ using namespace walk;
 constexpr u32 kWin = 0x20000;
 constexpr u32 kFighter = 0x11000, kOther = 0x13000, kHeader = 0x14000;
 constexpr u32 kEntries = 0x15000, kSubLists = 0x16000, kReqs = 0x18000, kSeqRows = 0x19000,
-              kSeqSteps = 0x19400, kEffectLog = 0x10000;
+              kSeqSteps = 0x19400, kEffectLog = 0x10000, kEmptyReq = 0x1F000;
 
 bool req_pred(u16 id, u16 param) {
     if (id & 0x8000)
@@ -282,6 +282,180 @@ DIFF_TEST(fight_transition_walk, "fn_001A04C0 vs t4r::fight::transition_walk") {
              std::to_string(effects));
 }
 
+DIFF_TEST(fight_transition_walk_pos, "fn_001A06F0 vs t4r::fight::transition_walk_positional") {
+    install_stubs(ctx.ee);
+    const fight::TransitionHooks hooks{req_cb, effect_log};
+    int fired = 0, ends = 0, effects = 0;
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        Rng& r = ctx.rng;
+        gen_input(ee, r, kFighter);
+        ee.w32(kFighter + 0x58, kHeader);
+        gen_sequences(ee, r, kHeader, 6);
+        const s32 frame = s32(r.chance(0.1) ? r.range(-5, 300) : r.range(1, 40));
+        u32 req_at = kReqs;
+        auto entry = [&](u32 e) {
+            gen_entry(ee, r, e);
+            if (r.chance(0.3)) ee.w16(e + 2, 0);
+            if (r.chance(0.3)) ee.w8(e + 0x13, 1);
+            s32 a = s32(r.range(0, 45)), b = s32(r.range(0, 45));
+            if (r.chance(0.5)) a = std::max(0, frame - s32(r.range(0, 3))), b = frame + s32(r.range(0, 3));
+            ee.w8(e + 0x10, u8(std::min(a, b)));
+            ee.w8(e + 0x11, r.chance(0.2) ? 255 : u8(std::max(a, b)));
+            ee.w8(e + 0x12, u8(r.range(0, 255)));
+            ee.w16(e + 8, u16(r.range(0, 0xFFFF)));
+            gen_reqs(ee, r, req_at, 4);
+            ee.w32(e + 4, req_at);
+            req_at += 0x40;
+            u32 fl = ee.r32(e + 0x0C);
+            if (r.chance(0.4)) fl = (fl & ~0x3C00u) | 0x2400;  // the continue-after-fire class
+            ee.w32(e + 0x0C, fl);
+        };
+        // Sub-lists: contiguous, each ended by 0x8004; a 0x8000 entry closes the region so a walk
+        // that runs past a sub-list's end without its 0x8004 stops.
+        const u32 nsub = u32(r.range(1, 4));
+        ee.w32(kHeader + 0x10C, kSubLists);
+        u32 s = kSubLists;
+        std::vector<u32> sub_start;
+        for (u32 i = 0; i < nsub; i++) {
+            sub_start.push_back(s);
+            const u32 n = u32(r.range(0, 4));
+            for (u32 j = 0; j < n; j++, s += 0x14)
+                entry(s);
+            ee.w16(s, 0x8004);
+            s += 0x14;
+        }
+        ee.w16(s, 0x8000);
+        ee.w32(s + 0x0C, u32(r.range(0, 0xFFFFFFFF)));
+        // Main list.
+        const u32 n = u32(r.range(0, 7));
+        u32 e = kEntries;
+        for (u32 j = 0; j < n; j++, e += 0x14) {
+            if (r.chance(0.25)) {
+                ee.w16(e, 0x8003);
+                const u32 k = u32(r.range(0, nsub - 1));
+                ee.w16(e + 8, u16((sub_start[k] - kSubLists) / 0x14));
+            } else {
+                entry(e);
+            }
+        }
+        ee.w16(e, 0x8000);
+        ee.w32(e + 0x0C, u32(r.range(0, 0xFFFFFFFF)));
+        const auto base = snapshot(ee);
+        const u64 orig = ee.call(0x001A06F0, {Arg::integer(kEntries), Arg::integer(u64(s64(frame))),
+                                              Arg::integer(kFighter), Arg::integer(kOther)})
+                             .v0.lo;
+        const auto orig_img = snapshot(ee);
+        std::vector<u8> port = base;
+        const u32 ours =
+            fight::transition_walk_positional(port, kEntries, frame, kFighter, kOther, hooks);
+        fired += ee.r16(u32(orig)) != 0x8000;
+        ends += ee.r16(u32(orig)) == 0x8000;
+        effects += ee.r32(kEffectLog) != 0;
+        ctx.expect_eq(orig, ours, [&] { return "returned entry"; });
+        compare(ctx, orig_img, port);
+    }
+    remove_stubs(ctx.ee);
+    ctx.note("fired " + std::to_string(fired) + ", end " + std::to_string(ends) + ", with effects " +
+             std::to_string(effects));
+}
+
+DIFF_TEST(fight_transition_walk_76, "fn_001A0840 vs t4r::fight::transition_walk_76") {
+    install_stubs(ctx.ee);
+    const fight::TransitionHooks hooks{req_cb, effect_log};
+    int fired = 0, ends = 0, zeros = 0;
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        Rng& r = ctx.rng;
+        gen_input(ee, r, kFighter);
+        ee.w32(kFighter + 0x58, kHeader);
+        gen_sequences(ee, r, kHeader, 6);
+        // The gate runs before the window check, so a sentinel that opens a sub-list (an empty
+        // sub-list's 0x8004) has its requirement list scanned: give every sentinel a valid empty one.
+        ee.w16(kEmptyReq, 0x107);
+        ee.w16(kEmptyReq + 2, 0);
+        const s32 frame = s32(r.chance(0.1) ? r.range(-5, 300) : r.range(1, 40));
+        u32 req_at = kReqs;
+        // A list that holds id 0x76 most of the time — the walk's gate.
+        auto gen_reqs_76 = [&](u32 at) {
+            gen_reqs(ee, r, at, 3);
+            if (!r.chance(0.55))
+                return;
+            u32 q = at;
+            while (ee.r16(q) != 0x107)
+                q += 4;  // the terminator slot: 0x76 takes it, the list grows by one pair
+            ee.w16(q + 4, 0x107);
+            ee.w16(q + 6, 0);
+            ee.w16(q, 0x76);
+            ee.w16(q + 2, u16(r.range(0, 0xFFFF)));
+        };
+        auto entry = [&](u32 e) {
+            gen_entry(ee, r, e);
+            if (r.chance(0.3)) ee.w16(e + 2, 0);
+            if (r.chance(0.3)) ee.w8(e + 0x13, 1);
+            s32 a = s32(r.range(0, 45)), b = s32(r.range(0, 45));
+            if (r.chance(0.5)) a = std::max(0, frame - s32(r.range(0, 3))), b = frame + s32(r.range(0, 3));
+            ee.w8(e + 0x10, u8(std::min(a, b)));
+            ee.w8(e + 0x11, r.chance(0.2) ? 255 : u8(std::max(a, b)));
+            ee.w8(e + 0x12, u8(r.range(0, 255)));
+            ee.w16(e + 8, u16(r.range(0, 0xFFFF)));
+            gen_reqs_76(req_at);
+            ee.w32(e + 4, req_at);
+            req_at += 0x40;
+            u32 fl = ee.r32(e + 0x0C);
+            if (r.chance(0.4)) fl = (fl & ~0x3C00u) | 0x2400;  // the continue-after-fire class
+            ee.w32(e + 0x0C, fl);
+        };
+        const u32 nsub = u32(r.range(1, 4));
+        ee.w32(kHeader + 0x10C, kSubLists);
+        u32 s = kSubLists;
+        std::vector<u32> sub_start;
+        for (u32 i = 0; i < nsub; i++) {
+            sub_start.push_back(s);
+            const u32 n = u32(r.range(0, 4));
+            for (u32 j = 0; j < n; j++, s += 0x14)
+                entry(s);
+            ee.w16(s, 0x8004);
+            ee.w32(s + 4, kEmptyReq);
+            s += 0x14;
+        }
+        ee.w16(s, 0x8000);
+        ee.w32(s + 4, kEmptyReq);
+        ee.w32(s + 0x0C, u32(r.range(0, 0xFFFFFFFF)));
+        const u32 n = u32(r.range(0, 7));
+        u32 e = kEntries;
+        for (u32 j = 0; j < n; j++, e += 0x14) {
+            if (r.chance(0.25)) {
+                ee.w16(e, 0x8003);
+                const u32 k = u32(r.range(0, nsub - 1));
+                ee.w16(e + 8, u16((sub_start[k] - kSubLists) / 0x14));
+            } else {
+                entry(e);
+            }
+        }
+        ee.w16(e, 0x8000);
+        ee.w32(e + 4, kEmptyReq);
+        ee.w32(e + 0x0C, u32(r.range(0, 0xFFFFFFFF)));
+        const auto base = snapshot(ee);
+        const u64 orig = ee.call(0x001A0840, {Arg::integer(kEntries), Arg::integer(u64(s64(frame))),
+                                              Arg::integer(kFighter), Arg::integer(kOther)})
+                             .v0.lo;
+        const auto orig_img = snapshot(ee);
+        std::vector<u8> port = base;
+        const u32 ours = fight::transition_walk_76(port, kEntries, frame, kFighter, kOther, hooks);
+        zeros += orig == 0;
+        fired += orig != 0 && ee.r16(u32(orig)) != 0x8000;
+        ends += orig != 0 && ee.r16(u32(orig)) == 0x8000;
+        ctx.expect_eq(orig, ours, [&] { return "returned entry"; });
+        compare(ctx, orig_img, port);
+    }
+    remove_stubs(ctx.ee);
+    ctx.note("fired " + std::to_string(fired) + ", end " + std::to_string(ends) +
+             ", return-0 (a 0x2400 fired) " + std::to_string(zeros));
+}
+
 // The world of the queue tests: fighter f = kFighter with input, own/context headers, records and
 // two transition lists (current record, follow-up), the opponent kOther with its header.
 constexpr u32 kHeadA = 0x14000, kHeadB = 0x14400, kHeadO = 0x14800;
@@ -428,6 +602,145 @@ DIFF_TEST(fight_transition_queue, "fn_001A1BF8 vs t4r::fight::transition_queue")
     ctx.note("queued kind 0/1/2/3/4: " + std::to_string(kinds[0]) + "/" + std::to_string(kinds[1]) + "/" +
              std::to_string(kinds[2]) + "/" + std::to_string(kinds[3]) + "/" + std::to_string(kinds[4]) +
              ", look-aheads " + std::to_string(looks));
+}
+
+DIFF_TEST(fight_transition_queue_pos, "fn_001A1948 vs t4r::fight::transition_queue_positional") {
+    install_stubs(ctx.ee);
+    const fight::TransitionHooks hooks{req_cb, effect_log};
+    constexpr u32 kFull = 0x358000;
+    int gated = 0, ends = 0, fired = 0, conds = 0;
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        Rng& r = ctx.rng;
+        build_world(ee, r);
+        const u32 f = kFighter, o = kOther;
+        const u32 gate = r.chance(0.8) ? 1u : 0u;
+        ee.w8(f + 0x254, u8(gate));
+        ee.w16(o + 0x152, u16(r.range(0, 0xFFFF)));
+        std::vector<u8> base(kFull);
+        ee.read_bytes(0, base.data(), kFull);
+        ee.call(0x001A1948, {Arg::integer(f), Arg::integer(o)});
+        std::vector<u8> orig(kFull);
+        ee.read_bytes(0, orig.data(), kFull);
+        std::vector<u8> port = base;
+        fight::transition_queue_positional(port, f, o, hooks);
+        gated += gate == 0;
+        fired += gate != 0 && ee.r8(f + 0x254) == 0;  // a fired entry clears the gate
+        ends += gate != 0 && ee.r8(f + 0x254) != 0;
+        conds += ee.r16(f + 0x288) != 0;
+        ctx.sample();
+        for (u32 b = 0; b < kFull; b++)
+            if (orig[b] != port[b]) {
+                ctx.expect_eq(u64(orig[b]), u64(port[b]), [&] { return "ram byte @" + std::to_string(b); });
+                break;
+            }
+    }
+    remove_stubs(ctx.ee);
+    ctx.note("fired " + std::to_string(fired) + ", end " + std::to_string(ends) + ", gated " +
+             std::to_string(gated) + ", +0x288 set " + std::to_string(conds));
+}
+
+DIFF_TEST(fight_transition_queue_76, "fn_001A1A90 vs t4r::fight::transition_queue_76") {
+    install_stubs(ctx.ee);
+    const fight::TransitionHooks hooks{req_cb, effect_log};
+    constexpr u32 kFull = 0x358000;
+    int gated = 0, ends = 0, fired = 0, zeros = 0;
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        Rng& r = ctx.rng;
+        build_world(ee, r);
+        const u32 f = kFighter, o = kOther;
+        // The 0x76 gate runs before the window check, so a sentinel reached through a sub-list has
+        // its requirement list scanned: give every sentinel a valid empty one, and put 0x76 into
+        // most ordinary entries so the gate usually passes.
+        ee.w16(kEmptyReq, 0x107);
+        ee.w16(kEmptyReq + 2, 0);
+        for (u32 list : {kEntries, kSubLists})
+            for (u32 e = list;; e += 0x14) {
+                const u16 id = ee.r16(e);
+                if (id == 0x8000)
+                    break;
+                if (id == 0x8003 || id == 0x8004) {
+                    ee.w32(e + 4, kEmptyReq);
+                    continue;
+                }
+                if (!r.chance(0.6))
+                    continue;
+                u32 q = ee.r32(e + 4);
+                while (ee.r16(q) != 0x107)
+                    q += 4;
+                ee.w16(q + 4, 0x107);
+                ee.w16(q + 6, 0);
+                ee.w16(q, 0x76);
+                ee.w16(q + 2, u16(r.range(0, 0xFFFF)));
+            }
+        const u32 gate = r.chance(0.8) ? 1u : 0u;
+        ee.w8(f + 0x260, u8(gate));
+        std::vector<u8> base(kFull);
+        ee.read_bytes(0, base.data(), kFull);
+        const u64 orig_ret = ee.call(0x001A1A90, {Arg::integer(f), Arg::integer(o)}).v0.lo;
+        std::vector<u8> orig(kFull);
+        ee.read_bytes(0, orig.data(), kFull);
+        std::vector<u8> port = base;
+        const u32 ours = fight::transition_queue_76(port, f, o, hooks);
+        gated += gate == 0;
+        zeros += gate != 0 && orig_ret == 2;
+        fired += gate != 0 && orig_ret == 1;
+        ends += gate != 0 && orig_ret == 0;
+        ctx.expect_eq(orig_ret, u64(ours), [&] { return "return kind"; });
+        ctx.sample();
+        for (u32 b = 0; b < kFull; b++)
+            if (orig[b] != port[b]) {
+                ctx.expect_eq(u64(orig[b]), u64(port[b]), [&] { return "ram byte @" + std::to_string(b); });
+                break;
+            }
+    }
+    remove_stubs(ctx.ee);
+    ctx.note("queued " + std::to_string(fired) + ", nothing " + std::to_string(ends) + ", 0x2400 " +
+             std::to_string(zeros) + ", gated " + std::to_string(gated));
+}
+
+DIFF_TEST(fight_transition_phase_pos, "fn_001A61F8 vs t4r::fight::transition_phase_positional") {
+    install_stubs(ctx.ee);
+    const fight::TransitionHooks hooks{req_cb, effect_log};
+    constexpr u32 kFull = 0x358000;
+    int p0first = 0, p1first = 0, demos = 0;
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        Rng& r = ctx.rng;
+        build_world(ee, r);
+        const u32 f = kFighter, o = kOther;
+        ee.w8(f + 0x254, u8(r.chance(0.8) ? 1 : 0));
+        ee.w8(o + 0x254, u8(r.chance(0.8) ? 1 : 0));
+        ee.w32(o + 0x60, f);
+        ee.w32(o + 0xC0, kRecO + 0x34 * u32(r.range(0, 7)));
+        ee.w16(o + 0x94, u16(r.range(1, 45)));
+        ee.w32(0x2A9420, f);
+        ee.w32(0x2A9424, o);
+        ee.w32(0x35601C, u32(r.range(0, 0xFFFFFFFF)));
+        demos += ee.r32(0x2A8BF8) == 9 && ee.r32(0x357D38) == 4;
+        p0first += !(ee.r32(0x2A8BF8) == 9 && ee.r32(0x357D38) == 4) && (ee.r32(0x35601C) & 1);
+        p1first += !(ee.r32(0x2A8BF8) == 9 && ee.r32(0x357D38) == 4) && !(ee.r32(0x35601C) & 1);
+        std::vector<u8> base(kFull);
+        ee.read_bytes(0, base.data(), kFull);
+        ee.call(0x001A61F8, {});
+        std::vector<u8> orig(kFull);
+        ee.read_bytes(0, orig.data(), kFull);
+        std::vector<u8> port = base;
+        fight::transition_phase_positional(port, hooks);
+        ctx.sample();
+        for (u32 b = 0; b < kFull; b++)
+            if (orig[b] != port[b]) {
+                ctx.expect_eq(u64(orig[b]), u64(port[b]), [&] { return "ram byte @" + std::to_string(b); });
+                break;
+            }
+    }
+    remove_stubs(ctx.ee);
+    ctx.note("demo " + std::to_string(demos) + ", P0 first " + std::to_string(p0first) + ", P1 first " +
+             std::to_string(p1first));
 }
 
 DIFF_TEST(fight_transition_step, "fn_001A6348 vs t4r::fight::transition_step") {

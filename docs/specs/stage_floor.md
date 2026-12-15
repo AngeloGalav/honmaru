@@ -15,8 +15,8 @@ computed. **Verified** by the diff test `fight_stage_floor_height` (`tools/diffh
 | Address | What |
 |---|---|
 | `point` | a vector `{x, y, z, w}`. The circle and inside tests load it as a quadword, so they use the 16-byte aligned address. The final plane step reads `x` (+0) and `z` (+8) through the pointer as given. Only x and z matter. |
-| `u32@0x356C08` | collision off: when non-zero the routine returns 0.0 at once (`fn @ 0x2155D0` tests it; `fn @ 0x2155E0` writes it) |
-| `0x1B3D710` | the stage collision object (`fn @ 0x213F88` returns its address). `+0x1C` = first cell |
+| `u32@0x356C08` | collision off: when non-zero the routine returns 0.0 at once (`fn @ 0x2155D0` tests it, ported: `collision_off`, diff test `collision_off`; `fn @ 0x2155E0` writes it; the writer is ported: `flow_set_356c08`, diff test `flow_set_356c08`; `fn @ 0x2155C0` returns the word's address, ported: `collision_off_addr`, diff test `collision_off_addr`) |
+| `0x1B3D710` | the stage collision object (`fn @ 0x213F88` returns its address; ported: `scene_ptr`, diff test `scene_ptr`). `+0x1C` = first cell |
 | `0x356BE8` | the starting height, `0xFF7FFFFF` (−max float). Nothing in the program writes it |
 | `0x3554D8` | `0x3A83126F` (0.001), the inside tolerance |
 

@@ -86,8 +86,10 @@ word** `0x356040 + 4p` through their per-frame tick, in the frame spine's hit ph
 (`fn @ 0x0019AA48` → `fn @ 0x00197E18` → `fn @ 0x00197DD0` per fighter):
 
 - `+0x6D0 == 0` — reacquire: `fn @ 0x0019E700` sets `+0x6D4 = kMapped[port & 1]`, `+0x6CC = 0x20`,
-  `+0x6CA = +0x6CE = 0` and clears the input rings (`fn @ 0x0019D838`: the u16 rings at
-  `+0x6EA`/`+0x8EA`, 0x100 entries, and `+0xAEA`/`+0xCEA`/`+0xD1C`/`+0xD4E`, 0x19 entries).
+  `+0x6CA = +0x6CE = 0` and clears the input rings (ported: `input_reacquire`, diff test
+  `input_reacquire`; the rings are `fn @ 0x0019D838`: the u16 rings at
+  `+0x6EA`/`+0x8EA`/`+0xAEA`, 0x100 entries, and the change logs `+0xCEA`/`+0xD1C`/`+0xD4E`,
+  0x19 entries; ported: `input_rings_clear`, diff test `input_rings_clear`).
 - `+0x6D0 ∈ {1, 2}` — the live tick `fn @ 0x0019F200`. Its command matcher
   `fn @ 0x0019DA48(obj, side, mapped, edge)` writes `+0x6D4 = mapped` (0x19DCFC), matches the
   direction nibble against the tables at `0x30A090` (stride 0x12, entry 0/1 = the two sides) and
@@ -97,7 +99,9 @@ word** `0x356040 + 4p` through their per-frame tick, in the frame spine's hit ph
 - CPU fighters get `+0x6D4` written directly by the AI decider `fn @ 0x00253FF0` (called from
   `fn @ 0x0019F200`); the pad word for their port is irrelevant in the live phase.
 - `+0x6D0` setters: `fn @ 0x00199C78(state)` (all fighters; state 0 also zeroes `+0x6D4`),
-  `fn @ 0x00199D08` (the two main fighters), `fn @ 0x00199D28`. The ported round flow sets 1 then
+  `fn @ 0x00199D08` (the two main fighters; ported: `fighters_set_6d0`, diff test
+`fighters_set_6d0`), `fn @ 0x00199D28` (the `u32@0x3560E0` extra fighters, stride `0xF20`;
+  ported: `fighter_extra_set_6d0`, diff test `fighter_extra_set_6d0`). The ported round flow sets 1 then
   2 on the way into the live phase (`src/fight/round.cpp`, the `0x199D08(1)` comment).
 - `fn @ 0x0019B0D8` (round reset only, from `fn @ 0x00199E08`): for a CPU fighter it writes the AI
   word from the array at `*(0x3577C0)` (stride 8, `+0x20`/`+0x24`/`+0x30`) into `kMapped[port]`;

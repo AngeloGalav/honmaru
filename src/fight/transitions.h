@@ -32,6 +32,47 @@ void transition_effects(std::span<u8> ram, u32 entry, u32 fighter, const Transit
 u32 transition_walk(std::span<u8> ram, u32 list, s32 frame, u32 self, u32 other,
                     const TransitionHooks& hooks);
 
+// The original's 0x1A06F0(list, frame, self, other): the sibling walk of 0x1A04C0 for the entries
+// whose lists carry the positional ids (requirements.md §5). Same 0x8003 / 0x8004 sub-list call
+// and return, but it requires 0x1B4F38 to be non-zero, touches no globals, clears no class cache
+// and has no 0x3fff / 0x10 continuation: it returns the first fired entry whose class type
+// (e+0x0c & 0x3c00) is not 0x2400, or the 0x8000 end entry when nothing fired.
+u32 transition_walk_positional(std::span<u8> ram, u32 list, s32 frame, u32 self, u32 other,
+                               const TransitionHooks& hooks);
+
+// The original's 0x1A0840(list, frame, self, other): the third sibling walk (requirements.md §5) —
+// it only takes entries whose requirement list holds id 0x76, then the same window, 0x19DD08 and
+// 0x1A4460 tests. It returns the first fired entry whose class type (e+0x0c & 0x3c00) is not 0x2400,
+// 0 when a 0x2400-class entry fired (the walk keeps scanning after one), and the 0x8000 end entry
+// when nothing fired at all.
+u32 transition_walk_76(std::span<u8> ram, u32 list, s32 frame, u32 self, u32 other,
+                       const TransitionHooks& hooks);
+
+// The original's 0x1A1A90(f, o): apply the 0x76 walk's result (the third sibling of
+// transition_queue). Nothing happens when f+0x260 is 0. Else the current record's list (f+0xC0's
+// +0x0C) is walked at lh f+0x94 with f+0x58 = lw f+0xB8. Returns 2 when the walk returned 0 (a
+// 0x2400-class entry fired, nothing queued), 0 when nothing fired, and 1 when an entry queued:
+// f+0x328 = the entry's move id, f+0x334 = its record (0x1A0250), f+0x324 = the reaction class of
+// its class bits (0x1A0B68), f+0x331/0x330/0x333 = bits 15/14/17 of the entry's class word,
+// f+0x332 = bit 0 of its +0x0E, f+0x178 = 2, f+0x322 = f+0x94 = 1, f+0x32A = bit 15 of the move id.
+u32 transition_queue_76(std::span<u8> ram, u32 f, u32 o, const TransitionHooks& hooks);
+
+// The original's 0x1A1948(f, o): apply the positional walk's result (the sibling of
+// transition_queue for the positional entries). Nothing happens when f+0x254 is 0. Else the
+// current record's list (f+0xC0's +0x0C) is walked at lh f+0x94 with f+0x58 = lw f+0xB8, and
+// when an entry fired: f+0x328 = the entry's move id, f+0x334 = its record (0x1A0250), f+0x322 =
+// the entry's +0x12, f+0x324 = the reaction class of the entry's class bits (0x1A0B68), f+0x32A
+// = bit 15 of the move id; the input latches (+0x254, +0x256, +0x257, +0x2AC, +0x173) and the
+// two bytes at +0x56C / +0x59C clear, as do the opponent's +0x258 (before the 0x1A4C18 call) and
+// +0x174. When the fired entry's requirement list has no condition id, f+0x288 (0 on entry) gets
+// half the opponent's +0x152 rounded toward +inf, plus 0x19. Meaning of +0x288 unknown.
+void transition_queue_positional(std::span<u8> ram, u32 f, u32 o, const TransitionHooks& hooks);
+
+// The original's 0x1A61F8(): the positional queue phase (frame_spine.md §5 step 5): nothing
+// while a demo plays back; else transition_queue_positional for both fighters (opponent at
+// fighter+0x60), P0 first on odd frames of 0x35601C, P1 first on even ones.
+void transition_phase_positional(std::span<u8> ram, const TransitionHooks& hooks);
+
 // The original's 0x1B2378: reset the fighter's pose ring (fighter+0xD84 = 0, the sixteen u16 at
 // fighter+0xD88 zeroed).
 void pose_ring_reset(std::span<u8> ram, u32 fighter);

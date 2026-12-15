@@ -173,7 +173,8 @@ Globals: `0x356178` = AI, `0x35617C` = self, `0x356180` = context. In order:
 - `fn @ 0x1D3468()` (ported as `ai_scan_1400_pick`): 0 when `lbu self+0x176 == 0` or
   `lw AI+0xA4 <= 0`. Else queue-scan (`fn @ 0x1CA168`) with callback `fn @ 0x1CAEF8` =
   `lw [entry+8]+0xC & 0x1400`; when the scan counts anything call `fn @ 0x1CB720` (result
-  discarded) and return 1, else 0.
+  discarded) and return 1, else 0. (The callback is ported: `ai_scan_1400_test`, diff test
+  `ai_scan_1400_test`.)
 - `fn @ 0x1D34C0()` (ported as `ai_countdown_268`): 0 when `AI+0x268 == 0`. Else
   `n = lw AI+0x26C - 1` (always stored). When `n != -1`: the clear of `AI+0x268` rides a
   `bltzl`, so it runs exactly when `n < 0` (a nonnegative count keeps `AI+0x268`); return 1.
@@ -385,7 +386,7 @@ Walk the first `lw AI+0xA4` queue entries (the count is re-read every round), sk
 whose fired halfword is negative. For the others call `cb(entry)`; on a nonzero result write -1 to
 the halfword and count the entries whose old value was > 0. Subtract the count from `lw AI+0xA8`
 and return it. The original calls the code pointer stored at `AI+0xB4`; the game's own callback is
-`fn @ 0x1CA2D0` (a two-instruction leaf returning 1).
+`fn @ 0x1CA2D0` (a two-instruction leaf returning 1; ported: `leaf_one`, diff test `leaf_one`).
 
 ### `fn @ 0x1C7130()` - second queue fill (ported as `ai_queue_fill_2`)
 
@@ -603,7 +604,10 @@ AI+0x410 are zero - the `bnez` on 0x40C and the `beqz` on 0x410 merge into the s
 Gate: `sdk::fptoui_sat` (the SDK 0x29F110 with its decomposer 0x29E780, ported as
 `src/sdk/cvt.*`) of the f32 global 0x357858; a result > 0xB86 returns 0. The conversion
 reads the bits as plain IEEE-754: zero/subnormal/NaN/negative -> 0, +Inf or unbiased
-exponent >= 32 -> 0xFFFFFFFF, else the truncated value.
+exponent >= 32 -> 0xFFFFFFFF, else the truncated value. The decomposer `0x29E780(x, out)`
+writes a 16-byte record: out+4 = sign; kind at out+0 and in v0 — 2 zero/subnormal,
+4 +Inf, 1 NaN with out+0 = 1 for a quiet NaN (mantissa bit 20) else 0, 3 normal with
+out+8 = exp - 127 and out+0xC = (mant << 7) | 0x40000000. Ported: `sdk::float_decompose`.
 
 Queue entries (12 bytes at 0x365CE0) carry `lw entry+4` = sub-entry (word +4 flags, byte
 +0x30) and `lw entry+8` = action halfword pointer; halfword 0x8002 is the direction
@@ -759,6 +763,14 @@ taken delay slots) - and returns 1 exactly when `lh self+0x82 >= 0x3801`.
 1 at the first entry whose first halfword is nonzero and whose second halfword equals
 `a1`; 0 at the first zero first-halfword or a null list. `0x1C2D38(arg)` is the same
 walk on `lw(lw arg+0xC0)+0x24` looking for 0x8049.
+
+`0x1C2C78(core)`: 1 when `lh core+0x14C == 0` or the list at `lw(lw core+0xC0)+0x24` is
+null; else walks its `{u16 marker, u16 cmd}` entries — zero marker → 1; a cmd outside
+`0x8022..0x8025` (the `(cmd+0x7FDE)&0xFFFF < 4` gate) advances; for an in-range cmd, with
+`f = lh core+0x94`: `lh core+0x14A < 0` → 0 iff `marker < f`, else 0 iff `f < marker`;
+both advance after. Trap: the `lhu $v0, 0($a1)` at `0x1C2C90/0x1C2CBC` are **taken** delay
+slots, so the cmd gate tests the second halfword and the `0x1C2CB8` taken path compares
+the marker, not `core+0x14A`.
 
 `0x1CAF08(obj)` (record flags): with `rec = moveset_record(self, lhu obj+8)` and
 `f4 = lw rec+4` it returns 0 when `lbu rec+0x1D != 0` with bit 19 of `f4` clear and bit
@@ -1202,7 +1214,8 @@ Returns the fight-AI selector 0..10 for `0x1D2190`'s jump table (other returns a
 6/7/8/9/10 as below). Reads `AI = lw 0x356178`, `SELF = lw 0x35617C`, `CORE = lw 0x356180`;
 callees `0x25C028` (demo), `0x1B3F80`, `0x1C53C8`, `0x1C5470`, `0x1CA0E0`, `0x1D0DA0`,
 `0x1D3528`, `0x2A2538` (rand), and (dead code) `0x1C53F8` + the `0x197B18` getter (`lw
-0x357D68`). The character table row is `0x30BDD0 + 16 * s16(SELF+0x40)`, words at +0/+4/+8.
+0x357D68`; ported: `flow_get_357d68`, diff test `flow_get_357d68`). The character table row is
+`0x30BDD0 + 16 * s16(SELF+0x40)`, words at +0/+4/+8.
 
 1. Demo gate `0x1D136C`: while `demo_active`, return 0 when `s16(AI+0x428) >= 0x1C71` and
    `lw AI+0x42C == 0`; both arms converge at `0x1D1398`, so return 0 also when
@@ -1462,7 +1475,8 @@ old value. Order and codes (`0x1C4308..0x1C43E4`): `0x1C6200`→1, `0x1C3E28`→
 `0x1CBF50`→0xA, `0x1D3468`→0x16, `0x1CD268`→0xB, `0x1D1F08`→0xC, `0x1D2190`→0xD,
 `0x1CE380`→0xE, `0x1CEC80`→0xF, `0x1CF5C8`→0x10, `0x1D2CC8`→0x15, `0x1D0028`→0x11,
 `0x1CDF00`→0x12, `0x1D05F0`→0x13, `0x1D0C38`→0x63. The prob slots hold ROM getters
-(`0x257D70` returns `AI+0`). Then `0x1C3A28` (the frame tick) always runs.
+(`0x257D70` returns `AI+0`; ported: `deref_u32`, diff test `deref_u32`). Then `0x1C3A28` (the frame
+tick) always runs.
 
 Tail (`0x1C43E8..`): with `state = lw 0x356174`, when `state != lw AI+0x430` and `state != 9`
 the history words `AI+0x430..0x484` shift up one slot (entry *i* → *i+1*, 21 entries) and

@@ -6,7 +6,11 @@ Status: **verified on two captures** - `build/mid_fight_mem.bin` (fight, camera 
 
 ## 1. Camera slots (verified)
 
-`fn_00216640(slot)` returns `0x1CC96B0 + slot * 0x150` (27 callers). Slot 1 (`0x1CC9800`) is the matrix the
+`fn_00216640(slot)` returns `0x1CC96B0 + slot * 0x150` (27 callers; ported: `camera_slot_ptr`,
+diff test `camera_slot_ptr`); `fn_00216658(slot)` returns `0x1CC96F0 + slot * 0x150` — the
+slot+0x40 focal-length field (ported: `camera_slot_focal_ptr`, diff test
+`camera_slot_focal_ptr`), and `fn_00216670(slot)` returns `0x1CC9730 + slot * 0x150` — slot+0x80
+(meaning unknown; ported: `camera_slot_80_ptr`, diff test `camera_slot_80_ptr`). Slot 1 (`0x1CC9800`) is the matrix the
 view-volume culler and the renderer use (`view_probe.md`); slot 0 is a second camera (in the attract save
 state both slots hold the same camera).
 
@@ -35,13 +39,34 @@ Verified: `C·M = 0` (translation row is `C·M`); row 2 = `normalize(T − C)`; 
    `fn_002166E0` (getter of the same block) is called by `fn_00216928` and by the `fn_00218xxx/00219xxx/0021Axxx`
    director family - the shot-selection code. State-block fields are only partly mapped (§6).
 2. **View builder** `fn_00216BB8` runs right after (called at `0x199AAC`; also `0x198DD0`, and from
-   `fn_001FD1E0` in the cutscene/replay path). Working block `0x1CC9620`:
+   `fn_001FD1E0` in the cutscene/replay path). Working block `0x1CC9620` (its first word is set by
+   `fn 0x216810`, ported: `flow_set_1cc9620`, diff test `flow_set_1cc9620`; the round flow writes 2
+   or 0 there; getter `fn 0x216820`, ported: `flow_get_1cc9620`, diff test `flow_get_1cc9620`):
    copies `0x1CC9660 → +0x10` (pos) and `0x1CC9670 → +0x20` (target), copies an int/float pair
    `+0x60/+0x64 → +0x30/+0x34`, forces both `w` fields to 1.0, computes distance and angles
-   (`atanf` `0x2976E0`, `cosf` `0x297C20`), writes a result float at `+0x70` (`0x1CC9690`), and builds the
+   (`atanf` `0x2976E0`, `cosf` `0x297C20`), writes a result float at `+0x70` (`0x1CC9690`; getter
+`fn 0x216688(i)` reads `f32@(0x1CC9620 + 0x150·i + 0x70)` — ported: `camera_result_float`, diff
+test `camera_result_float`), and builds the
    slot matrix (it calls `fn_00216640` for the slot pointer and `fn_00216768`).
 3. The **view volume** block at `0x2C66A0` is refreshed with the view matrix and frustum planes (§3).
    Which function writes it is **unknown** (candidate: `fn_00216BB8`'s callees).
+4. `fn 0x216FA0` sets `0x1CC98FC` to 1 and returns 1 (ported: `flow_set_1cc98fc_1`, diff test
+   `flow_set_1cc98fc_1`; meaning unknown), `fn 0x216FB0` sets `0x1CC9900` to 5 and returns 5
+   (ported: `flow_set_1cc9900_5`, diff test `flow_set_1cc9900_5`; meaning unknown), `fn 0x216FC0`
+   clears the word `0x1CC98FC` in the camera
+   block area (ported:
+   `flow_clear_1cc98fc`, diff test `flow_clear_1cc98fc`; meaning unknown), and `fn 0x216FD0`
+   clears the next word `0x1CC9900` (ported: `flow_clear_1cc9900`, diff test `flow_clear_1cc9900`)
+   and `fn 0x216FE0` reads `0x1CC98FC` back (ported: `flow_get_1cc98fc`, diff test
+   `flow_get_1cc98fc`), `fn 0x216FF0` reads `0x1CC9900` back (ported: `flow_get_1cc9900`, diff
+   test `flow_get_1cc9900`), and `fn 0x217050` reads the f32 at `0x1CC98E0` into `f0` (ported:
+   `flow_get_f_1cc98e0`, diff test `flow_get_f_1cc98e0`). `fn 0x217020(p)` copies the 16 bytes at
+   `0x1CC98C0` to `p` (ported: `flow_copy_1cc98c0`, diff test `flow_copy_1cc98c0`; meaning unknown)
+   and `fn 0x217038(p)` copies the 16 bytes at `0x1CC98D0` to `p` (ported: `flow_copy_1cc98d0`,
+   diff test `flow_copy_1cc98d0`; meaning unknown). `fn 0x217000(p, q, f)` is the copy-in twin:
+   it copies the 16 bytes at `p & ~15` to `0x1CC98C0`, the 16 bytes at `q & ~15` to `0x1CC98D0`
+   and writes the f32 `f` to `0x1CC98E0` (ported: `flow_set_1cc98c0_quads_f`, diff test
+   `flow_set_1cc98c0_quads_f`).
 
 **Capture staleness (fight4, 2026-12-07):** the save state's GS framebuffer can be one *cut* behind the EE
 RAM camera. In fight4 the director output `0x1CC9660/70` equals slot 0's `C`/`T` (the new round-start
@@ -123,7 +148,28 @@ the attract state), `+0x30/+0x34 = 400.0`, `+0x38 = 532.17`, `+0x3C = 30.34`, `+
 at `0x2CA7B0` (= 4, +4 = 1); `fn_001FD1E0` passes `0x2CA7B0` to `fn_0021B4B8` before `fn_00216BB8`. The
 director family `fn_0021D548/0021D788/0021D868/0021D8D0/0021D938/0021DDA8/0021E678/0021F500` (called by
 `fn_00216928`) is unmapped. Full director porting is not needed for the renderer if the camera matrices
-are extracted per frame from the original (open decision, see HANDOFF).
+are extracted per frame from the original (open decision, see HANDOFF). One piece is mapped:
+`fn_0021D8D0` calls `fn_0021CB58(a0, &sp, &sp+0x10)` (two quads built by `fn_0021D770`) and stores the
+returned `f0` at `s0+0x3C`; `fn_0021CB58` is the XZ-plane distance of the two quads (ported:
+`flow_dist_xz`, diff test `flow_dist_xz`). `fn_0021D868(table, x, y)` is the same shape with the 3D
+distance `fn_0021CA58` and stores at `table+0x38` instead (ported: `flow_set_38_dist_3d`, diff test
+`flow_set_38_dist_3d`; meaning of the stored distance unknown). `fn_0021D8D0(table, x, y)` is its XZ
+sibling: the same two rows, the XZ distance, and the store at `table+0x3C` (ported:
+`flow_set_3c_dist_xz`, diff test `flow_set_3c_dist_xz`). `fn_0021D938(table, x, y)` is the third of
+the three, with `fn_0021CB00` and the store at `table+0x40`; it is **hard**: `0x21CB00` never writes
+`f0` (its two vector macros work on integer quads), so what lands at `table+0x40` is the `f0` the
+caller had live — not a function of the arguments, and the dispatcher gives ports no `f0`.
+- `fn @ 0x21D788(cam, f)`: the camera block's per-side floor height (ported:
+  `flow_cam_floor_by_side`, diff test `cam_floor_by_side`; facts from the disassembly). With
+  `side = s16@(f+0x3C)`: when `u16@(f+0x168) == 0x73` the fighter's bone-0 world position is
+  copied to the stack (`fn 0x21D528`) and the stage floor height under it (`fn 0x189D18`) is the
+  value; else when the round object's current state record `lw 0x2DFBBC` is `0x2DFC44` or
+  `0x2DFC84` (the same gate as `fn 0x2693F0`) the value is the `f32` at `f+0x4`; else the value is
+  the `f32` at `R+0x4C` of the per-side object block `R = 0x1CE6DA0 + 0x54·(side & 1)`
+  (`fn 0x186C68`; juggle_walls.md §4 — the block's floor height, **inferred**). A value equal to
+  the `f32` at `0x356C58` (the −max "no floor" sentinel, **inferred**) becomes 0.0; the value is
+  stored at `cam + 0x30 + 4·side` (the §6 `+0x30/+0x34` pair) and the return is the store address
+  without the `+0x30` (residue).
 
 **Shot tables (2026-12-08, from `fn_001C1240`):** the fight sub-mode handler reads a per-stage camera
 shot table at `*(block+0x1e1) + 0x18c` — `0x90`-byte entries, camera position floats at `+0x70/+0x74/

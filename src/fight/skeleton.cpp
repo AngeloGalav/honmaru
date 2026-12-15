@@ -51,7 +51,6 @@ constexpr u32 kTiltKeep = 0x3F4CCCCD, kTiltTake = 0x3E4CCCCD, kTiltFade = 0x3F4C
 constexpr u32 kUpright = 0x3F7FFF58;                     // 0.99999 (0x355B7C, B84)
 constexpr u32 kHeadMax = 0x3F5DB3D7;                     // 0.866 (0x355B88)
 constexpr u32 kHeadKeep = 0x3F333333, kHeadTake = 0x3E99999A, kHeadFade = 0x3F333333; // B8C/B90/B94
-constexpr u32 kPio2 = 0x3FC90FDB;                        // 0x355BBC
 constexpr u32 kTen = 0x41200000, kHundred = 0x42C80000, kFifty = 0x42480000, k140 = 0x430C0000,
               k130 = 0x43020000, k150 = 0x43160000, k120 = 0x42F00000, k60 = 0x42700000,
               k1200 = 0x44960000;
@@ -102,10 +101,11 @@ void times_keep_t(std::span<u8> ram, u32 dst, const Mat& M, const Mat& A) {
 // 0x18DCC0(dst, f12 = a) with 0x18D968: rows 0..2 of the rotation by a about z, (c, s, 0, 0),
 // (-s, c, 0, 0), (0, 0, 1, 0). c is the VU0 sine polynomial at pi/2 -+ a; s = +-sqrt(1 - c*c)
 // with the sign of a. Row 3 is left as it was.
-void rot_z(std::span<u8> ram, u32 dst, u32 a) {
+void rot_z_rows(std::span<u8> ram, u32 dst, u32 a) {
     constexpr u32 c0 = 0x362E9C14, c1 = 0xB94FB21F, c2 = 0x3C08873E, c3 = 0xBE2AAAA4; // f32[4]@0x2D89B0
+    const u32 pio2 = rd32(ram, 0x355BBC);  // the original's lwc1 of this word (f32 pi/2)
     const bool neg = lt(a, 0);
-    const u32 t = neg ? ee::add(kPio2, a) : ee::sub(kPio2, a);
+    const u32 t = neg ? ee::add(pio2, a) : ee::sub(pio2, a);
     const u32 t2 = ee::mul(t, t);
     u32 c = ee::add(0, t);
     c = ee::add(c, ee::mul(ee::mul(c3, t), t2));
@@ -491,7 +491,7 @@ void toe(const Ctx& c, const Skeleton& sk, u32 foot, u32 tip, u32 toe_bone, u32 
     store(ram, c.frame, V);
     const u32 y = ee::div(V.v[1], ee::neg(f32at(ram, sk.W(foot) + 4)));
     const u32 x = ee::sqrt(ee::add(ee::mul(V.v[0], V.v[0]), ee::mul(V.v[2], V.v[2])));
-    rot_z(ram, c.frame + 0x10, sdk::atan2f(y, x));
+    rot_z_rows(ram, c.frame + 0x10, sdk::atan2f(y, x));
     rows3(ram, sk.L(toe_bone), load_m(ram, sk.L(toe_bone)), load_m(ram, c.frame + 0x10));
 }
 
@@ -513,6 +513,8 @@ void arm(const Ctx& c, const Skeleton& sk, u32 hand, u32 shoulder, u32 upper, u3
 }
 
 } // namespace
+
+void rot_z(std::span<u8> ram, u32 dst, u32 a) { rot_z_rows(ram, dst, a); }
 
 void body_collision(std::span<u8> ram, u32 f, u32 frame, const SkeletonHooks& h) {
     const u32 side = u32(s32(s16(rd16(ram, f + 0x3C))));
@@ -592,7 +594,7 @@ void body_collision(std::span<u8> ram, u32 f, u32 frame, const SkeletonHooks& h)
                 wr32(ram, pitch, ee::mul(f32at(ram, pitch), kHeadFade));
             }
         }
-        rot_z(ram, frame + 0x10, f32at(ram, pitch));
+        rot_z_rows(ram, frame + 0x10, f32at(ram, pitch));
         times_keep_t(ram, sk.L(3), load_m(ram, frame + 0x10), load_m(ram, sk.L(3)));
     }
 

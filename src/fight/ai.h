@@ -129,6 +129,20 @@ u32 ai_self88_arm_2(std::span<u8> ram, u32 ai, u32 self);
 // full 65536-id sweep against the interpreter).
 u32 ai_state_id_in_set(std::span<u8> ram, u32 self);
 
+// The original's 0x1AD8F0(a0, a1): 1 when a0's context state id lhu(lw(a0+0xC0)+0x14) is one of
+// 0xCF5F, 0xCF60 (the original's +0x30A1 wrap trick), 0xCF6A, 0xCF6C, 0xCF95, 0xCF96, 0xCFA0 or
+// 0xCFA2; else 1 when a1's context state id is 0x1C34 or 0x1C37 (a1's record is only read on
+// that path). Meaning of the id sets unknown.
+u32 ai_state_pair_hit(ByteSpan ram, u32 a0, u32 a1);
+
+// The original's 0x254EB0(a0, a1), called from the AI decider 0x253FF0: decrements u32@(a0+0x118),
+// ors 0xF0 into u32@(a1) (always — the store is a delay slot) and then classifies f32@(a0+0x100):
+// > 16.0 stores 3 to u32@(a0) and returns 3; > 4.0 stores 2 and returns 2; else, with
+// x = f32@(a0+0x50) and z = f32@(a0+0x58), x² + z² > 16.0 (the add is a delay slot, always run)
+// also stores 2 and returns 2. Otherwise nothing is stored to a0 and the return is the dirty OR'd
+// a1 word. Field meanings unknown.
+u32 ai_speed_state(std::span<u8> ram, u32 a0, u32 a1);
+
 // The original's 0x1C9F58(record, idx, extra): the difficulty-class flag test. flags = lw record+8
 // with the low half cleared; when flags & 0x1C0000 == 0 it gains 0xC0000; return 1 when
 // flags & lw(0x2B4F00 + 4*(idx + 6*extra)) is nonzero (idx is the AI level, lw AI+0x18, 0..5
@@ -544,6 +558,13 @@ s32 ai_pair_list_hit_1c2c38(ByteSpan ram, u32 a0, u32 a1);
 // lw(lw(arg+0xC0)+0x24) looking for 0x8049.
 s32 ai_context_pair_hit_1c2d38(ByteSpan ram, u32 arg);
 
+// The original's 0x1C2C78(core): return 1 when lh(core+0x14C) == 0 or the list at
+// lw(lw(core+0xC0)+0x24) is null. Else walk its 8-byte entries {u16 marker, u16 cmd}:
+// a zero marker ends with 1; a cmd outside 0x8022..0x8025 advances; for an in-range cmd,
+// with f = lh(core+0x94) and mark = the entry's marker: when lh(core+0x14A) < 0 return 0
+// if mark < f, else return 0 if f < mark; both paths then advance.
+s32 ai_queue_hit_8022_1c2c78(ByteSpan ram, u32 core);
+
 // The original's 0x1CAF08(obj): with rec = moveset_record(self, lhu obj+8) and f4 =
 // lw rec+4: 0 when lbu rec+0x1D != 0 with bit 19 of f4 clear and bit 21 of lw rec+8
 // clear, when lbu rec+0x30 == 0, when lw rec+8 has bit 22, or when f4 has bit 17 (the
@@ -819,5 +840,20 @@ s32 ai_reaction_update_1d05f0(std::span<u8> ram, u32 ai, u32 self, u32 core);
 s32 ai_core_1c3e60(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 buf, ReqEval eval,
                    const std::function<s32(u32 ai, u32 ptr)>& prob_cb,
                    const std::function<s32(u32 entry, u32 ptr)>& cancel);
+
+// Hook for the AI core call (the jal 0x1C3E60).
+struct AiCoreCallHooks {
+    u32 (*call)(std::span<u8> ram, u32 addr, const u32* args, u32 n);
+};
+// fn @ 0x1C3940(f, &state_out, &edge_out): the per-port AI input synthesis (ai.md). With
+// port = u16@(f+0x3E) it stores the globals self = u32@(0x2A9420 + 4·port) at 0x35617C and
+// the AI block 0x361060 + 0x480·port at 0x356178 (the 3-operand mult writes port·0x480 to
+// a3). The context fighter is u32@(f+0x60), or u32@(f+0x68) when a
+// demo plays (the jal 0x25C028) and u32@(self+0x4C) == 6; it goes to 0x356180 in the AI
+// core call's delay slot (the jal 0x1C3E60 through the hook). Then with new = u16@(AI+6)
+// and prev = u16@(AI+8): edge_out = new & (new ^ prev), AI+8 = new, state_out = new; the
+// return is the edge.
+u32 ai_frame_input(std::span<u8> ram, u32 f, u32 state_out, u32 edge_out,
+                   const AiCoreCallHooks& h);
 
 } // namespace t4r::fight

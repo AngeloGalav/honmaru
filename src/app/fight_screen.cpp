@@ -285,7 +285,7 @@ bool FightScreen::init(Engine& eng, std::string& err) {
             fighters_.push_back(std::move(f));
         }
     }
-    animate_ = getenv("T4R_ANIMATE") != nullptr;
+    animate_ = getenv("T4R_STATIC") == nullptr;
     rebuild_vertices();
     if (from_state_) {
         // HUD straight from the capture (hud.md fields; tools/refframes state.txt).
@@ -386,10 +386,9 @@ void FightScreen::rebuild_vertices() {
     verts_ = stage_opaque_;
     fighter_ranges_.clear();
     for (Fighter& f : fighters_) {
-        // Static pose (t = 0.9) by default: played over time, the stance entries turn the fighters
-        // upside down within ~40 frames (verified 2026-12-09), so either the stance map or the
-        // motion decode past the first frames is wrong (motion.md §5.5 codec is open).
-        // T4R_ANIMATE=1 loops the entry at one motion frame per display frame, for that research.
+        // The stance loops at one motion frame per display frame (the clock step 0x1000 seen in every
+        // capture, skeleton.md §5.8; decoded at clock - 1). T4R_STATIC=1 freezes it at t = 0.9.
+        // (The "fighters flip upside down" seen 2026-12-09 was a dangling bank span, fixed the same day.)
         u32 n = f.chr.frame_count(f.entry, f.shared);
         float t = animate_ && n > 1 ? float(frame_ % int(n - 1)) : 0.9f;
         if (!f.captured)

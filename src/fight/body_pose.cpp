@@ -1,0 +1,186 @@
+// The body pose writer, the original's 0x182D28 (docs/formats/skeleton.md §5.8 "The body writer").
+
+#include "fight/body_pose.h"
+
+#include "fight/vec4.h"
+#include "fight/yaw.h"
+
+namespace t4r::fight {
+
+using namespace vec;
+
+namespace {
+
+constexpr u32 kOne = 0x3F800000;
+constexpr u32 kPio2 = 0x3FC90FDB;    // f32 at 0x355BA4/A8/AC
+constexpr u32 kChannelBone = 0x2DBA00; // s16[23]: body channel -> node (runtime table)
+
+// fn @ 0x18D968: the VU0 sine polynomial at t = pi/2 -+ a (c, the cosine of a), then
+// s = +-sqrt(1 - c*c) with the sign of a. Returns {s, c}.
+std::array<u32, 2> vu_sincos(u32 a) {
+    constexpr u32 c0 = 0x362E9C14, c1 = 0xB94FB21F, c2 = 0x3C08873E, c3 = 0xBE2AAAA4; // f32[4]@0x2D89B0
+    const bool neg = lt(a, 0);
+    const u32 t = neg ? ee::add(kPio2, a) : ee::sub(kPio2, a);
+    const u32 t2 = ee::mul(t, t);
+    u32 c = ee::add(0, t);
+    c = ee::add(c, ee::mul(ee::mul(c3, t), t2));
+    c = ee::add(c, ee::mul(ee::mul(ee::mul(c2, t), t2), t2));
+    c = ee::add(c, ee::mul(ee::mul(ee::mul(ee::mul(c1, t), t2), t2), t2));
+    c = ee::add(c, ee::mul(ee::mul(ee::mul(ee::mul(ee::mul(c0, t), t2), t2), t2), t2));
+    c = ee::add(0, c);
+    const u32 q = ee::sqrt(ee::sub(kOne, ee::mul(c, c)));
+    return {neg ? ee::sub(0, q) : ee::add(0, q), c};
+}
+
+// ACC = p * s; ACC[lane] += q[lane] * 1.0; result = ACC + r * u (the routine's vmula/vmadda/vmadd).
+V4 mac3(const V4& p, u32 s, u32 lane, const V4& q, const V4& r, u32 u) {
+    V4 o;
+    for (u32 l = 0; l < 4; l++) {
+        u32 acc = ee::mul(p.v[l], s);
+        if (l == lane)
+            acc = ee::madd(acc, q.v[l], kOne);
+        o.v[l] = ee::madd(acc, r.v[l], u);
+    }
+    return o;
+}
+
+// 0x2519A0(dst, src): src's rows 0 and 1 made orthonormal (Gram-Schmidt), row 2 their cross product,
+// row 3 copied.
+Mat orthonormal(const Mat& m) {
+    Mat o;
+    o[0] = normalize3(m[0]);
+    o[1] = normalize3(sub4(m[1], scale4(o[0], dot3(m[1], o[0]))));
+    o[2] = cross_vu(o[0], o[1]);
+    o[3] = m[3];
+    return o;
+}
+
+// Rows a, b of a frame: a normalised, b made orthogonal to it and normalised, c = a x b.
+void frame(V4& a, V4& b, V4& c) {
+    a = normalize3(a);
+    b = normalize3(sub4(b, scale4(a, dot3(b, a))));
+    c = cross_vu(a, b);
+}
+
+V4 v4(float x, float y, float z, float w) {
+    return {{ee::from_host(x), ee::from_host(y), ee::from_host(z), ee::from_host(w)}};
+}
+
+} // namespace
+
+void euler_matrix(std::span<u8> ram, u32 dst, u32 e, u32 vf9[4]) {
+    wr32(ram, dst + 0x3C, kOne);
+    const V4 zero{};
+    auto [sx, cx] = vu_sincos(rd32(ram, e));
+    V4 r1 = zero, r2 = zero;
+    r1.v[2] = ee::add(0, sx), r1.v[1] = ee::add(0, cx);
+    r2.v[1] = ee::sub(0, sx), r2.v[2] = ee::add(0, cx);
+    auto [sy, cy] = vu_sincos(rd32(ram, e + 4));
+    V4 r0 = zero, y2 = zero;
+    r0.v[2] = ee::sub(0, sy), r0.v[0] = ee::add(0, cy);
+    y2.v[0] = ee::add(0, sy), y2.v[2] = ee::add(0, cy);
+    const V4 old9{{vf9[0], vf9[1], vf9[2], vf9[3]}};
+    r1 = mac3(old9, r1.v[0], 1, r1, y2, r1.v[2]);
+    r2 = mac3(old9, r2.v[0], 1, r2, y2, r2.v[2]);
+    auto [sz, cz] = vu_sincos(rd32(ram, e + 8));
+    V4 z0 = zero, z1 = zero;
+    z0.v[1] = ee::add(0, sz), z0.v[0] = ee::add(0, cz);
+    z1.v[0] = ee::sub(0, sz), z1.v[1] = ee::add(0, cz);
+    r0 = mac3(z0, r0.v[0], 2, r0, z1, r0.v[1]);
+    r1 = mac3(z0, r1.v[0], 2, r1, z1, r1.v[1]);
+    r2 = mac3(z0, r2.v[0], 2, r2, z1, r2.v[1]);
+    store(ram, dst, r0);
+    store(ram, dst + 0x10, r1);
+    store(ram, dst + 0x20, r2);
+    for (u32 l = 0; l < 4; l++)
+        vf9[l] = z0.v[l];
+}
+
+// One row B times the y rotation (rows y0, y1, y2): vmulax/vmadday/vmaddz, so mul then two madds.
+namespace {
+V4 mul_row_y(const V4& B, const V4& y0, const V4& y1, const V4& y2) {
+    V4 o;
+    for (u32 l = 0; l < 4; l++)
+        o.v[l] = ee::madd(ee::madd(ee::mul(y0.v[l], B.v[0]), y1.v[l], B.v[1]), y2.v[l], B.v[2]);
+    return o;
+}
+// One row B times the x rotation, whose first row is the implicit (1,0,0,0): vmulay, then the
+// vmaddaw.x that adds B.x·1.0 to lane x only, then vmaddz.
+V4 mul_row_x(const V4& B, const V4& x1, const V4& x2) {
+    V4 o;
+    for (u32 l = 0; l < 4; l++) {
+        u32 acc = ee::mul(x1.v[l], B.v[1]);
+        if (l == 0)
+            acc = ee::madd(acc, B.v[0], kOne);
+        o.v[l] = ee::madd(acc, x2.v[l], B.v[2]);
+    }
+    return o;
+}
+} // namespace
+
+void euler_matrix_zyx(std::span<u8> ram, u32 dst, u32 e) {
+    const V4 zero{};
+    const auto [s2, c2] = vu_sincos(rd32(ram, e + 8));  // the z step
+    V4 r0 = zero, r1 = zero;
+    r0.v[0] = ee::add(0, c2), r0.v[1] = ee::add(0, s2);
+    r1.v[0] = ee::sub(0, s2), r1.v[1] = ee::add(0, c2);
+    const auto [s1, c1] = vu_sincos(rd32(ram, e + 4));  // the y step
+    V4 y0 = zero, y1 = zero, y2 = zero;
+    y0.v[0] = ee::add(0, c1), y0.v[2] = ee::sub(0, s1);
+    y1.v[1] = kOne;  // vaddw.y: vf0.w
+    y2.v[0] = ee::add(0, s1), y2.v[2] = ee::add(0, c1);
+    r0 = mul_row_y(r0, y0, y1, y2);
+    r1 = mul_row_y(r1, y0, y1, y2);
+    const auto [s0, c0] = vu_sincos(rd32(ram, e));  // the x step
+    V4 x1 = zero, x2 = zero;
+    x1.v[1] = ee::add(0, c0), x1.v[2] = ee::add(0, s0);
+    x2.v[1] = ee::sub(0, s0), x2.v[2] = ee::add(0, c0);
+    store(ram, dst, mul_row_x(r0, x1, x2));
+    store(ram, dst + 0x10, mul_row_x(r1, x1, x2));
+    store(ram, dst + 0x20, mul_row_x(y2, x1, x2));  // vf8: the y step's third row, unmultiplied
+}
+
+void body_write(std::span<u8> ram, u32 f, u32 recs, u32 nodes) {
+    const u32 euler = rd32(ram, rd32(ram, f + 0xF08) + 0x1A0); // rest rotations, 12 bytes per node
+    store_m(ram, f + 0xE10, load_m(ram, f + 0xDD0)); // the fighter matrix from its pending copy
+    for (u32 c = 22; c >= 3; c--)
+        quat_matrix(ram, nodes + u32(s32(s16(rd16(ram, kChannelBone + 2 * c)))) * 0x90, recs + 0x10 * c);
+    const Mat n1 = load_m(ram, nodes + 0x90); // channel 4's rotation, before the solve
+    u32 vf9[4] = {0, 0, 0, 0};
+    euler_matrix(ram, nodes + 0x120, euler + 0x18, vf9);
+    const Mat n13 = load_m(ram, nodes + 0x750);
+    // Four points: two in node 13's frame (A, and B whose x is channel 6's x), two in node 1's.
+    const V4 A = vec_mat(n13, v4(-130, 400, 0, 1)); // f32[4]@0x32A520
+    V4 B{{rd32(ram, recs + 0x60), 0, 0, kOne}};
+    B = vec_mat(n13, B);
+    const V4 C = vec_mat(n1, v4(130, -400, 0, 1)); // 0x32A530
+    const V4 D = vec_mat(n1, v4(400, 0, 0, 1));    // 0x32A540
+    // Node 1: x along C + A, y toward D; then x along B + D, z kept as close as possible.
+    V4 r0 = add3(C, A), r1 = D, r2;
+    frame(r0, r1, r2);
+    r0 = normalize3(add3(B, D));
+    r2 = normalize3(sub4(r2, scale4(r0, dot3(r2, r0))));
+    r1 = cross_vu(r2, r0);
+    store(ram, nodes + 0x90, r0);
+    store(ram, nodes + 0xA0, r1);
+    store(ram, nodes + 0xB0, r2);
+    // Node 2: from E (0x32A550) in the new node 1, x toward C, then x toward D; expressed in node 1.
+    const V4 E = vec_mat(load_m(ram, nodes + 0x90), v4(130, 0, 0, 1));
+    r0 = sub4(C, E), r1 = sub4(D, E);
+    frame(r0, r1, r2);
+    r0 = normalize3(sub4(D, E));
+    r2 = normalize3(sub4(r2, scale4(r0, dot3(r2, r0))));
+    r1 = cross_vu(r2, r0);
+    store_m(ram, nodes + 0x120, orthonormal({r0, r1, r2, load(ram, nodes + 0x150)}));
+    const Mat inv1 = rigid_inverse(load_m(ram, nodes + 0x90));
+    const Mat n2 = load_m(ram, nodes + 0x120);
+    Mat m = mat_mul(n2, inv1);
+    m[3] = n2[3];
+    store_m(ram, nodes + 0x120, m); // 0x18DD88
+    for (u32 l = 0; l < 4; l++)
+        vf9[l] = inv1[1].v[l]; // 0x1D57C0 left M's row 1 in vf9
+    euler_matrix(ram, nodes + 0x990, euler + 0xCC, vf9); // the toes
+    euler_matrix(ram, nodes + 0xBD0, euler + 0xFC, vf9);
+}
+
+} // namespace t4r::fight

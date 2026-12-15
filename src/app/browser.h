@@ -64,6 +64,7 @@ private:
     void apply_pose();
     void frame_mesh();
     int pose_ = -1; // -1 until options are read; then 0..3
+    Bytes mbank_bytes_; // the bank's storage (MotionBank holds spans into it)
     MotionBank mbank_; // the character's motion bank (record before the model, §5.1)
     bool mbank_ready_ = false;
     int motion_ = -1; // -1 = bind/bend poses (L2/R2), >= 0 = playing this motion entry

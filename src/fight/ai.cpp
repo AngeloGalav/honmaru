@@ -355,6 +355,38 @@ u32 ai_state_id_in_set(std::span<u8> ram, u32 self) {
     return std::binary_search(std::begin(kStateIdSet), std::end(kStateIdSet), id) ? 1 : 0;
 }
 
+u32 ai_state_pair_hit(ByteSpan ram, u32 a0, u32 a1) {
+    const u16 id0 = rd16(ram, rd32(ram, a0 + 0xC0) + 0x14);
+    if (u16(id0 + 0x30A1) < 2) return 1;  // the original's wrap test: id0 is 0xCF5F or 0xCF60
+    for (const u16 k : {0xCF95u, 0xCF96u, 0xCF6Au, 0xCF6Cu, 0xCFA0u, 0xCFA2u})
+        if (id0 == k) return 1;
+    const u16 id1 = rd16(ram, rd32(ram, a1 + 0xC0) + 0x14);  // read only on this path
+    return (id1 == 0x1C34 || id1 == 0x1C37) ? 1 : 0;
+}
+
+u32 ai_speed_state(std::span<u8> ram, u32 a0, u32 a1) {
+    wr32(ram, a0 + 0x118, rd32(ram, a0 + 0x118) - 1);
+    const u32 f3 = rd32(ram, a0 + 0x100);
+    const u32 or6 = rd32(ram, a1) | 0xF0u;
+    wr32(ram, a1, or6);  // the bc1f delay slot: always stored
+    if (ee::compare(0x41800000u, f3) < 0) {  // 16.0 < f3
+        wr32(ram, a0, 3);
+        return 3;
+    }
+    // x² + z²: the add is the bc1t's delay slot — a normal branch, so it runs either way.
+    const u32 f0 = ee::add(ee::mul(rd32(ram, a0 + 0x50), rd32(ram, a0 + 0x50)),
+                           ee::mul(rd32(ram, a0 + 0x58), rd32(ram, a0 + 0x58)));
+    if (ee::compare(0x40800000u, f3) < 0) {  // 4.0 < f3: the bc1t jumps to the store
+        wr32(ram, a0, 2);
+        return 2;
+    }
+    if (ee::compare(0x41800000u, f0) < 0) {  // 16.0 < x² + z²
+        wr32(ram, a0, 2);
+        return 2;
+    }
+    return or6;  // dirty v0: the OR'd a1 word, as the original leaves it
+}
+
 u32 ai_self88_arm_2(std::span<u8> ram, u32 ai, u32 self) {
     if (s16(rd16(ram, self + 0x88)) != 0)
         return 0;
@@ -2081,6 +2113,36 @@ s32 ai_context_pair_hit_1c2d38(ByteSpan ram, u32 arg) {
     return ai_pair_list_hit_1c2c38(ram, rd32(ram, arg + 0xC0), 0x8049);
 }
 
+s32 ai_queue_hit_8022_1c2c78(ByteSpan ram, u32 core) {
+    const u32 list = rd32(ram, rd32(ram, core + 0xC0) + 0x24);
+    if (list == 0)
+        return 1;
+    if (s16(rd16(ram, core + 0x14C)) == 0)
+        return 1;
+    for (u32 a1 = list;;) {
+        if (rd16(ram, a1) == 0) // the entry marker (0x1C2CF0)
+            return 1;
+        // The command gate (0x1C2CA0): (cmd + 0x7FDE) & 0xFFFF < 4, i.e. 0x8022..0x8025.
+        // An out-of-range command advances the list (the beql at 0x1C2CAC takes its
+        // delay slot) and never reaches the threshold tests.
+        if (((rd16(ram, a1 + 2) + 0x7FDE) & 0xFFFF) >= 4) {
+            a1 += 8; // 0x1C2CB0
+            continue;
+        }
+        const s32 f = s16(rd16(ram, core + 0x94));
+        const s32 mark = s32(rd16(ram, a1));
+        if (s16(rd16(ram, core + 0x14A)) < 0) {
+            if (mark < f)
+                return 0;
+            a1 += 8; // 0x1C2CE8, the bnez delay slot
+        } else {
+            if (f < mark)
+                return 0;
+            a1 += 8; // 0x1C2CD0, the beqz delay slot
+        }
+    }
+}
+
 u32 ai_rec_flags_1caf08(std::span<u8> ram, u32 obj) {
     const u32 self = rd32(ram, 0x35617C);
     const u32 ai = rd32(ram, 0x356178);
@@ -3438,9 +3500,12 @@ s32 ai_frame_update_1c6200(std::span<u8> ram) {
     }
     // 0x1C6A50: the anchor bone position.
     u32 s0;
-    if (rd32(ram, CORE + 0x4C) != 0) {
+    // The bnez at 0x1C6A58 and the xori at 0x1C6A70 both test the lw 0x4C($v1) value: the
+    // node path runs when CORE+0x4C == 6 (the addiu CORE+0xE00 rides the bnez delay slot).
+    const u32 ctx4c = rd32(ram, CORE + 0x4C);
+    if (ctx4c != 0) {
         s0 = CORE + 0xE00;
-        if (rd32(ram, CORE + 0xF08) == 6) {
+        if (ctx4c == 6) {
             const u32 n = node_index(ram, 4);
             s0 = rd32(ram, n + 0x24) + n * 64u + 0x30u;
         }
@@ -4470,6 +4535,27 @@ L78C:
     }
     ai_set_timer_44(ram, ai, 0);
     return 1;
+}
+
+u32 ai_frame_input(std::span<u8> ram, u32 f, u32 state_out, u32 edge_out,
+                   const AiCoreCallHooks& h) {
+    const u32 port = rd16(ram, f + 0x3E);
+    const u32 self = rd32(ram, 0x2A9420 + 4 * port);
+    wr32(ram, 0x35617C, self);
+    const u32 ai = 0x361060 + 0x480 * port;  // the 3-operand mult writes port·0x480 to a3
+    const bool demo = demo_active(ByteSpan(ram));  // the jal 0x25C028
+    wr32(ram, 0x356178, ai);         // the delay slot of that call
+    u32 ctx = rd32(ram, f + 0x60);
+    if (demo && rd32(ByteSpan(ram), self + 0x4C) == 6)
+        ctx = rd32(ram, f + 0x68);
+    wr32(ram, 0x356180, ctx);  // the delay slot of the AI core call
+    h.call(ram, 0x1C3E60, &ctx, 1);
+    const u32 nw = rd16(ram, ai + 6), prev = rd16(ram, ai + 8);
+    const u32 edge = nw & (nw ^ prev);
+    wr16(ram, edge_out, u16(edge));
+    wr16(ram, ai + 8, u16(nw));
+    wr16(ram, state_out, u16(nw));
+    return edge;
 }
 
 s32 ai_core_1c3e60(std::span<u8> ram, u32 ai, u32 self, u32 core, u32 buf, ReqEval eval,

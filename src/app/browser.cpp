@@ -249,10 +249,10 @@ void BrowserScreen::build_mesh(Engine& eng, const Item& it) {
             for (int br = preview_rec_ - 1; br >= preview_rec_ - 2 && !mbank_ready_; br--) {
                 if (br < 0 || br >= int(eng.vfs().index().count()))
                     continue;
-                Bytes bd = eng.vfs().read_record(br);
-                ByteSpan span = bd;
-                if (auto bs = block_dir_parse(bd, eng.vfs().index()[br].size); !bs.empty())
-                    span = ByteSpan(bd).subspan(bs[0].offset, bs[0].size);
+                mbank_bytes_ = eng.vfs().read_record(br); // kept: MotionBank only borrows it
+                ByteSpan span = mbank_bytes_;
+                if (auto bs = block_dir_parse(mbank_bytes_, eng.vfs().index()[br].size); !bs.empty())
+                    span = ByteSpan(mbank_bytes_).subspan(bs[0].offset, bs[0].size);
                 mbank_ready_ = mbank_.parse(span) && mbank_.is_body_bank();
             }
             motion_ = (mbank_ready_ && pose_ == 0)

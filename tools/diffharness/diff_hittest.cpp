@@ -94,4 +94,47 @@ DIFF_TEST(hit_test, "fn_001C0FB0 vs t4r::fight::hit_test") {
     }
 }
 
+DIFF_TEST(hit_test_s16, "fn_001C1128 vs t4r::fight::hit_test_s16") {
+    ctx.iterations = std::min(ctx.iterations, 300);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const bool authored = ctx.rng.chance(0.2);
+        ee.w32(kAtt + 0xc0, kList);
+        ee.w8(kList + 0x2c, u8(authored ? 0x73 : ctx.rng.range(0, 0x6e)));
+        ee.w16(kAtt + 0x3c, u16(ctx.rng.range(0, 3))); // table row, kept in range
+        ee.w8(kAtt + 0x26b, u8(ctx.rng.range(0, 6)));
+        ee.w16(kDef + 0x2ac, u16(ctx.rng.chance(0.1) ? 1 : 0));
+        auto coord = [&] { return u32(s32(ctx.rng.range(-3000, 3000))); };
+        for (u32 i = 0; i < 4 * 0x18; i += 4) // the attacker's box entries
+            ee.w32(kAtt + 0x33c + i, coord());
+        for (u32 j = 0; j < 14; j++) { // the defender's spheres
+            for (u32 k = 0; k < 3; k++)
+                ee.w32(kDef + 0x39c + j * 0x14 + 4 * k, coord());
+            const s32 r = s32(ctx.rng.range(0, 600));
+            ee.w32(kDef + 0x39c + j * 0x14 + 0x0C, u32(r * r));
+            ee.w32(kDef + 0x39c + j * 0x14 + 0x10, u32(r));
+        }
+        for (u32 o = 0; o < 0x20; o += 4) ee.w32(kSlot + o, 0);
+
+        std::vector<u8> base(kBig);
+        ee.read_bytes(0, base.data(), kBig);
+        const u32 got =
+            u32(ctx.ee.call(0x001C1128, {Arg::integer(kAtt), Arg::integer(kDef), Arg::integer(kSlot)})
+                    .v0.lo);
+        std::vector<u8> orig(kBig);
+        ee.read_bytes(0, orig.data(), kBig);
+        std::vector<u8> port = base;
+        ctx.sample();
+        const u32 ours = fight::hit_test_s16(std::span<u8>(port), kAtt, kDef, kSlot);
+        ctx.expect_eq(got, u64(ours), [&] { return "return"; });
+        for (u32 i = 0; i < kSmall; i++)
+            if (orig[i] != port[i]) {
+                ctx.expect_eq(u64(orig[i]), u64(port[i]),
+                              [&] { return "ram @" + std::to_string(i); });
+                break;
+            }
+    }
+}
+
 } // namespace t4r::diff

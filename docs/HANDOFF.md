@@ -3396,6 +3396,1114 @@ Next (this agent): the wall-hit reaction `0x1B7838`, then `0x18B5E8`.
   in PLAN-J8-fidelity.md §6.1. Requested captures: title, round starts on stages 6/7/8/11, two
   idle-stance states a second apart and one mid-move state (J8.1 ground truth).
 
+## 2026-12-09 - J8.1 step 1: the "upside-down fighters" were a dangling bank span (fixed)
+- New captures from Angelo (exported, verified by state): `stance_a`, `stance_b`, `mid_swing` (Practice,
+  stage 6 LABORATORY, Kazuya file 57 vs file 33) and `title_press_start` (game mode 1, prev 2).
+- Motion state read from them (scratch `build/j8/motion_state.py`): the move record is fighter+0xC0 and
+  its **+0x00** word is the motion's EE address (not +0x10 as skeleton.md §5.8 had for char2); clock
+  +0xA4 in frames, step +0xCC = 0x1000. stance_a: P0 Kazuya shared bank (0x39B400, rec 18) entry 415
+  at clock 33; P1 own bank entry 9 at 85. stance_b: 18 / 34. mid_swing: P0 shared 544 at 23, P1 shared
+  855 at 13. Stance entries agree with motion_entries.md §4.
+- New dev tool `t4r_posecmp <refdir> <player> <bank addr> <entry> [t]`: decodes with the engine and
+  diffs each driven bone's local rotation against the capture's node locals (rig+0x18C, +0x00).
+  stance_a P0: **12 of 18 bones match exactly (0.00000)** with quat_to_rot as is (transposed: up to
+  2.0 off) - decoder, channel->bone map, entry and t = clock-1 are right. Differences only on the
+  spine chain (bones 0, 1, 3, 4: ch6 spine solve, skeleton.md §5.8) and the legs (14-16, 18-20: the
+  game's leg/IK pass) - corrections, not flips.
+- **Root cause of the flip:** `MotionBank` borrows its bytes (ByteSpan); `SceneCharacter::load` and
+  `FightScreen::init` (and the browser) parsed banks from locals that died right after, so any decode
+  after init read freed memory. Characters (and the browser) now own their bank bytes. Stance loops
+  now play cleanly (build/j8/anim_strip.png, frames 1-80) and are **on by default** (T4R_STATIC=1
+  freezes them).
+- **Next (J8.1):** end-to-end pose check (world bone positions, ours vs capture) and the spine/leg
+  passes; then the live fighters (D18: port the fighter init).
+
+## 2026-12-09 - J8.1 step 2: the body writer 0x182D28 is ported; what is left of the pose
+- **Pose error attributed (verified, harness + new `t4r_posecmp`).** The capture's own node locals
+  composed with the engine's hierarchy reproduce its world matrices exactly, so every remaining pose
+  difference is a local pass. Per bone group, with the per-pass table now in skeleton.md §5.8:
+  - spine solve (in 0x182D28);
+  - head aim 0x18B5E8 (nodes 0, 3, 4; already ported as `fight::head_aim`);
+  - body collision 0x187808 (legs; already ported as `fight::body_collision`);
+  - hands (15-channel banks, 0x184028/0x1842F8);
+  - face;
+  - extra bones.
+- **Ported:** `fight::body_write` (0x182D28) and `fight::euler_matrix` (0x18D9E0). New diff tests
+  `fight_body_write` (2000 randomized iterations on stance_a and on mid_swing, bit-exact) and
+  `fight_euler_matrix` (20000 samples, bit-exact).
+- **Wired into the renderer:** `SceneCharacter` keeps a small pose RAM image and runs the writer on every
+  `set_motion`.
+- **World error, mean per body bone (0-22), before → after:**
+
+  | Capture | Fighter | Before | After |
+  |---|---|---|---|
+  | mid_swing | P0 | 27.0 | 10.0 |
+  | mid_swing | P1 | 15.6 | 4.7 |
+  | stance_a | P0 | 26.3 | 24.9 |
+  | stance_a | P1 | 19.4 | 16.2 |
+
+  With the capture's legs substituted, mid_swing goes to 0.6 and 0.0. The stances also need the head
+  aim.
+- **Next (J8.1):** run the existing ports `head_aim` and `body_collision` in the renderer. Both need a
+  fuller fighter image (opponent, stage floor, per-slot state at 0x357B28), which is D18's fighter init.
+  After that, the hand banks (find them on the disc and port 0x184028/0x1842F8).
+
+## 2026-12-09 - J8.1: hand banks, first look (research open)
+- Per hand side s (0/1), 0x184028(f, s) reads (verified, code):
+  - the entry u16 f+0xECC+2s, whose bit 0x4000 picks the bank f+0xEC0 over f+0xEBC (two banks, like
+    own/shared, not left/right);
+  - the time f32 f+0xEC4+4s and the blend u16 f+0xED0+2s;
+  - the cache of the last decode at 0x1D42AC0/AD0/AE0.
+  It decodes 15 channels into 0x1D429D0 with the body codec 0x1856B8, slerps toward the previous pose
+  by 1/blend (0x252D38) and stores the result at rig+0x1B4 + 0x10·(15s + k).
+- 0x1842F8 writes side 0's 15 quaternions into nodes 55–69 and side 1's into nodes 70–84, mirrored:
+  - nodes 0, 3, 6, 9, 12: rows 0..2 with q.y and the rows' y/z lanes negated (exact rules in the
+    routine; to be specified before porting);
+  - the other ten nodes: a second negation pattern.
+- In stance_a / mid_swing (verified, RAM):
+  - every hand plays entry 0 at t = 0–3 with blend 0;
+  - both bank pointers hold the same single-entry (header {1, 1, 15, 15}), 32-frame motion.
+- That motion's payload is found on the disc (scratch `build/j8/findhand.py`):
+  - Kazuya: in records 20/21 and 280/282;
+  - P1 (file 33): in 295/296/318/511.
+  - Records 20 and 21 are not plain banks (rec 21 looks like a block container).
+  - **Open:** how the loader builds the hand banks, and which moves set f+0xECC.
+
+## 2026-12-09 - D18 started: fighter setup map; rig fill ported
+- New spec `docs/specs/fighter_setup.md`. Fighters are built by the resource-slot handler
+  `0x202D78(slot)`, one call per loaded slot, switching on the kind (slot+2). Side = s16 slot+6.
+  - Kind 0x12 builds the rig from CHRTK4 (`0x200298` → `0x200530` → `0x1FFEC8` (allocate, relocate) +
+    `0x1FFD78` (fill)).
+  - Kinds 0x13–0x18 attach the other model blocks; kinds 9 and 0x19 set up the fighter object and the
+    moveset.
+  - The shared records 18/20/21 (body bank, hand motions) are kinds 31–33.
+- **Ported:** `fight::rig_fill` (0x1FFD78) and `fight::rig_link_sample` (0x253F50). Diff test
+  `fight_rig_fill`: save-state rigs with scrambled outputs and bone tables, bit-exact on stance_a,
+  mid_swing and practice_mode.
+- **Next (spec §3):**
+  1. `0x1FFEC8` / `0x1FFBC8`: which rig field gets each heap block; port the heap `0x213E70` or hook it.
+  2. The kinds 0x13–0x18 handlers.
+  3. `0x19FA08` / `0x1BA088`.
+  4. `FightState` on real fighters, and the renderer runs `head_aim` / `body_collision`.
+- (same day) **The whole kind-0x12 rig chain is ported:** `rig_build` / `rig_load` / `record_block` /
+  `rig_attach` / `rig_alloc` / `rig_fill`. Diff tests `fight_rig_build`, `fight_rig_attach` and
+  `fight_rig_fill`, bit-exact on three captures (fighter_setup.md §2.1). Next: kinds 0x13–0x18, then
+  0x19 / 9.
+- (same day) **Moveset setup 0x19FA08 ported** (`fight::moveset_setup`, test `fight_moveset_setup`,
+  bit-exact on three captures; fighter_setup.md §2.3).
+  - Hand banks, partly answered: f+0xEBC is a section of the moveset record (header +0x17C).
+    f+0xEC0 is block 1 of the record at `0x1B213C0[id+0x26]`.
+  - Next: the kind-9 fighter object setup `0x1BA088`, then `FightState` building real fighters.
+- (same day) **Kind-9 init 0x1BA088 / 0x259E00 ported** (`fight::fighter_objects` / `fighter_place`,
+  test `fight_fighter_init`, bit-exact on three captures; fighter_setup.md §2.4). This completes the
+  per-kind setup routines D18 needs: rig (0x12/0x13), moveset (0x19) and kind 9. Still open: kinds
+  0x14–0x16 and the hair/cloth parts (0x243AA0, 0x244090).
+  - Next: `FightState` loads the real records and builds its fighters through these ports.
+- (same day) **Fighter records and the size of the live wiring.**
+  - A fighter's moveset is record M−3 (compressed) and its banks are M−2 (block 1 = the hand bank),
+    for model record M (fighter_setup.md §2.5). This answers the hand-bank question: f+0xEC0 = M−2
+    block 1.
+  - `t4flow.py slots` mis-resolves kind 25 (to be fixed).
+  - Live wiring (J8.1.3): `FightState::hook` returns 0 for every frame-spine callee. The static call
+    tree from `0x19AA48` reaches about 1750 routines (about 580 KB). A header scan finds about 200
+    of them ported. It includes sound, effects and drawing, so the fight logic is a subset, but the
+    wiring is a multi-session job.
+  - **Next:**
+    1. Load each fighter's M−3 / M−2 / M into `FightState` RAM, and build the moveset and rig through
+       the ports (§2.1–2.4).
+    2. Write a dispatcher from callee address to port for the spine.
+    3. A coverage report of the fight-logic subset (excluding sound and drawing), to order the
+       remaining ports.
+
+## 2026-12-09 - J8.1.3 tooling: the port dispatcher, the queue, the checklist
+Angelo asked for the live wiring to be made iterative, so that a smaller model can work through it.
+- **The dispatcher** `src/fight/dispatch.{h,cpp}` with the table `src/fight/dispatch_table.cpp`:
+  - The table lists the ported routines by original address (52 now: the former `kLeaves` of
+    `diff_frame.cpp`), with register adapters.
+  - `dispatch()` runs the port, or the "outside" for routines that are not ported. Hook adapters
+    (`hook_call`, `hook_call_f`, `hook_call_from`) plug into the ports' hook structs.
+  - `fight_frame_spine` now installs the whole table as its leaves: one list, verified in place.
+    Results: PASS, 120–200 frames, on stance_a, mid_swing, mid_fight, ko_match1,
+    round1_transition, replay.
+  - The AI core's candidate arrays moved into its dispatcher frame (frame 0x350); it still passes.
+  - New `fight_dispatch_table` checks the table's form.
+  - `FightState` routes the spine's calls through the dispatcher with `T4R_LIVE_DISPATCH=1` (opt-in;
+    not run here: the container has no GPU backend). Its RAM image is now the full 32 MiB, with the
+    dispatcher's stack at 0x1FFFF00.
+- **The queue** `tools/re/port_queue.py`, scoped by coverage:
+  - The new `T4R_FRAME_COVERAGE` option of `fight_frame_spine` recorded which routines the original
+    enters: 939 over 15 captures × 600 frames.
+  - The static fighter-setup tree from 0x202D78 is added to that scope.
+  - Status today: 34 dispatched, 175 ported but not in the table (task "table"), 1004 todo
+    (553 ready). Presentation routines still have to be marked `stub` as they come up
+    (`docs/dev/port_queue_notes.tsv`).
+- **The checklist** `docs/dev/PORTING_CHECKLIST.md`: the procedure per task (table entry, new port,
+  stub/hard triage, the spec, the test, the commit).
+- **Found (failing before this change too):** `fight_frame_spine` fails on long runs.
+  - Where: attract_demo from frame 69, mid_fight from 151, mid_fight2 and the round transitions from
+    about 220.
+  - The first differing word is 0x357B2C, the head-aim per-slot state (head_aim.md §3).
+  - The 3000-frame result recorded earlier no longer holds, so a later change regressed it.
+  - **Priority for the next strong-model session:** J8 needs the head aim. Start from
+    `T4R_HEADAIM_DIFF=1` on attract_demo.
+
+### Port queue log
+- 2026-12-09: queue opened, 34 dispatched / 175 ported / 1004 todo (553 ready).
+- 2026-12-09: 10 table entries dispatched: pad_active_p2 0x197A48, ai_set_timer_44 0x1C3458, char_clamp
+  0x1A0378, sdk::quad_scale 0x1D4DB8, sdk::quad_scale3 0x1D4DD8, setup_clear_104 0x1A4C18, quat_yaw
+  0x1844D8 (added to kFloatResults), sdk::rand_lcg 0x2A2538, req_list_has 0x1B4FC8, req_list_positional
+  0x1B4F38 (takes the entry in a2). Table now 62 ports; all four spine captures PASS 200 frames, every
+  entered entry verified in "leaf ports hit" (0x1C3458 only fires in the reserved head-aim captures).
+  Counts: 44 dispatched / 165 ported / 0 stub / 0 hard / 1004 todo (543 ready).
+- 2026-12-09: 10 more: req_list_all 0x1A4460, rig_build 0x200298, quat_axis 0x252B88, sdk::modff
+  0x297A90 (fraction in f0, integer stored at a0; added to kFloatResults), rig_textures 0x2001F0,
+  rig_create 0x2000F8, moveset_record 0x1A0250, reaction_class 0x1A0B68, ai_self_scripted_1b3f80
+  0x1B3F80, fighter_place 0x259E00. Marked 0x1D4C60 `hard`: its result is the VU0 register vf28 and
+  the dispatcher Ret carries only v0/f0. Table now 83 ports; four spine captures PASS 200 frames.
+  Counts: 65 dispatched / 143 ported / 0 stub / 1 hard / 1004 todo (521 ready).
+- 2026-12-09: 14 more: ai_queue_pick 0x1CB720, sdk::acosf 0x297CA8, move_hit_condition 0x1A4298,
+  quat_matrix 0x252C28, sdk::ieee754_sqrtf 0x299310, transition_phase 0x1A67B0, hit_test 0x1C0FB0,
+  pickup_phase 0x1A6990, quat_slerp 0x252D38, speed_smooth 0x182820, body_wall_push 0x1B8798 (needs
+  the `wall_hook_call` adapter: the table's `circle_query` takes the original's query-struct pointer,
+  the ports' broad-phase hook passes `{scene, cx, cz, rad}` inline), hit_apply_damage 0x1A4858 (never
+  hit in the four captures, caller outside spine reach; the diff test covers it), sdk::atanf
+  0x2976E0, keyframe_row_decode 0x184508. Marked 0x18D9E0 `hard`: it reads and writes VU0 register
+  vf9 (callers 0x18DE68/0x18E1E0 are VU0 macro code). Dispatching 0x184508 exposed a port bug: the
+  per-element delta-scale mask was 0xFF00FFBC where the original builds 0x00FFFFBC (lui 0xFF + ori
+  0xFFBC); bits 0..15 agree so counts ≤ 47 passed, the spine's count-69 calls diverged from element
+  48. Fixed in src/fight/keyframe.cpp and the diff test now covers rows up to 85 and count 69.
+  Table now 97 ports; four spine captures PASS 200 frames.
+  Counts: 79 dispatched / 128 ported / 0 stub / 2 hard / 1004 todo (506 ready).
+- 2026-12-09: 99 more (commits 35–133 of the queue). Dispatched twelve already-ported routines
+  (keyframe_sample, hit_confirm, sdk::rem_pio2f, round_fighter_reset, body_write, fighter_objects,
+  hurtbox_build, moveset_setup, command_match, round_action, req_effect, move_setup). Then the
+  long tail of leaves and accessors: leaf_zero, leaf_one (0x1CA2D0 and 0x2695A8 share it), leaf_noop
+  (0x209170, 0x2106F8), leaf_minus_one (0x1D3DD8, 0x1D3DE0), leaf_identity, gate_zero, sext16,
+  deref_u32, frame_counter; the flow getter/setter family (flow_mode, flow_set_submode,
+  flow_submode, flow_set_play, global_357D58_set/get, flow_get_357d5c/357d68/357d6c,
+  flow_rounds_to_win, flow_round_limit, flow_replay_mode, the 0x3580xx and 0x2AExxxx/0x2AFxxxx
+  getters and setters, flow_set_look_ahead, flow_state_sync, flow_set_pending_state, flow_state,
+  flow_result_flags, flow_get_3577xx/3578xx/356xxx/3579xx/357a10, flow_clear_356888/357384/357afc,
+  flow_set_35688c/356c08, flow_get_36c2f1); round accessors (round_frames, round_human_lost,
+  round_prompt_shown, round_set_357780, pickup_skip_set); address getters (options_block_ptr,
+  ext_block_ptr, block_5cb000_ptr, block_5cd940_ptr, block_645240_ptr, block_1b21640_ptr); and
+  circle_list_link 0x2065A0 and move_2f_in_1_to_3 0x206B40. Marked ported (inlined or omitted by
+  existing ports): 0x182818, 0x197DC8, 0x19A330, 0x1C2D58, 0x1CB648, 0x1FF4C8. Lessons: the queue
+  still wants a table entry for a routine marked `ported` when it is inlined — port those
+  standalone instead (0x1BB580 → flow_state_sync); the table must stay address-sorted or the
+  binary search misses entries; diff tests touching ≥ 0x358000 need a 0x359000 ram window; the
+  interpreter sign-extends `lw`/`addiu` into the 64-bit registers, so tests compare `u32(v0.lo)`.
+  Table now 185 ports; four spine captures PASS 200 frames.
+  Counts: 169 dispatched / 121 ported / 0 stub / 2 hard / 921 todo (430 ready).
+- 2026-12-09: **Angelo:** when the queue is done, squash all queue commits (everything after
+  740ef28, the dispatcher + checklist commit) into a single commit — except the GitHub Actions
+  removal (D19), which stays its own commit — and update with `git push --force-with-lease`.
+- 2026-12-09: **Port queue log (commits 134–206):** 73 more commits, all table entries or dispatch
+  of already-ported routines. The camera block (camera.md §2) gained its accessor family:
+  flow_set_f_1cc969c/1cc96a0, flow_addr_1cc969c/1cc96a0, flow_set/get_1cc9620,
+  flow_clear/get_1cc98fc, flow_clear/get_1cc9900, flow_set_1cc98fc_1, flow_set_1cc9900_5,
+  flow_get_f_1cc98e0, flow_copy_1cc98c0/1cc98d0 (16-byte lq/sq copies), flow_f32_by_3c (float table
+  indexed by s16 at obj+0x3C). The flow flag family kept going: flow_set_356c0c_1,
+  flow_addr_356c18, flow_set_1cc9248/1cc9254, collision_off(_addr), scene_ptr,
+  flow_test_3579e0/3579e4, flow_clear_3579f0_pair, flow_set_357278_1, flow_set_357330_pair,
+  flow_clear_357338_pair, flow_set_357434_1, flow_clear_357460_pair, flow_addr_357598/3575a4,
+  flow_clear_2b61ec_pair, flow_clear_3577fc_quad, flow_request_mode_sub, flow_get/clear_2e0750,
+  flow_set_f_2dd7c4, flow_set_1cd58c3_1, flow_player_file, flow_event_word_set_if_zero,
+  flow_u32_by_0, flow_set_1e34c70_pair, flow_set_1e34d10_pair. Block pointer getters:
+  block_1b349d0/1b348d0/1b348e0/2c7a34/2c7a40/1e375e0_ptr, flow_get_1b33ae0. Text:
+  text_builder_reset, text_builder_put_byte, text_font_desc_addr, text_record_str_addr,
+  text_queue_rewind, text_queue_terminate. SDK: sdk::errno_location, sdk::rand_lcg_seed.
+  Generic helpers: byte_at_plus8, store_v_v_0, store_u16_flag_u8, store_u16_u32_u16,
+  record_block_size, range_count_16, cursor_add_words, ai_scan_1400_test, scene_node_mark,
+  pad_active_set (and the dispatch of the already-ported getter pad_active 0x197BF0, marked
+  `ported`). Lessons: a `real` table entry must also be added to kFloatResults in dispatch.cpp or
+  the table check fails "result kind disagrees with returns_float"; a diff test must snapshot RAM
+  *before* the original call whenever the port reads memory the original mutates
+  (text_builder_put_byte, flow_event_word_set_if_zero, cursor_add_words); test store addresses must
+  stay out of .text (the interpreter traps); notes entries use bare hex without `0x`.
+  Counts: 242 dispatched / 121 ported / 0 stub / 2 hard / 848 todo (369 ready).
+
+- 2026-12-09: **Port queue log (commits 207–392):** 186 more commits, one routine each, all diff-tested
+  and spine-verified on the four captures. The camera block finished (camera.md §2: the rest of the
+  `flow_*` accessors, the `camera_*` getters/setters, the 0x1CC9xxx record readers). The flow-flag
+  family kept growing (`flow_get/set/clear/addr_357xxx`, `flow_dec_3577f4_if_3577f0_1_or_3`,
+  `flow_clear_3579a8_pair_set_flags`). Fighter-frame ports: `fighter_store_slot_damage`,
+  `fighter_push_list_104`, `fighter_in_list_104`, `fighter_reset_2d2_rand`,
+  `fighter_copy_e00_630_pos_674`, `char_model_record/index`, `queued_in_window`. The VU0/vector
+  helpers gained RAM forms in `src/fight/vec4.h` (`vec::add3/add4/sub3/sub4/mul3/mul4/dot3/len3/cross/
+  div/lerp4_to/copy4_after_dead_sub/transpose_to/vec_mat_to/vec_mat3_to/copy_add_row3_to`). SDK:
+  `sdk::sin_poly` (0x1D4450, the VU0 sine table as a plain-FPU polynomial), `atan2_turn_16`,
+  `half_float_decode`, `glyph_index_310430`, `steps_to_one_halve_up`. Hit/damage helpers:
+  `hit_apply_damage` neighbours, `obj_bbd_add10_48`, `add_scale64_mod_slot`, `pad_record_word_if_30`.
+  Marked `hard` (576 bytes total): 0x1D4C60 and 0x18D9E0 (VU0 registers vf28/vf9 cross the boundary),
+  0x291ED0 and 0x291F90 (they store full 128-bit GIF tags; the hook interface passes u32s only).
+  Marked `stub`: 0x180470 (a hardware GIF-CSR spin-wait, touches no fight state) and 0x232CE0 (reads a
+  GIF register, calls that stub). Lessons recorded along the way: `movz rd,rs,rt` moves when rt == 0
+  (the gate is inverted); branch targets are `addr + 4 + off·4`; `bnel`/`beql`/`bltz` nullify their
+  delay slot when not taken; callers sign-extend u32 args through `daddu`, so diff tests must pass
+  `Arg::integer(s64(s32(v)))`; `sq` stores 8 bytes, not 16; the R5900 3-operand `mult rd,rs,rt` writes
+  rd and leaves a1 dead; a diff-test RAM window must cover every table the routine reads.
+  Added `tools/re/port_autopilot.py` + `tools/re/autopilot.sh` (D: none): `next` prints the queue task
+  with its work packet, `done` runs every §4 check and commits and pushes only when all pass.
+  Counts: 423 dispatched / 121 ported / 2 stub / 4 hard / 663 todo (278 ready).
+
+- 2026-12-10: **Port queue log (commits 393–410):** 18 more commits, all run through the autopilot.
+  Sound: `sound_cmd_emit_3` (0x222D48/0x222D90, the 0x40/0x50 command emitters of sound.md §6.2, one
+  shared port) and `sound_channel_index` (0x223D48, the 36-entry channel table at 0x1CCA6B8). Rig:
+  `rig_extra_param_init` (0x243D00, the 0x14-byte extra-bone parameter entry) and
+  `obj_60_record_addr` (0x245428, dispatched again at its byte-identical duplicate 0x245470).
+  Round flow: `round_clear_19b_pair_set_357780` (0x1DDDE8), `flow_set_3577c8_call_pair` (0x19BE08,
+  the round-phase setter — its callees are not ported, so the diff test HLEs them and compares call
+  logs), `mode7_state_flag` (0x1AC3F8, the f+0x1A1 gate). SDK: `sdk::cos_poly` (0x1D44E8) and
+  `sdk::sin_poly_fold` (0x1D4498, the ±pi/2 fold wrappers around `sin_poly`; the pi/2 and pi
+  constants at 0x355150–0x355158 were read from the disc). Misc: `vec::normalize3_to`,
+  `obj_list_find_60_set_58`, `obj_store_0_call_218460_gate`, `add_scale64_mod_prev_slot` (0x2677B8,
+  the modulo arithmetic now shared with `add_scale64_mod`), `obj_0c_records_3c_absolute` (0x206810,
+  relative→absolute pointer fixup of stride-0xC records). Two new checklist traps recorded
+  (§2.4 items 7–8): the snapshot-before-call rule, and the `ee.hle` + call-log pattern for
+  unported callees. The table check caught a missing `kFloatResults` entry (sin_poly_fold) — the
+  safety net works. Counts: 439 dispatched / 121 ported / 2 stub / 4 hard / 647 todo (274 ready).
+
+- 2026-12-10: **Port queue log (commits 411–424):** 14 more commits, all through the autopilot.
+  Flow/save: `flow_bump_36ee5c` (0x1EAA48) and `flow_bump_36ee5c_mod19` (0x1EAB28, the save-slot bump
+  of saves.md — `div` + `mfhi` is the *remainder*, not the quotient), `rand_seed_from_counters`
+  (0x20E090, seeds the SDK LCG from two reads of the frame counter plus the hardware word at
+  0x10000000; the interpreter reads MMIO as all-ones, so that word is a port argument), and
+  `flow_set_3569e8_gate_356c10` (0x20E9E8). Fighter/pose: `fighter_extra_pos_copy` (0x1BAE60) and
+  `pose_slot_timers_clear` (0x1AA9F0, the 2×8 slot table at 0x2AE944). Object lists:
+  `obj_0c_records_3c_absolute_once` (0x206860), `obj_list_0c_append` (0x20AFD8) and
+  `obj_48_advance_wrap` (0x2674E0, cursor advance with wrap — out of space the `bnel` target is the
+  `jr`, so nothing is stored and 0 comes back). Math: `ease_sin_lerp` (0x21CBC8) and `approach_clamp`
+  (0x25B2E0, a rate limit built from two `c.lt.s`/`bc1tl` min–max pairs). Predicates:
+  `flow_submode_13_or_1cc9620_lt4` (0x216830), `obj_adjacent_pair_14c` (0x218580) and
+  `obj_flag_xor_eq_21d3d8` (0x21D3D8). The delay-slot rule cost the last of those: a *plain* branch
+  runs its delay slot whether taken or not (only `l` variants nullify), which is what fixes the
+  four-way value that routine returns; and a diff test must fill the register the routine actually
+  reads — 0x21D3D8 takes its object in a1, so passing it in a0 traps on an unaligned `lh`.
+  Counts: 453 dispatched / 121 ported / 2 stub / 4 hard / 633 todo (262 ready).
+
+- 2026-12-10: **Port queue log (commits 425–437):** 13 more commits, all through the autopilot.
+  Flow: `flow_3577f0_gate_call_250cd8` (0x1AA008), `flow_wall_gate_2ae618_2af140` (0x1AD788, the
+  transition-override words of juggle_walls.md), `flow_find_30c950` (0x1D3DE8), `progress_ratio`
+  (0x206AD8) and `flow_set_1e34cc0_pair_clear_52` (0x274DA8). Fighter/object:
+  `fighter_record_31fc40` (0x23F530), `fighter_clear_edc_ee0_ee2` (0x1B1188),
+  `obj_add_f32_14_pair` (0x249E28), `obj_list_130_fixup` (0x1FF368, offset→address fixup of a
+  stride-0x130 list) and `sound_channel_index_10` (0x223CF0, `sound_channel_index` with id 10).
+  VU0: `sdk::rot_y_transpose_write` (0x1D6918) is the first dispatched routine whose original runs
+  VU0 macro code in the interpreter (`ee_vu0.cpp`) and matches bit for bit — the `src/sdk/vu0.*`
+  exception in checklist §2.4 covers it. One `stub` (0x280620, five kernel syscall thunks) and one
+  `hard` (0x21CB00: both vector callees get a0 = a1 = a2 = sp, so its value comes from the caller's
+  stale stack and stale f0, not the fight state). The COP1 branch encoding is now recorded in the
+  checklist (§2.4 item 9): in `cop1code` the low bit is "branch on true" and bit 1 is "likely", so
+  `bc1fl` (0x45020000) jumps when the flag is *clear* — that inversion cost a round trip on
+  `progress_ratio`. Counts: 464 dispatched / 121 ported / 3 stub / 5 hard / 620 todo (254 ready).
+- 2026-12-10: **Port queue log (commits 438–447):** 10 more commits, all through the autopilot.
+  Flow: `flow_set_1e375e0_pair` (0x27D830 and its twin 0x27DF50 — identical but for the
+  `0x1CC9420` table word, so one port takes the word as a parameter), `flow_call_1ac228_pair`
+  (0x1AC738, the round-end pair of `0x1AC228` calls gated on `u32@0x2A8BF8 == 7`) and
+  `flow_dist_xz` (0x21CB58, the camera director's XZ distance — the first `real` entry whose
+  value comes from the vec macros and the hardware `sqrt.s`, whose encoding `460C0004` rabbitizer
+  prints as `c1 0xC0004`; its NaN path calls the SDK `sqrtf` error wrapper 0x298110, quiet while
+  `u32@0x353D2C == −1`). Text: `text_char_advance` (0x22C228) with its callee `text_icon_width`
+  (0x1DC5A0) — the icon size tables end at `0x30CF00`, not the `0x30BDF0` the spec table's
+  arithmetic suggested, which cost one round trip. Object/display-list: `obj_flag_pack_11`
+  (0x1EE6B0), `fighter_set_ef4_clear_ef8_f00_f04` (0x225658), `obj_align16_bump_count` (0x291CC0),
+  `obj_init_floats_40` (0x1D5EE0, the first `real` port reading the SDK global float registers
+  `f12..f19` and a stack float at `c.sp`; R5900 `msub.s` is accumulator-based — `fd = ACC − fs·ft`
+  — and the `mula.s` ACC residue is not modelled, matching the ABI's caller-saved accumulator) and
+  `obj_lerp_quad_w0` (0x206A78, a VU0 `vmulx`/`vadd` lerp whose `sqc2` masks `& ~15` but whose
+  trailing `sw` of the cleared w does not). The dispatcher gained 64-bit returns (`Result::wide`,
+  for 0x1EE6B0). `flow_call_1ac228_pair`'s diff test is the first to drive an unported callee
+  through `nested_outside` from a standalone test: the nested frames save inherited callee-saved
+  registers that `call_nested` cannot reproduce, so the test compares RAM below the interpreter
+  stack. Counts: 474 dispatched / 121 ported / 3 stub / 5 hard / 610 todo (251 ready).
+- 2026-12-10: **Port queue log (commits 448–461):** 14 more commits, all through the autopilot.
+  Sound: `sound_cmd_emit_s16_2` (0x222E50, the five-byte `0x70 | n` command with two s16 operands
+  into the per-frame stream) and `sound_70_gate_356efc` (0x222F80, that command behind the
+  `u32@0x356EFC` gate, which the `bltzl` delay slot clears when `(s32)a < 0`). Half floats:
+  `half_float_encode` (0x269E18) is the inverse of `half_float_decode` — truncating f32→1-5-10,
+  flush to ±0 below exponent 0x70, the ±0x1F.3FF pattern at or above it (NaNs land there too) —
+  and `half_float_decode4` (0x269F20) decodes four halves through the original's `jal`. Fighter:
+  `fighter_extra_set_6d0` (0x199D28, the `+0x6D0` setter for the `u32@0x3560E0` extra fighters,
+  stride 0xF20; input.md updated), `fighter_set_ec4_ed2_if_not_state3` (0x1A7180, the `+0xEC4`
+  family with 2.0/1.0 when `flow_state() != 3`), `fighter_copy_140_to_144_if_demo` (0x1B3DE0) and
+  `fighter_set_e6c_e70_e74` (0x253840, the first writer of the `+0xE6C/+0xE70/+0xE74` group;
+  `slti $v1, 0x10` is 16, not 10, and that cost one round trip). The `0x1B3D7A8` high-RAM block
+  got `flow_set_1b3d7a8_pages` (0x214340, five 8 KiB page numbers) and its init siblings:
+  0x214428 and 0x2144C8 differ only in two constants, so they share `flow_init_1b3d7a8_3`, and
+  `flow_init_1b3d7a8_e4` (0x214508) adds the `+0x3C` word. `flow_sin_lerp` (0x21CC70) is
+  `y + (z − y) · 0.5 · (1 − sinf(x · k1 + k2))` from the two f32 globals at 0x35573C/0x355740 —
+  the first dispatched port whose original calls the SDK `sinf`, which the interpreter runs from
+  the ROM; the `0.5` multiply is the `jal` delay slot, so it uses the `0.5` loaded *before* the
+  call, not the result. Object: `obj_list_set_5d_1d` (0x20AAC0). Harness note: `ee.r32` traps on
+  an unaligned address and reports the *last interpreted* pc, which briefly hid a test that read
+  `f + 0x26E` as a word. Counts: 488 dispatched / 121 ported / 3 stub / 5 hard / 596 todo
+  (248 ready).
+- 2026-12-10: **Port queue log (commits 462–476):** 15 more commits, all through the autopilot.
+  Two originals turned out to be twins of ports already in the table: `0x2562B8` is byte-identical to
+  `0x253840`, so it dispatches through `fighter_set_e6c_e70_e74`, and `0x198A00` is exactly
+  `round_move_done(a) || round_move_done(b)` — new `round_move_done_any`. `fighter_reset_hit_slots`
+  (0x1A59E0) came out of `round_actions.cpp`'s inline copy of the same code, so the round reset now
+  calls it too. `flow_frames_to_time` (0x1E9C30) splits a frame count into the HUD's minutes, seconds
+  and 30 Hz frames (hud.md), and `player_set_moveset` (0x20B160) gives a player's fighter its moveset
+  pointer and the eight hand banks from the moveset header (fighter_setup.md). The `0x1B3D6C0`/
+  `0x1B3D7A8` block grew `flow_copy_1b3d6c0_0_8` (0x213E08, a `flow_mode() − 4` switch whose jump
+  table at 0x313150 routes only modes 4, 6, 7, 9, 11 and 13 to the copy) and `flow_init_1b3d7a8_c4`
+  (0x214460). Sound: `sound_channel_find_free` (0x223C88, first free record of the 36-entry channel
+  table) and `sound_cmd_kind` (0x2249E0, id → kind over four records, **4** when none matches).
+  Numbers: `flow_rand_u16_pick` (0x2240B8) picks `table[(count · (rand_lcg() & 0xFF)) >> 8]`,
+  `flow_dist_3d` (0x21CA58) is `sqrt(x² + y² + z²)` between two quads with the same SDK NaN path as
+  `flow_dist_xz`, `obj_sign_pair_14c` (0x218518) is the sign cousin of `obj_adjacent_pair_14c`,
+  `obj_list_copy_50` (0x20E100) copies a count-prefixed list of 0x50-byte records (the wall segments),
+  `half_float_encode4` (0x269EB8) writes four halves through `half_float_encode`, and
+  `flow_set_1e34c20_pair_clear_52` (0x273930) is the `0x1E34C20` sibling of the `0x1E34CC0` setter.
+  Two new checklist traps, both found by a failing diff: a branch target is `pc + 4 + imm · 4`, so an
+  exit branch that lands *past* a load returns the register's earlier value (0x2249E0's default 4);
+  and a **branch-likely** that is not taken skips its delay slot, which is why 0x269EB8 always returns
+  0. Counts: 503 dispatched / 121 ported / 3 stub / 5 hard / 581 todo (238 ready).
+- 2026-12-10: **Marked `hard`: 0x21D938** (the third camera director of the `0x21D770` + distance
+  family). Its callee `0x21CB00` is already `hard`, and for the same reason: the two vector macros it
+  calls work on integer quads and never write `f0`, so the `f0` that `0x21D938` stores at `table+0x40`
+  is whatever the caller had live — not a function of the arguments, and `Frame` gives a port no `f0`.
+  Its two siblings are ported (`flow_set_38_dist_3d`, `flow_set_3c_dist_xz`). Also in this stretch:
+  `bank_entry_u16` (0x185650, the bank directory lookup the animation code reads as a frame count),
+  `obj_addr_sum_if_11_gt_i` (0x1EE460), `vec::rigid_inverse_to` (0x1D58F0) and its composition
+  `vec::vec_mat_rigid_inverse_to` (0x2518B0), and two new checklist traps (branch-likely nullification
+  and `Arg::integer` zero-extending a `u32` argument).
+- 2026-12-10: **Port queue log (commits 477–486):** 10 more commits, all through the autopilot.
+  The `0x1B3D6C0`/`0x1B3D7A8` block grew `flow_init_2dae30_pair` (0x257158). Body: `body_layer5_clamp`
+  (0x1B8C18) came out of `body_layer_clamp`'s inlined copy and is now shared — the inline path calls it
+  with a captureless stand-in for `0x1AC4F0`, the standalone port hooks that callee (juggle_walls.md
+  §5.1). Object walks: `obj_addr_walk_if_6_gt_i` (0x1EE2D0) walks the `u8@+6 > i` object chain, and its
+  taken-branch delay slot swaps the two alignment paths (`u8@+5 ≠ 0` gives `(o+0x8F) & ~0x7F`, else
+  `(o+0x1F) & ~0xF`). Lists: `circle_list_add` (0x206618) returns **0** when the `0x2C5600` list is full
+  (the `slti` overwrote v0) and `scene_add_if_5c_bit` (0x194FD8) adds a scene to that list when bit 0 of
+  `+0x5C` is set (juggle_walls.md §5.5). Moveset: `flow_set_moveset_25_slot_1f` (0x20B1C8) gives fighter
+  1 the buffer-0x25 moveset and slot 0x1F its `+0x40` halfword when `0x1B33A90` is set. Text:
+  `text_dec_bcd` (0x22AFD0) is the printer's `%d` — decimal digits packed into nibbles via the divisor
+  table at `0x31F030`, `0x99999999` for v ≥ 10⁸ (text.md §3). Flow: `flow_set_1d40e80_if_lt` (0x2510A8)
+  is the setter of the `flow_get_1d40e80` trio, comparing against the **uncached** (`| 0x20000000`)
+  forms of `0x1CF6E80`/`0x1D00E80`/`0x1D40E80` — the interpreter maps the mirror store back to physical
+  RAM, so the port writes the physical address. Fighter: `fighter_clear_root_push` (0x255E08) resets the
+  root-motion push block (juggle_walls.md §1.4) and `flow_set_1d84080_pair` (0x2694B0) records both
+  fighters' `+0x2DE`/`+0xEDC`/`+0xEE0`/`+0xEE2` into the round-end pair at `0x1D84080`
+  (round_flow.md §5.7). One new trap: a diff-test setup that writes a u32 at a halfword field (0x2DE)
+  trips the interpreter's unaligned-store trap — stage fields at their real width.
+  Counts: 519 dispatched / 121 ported / 3 stub / 6 hard / 564 todo (232 ready).
+- 2026-12-10: **Port queue log (commits 487–496):** 10 more commits, all through the autopilot.
+  Flow: `flow_gate_one` (0x1BB4A8) re-reads the pure
+  `flow_state` up to 5× comparing 5/6/0x12/0xE and returns 1 on every path (precedent `leaf_one`).
+  VU0: `sdk::rot_x_compose` (0x1D5BF0) and `sdk::rot_z_compose` (0x1D5CD0) are the (y,z) and (x,y)
+  siblings of `rot_y_compose` — same shape, angle via `c.farg(0)` (yaw_chain.md). The record-list
+  block opened: `flow_node_alloc_1cd7b60` (0x233620) pops the `0x1CD7C24` free list and appends to
+  the `0x1CD7B60` tail list (node +0 prev, +4 next, +8 payload, count `0x35726C`);
+  `flow_request_357a68` (0x233690) gates it on a mask bit at `0x357A68`; `flow_request_2409f0`
+  (0x2433C0) is the frame-spine closing step (`(0x2409F0, 1)`); `flow_clear_flagged_records_1cdafa0`
+  (0x23A708) zeroes `+0x38` of every record in each flagged group of the 39 headers at `0x1CDAFA0`.
+  Rig: `rig_extra_param_find_or_add` (0x243D48) is the find-or-add over the `0x243D00` entries
+  (s16 tag, signed compare). Damage: `damage_health_adjust` (0x1A46C0) is the per-frame health term
+  of frame_data.md §Health — `g(f)` for state 2, `−g(f)` for state 3 with
+  `g(x) = s16@x+0x28A` falling back to `s16@x+0x152` when zero, plus `g(opp)` when `s16@f+0x14C < 0`
+  and the opponent's `+0x26C` is 1. One stub: `0x18D968` (VU0 macro, result in vf4/vf2 — already
+  modeled in C++ as `vu_sincos`). Trap re-learned the hard way (trap 10): a branch-likely delay slot
+  runs **only when the branch is taken** — the `0x233620` pop's `bnel` store sets `next->prev`, not
+  a null write. Counts: 529 dispatched / 121 ported / 4 stub / 6 hard / 553 todo (226 ready).
+- 2026-12-10: **Port queue log (commits 497–506):** 10 more commits, all through the autopilot.
+  Fighter: `fighter_set_670_act` (0x1B2208) writes `f+0x670` from a table at `0x30A6C0` indexed by
+  `s16 f+0x14C`, returning the dirty 0 the caller ignores; `fighter_root_mat_from_records` (0x26A198)
+  fills the fighter root matrix at `f+0xDD0` from the round message's 0x14-byte record (frame_spine.md
+  §4). Flow: `flow_result_flag_bit` (0x1BE4B0) is the bit `conditions.cpp` case 0xC8 evaluates.
+  Object/misc: `obj_collect_type3_68` (0x20C958) collects the kind-3 payloads of the block list at
+  `u32@(x+0x68)+0xC` up to a signed cap; `obj_flag_xor_eq_21d428` (0x21D428) tests two objects with
+  `obj_flag_xor_eq_21d3d8`; `obj_set_50_8000_tail` (0x234130) sets bit 0x8000 of `+0x50` on records
+  1..count−1 of a header (leftover v0 modelled). Matrix: `mat_from_halfquat_rec` (0x26A120) builds a
+  0x40 matrix from a 20-byte record — identity, then the half-float quaternion via the new
+  `quat_matrix_words` (the original's stack buffer becomes a local array), then the translation row.
+  Queue: `obj_push_record16` (0x291D30) and `obj_push_record16_7000` (0x291E40) are the push side of
+  `obj_align16_bump_count`'s 16-byte cursor — record `{a3|flag, 0, a1, a2}`, flag bit field 1 vs 7.
+  New trap (checklist §2.4 #12): the R5900 `mult` also writes `rd` = LO — a `mult $v0, $v0, $v1`
+  with no `mflo` is not dead code (0x26A198 indexes its 0x14-stride array that way; caught by the
+  diff test after a wrong stride-1 guess). Counts: 539 dispatched / 121 ported / 4 stub / 6 hard /
+  543 todo (219 ready).
+- 2026-12-10: **Port queue log (commits 507–516):** 9 ports, all through the autopilot, plus this
+  log entry. Math: `rot_z` (0x18DCC0) writes rows 0–2 of the z rotation from the VU0 sine polynomial
+  at π/2 ∓ a, with π/2 read from `u32@0x355BBC` like the original's `lwc1` — it exposes the model
+  `skeleton.cpp` already used for toes/head (public `rot_z` wrapper over the file-local rows
+  builder). Stage: `stage_min_height_56` (0x218670) is the lower of the layer-5 and layer-6 minimum
+  heights (layer 6 wins only when strictly less, `c.lt.s` NaN keeps layer 5); when `u32@0x356C08 = 1`
+  it returns `f32@0x356C44` (+max float) without querying — a new float-result entry, and the table
+  test caught the missing `kFloatResults` line. Flow: `ai_state_pair_hit` (0x1AD8F0) is a predicate
+  on the two fighters' context state ids (0xCF5F/0xCF60 via the original's `+0x30A1` wrap trick plus
+  six more ids, else a1's id 0x1C34/0x1C37, read only on that path); `flow_demo_health_reset`
+  (0x1B4090) is the demo branch of the next round's health step — gates are demo active, `u32 f+0x4C`
+  **zero** (the `bnez`, misread once) and `u8 f+0x19D = 1`, then `s16 f+0x40 = 0xE` writes the 16.16
+  50.0 to `f+0x6BC/0x6C4/0x6C0` (the 0xE60000 branch is dead); `flow_advance_3579f0_pair` (0x2165A8)
+  is the frame step of the cursor pair `flow_clear_3579f0_pair` clears — `(s8@cursor) << 6` into
+  `0x1CC9694 + 4i`, cursor advanced when the round state record's `+0x20` is set, cleared on the
+  −128 terminator; `flow_restore_1d84080_pair` (0x269520) is the exact inverse of
+  `flow_set_1d84080_pair` (round_flow.md state 9). Object: `obj_lists130_fixup_all` (0x1FF3C0) runs
+  `obj_list_130_fixup` over each of the packed lists at `hdr+0x38/0x3C`; `obj_push_record20`
+  (0x269998) appends to a two-entry stride-20 list (count at `ctl+8`, two f32 args via `c.farg`);
+  `vec::mat_mul_to` (0x1D57C0) is the VU0 4x4 row-major product dst = [m2] × [m1], all rows read
+  before any write, reusing `vec4.h`'s host `mat_mul`. Two test-harness traps: the DIFF_TEST name
+  filter is a substring match (`rot_z` also ran `sdk_rot_z_compose` — the new test is `fight_rot_z`),
+  and a halfword field like `+0xEE2` is not 4-aligned — a `w32` prefill there traps unaligned.
+  Counts: 548 dispatched / 121 ported / 4 stub / 6 hard / 534 todo (218 ready).
+- 2026-12-10: **Port queue log (commits 517–524):** 8 more commits, all through the autopilot.
+  Math/rig: `vec::mat_mul_row3_to` (0x18DD88) is `dst = [a] × [m]` with row 3 taken from `a`
+  (read before the product, so aliasing is safe); `rig_compose_world_22` (0x182A28) is the bone 0–21
+  world composition of character_render.md 2.2 — `bone+0x40 = [bone+0x0] × [u32@(bone+0x80)+0x40]`,
+  W(i) = L(i) × W(parent) — and `rig_compose_extras_tail` (0x258D50) runs the same composition over
+  the `u32@(sk+0x184)` stride-0x90 records at `u32@(sk+0x19C)`; the shared loop lives in a
+  file-local `compose_world_records`. `flow_mat_mul_inv_copy` (0x20E6B8) computes
+  `out = [p+0x10] × inv([t])` (the rigid inverse built in the original's stack frame) and then
+  copies `[p+0x10] = [t]`. AI: `ai_speed_state` (0x254EB0) classifies `f32 f+0x100` for the AI
+  decider — trap 10 re-learned the hard way: the `x² + z²` add sits in a `bc1t` **delay slot**, so
+  it runs on every path, not only the taken one. Flow: `flow_set_1e346b0_pair_clear_52` (0x272908)
+  and `flow_set_1e34db0_pair_clear_52` (0x277620) are the slot-gated (`slot_1c_eq3` 0x6B/0x69)
+  siblings of the pair_clear_52 family — their diff windows must reach both the 0x1E34xxx globals
+  and the slot table at 0x2C1148. Round reset: `fighter_reset_e00_copies` (0x199D88) is
+  round_flow.md step 6 — the `lq`/`sq` truncate the low 4 address bits, so the port does too and
+  the test uses a 4-aligned `f` to prove it.
+  Counts: 556 dispatched / 121 ported / 4 stub / 6 hard / 526 todo (210 ready).
+- 2026-12-10: **Port queue log (commits 525–532):** 8 more commits, all through the autopilot.
+  Flow: `flow_get_357d60` (0x197AD8) is the tie-break winner getter; `flow_meter_tiebreak_draw`
+  (0x1EAFE8) draws the post-tie-break meter — with snapshot `s = u32@0x357864` it returns 0 for
+  s = 0, calls the unported drawer 0x1F2100(0x4E, 0x19C, s) when there is no winner (that branch
+  skips the product), and with a winner uses width 4/3/2 for **signed** s ≥ 100 / ≥ 10 / else
+  (`slti` is signed — a meter ≥ 2³¹ lands in the 2 class; re-learned via the diff test) through
+  a `HudDrawHooks` hook. `flow_rand_u16_row` (0x224038) is the fixed-table sibling of
+  `flow_rand_u16_pick`: `u16@(0x31B6D0 + row·12 + pick·2)` with
+  row = a1 (signed < 7) else the 0x1CCA8D0 count and pick = `(rand_lcg() & 0xFF) >> 6`;
+  `flow_eq_0_1_3` (0x225108) is 1 iff a0 ∈ {0,1,3} (the a0 = 0 path reads `flow_mode()` once or
+  twice, pure); `flow_fill_1d83e90` (0x266908) maps the 97 u16 keys at 0x32CA80 through
+  `obj_find_by_54` into u32@(0x1D83E90 + 4i) — the diff window must reach 0x1D83E90 + 0x184.
+  Frame spine: `flow_reset_hit_slots_all` (0x1A6B90) and `flow_clear_hit_bytes_all` (0x1A6C18)
+  are the same walk — the tracked pair u32@0x2A9420/24 then the `fighter_count()` fighters at
+  `fighter_at(0) + k·0xF20` — calling `fighter_reset_hit_slots` / `fighter_clear_hit_bytes`;
+  their test trap: the count global 0x3560E0 lies inside the randomised fighter region, so it
+  must be written **after** the randomiser. Generic: `find_first_failing_record` (0x206790)
+  scans count records calling a t0 predicate fn(record, ctx) and returns the first record whose
+  call returns 0 — the first port whose callee is a function pointer, hooked via
+  `RecordPredHooks`; the test hles a bit-test predicate at 0x350000 and compares call logs.
+  Counts: 563 dispatched / 121 ported / 4 stub / 6 hard / 519 todo (204 ready).
+- 2026-12-10: **Port queue log (commits 533–544):** 12 more commits, all through the autopilot.
+  Frame spine: four more instances of the tracked-pair-plus-roster walk (the pair
+  u32@0x2A9420/24, then the `fighter_count()` fighters at `fighter_at(0) + k·0xF20`):
+  `flow_pos_delta_all` (0x1B0D68), `flow_diff_33c_348_all` (0x1B0DF0), `flow_copy_e00_538_all`
+  (0x1BFB28), and the box builders `flow_hitbox_build_all` (0x1B4B40) / `flow_hurtbox_build_all`
+  (0x1B4BC8) — the latter two need the big test span reaching the 0x1CE6600 offset table (as in
+  the builders' own tests) and mode-0 fighters with in-struct box lists so the callee really
+  writes. Port family: `flow_enable_port` (0x1DE450) enables a pending port — returns 0 when
+  u32@(0x357870+4i) is 0 or the 120 resource slots (0x2C1148, menus.md §4) are not all ready
+  (`slots_all_48_zero_1c_in_3_4` 0x201BA0: every slot has u32@+0x48 == 0 and state u32@+0x1C ∈
+  {3,4} via `slot_48_zero_1c_in_3_4` 0x201B68) and force == 0; else clears u16@0x3578B4
+  (`flow_clear_3578b4` 0x1E8870), `pad_active_set(i,1)`, clears the pending word
+  (`flow_clear_357870_slot` 0x1DE1D0, which returns the base 0x357870 — the addu wrote a0) and
+  returns 1; its trap: the bnez at 0x1DE48C joins at the jal 0x1E8870 (pc+4+3·4 = 0x1DE49C), so
+  0x3578B4 is cleared on **every** enable, not only when forced. Circle lists (juggle_walls.md
+  §4–5): `circle_list_add_word` (0x206688) is `circle_list_add`'s {value, word} sibling — same
+  checks/bookkeeping plus word stored at entry+4 after the link; `scene_add_if_5c_bit_word`
+  (0x1950F8) is the type-6 visitor calling it with the context word u32@(ctx+0x48). Test trap:
+  a local named `ctx` in a DIFF_TEST shadows the harness context.
+  Counts: 571 dispatched / 121 ported / 4 stub / 6 hard / 511 todo (197 ready).
+- 2026-12-10: **Port queue log (commits 545–553):** 9 more commits, all through the autopilot.
+  Object setup: `obj_resolve_self_rel_34_64` (0x20C6A8) resolves the seven self-relative
+  pointers at +0x34..+0x64 in place and returns the resolved +0x64;
+  `obj_set_byte_in_rig_slots` (0x20E3E8) stores a byte into each rig slot whose rig
+  (u32@(entry+0xF0C)) has u16@+0x18 > 0 — the store base comes from a **second** array
+  (arr+0x00, not arr+0x40); `obj_load_rig_list` (0x20E168, called as 0x20E168(0x2C7E08))
+  copies block 0x1B348E0's rig list (count to dst+0x80, dst+0x84 = 0 always — blez delay
+  slot) then calls the byte setter with u32@0x3569DC. Round flow: `round_replay_health`
+  (0x19B2A0) copies the replay health pair from u32@0x3577C0 + 4·u16@(f+0x3E) into
+  f+0x6BC/f+0x6C0; `round_next_health` (0x1988C8) is its caller. The blend pair:
+  `blend_check` (0x1B23B0) is frame_data.md's blend gate — the tbl15c flag **inverts** the
+  answer (flag set → nonzero when absent); the pose_eval (0x1B2438) blend walk was then
+  rewritten as a faithful translation of 0x1B25F4..0x1B290C (the old abstract model was
+  wrong): likely-branch nullification at 0x1B2674/0x1B27C8 (s3++ only on pass), the
+  scan-hit vs terminator split, the mutually exclusive s3 undo in the two ring retries,
+  and the `b` at 0x1B28A8 jumping past the 0x1B28B0 compare — pose_eval passes 1000
+  samples. AI queue: `ai_queue_hit_8022_1c2c78` (0x1C2C78) scans lw(lw core+0xC0)+0x24
+  for cmds 0x8022..0x8025 with the frame threshold on the marker halfword — trap: the
+  lhu at 0x1C2C90/0x1C2CBC are **taken** delay slots, so the cmd gate tests the second
+  halfword. Flow: `flow_set_357978_36_207550` (0x207550) sets the 0x357978 countdown to
+  0x36 and writes the {cvt.s.w(lbu a1+0..2), dead 4th word} block at 0x1B217D0/+0x50 (the
+  loop counter × 0x50, not lbu a1+1); `flow_init_1b3d7a8_14` (0x2143A0) is the fourth
+  0x1B3D7A8 block sibling. Test traps: snapshot RAM **before** `ee.call` whenever the
+  original writes memory; a diff test that compares a full window must size it to the
+  widest write (0x1B217D0 + 0xFF·… style bounds) and zero the interpreter stack word the
+  original reads as dead garbage (Ee::kStackTop − 4).
+  Counts: 579 dispatched / 121 ported / 4 stub / 6 hard / 503 todo (190 ready).
+- 2026-12-10: **Port queue log (commits 554–562):** 9 more commits, all through the autopilot:
+  `flow_project_2215c0` (0x2215C0, camera slot 0 projection; checklist trap 13 — a trailing
+  float op may be the f0 return value), `text_byte_len` (0x22B330, string measure; a NUL in a
+  trail position does not end the walk), `flow_match_233da8` (0x233DA8, record matcher against
+  the three query fields + the 0x8000 flag), `vec_basis_251da0` (0x251DA0, Gram-Schmidt basis
+  from four dispatched vec callees), `half_float_record_fill` (0x26A9C0, three half floats
+  each stored twice through the jal delay slots), `record_block_locate` (0x202CE8 — trap: the
+  table word 0x39B248+4k is a block index T, −1 means "no block" and skips the store; the
+  slot's +0x34 word is the block-directory pointer S; out = lw(data+8T+8), return
+  lw(S+8T+4)+S), `view_record_build` (0x209178, view record from the 0x1B21770 pointer table,
+  transpose in place), `text_copy_lead_run` (0x234A90 — trap: the entry branches straight to
+  the byte_class check, so the first byte's class is tested before anything is copied; class 1
+  consumes its byte), and `sdk::float_decompose` (0x29E780 — trap: `lui $v0, 0x10` is
+  0x00100000, so the quiet-NaN test is mantissa bit 20, not bit 28; ai.md row added).
+  `record_block_locate` and `view_record_build` needed windows to 0x39C000/0x1B22000 for their
+  fixed tables. **0x195130 marked `hard`**: it jalrs through lw(0x2C5058+4·lw(obj+0x40)) into
+  an unported handler cluster (0x194FA0/0x194FD8/0x195010/0x1950F8 add to the circle list;
+  0x195048 recurses through a member ring; 0x1950C0 jalrs through a second table 0x2C5040 into
+  0x1966A8/0x195DD8/0x1962A0/0x1958E0), and the frame it builds is only read by those
+  handlers, so no entry is verifiable before the cluster is ported; body.cpp visit() already
+  models the semantics for the engine.
+  Counts: 588 dispatched / 130 ported / 4 stub / 7 hard / 493 todo.
+- 2026-12-10: **Port queue log (commits 563–571):** 9 more commits, all through the autopilot:
+  `obj_xform_record_build` (0x20E950 — trap: `vmaddw.xyz vf16, vf7, vf0w` adds `vf7·vf0.w`
+  and **vf0.w is 1.0** in VU0, so the fourth matrix row is added in full — the affine
+  image p.x·out[0]+p.y·out[1]+p.z·out[2]+out[3] stored at (out+0x50)&~15, checklist trap
+  14), `text_copy_sjis` (0x22B1C0, the Shift-JIS string copy: a lead byte's trail rides
+  along untested — even a NUL — so only a NUL outside a trail position ends the copy;
+  text.md §1 row), `text_record_str_copy` (0x22C3A8, copy to the record string cursor
+  u32@0x357A54 and advance it to the terminator), `record_key_resolve_list` (0x244F00 —
+  entry key words (hi16 sign-extended vs rec+0x124, lo16 vs rec+0x128) replaced with the
+  first matching 0x130-stride record or 0, failure flag returned) and its caller
+  `rig_block9_bind_records` (0x243BE8, the kind-0x15 step over the block-9 records at
+  u32@(rig+0x1D0); fighter_setup.md §2.2 note), `bone_halfquat_matrices` (0x269F80, 22
+  bone rotation matrices from the half-float quaternions at table+0xB0·(s16 f+0x3C)+8,
+  caller passes the static table 0x2DFEE8), `vec_basis_2519a0` (0x2519A0, Gram-Schmidt
+  basis of the two vectors in a record + a 16-byte lq/sq payload copy; the caller's
+  `sq $v0` of the lq result is dead so the entry is none) and `self_rel_lists_relocate`
+  (0x25BEA8, relocate a self-relative pointer plus the two +0-linked lists reachable
+  through it; returns delta, unused).
+  Counts: 597 dispatched / 121 ported / 4 stub / 7 hard / 484 todo (181 ready).
+- 2026-12-10: **Port queue log (commits 572–581):** 10 more commits, all through the autopilot:
+  `self_rel_relocate_pair` (0x25BFD0, the two self_rel_relocate_walks on hdr+0xC and hdr+0x10)
+  and `self_rel_pair_finalize` (0x25DAD8 — the record-pair finalizer whose `< 3` path returns
+  **the slti result 1**, the integer cousin of checklist trap 13; the 1.0f path runs the pair
+  walk with delta = base = hdr, making the stored self-relative pointers absolute),
+  `obj_push_record16_3000` (0x291DA8, the six-argument record push {t1|a2|0x30000000,
+  a1 & 0x9FFFFFFF, a3, t0}), `flow_counter_gate` (0x1AC2F8, the counter gate of the slot
+  classification — frame_data.md row extended), `obj_list_60_collect_8` (0x20ACD0, collect the
+  resolved stride-0x60 items as {item, u16 0} records at a cursor), `obj_list_items_collect_type3`
+  (0x20AD70 — trap: on a **branch-likely the delay slot belongs to the taken path**, so its
+  counter drops once per item on every path, checklist trap 15), `stage_max_height_floor_1_4`
+  (0x2185D0, the max of the floor height and the layer-1/4 maxima, 0.0 when collision-off = 1;
+  real + kFloatResults), `record_kind_slot_set` (0x220560, index into the kind-th slot of one or
+  both of the tables at 0x1CC9A28/0x1CC9A38 keyed by u32@(0x31A1E8+16·index+8)),
+  `flow_walk_link_236848` (0x236848, the widely-called two-chain walk that stamps list+0x10
+  into each node and advances by (lw+4)<<4+0x30; the walks carry across iterations) and
+  `flow_view_build_357330` (0x23E918, build the stride-0xC0 record view at 0x1CDE5A0 over the
+  0x357330/0x357334 pair and clear each record's +0xA6 byte).
+  Counts: 608 dispatched / 121 ported / 4 stub / 7 hard / 473 todo (176 ready).
+- 2026-12-10: **Port queue log (commits 582–591):** 10 more commits, all through the
+  autopilot: `rec40_init_from_355a30` (0x245100, stride-0x40 record init from the global
+  float block at 0x355A30) and `rec40_array_claim` (0x2451A0 — find-or-init in a
+  {count, records} array; the bgtz delay slot advances the cursor even on the last failing
+  check, so a miss initializes the free slot just past the records),
+  `vec_basis_251d00` (0x251D00 — the Gram-Schmidt cousin of vec_basis_251da0: out[0] =
+  normalize3(*fwd − *(out+0x30)) and the projection removed is **out·dot(ref,out)**, not
+  ref·d — the quad_scale source sits before the delay slot),
+  `sdk::double_decompose` (0x29D350, the IEEE-754 double cousin of float_decompose: kind
+  codes 1..4, NaN quiet bit = mant bit 51, normal significand (mant << 8) | 2^60 — the
+  dsll32 corner that hid the implicit bit's place),
+  `input_rings_clear` (0x19D838 — the fighter's input history: three 256-entry u16 rings
+  and three 25-entry change logs; the original reuses the cursor register between the
+  loops, so +0xAEA rides the 256 loop — input.md fixed), `input_reacquire` (0x19E700, the
+  +0x6D0 == 0 reacquire: 0x20 into +0x6CC, kMapped[port & 1] into +0x6D4 through the jal
+  delay slot, then the rings clear) and its thunk 0x197EC0,
+  `unlock_entries_apply` + `flow_or_bit_u64_set_1cd58c3` (0x1EC100/0x1EC0B8, the saves.md
+  §5.2.2 unlock chain: 3-byte entries {kind, b1, b2} → costume byte |= mask or bit b1 of
+  the u64 at +0x58; the sllv sign-extends, so bit 31 sets the whole upper half),
+  `self_rel_table_relocate` (0x209788 — stride-0x10 table entries {r0, n, rel8, relC}:
+  rel8/relC and the n words at relC go 0 → 0, x → x + obj) and
+  `self_rel_table_relocate_once` (0x209828 — the guard whose set-flag path returns the
+  flag itself and stores nothing).
+  Counts: 618 dispatched / 121 ported / 4 stub / 7 hard / 463 todo (171 ready).
+- 2026-12-10: **Port queue log (commits 592–599):** 8 more commits, all through the
+  autopilot: `dot10_f32` (0x21CDA8 — the 10-float dot product weighting the camera
+  director block 0x2CA540), `text_tag_cmp` (0x22B120 — the SJIS-aware tag compare behind
+  the CHRTK4 magic check: `lb` vs `lbu` means a lead byte in the pattern always returns
+  −1, so the lead recheck path is unreachable), `block_2dcdd0_find4` (0x2623C8 — four
+  `obj_find_by_54` lookups whose store rides the bnez delay slot, an all-hit flag at
+  0x2DD6F8), `obj_record16_patch_last` (0x291EE8 — closes the last record16 push; the
+  movn sits in the beq delay slot so flag 2 halves too and skips the division, and the
+  beql break never fires), `options_unlock_char` (0x1EC1A0 — the saves.md §5.2.2 chain:
+  char bit at options +0x40, first free slot of the u64 at +0x50, unlock list
+  0x30F7A0 + 8·a1 — the bnel is branch-likely, so its a1++ delay slot is discarded and
+  entry 0 is used when bit 0 is free), `obj_init_scan_201338` (0x201338 — 0x30-byte block
+  init + a stride-0x30 chain walk over the ground-state table 0x2C0FB8, always returns
+  −1), `obj_list_collect_mats_20ac28` (0x20AC28 — collect three kind-3 items and stage
+  their matrices into the pool at u32@0x2C6EA0 + 64·cursor; the item's +0x9C records the
+  pool slot — the store rides the jal delay slot, so it is the caller's v0) and
+  `heap_alloc` (0x213E70 — the bump allocator: gated by flow_mode through the jump table
+  at 0x313180 (allocate in modes 4,6,7,9,11,13), heap entry {?, limit, cursor} at
+  0x1B3D6C0 + 12·heap — the mult is the R5900 rd form, so a0 itself becomes 12·heap
+  (trap 12); the cursor drops by size, aligns down, is stored even on failure).
+  Counts: 626 dispatched / 121 ported / 4 stub / 7 hard / 455 todo (173 ready).
+- 2026-12-10: **Port queue log (commits 601–609):** 9 more commits, all through the
+  autopilot: `arr20_alloc_clear_20cb60` (0x20CB60 — allocate 32·n from heap slot 2 via
+  `heap_alloc` and clear through `arr20_clear_10`), `flow_alloc_1b348d0_3` (0x20E610 —
+  one 0x8A0 allocation from heap slot 2 split into three 0x2E0 sub-buffers at
+  0x1B348D0), `text_append_sjis` (0x22B078 — SJIS-aware append: after a lead byte the
+  trail byte is copied unconditionally, even a 0), `block_2dcdd0_find1_demo` (0x262470 —
+  the demo-only single-lookup sibling of `block_2dcdd0_find4`; the loop's blez tests the
+  counter after its increment so it never re-loops), `flow_record_push_19bed0` +
+  `flow_set_2af21c_1_1ac478` (0x19BED0/0x1AC478 — push a 4-byte record {u16, u8 1, u8}
+  onto a capped 5940-entry list; at the cap the overflow path runs 0x19BE08(0, rounds
+  played) and, in mode 7, the 0x2AF2xx mode-block setter), `flow_record_run_push_19bf80`
+  (0x19BF80 — the run-length merge caller: same key + same +3 byte increments the run
+  count, and at 0xFE a fresh record is pushed — the jal delay slot reloads ctl into a0
+  before the callee runs, so it is not the stale table pointer), `flow_set_1e34d60_pair_clear_52`
+  (0x276658 — the 0x1E34D60 sibling of the pair-clear-52 family, slot 0x67 gate, plus the
+  tail stores and the block-address return), `block20_array_resize_234928` (0x234928 —
+  resize a 0x20-stride record array, filling new slots with the `block20_init` template
+  that lands on the stack) and `mem_copy` (0x2A2314 — the SDK lq/sq memcpy: 32-byte loop
+  when n ≥ 0x20 and dst|src is 16-aligned, then ld/sd, then a do-while byte loop on
+  n−1 down to −1, so n = 0 copies nothing; the port mirrors the block structure so
+  overlapping copies match too). Counts: 635 dispatched / 121 ported / 4 stub / 7 hard /
+  446 todo (168 ready).
+- 2026-12-10: **Port queue log (commits 610–617):** 8 more commits, all through the
+  autopilot: `flow_record_copy_by_0` (0x267608 — with p = `flow_u32_by_0(table, rec)` return 0
+  when null, else copy the tagged record through `mem_copy` with the length at p+4 and return
+  1), `flow_record_copy_by_0_thunk` (0x268FB8 — the same with the table in a1, first argument
+  unused), `body_step_history_shift` (0x1896E0 — the bone-step history: each of the seven bone
+  steps shifts its 16 bytes at +0x20 to +0x30 and takes a fresh block from the motion struct
+  at m+0x970/+0xBB0/+0x4F0/+0x730/+0x220/+0x2B0/+0x70, plus the 0x1CE6C50 height copy),
+  `text_record_build` (0x22C3D0 — the record builder over text_record_str_addr/copy and
+  flow_357a54_diff_sh1, the +0xA byte store riding the jal delay slot), `vec::quat_mul_to`
+  (0x252F28 — the quaternion product over the VU0 macros, wide return = the result quad's low
+  8 bytes), `obj_tag_52_six_keys` (0x26B648 — six keys at 0x310938, each object found via
+  obj_find_by_54 gets the u16 tag at +0x52; the 0x1E30000 return on the slot-gate failure),
+  `fighter_reset_1b0_quats` (0x183AD0 — the speed-mode fields, the 38 {0,0,0,1.0} entries at
+  motion+0x1B0 and the −2.0/−1 side globals at 0x357BB8..C8) and `obj_list_stage_items_20ae10`
+  (0x20AE10 — collect type-3 total → heap_alloc(2, total<<6) as the matrix pool at 0x2C6EA0,
+  then the {item, 1} records through the cursor; obj_list_collect_mats_20ac28 grew its real
+  return and its entry became integer). Counts: 643 dispatched / 121 ported / 4 stub /
+  7 hard / 438 todo (162 ready).
+- 2026-12-10: **Port queue log (commits 618–626):** 9 more commits, all through the
+  autopilot: `obj_xform_inverse_20e720` (0x20E720 — the matrix at o+0x10 copied to the frame,
+  its row 3 overwritten by the sqc2 of the stale VU0 vf0, rigid_inverse'd and used as *out
+  with rows 0..2 the identity and row 3 = ((o+0x40 quad) − p) · inverse, w = 1.0f; o+0x40
+  then takes the quad at p and the return is that quad's low 8 bytes), `sound_announce_select`
+  (0x222FE8 — the announcer sound selector over the 43-row table at 0x31ACA8; the bnez delay
+  slot overwrites the divisor with 3, so the random offset is `seed % 3` and the word at
+  e+0x10 only gates it, and a null b1 returns the leftover table base because the beqz delay
+  slot is the ld ra), `fighter_stage_motion_bones` (0x2532F0 — the root-push field copy and
+  zero set, then the 22 bone nodes at u32@(u32@(f+0xF08)+0x18C) + 0x90·i copied 64 bytes each
+  into the sample array at 0x1D40EA0), `fighter_stage_bones_20_356088` (0x253400) and
+  `fighters_stage_bones_20_356088` (0x2533A8 — both fighters through u32@0x2A9420/24),
+  `flow_tag_entries_3180b` (0x236CD8 — the nested block list: N rounds from T+0x60, each entry
+  object tagged through set_if_unset_14 with 0x0003180B, the next block found by walking the
+  chain a0 = a0 + 16·lw(a0+4) + 0x30), `flow_set_2e0f60_pair_tag_54_7` (0x26F468 — the globals
+  0x2E0F60/64, the +0x54 == 7 find, its arena tagged, slot_1c_eq3(0x6B) returned),
+  `flow_recip_58_after_adds` (0x244F98 — zero the +0x58 float on the records, add the listed
+  float to it twice per entry, then 0.5f / x) and `flow_round_close_2693f0` (0x2693F0 — the
+  frame-spine closing, gated on the round object's state record, with the stack record, the
+  add_scale64_mod_slot and the hooked jalr state handler before both fighters are filled).
+  Counts: 652 dispatched / 121 ported / 4 stub / 7 hard / 429 todo (158 ready).
+- 2026-12-10: **Port queue log (commits 627–634):** 8 more commits, all through the
+  autopilot: `body_target_to_x_frame` (0x186CB8 — the juggle_walls target-to-X-frame: with
+  t = T − X3 (the jal 0x1D4D38) out.k = t·Xk for k = 0..2 and out.w = 1.0f),
+  `flow_reaction_start_frame` (0x1A0A10 — the reaction start frame: class `& 0x3C00` 0x400
+  takes s16@+0x322, ≠ 0x800 gives 0, else the u16@+0x326 bits pick +lo/−lo/±(u16@+0x9C −
+  u16@+0x94) + lo in bit order, each sum through the sll/sra pair) and its thunk 0x1A4278,
+  `fighters_clear_25c_25e` (0x1A5720 — clear bytes +0x25C/E/D on both fighters, set +0x25E
+  on the pair when s16@+0x14C is queued, then clear the three on every fighter in play),
+  `text_run_width` (0x22C2B0 — sum text_char_advance over the Shift-JIS codes of a string,
+  a lead byte consuming its trail even when it is zero), `flow_text_spacing_div` (0x235488 —
+  store (total − text_run_width) / n and its remainder at r+8/r+0xC when n = s32@r+0x10 > 0),
+  `text_builder_flush` (0x22B6D0 — terminate the builder string at its cursor, build the
+  record at the text queue 0x1CD07A0 (the jal 0x22C3D0), grow the builder x by the string
+  width and rewind the cursor) and the six flush wrappers 0x22B768/0x22B7A0/0x22B7F0/
+  0x22B828/0x22B860/0x22B898 (flush then store b+7, the font +6 with the descriptor's
+  advance>>1/line at +9/+0xA, u16 +4, the x +0/+0xC, the y +2/+0xE and b+8). Counts:
+  665 dispatched / 121 ported / 4 stub / 7 hard / 416 todo (156 ready).
+- 2026-12-10: **Port queue log (commits 635–644):** 10 more commits, all through the
+  autopilot: `flow_record_place_by_0` (0x267548 — the flow record table place: hit on the
+  `flow_u32_by_0` slot, copy the record when the u16 tags match, else `obj_48_advance_wrap`
+  and back-patch the slot at `table + 4·tag + 4`) and its thunk 0x268FD8, `mem_set`
+  (0x2A23C4 — the game memset: 32-byte sq chunks when 16-aligned and n ≥ 0x20, then sd,
+  then the byte loop), `ai_frame_input` (0x1C3940 — the per-port AI input synthesis: the
+  AI block 0x361060 + 0x480·port and self from 0x2A9420 + 4·port into the globals, the
+  demo context pick, the hooked AI core call, then the edge `new & (new ^ prev)` and the
+  prev/state stores) and its thunk 0x1C3A08 — this test also caught a latent `ai_core`
+  bug: the xori at 0x1C6A70 tests the lw 0x4C($v1) value, so the anchor node path runs on
+  CORE+0x4C == 6, not CORE+0xF08 == 6 (fixed; the old core test never hit the branch),
+  `flow_cam_floor_by_side` (0x21D788 — the camera block's per-side floor height: bone-0
+  floor query, round-close gate f+0x4, or the side block +0x4C, the −max sentinel to 0.0,
+  spec added to camera.md §6), `flow_get_1b34d64` (0x2119B0 — the sign-extended s8),
+  `flow_port_is_player` (0x220600 — the live-player gate: replay xor, pad_active, the
+  mode-7 + 0x2AF248 == 10 path, gated on the fighter's +0x19B marker; the and -2 clears
+  bit 1, so ports 0..3 continue), `flow_record_kind_for_players` (0x2206C8 — the record
+  broadcast to the live ports), `flow_record_all_players` (0x220EF0 — the both-players
+  thunk) and `flow_sound_request` (0x216538 — the requirements 0x01..0x04 sound callee:
+  the 0x2C9EC8 table into 0x3579F0, clear 0x3579F4, broadcast i + 1). Counts:
+  675 dispatched / 121 ported / 4 stub / 7 hard / 406 todo (156 ready).
+- 2026-12-10: **Port queue log (commits 645–654):** 10 more commits, all through the
+  autopilot: `fighter_reset_3a8_pairs` (0x1AEB38 — the round-flow step-9 pair fill: the 14
+  slots take s16@(table+2k) and its square at f+0x3AC/0x3A8 + 20k, table from
+  0x2AFD70 + 4·s16@(f+0x42), or the constants 0x3D090/500 when u32@(f+0x4C) is 1..7),
+  `flow_fill_39b128_records` (0x1FECD0 — the 64-entry table at 0x39B128 from a record
+  header, count min(n, 0x3F) at 0x39B228 riding the blez delay slot, the tail filled with
+  u32@0x356984), `flow_reset_block_2186e8` (0x2186E8 — the 0xDC-byte flow block reset with
+  +0x5C = −1234 and +0xD8 = 1, six sq of a mem_set-zeroed stack quad) and
+  `flow_reset_block_group` (0x21E630 — three of those at +0xB0/0x190/0x270; the addiu in
+  each jal delay slot sets a0, so the base block is NOT reset), `flow_record_1cca868`
+  (0x224E28 — the pure-store setup record: [a1, a1+0x1F, a2, 0] at 0x1CCA868 + 16·a0 for
+  a0 = 3/4, a0 = 0 lands past the a1+0x1F store so both words take a1, the fixed slot at
+  0x1CCA888 for a0 = 2 with the 0x64/0x65/0x67 → 0x1B/0x1C/0x1D map, and the address-0
+  fallback for other a0), `flow_record_sample_write` (0x26AA50 — the per-side sample ring:
+  counter (old+1) % 0x12C at 0x2E0748 + 4·side, dest 0x1D840C0 + 0x57E40·side + 0x4B0·slot,
+  12-byte records at stride 0x60), `flow_progress_357c34` (0x270518 — the loading progress
+  with the packed decode (v < 0 → 2·cvt.s.w((v>>1)|(v&1))) stored at 0x357C34, returning
+  slot_1c_eq3(0x6B)), `flow_push_record_3568fc` (0x1FA710 — the bounded 8-entry queue push
+  at buffer_table_get(0x64) + 0x28·count), `flow_dist_point_line` (0x221938 — the distance
+  of a point from a line: |cross(pa−pc, pb−pc)| / |pb−pa| over the vec helpers) and
+  `fighter_reset_rig_matrices` (0x25B078 — the rig reset: identity at f+0xDD0 and the 0x12
+  matrices at u32@(u32@(f+0xF0C)+0x20), the +0xE00/+0x14 float copies, f+0xDB0.. = 1.0).
+  The 0x221938 entry also needed kFloatResults. Counts:
+  685 dispatched / 121 ported / 4 stub / 7 hard / 396 todo (152 ready).
+- 2026-12-10: **Port queue log (commits 655–664):** 10 more commits, all through the
+  autopilot: `fighters_reset_rig_matrices` (0x25B280 — the all-fighter rig reset: base
+  u32@0x2A9428, stride 0xF20 applied AFTER each call, count re-read each round),
+  `flow_record_kinds_by_case` (0x220F38 — the six-case broadcast over
+  flow_record_kind_for_players, table 0x31A1D0 mapping index → case),
+  `flow_mat_euler_build` (0x1D6668 — rows = Rx(A)·Ry(B)·Rz(C) over three sdk::vu0_sincos,
+  row 3 = the quad at trans with last word 1.0), `fighter_step_root_push` (0x253D50 — the
+  root-push blend step on state f+0xE74: 1 rewinds p = f+0xE98 by step = |s32 f+0xCC|,
+  2/3 seek toward f+0xE90, 0 zeroes f+0xE8C/90/94/98) and its byte-identical twin 0x256600
+  (own table entry on the same C function, the diff test calls both), `flow_hud_kind`
+  (0x1EB328 — the HUD top line: pad_active drives the rec+0x27/29/2C/2E byte checks → kind
+  4/2/0 with the 0x2A9420 fighter +0x19D movn, else round_human_lost → 3/1, and
+  flow_submode^0F == 0 forces return 2), `flow_bernstein9_to` (0x21CCD0 — the ten degree-9
+  Bernstein basis values C(9,k)·(1−x)^(9−k)·x^k at a1, each term riding the original's
+  exact mul.s chain, f16 = 126 and f17 = 84), `flow_record_1cca468` (0x224EF8 — the
+  sound-id record fill at 0x1CCA468 + 0x10·a0 with the id read from
+  0x356F00/0x31B620/0x31B560 per a0, and the same address-0 fallback),
+  `flow_reset_node_alloc` (0x233548 — the round-start node-pool reset: head 0x1CD7B60 =
+  [self,0,0,0], header 0x1CD7C20 = [0, u32@0x357264, 0, 0], the 0xC0-byte nodes threaded
+  with the +4 = next store riding the loop body so the last pass still points forward and
+  the tail block closing the list on the node past the last one, then the three tail
+  callees), and `flow_clear_node_pool` (0x2332E8 — clears 0x357274/0x357264,
+  flow_set_357330_pair(0, 0) with the 0x357268 clear in its delay slot, then
+  flow_reset_node_alloc). Counts: 695 dispatched / 121 ported / 4 stub / 7 hard /
+  386 todo (145 ready).
+- 2026-12-10: **Port queue log (commits 665–674):** 10 more commits, all through the
+  autopilot: `fighter_arm_root_push` (0x253650 — arms the root push when the fighter is cur and
+  lbu f+0x178 == 3: the frame count a2 = min(the target's +0x1C − f+0x94, the target's +0x30 or
+  the f+0x14C/−1 choice of 4/0x10, capped to 0x10) and a2 ≥ 2 sets f+0x26E/0xE74 = 1,
+  f+0xE70 = a2 << 12, f+0xE6C = a2) and its byte-identical twin 0x2560C8,
+  `fighter_reset_rig_quaternions` (0x25A080 — zeroes the three rig quads at f+0x30/34/38 and
+  f+0xE7C/80/84, fighter_clear_root_push with s1 = u32 f+0xF0C in its delay slot, then the rig
+  record at u32 f+0xF0C: f+0xDC0 = 0, +0x38/3C = 0, +0x40/44/5C = 0.0, +0x4C = 1.0 and 23
+  stride-0x10 [0,0,0,1.0] records from +0x2C/+0x30), `namco_lz_decompress_ram` (0x197CC8 — the
+  RAM-native entry point of the already-decoded Namco LZ format, returns the output byte count),
+  `moveset_decompress` (0x205FD0 — the moveset staging decompress: staging_buffer_ptr in the jal
+  delay slot, then namco_lz_decompress_ram into the header), `scene_loose_objects` (0x1951C8 —
+  the broad phase's loose-object walk as its own entry: holder +0x3C/+0x40, 0x80-byte objects,
+  bit 0 of +0x5C gates a circle_list_add when √(dx²+dz²) − f32 +0x6C − ρ ≤ 0),
+  `flow_catmull_rom_weights` (0x2454B8 — the four Lagrange basis values of the nodes {−1,0,1,2}
+  at t = 1 + (i+1)/n into the 16-byte records, k = f32@0x355A64 = 1/6) and its wrapper
+  `flow_build_1ce0470_table` (0x245610 — stores [t0, a1, a2, a3] into rec and builds the fixed
+  4-step table at 0x1CE0470; its 5th argument arrives in $t0, so `Frame` gained the caller's
+  t0..t7 as `targ()`, filled by the spine's swap hook and null from `dispatch()`),
+  `flow_curve_lookup` (0x21CE48 — the piecewise-linear camera curve: clamp at the ends, binary
+  search on the x knots, exact knot returns its value, else the two-bracket interpolation; the
+  first argument is dead), and `sound_channels_free` (0x224508 — clears the u16@+0 of every
+  channel record at 0x1CCA6B8 with the given id and queues the [low, high] slot mask at
+  0x1CCA8E4 while s32@0x1CCA8D8 < 12). Counts: 705 dispatched / 121 ported / 4 stub / 7 hard /
+  376 todo (142 ready).
+- 2026-12-10: **Port queue log (commits 675–684):** 10 more commits, all through the autopilot:
+  `sound_channels_free_8_9` (0x224BA8 — sound_channels_free for ids 8 and 9, the two ids in the jal
+  delay slots) and `sound_channels_free_batch` (0x224BD0 — the same for ids 2, 3 and 0xB..0x12),
+  `flow_state_1d_body` (0x1BD900 — the first half of round state 0x1D: flow_set_357278_1,
+  round_clear_19b_pair_set_357780, flow_clear_392730_heads,
+  flow_set_1cc9060_58_clear_357afc_3568fc, flow_set_pending_state(0x1E) with a0 in the jal delay
+  slot, then sound_channels_free_batch; its diff test seeds the two fighter pointers and the queue
+  write pointer and memcmp-compares the whole 0x1CCB000 window),
+  `flow_lookat_matrix` (0x1D5DF0 — the VU0 camera basis: f = dir/|dir|, c = (up × dir) normalized,
+  g = c × (0 − f), stored as rows {c, g, f, 0} plus (−p·c, −p·g, −p·f, 1.0); the squared lengths
+  ride the FPU mula/madda/madd and rsqrt, the crosses vopmula+vopmsub — each lane a mul then a
+  msub, so the product clamps before the subtract — and the dots the three vmsub lanes),
+  `sound_channels_queue_id` (0x2245F8 — for every channel record whose u16+2 is the id and whose
+  u16+0 is in use, queues [index, (int)(f12·u16+6), (int)(f13·u16+8)] at u32@0x1CCA8E8 while
+  s32@0x1CCA8DC < 12; four compares against 0.0 and 1.0 return untouched when a factor leaves
+  [0, 1]), `sound_channels_queue_scaled` (0x2246E8 — the same with both factors scaled by
+  (float)(int)u32@0x2CC79C · u32@0x2CC7AC · 0.03125), `sound_channels_queue_at` (0x2225F8 — that
+  for a record's own id u16+4 at full scale), `sound_channels_fade_line_dist` (0x2224E8 — copies
+  the camera slot 0 position onto its frame, takes flow_dist_point_line(rec+0x10, rec+0x20, it) as
+  the distance and ramps it with the three floats at 0x3557D8: 1.0 up to lo, (hi−(d−lo))/hi while
+  mid is farther, 0.0 beyond, then crossfades the two ids at rec+4/rec+6; the helper keeps its
+  scratch one frame below, so the entry claims 0x80), `sort_records_by_48` (0x206310 — the
+  insertion sort of the 8-byte {pointer, word} records of a list whose end pointer is u32@list,
+  comparing s16@(*a+0x48) as fn 0x206468 does), and `obj_list_collect_sort_apply` (0x20AEC8 —
+  empties the list at u32@0x1B33B18, collects the stride-0x60 items at u32@0x2C6E88+0x34/0x38 and
+  the stride-0x80 ones at +0x3C/0x40, sorts and applies obj_list_set_5d_1d; its first jal's delay
+  slot runs on the lui's v0, so the table block is the word 0x2C6E88 and fn 0x2062E0's address is
+  captured before that call and never used). Counts: 715 dispatched / 121 ported / 4 stub / 7 hard
+  / 366 todo (137 ready).
+- 2026-12-10: **Port queue log (commits 685–694):** 10 more commits, all through the autopilot:
+  `flow_fighter_distance` (0x1A4CE8 — the per-frame fighter distance: the two positions, the
+  nested 0x298110 float wrapper through the dispatcher with its frame one below, and the SDK
+  wrapper's NaN path kept for faithfulness though the model's sqrt never returns NaN),
+  `flow_line_dist_quad` (0x1B1C78 — the stage-line distance query: slope·x0 − z0 with the query
+  point, scaled by |·| through the 0x1D4DD8 quad_scale3 into the result quad),
+  `flow_stage_lines_quad` (0x1B2118 — the sum of the three stage line quads at 0x3580F0, stride
+  0x1060, slots whose first word is set; the result starts as (0, 0, 0, 1.0) and each active slot
+  adds its quad lane by lane, the jal 0x1D4CF8), `ai_prob_callback` entries for both twins
+  (0x1D2860 / 0x1D2958 — the routine was already ported for the AI core; the entries read AI and
+  self from 0x356178/0x35617C and send the slot's pointer call out through dispatch(), and the
+  twin test now runs the entry path for both slots),
+  `round_message_record_fill` (0x26A8C8 — one fighter's 0x14-byte round message record: three
+  half floats, the u32 at f+0xC0 and the halfwords from f+0x168/0x2DE/0x2C8; the original leaves
+  +6..7 and +0x12..0x13 as stack garbage and T4R zeroes them, §4.1 — the spine caught this when
+  the handler read the dirty gap bytes),
+  `flow_round_message` (0x269248 — the spine's round message builder: gated on the round object
+  state record being R+0x60, header record plus both fighter records in the frame, then the state
+  handler through the dispatcher like the sibling 0x2693F0; the diff test compares the message
+  bytes in the original zeroed stack frame),
+  `flow_angle16_rot_matrix` (0x2162A8 — the 4x4 z-rotation matrix from a u16 angle: ≤ 0x7FFF
+  converts directly, larger values take the sign-extended 16-bit value, each times its own scale
+  global at 0x355510..0x35551C, then sdk sinf/cosf; the diff test keeps the seeded scales small so
+  the argument stays inside the sinf bit-exact band, |x| ≤ 201.06 — beyond it the original uses
+  Payne-Hanek and the port falls through, sdk/trig.h), the `round_live` entry (0x1BCB08 — state 5
+  was already ported for the round tick and diff-tested in fight_round_end; the entry sends the
+  result flags' outside calls through the dispatcher), and the stub of 0x2320E0 (it writes only
+  the scratchpad block at 0x70000020 — pool splits of the 0x3FB0-byte region at 0x70000050, then
+  the 0x232CE0 presentation-wait stub; the scratchpad is a separate 4 KiB window, not part of the
+  RAM image a port works on). Counts: 724 dispatched / 121 ported / 5 stub / 7 hard / 356 todo
+  (130 ready).
+- 2026-12-11: **Port queue log (commits 695–704):** 10 more commits, all through the autopilot:
+  `mem_move` (0x2A7004 — the SDK memmove: a backward byte loop when src < dst < src+n, else a
+  forward copy), `flow_clear_30_records` (0x183F18 — zeroes the a0+0xEC4..0xED2 fields, writes
+  (0, 0, 0, 1.0) over the 30 16-byte records at [[a0+0xF08]+0x1B4] with the pointer re-read per
+  store, and writes −1.0/−1/−1 triples into the 0x1D42AC0 globals at the fighter's slot), the SDK
+  float trio `sdk::float_recompose_rounded` (0x29E670 — the inverse of float_decompose, rounding
+  half to even at bit 7: NaN kinds quiet their payload, kind 4 gives Inf, e ≥ 128 gives Inf and
+  e < −126 shifts to a denormal), `sdk::float_recompose_rounded_regs` (0x29F1E0 — its register
+  wrapper) and `sdk::double_to_float` (0x29DEC0 — the SDK double→float cast, decompose then
+  recompose with the dropped bits folded into a sticky bit, round half to even), the queue tool's
+  new `noentry` status (a port with no table entry by design — 0x29DEC0 is the first: the u32
+  dispatcher ABI cannot carry the double and ported callers call the C++ function directly; it
+  counts as done and generates no task), `sound_channel_query` (0x223D90 — resolves a channel
+  through find_free, index_10 and index(id) in an order picked by the jump table at 0x31B0B0,
+  read from ram like the original; ids 1, 2 and 10 try free first, the rest the channel record;
+  ids 6 and 8 take the flag bit 0 first and an id outside 1..20 answers −1), `sound_voice_trigger`
+  (0x224A48 — the hit-effect voice trigger: kind = sound_cmd_kind(byte 1), s1 must be 1..50,
+  record 0 answers 4, kind ≠ 4 emits the 0x70 and 0x40 commands, then bit 1 << ((record + 0x14)
+  & 31) of u32@0x1CCA8C4 is cleared or set by flags bit 0 and the collision-off flag, and
+  u32@0x1CCA8EC becomes 1), and `fighter_set_e6c_e70_e74_window` (0x253728 — the sibling of
+  fighter_set_e6c_e70_e74 driven by the reaction window: the E6C/E70 pair gets the window length
+  or is cleared by the moveset record's 0x30/0x31 slots around flow_reaction_start_frame + 1;
+  its byte-identical twin 0x2561A0 shares the port and the diff test calls both). Counts:
+  732 dispatched / 121 ported / 1 noentry / 5 stub / 7 hard / 347 todo (125 ready).
+- 2026-12-11: **Port queue log (commits 705–715):** 11 more commits, all through the autopilot:
+  the SDK double pair `sdk::double_compare` (0x29DB00 — compares two `double_decompose` records:
+  a NaN kind answers 1, Inf/Inf gives sign(b)−sign(a), kind 2 against a normal is decided by the
+  other's sign, normals compare by sign/exponent/significand, flipped when both are negative) and
+  its register wrapper `sdk::double_compare_regs` (0x29DC18, the second `noentry`: two 64-bit
+  doubles ride in a0/a1), `sdk::libm_error_handler` (0x29A290 — reads the double at rec+8, a dead
+  self-compare, answers 0; lives in rand.h next to errno_location), `obj_pack_blocks` (0x1EE708 —
+  the 64-bit block descriptor: 0 when u8@(hdr+0x11) < 2, else a1|(a2<<20)|(a3<<40) with
+  obj_size_blocks64(size>>i, block) ORed at bit 20i+14 for n = u8@0x11−(3t0+1) clamped ≤ 3; wide
+  result + targ(0)), the record pair `flow_copy_two_field_records` (0x269760 — copies the
+  +0xEB4..+0xEE2 field group of two source records into two 32-byte records at dst and dst+0x20,
+  leaving +0..+7 alone) and `flow_apply_two_field_records` (0x269878 — its inverse, back into two
+  fighters; the loop-exit branches are opcode 5, plain bnez/bne whose delay slots always run, so
+  every field is written on every pass), `flow_classify_hit_slot` (0x1A4738 — the frame_data.md
+  slot classification: not-attacking sets slot+0x2F, guarded hits set +0x29/+0x2A with the
+  flow_get_357d6c value surviving into v0, clean hits set +0x2B and the counter +0x2C from the
+  startup window, the 2C8 words, zero health or the counter gate, then +0x2E from def+0x261 or the
+  0x400 bit), and the request chain around 0x1AC100: `flow_init_record_237090` (the 0x70-byte
+  record init — the hardwired vf0 quad puts 1.0 at +0xC, −1 at +0x3C), `flow_init_record_237058`
+  (+0x30/+0x34 from the table entry, then the init), `flow_request_24de80` (0x24E268 — pops a node
+  (0x233620, payload = the handler 0x24DE80) and fills node+0x20 from the table 0x1CE60D0 + 60·idx,
+  the 16 parameter bytes and val; +0x74..0x9F are the copied stack bytes, zeroed per
+  frame_spine.md §4.1) and `flow_move_request` (0x1AC100 — gated on u32@0x2A8BF8 == 7 and
+  u32@0x2AF20C ≠ 0, maps the u16 id at (u32 rec+0)+0x154 to a category (0x10F → 3, 0x31F → 2,
+  0x412 → 0, 0x607/0x706 → 4, everything else → 1) and queues the request with the cvt.s.w floats
+  of rec+4/+8/+0xC and the rec+0x29 flag). The three 0x237xxx/0x24E268 helpers sit outside the
+  queue's reach (the gates never pass in the captures) but the engine needs their semantics, so
+  they are ported with their own diff tests and no table entry. Counts: 739 dispatched / 121
+  ported / 2 noentry / 5 stub / 7 hard / 339 todo (119 ready).
+- 2026-12-11: **Port queue log (commits 716–725):** 10 more commits, all through the autopilot:
+  `fighter_ec4_timer_tick` (0x1A7060), `fighter_pick_better_hit_slot` (0x1A4AA8 — the hit-slot
+  competition: score = the weighted sum of the non-zero bytes +0x2F..+0x2E with weights 1..7, the
+  second slot at +0x30 competes when +0x28 ≠ 0 and wins on a higher score or a tie with the bigger
+  s16 at +0x26), the Lorenz pair `flow_lorenz_history_tick` (0x1B1B50 — the Lorenz oscillator step
+  with the 0x400-entry float ring at p+0x5C, the ring index wrapping at 0x400 is the return) and
+  `flow_tick_lorenz_records` (0x1B20B0 — the three 0x1060-byte records at 0x3580F0+0x1060·i, ticked
+  when the first word ≠ 0; its bnel delay slot loads f3 = p+0x54 on the taken path, so the caller's
+  f3 is never read — the earlier f3bits parameter in the history tick was dropped),
+  `obj_swizzle_tail_offset` (0x1EF000 — the 45-format jump table at 0x30FC10, each path one rounding
+  pass, the answer 32·t4·t3 minus the bit-interleave of 8−x and 4−y), `flow_text_count_stats`
+  (0x235218 — the text class counter: a lead byte sets the skip flag through the taken bnel delay
+  slot so the next byte is skipped, class 4 ends the scan, the answer 12·s3+8·s5+152·s4 via
+  mult/mult1), `fighter_bone_code` (0x225530 — the bone flag word at 0x1CE6DA0 + 0x54·(s16 f+0x3C &
+  1) + 12·bone, gated on the collision flag and f+0x44/0x4C/0xF08; the first set bit answers
+  1/2/0/2/0/0/1/1/4/3, else 5 for bit 0x20000 and 7 — the chain's delay slots set a0 unconditionally
+  and a0 = 7 after the chain), `grid_cell_test` (0x193F50 — the juggle_walls.md §3 cell test: the
+  bc1fl not-taken path discards its h·h delay slot so the second test is dx ≤ h+ρ, and the corner
+  test is √(dx²+dz²) ≤ ρ+√(2h²) through the SDK sqrtf wrapper — the two sqrt.s around the wrapper
+  are dead), the `bone_adjust` table entry (0x1B4210 — the frame_data.md hitbox shift over the
+  existing helper, jump table 0x30B1A0, with its own diff test now), and `flow_round_end_entry0`
+  (0x1E8B08 — the sub-mode 13 entry-0 round-end handler, new round_flow.md §5.8; this exposed that
+  0x1EAB28 uses a SIGNED div, so a negative char id takes a negative mod-19 row —
+  `flow_bump_36ee5c_mod19` fixed and its test extended to negatives). Counts: 749 dispatched / 121
+  ported / 2 noentry / 5 stub / 7 hard / 329 todo (111 ready).
+- 2026-12-11: **Port queue log (commits 726–742):** 17 more commits, all through the autopilot:
+  the double trio `sdk::double_recompose_rounded` (0x29D220 — splices a decomposed record back
+  into a template: round-to-nearest-even on the 8 falling bits, subnormal/Inf/NaN cases, wide
+  result), `sdk::double_recompose_rounded_regs` (0x29DE90, the third `noentry` after 0x29DC18 and
+  0x29DEC0: the 64-bit a2/a3 cannot ride the u32 dispatcher ABI) and `sdk::float_to_double`
+  (0x29F210, wide, f12 in); the object-pack family `obj_pack_descriptor` (0x1EE580 — the 64-bit
+  descriptor word over the block sizes, with t0..t2 riding the O32 t-registers through `targ`),
+  `obj_pack_all` (0x1DCC00 — packs all four descriptor words of an object; `obj_pair_set_if_11_ge2`
+  now takes full 64-bit a1/a2), `flow_set_3579a0_pack` (0x20D850 — the walk-and-pack entry, the sw
+  rides the jal delay slot), `obj_pack_descriptor_table` (0x1EF298 — the 25-entry table at
+  0x392600, base ORed with (u32@0x3926C8+4i & 0x3FFF) << 37, wide return); `flow_announce_text`
+  (0x1EFD20 — hud.md §6: the 16 × 0x74 announcement table at 0x392730, a copied length ≥ 0x40
+  leaves the slot half-set and answers 0; the diff test snapshots before the call because slot
+  states are input); the pair trio `flow_copy_pair_and_clamp_968` (0x21E040 — two 16-byte records
+  from the table at 0x2CA540, the +968.0 clamp through c.lt.s/bc1f), `flow_midpoint_pair`
+  (0x21E280 — the chopped midpoint, both records from one static helper) and `flow_lerp_pair_by_dist`
+  (0x21E170 — blends the two records by d1/(d1+d2) through flow_dist_3d; the memset of the third
+  record is dead in the original); `flow_reset_feet_set_gates` (0x1866D8 — juggle_walls.md §7
+  planted-feet reset and the three IK gates at 0x357B08/10/18[side]); the round-result pair
+  `flow_efc_pad_set` (0x225818 — the pad word at 0x356020 + 4·s16 f+0x3C, bits 0x4000/0x1000,
+  drives f+0xEFC) and `flow_record_round_result` (0x225898 — the win bits at 0x357A10, replay
+  restores them, the beql at 0x225920 means n ≥ 10 records nothing); `flow_demo_record_setup`
+  (0x25B148 — the demo record setup; the bnel at 0x25B1B0 taken path scales f+0xDB0/4/8 by
+  f32@0x355E00, the not-taken path stores 1.0); `flow_announce_result` (0x1BB9F0 — the round-result
+  announcement at t = 0x82: one line at y = 194 when u32@0x356104 == 1, else 0x361000/0x361020 at
+  y = 164/224, x = (640 − 52·len) >> 1, font 3, hold 120, scale 1.25); and `flow_record_chain_patch`
+  (0x236EE8, a `noentry`: the caller 0x235850 calls it directly; each entry's e+0xC stores the
+  obj_addr_walk_if_6_gt_i return, not the size — the sw runs after the callee). Counts: 763
+  dispatched / 121 ported / 4 noentry / 5 stub / 7 hard / 313 todo (110 ready).
+- 2026-12-11: **Port queue log (commits 743–752):** 10 more commits, all through the autopilot:
+  `flow_record_block_patch` (0x235850, a `noentry`: its callers call it directly; adds a block to
+  each table entry with the count at block+0x28 reloaded unsigned per pass);
+  `body_plane_intersect` (0x1B7678 — the line-plane intersect reusing body.cpp's project/intersect
+  helpers; it came with a fix to `vec::normalize3_to`: the original sums the length from plain
+  lwc1 reads at src but scales and stores the quad at (src & ~15), so the port must not mask the
+  length reads); the camera pair `flow_box_floor_test` (0x21CFD8) and `flow_box_test_xz` (0x21CF30,
+  a `noentry` — camera.md §6: the box test gates the floor test, both behind the collision-off and
+  ground-state flags); `flow_blend_dir_to_state` (0x207630 — blends a normalised direction into a
+  state record, weight t·c scaled by progress_ratio(len, 1008.0, f32@0x3553DC); the length is the
+  FPU mula/madda/madd sum and a sqrt.s that rabbitizer prints as `c1 0xC0304` — trust the opcode;
+  its diff test must snapshot the record region BEFORE the call, the original writes it); and the
+  0x1CE3220 per-fighter record family — `flow_track_rec_state` (0x247020 — per-frame update: state
+  bit from u16@f+0x2DE with edge detection and a 0x1E timer that only decrements when the state is
+  unchanged (the b at 0x24706C skips it), rec+0x08 from the core record flags/bytes at +0x28..0x30
+  including a 0x70/0x71 scan at +0x2C..0x2F, and the rec+0x0C update is unconditional (the bne at
+  0x24711C joins the common tail)), `flow_track_fighter_rec` (0x247F48) and `flow_track_rec_pair`
+  (0x247ED8 — the hit-phase spine call), `flow_init_rec` (0x246ED8 — record init: gate on
+  rec_is_42eq4_or_40eq120004, mode switch on s16@f+0x48, 3-word copy from 0x2DB2E8 + 0x30·slot to
+  rec+0xF00, the 5-step catmull table rebuild, and rec+0 = rec+0xC = 1 always — the delay slot at
+  0x246FEC sets v0 = 1 on both paths), `flow_init_fighter_rec` (0x247E70) and `flow_init_rec_pair`
+  (0x247DE8). One trap hit: a new diff test named `flow_init_rec` is a substring of the existing
+  `flow_init_record_*` tests, so the harness ran three and the autopilot's `done` wants exactly
+  one — the test is `flow_init_rec_246ed8`. Counts: 772 dispatched / 121 ported / 5 noentry /
+  5 stub / 7 hard / 303 todo (107 ready).
+- 2026-12-11: **Port queue log (commits 753–767):** 15 more commits, all through the autopilot:
+  the positional-transition trio `transition_walk_positional` (0x1A06F0), `transition_queue_positional`
+  (0x1A1948, with the requirement-list gate `req_list_has_condition` 0x1B4F80) and
+  `transition_phase_positional` (0x1A61F8), and `flow_rot_offset_xyz` (0x2163A8); the round state
+  handlers 0x1BC2A8…0x1BE1D0 marked `fn @` and `round_tick` (0x1BE1D0) given its table entry; four
+  presentation stubs — the GS TEX6 texture-register packer 0x1DD110, the TIM2 texture-table builder
+  0x24F220 and its wrapper 0x1F7630, and the presentation-flag setter 0x1F7A70 — plus the text
+  icon-bitmap builder 0x1DC3A8 (text.md §6: parses the icon TIM2 into the five stride-0x230 sprite-set
+  records at 0x36B550; the engine draws its own icons); `flow_phase7_end_pose` (0x1AE4A0 — the
+  movement phase-7 end pose, with `move_end_vectors_apply` 0x1AE420 and `flow_set_2c7a24` 0x20DD68
+  ported without table entries: only the ported caller reaches them);
+  `flow_record_fighter_flag_kinds` (0x220BA0 — the movement-tail flag→record-kind broadcast);
+  `round_state9_match_end` (0x1BCEA8 — `round_state9` had already inlined it; extracted and marked so
+  the queue sees it); and `round_extra_fighters_reset` (0x1BA508 — the replay-start extra-fighter
+  reset: clears the 0x3560F0 gate, reloads the stage rig list, then per extra fighter the fighter
+  reset (opponent = the first slot, action 4), the rig-matrix reset with the roster-entry kind, the
+  demo record (kind 0) or the rig-list append (kind 1 — only that path reaches the 0x357D5C compare
+  that stores f32@0x355068 at f+0xDB0/4/8), the input reacquire and the quaternion reset; the epilogue
+  stores the return 1 back to 0x3560F0 — found with `ee.trace` after the first run missed it), with its
+  `rig_list_append` (0x20E1E8). Counts: 779 dispatched / 127 ported / 5 noentry / 7 stub / 7 hard /
+  284 todo (99 ready).
+- 2026-12-11: **Port queue log (commits 768–777):** 10 more commits, all through the autopilot:
+  `euler_matrix_zyx` (0x18DB50 — rows 0–2 of Rz·Ry·Rx from the bone quaternion, via `vu_sincos`;
+  the last body_pose callee); the id-0x76 transition pair `transition_walk_76` (0x1A0840 — gates on
+  `req_list_has_condition`(e, 0x76) before the window, then the window/0x19DD08/0x1A4460/effects
+  chain; returns the first fired non-0x2400 entry) and `transition_queue_76` (0x1A1A90 — the third
+  queue sibling: gate f+0x260, walks via `transition_walk_76`, returns 2 when a 0x2400 fired); and
+  the seven-routine object-chain display-list family — `obj_chain_flush_records` (0x20C318 — walks
+  the object chain, patches every record word's bits 32..45 and pushes `obj_push_record16_3000`
+  records as the running count passes 0xffff; the loop re-enters at the prologue's `addiu -0x4000`,
+  found with `ee.trace` after static reading went in circles, so the word mask is the constant
+  0xffffc000ffffffff, and the patch is a beqz delay slot so it runs on every record),
+  `obj_chain_flush_end` (0x20C488 — the walk plus the terminator push of the 0x2c7540 descriptor),
+  `obj_chain_build` (0x20C4E0 — the ctl block on the original's stack: header push, walk, align and
+  OR the record count less one into u32@buf), its arg-swapped twin `obj_chain_build_swap`
+  (0x20C570, used by `rig_textures`), `obj_chain_build_pair` (0x209260 — builds the list twice, the
+  0x180470 GIF spin between), its permuted wrapper `obj_chain_build_pair_to` (0x209300) and
+  `flow_build_block_lists` (0x20E518 — one display list per data block of a record into the
+  0x1B348D0 buffers, then the 0x3579B0 clear and the flow_mode != 9 flag). Counts: 789 dispatched /
+  127 ported / 5 noentry / 7 stub / 7 hard / 274 todo (100 ready).
+- 2026-12-11: **Port queue log (commits 778–789):** 12 more commits, all through the autopilot:
+  the input pair `input_history_record` (0x19D8D8) and `input_sync_round_reset` (0x19B0D8);
+  `rig_block9_update` (0x243728) and `block_2d6c18_setup` (0x2495B8 — both early-exit branches land
+  past the u16@0x2D0052 store); `table_357bf8_sample` (0x259C88 — the keyframe/lerp sampler over the
+  0x357BF8 directory with the 0x2DFBBC round-state gate); the 0x2C67F0 screen-normalize pair
+  `table_310ab0_normalize` (0x200D58) and `block_2c67f0_normalize` (0x200ED8);
+  `flow_build_1d42af0_table` (0x2569C0 — the 0x1D42AF0 table rebuild with the obj_chain_build
+  chain pass); `quad_inside` (0x1B74F8 — the RAM form of the verified inside_quad helper); the
+  camera director pair `flow_cam_record_write` (0x21D548 — bone-0 position, mode switch over
+  f+0x40, the move-0x8001 gate and the 0x317C88/0x317CD8 table write) and `flow_cam_record_min_1008`
+  (0x21D6C8 — the mode-4 clamp; its mode != 4 return is the residue 4 of the compare, and the
+  clamp-off return the jal 0x21D850 residue idx << 2); and `obj_record_flush_build` (0x233968 —
+  flush the chain into the out record and compose the 64-bit descriptor at out+0x30). Lessons:
+  `dsra32`/`dsrl32` with sa = 0 are plain >> 32 shifts, not sext32 pairs (the ee.cpp cases are
+  `rt >> (sh+32)` — the trace with register dumps settled it); a `bnel` delay slot that recomputes
+  v0 makes both branch paths return the same value; and bc1f (rs=8, ft=0) is not a likely branch,
+  so its delay slot always runs. Counts: 801 dispatched / 127 ported / 5 noentry / 7 stub /
+  7 hard / 262 todo (91 ready).
+- 2026-12-11: **Port queue log (commits 790–798):** 8 more ports through the autopilot plus one
+  `hard`: `obj_record_list_build` (0x233CE0 — one obj_record_flush_build per list entry, the
+  blez delay slot running on both paths); `block_645240_list_build` (0x23A2E0 — the main-loop
+  handler 0 walk over block_645240_ptr with the a2 >= 0xCF gate); `block_list_relocate_build`
+  (0x23A3E0 — relocate the 8-byte offset lists in place, then the build); the reset-or-tick
+  siblings `block_2d3630_reset_tick` (0x2433E8 — the swl/swr pairs are two 4-byte stores, and
+  the outer loop runs v1 = 0 then 1 because an addiu overwrites the caller s2) and
+  `block_2d3c50_reset_tick` (0x243568); `keyframe_sample_rotate` (0x1A1570 — mode 0 and 6 share
+  the speed_smooth jal because the beqz targets the jal itself, and the mode < 8 copy overwrites
+  the rotation so only mode 0 keeps it); `speed_mode_countdown` (0x1B0EC0 — with gate bit 0x4000
+  the bank index is gate & 0x3FFF because a b jumps straight to the jal so its delay-slot andi
+  runs); and `flow_39ae40_fade_tick` (0x1FA858 — the five fade records at 0x39AE40, the cosf
+  ramp, and the frame-300 gate on u32@0x35792C). **0x22B8D0 marked `hard`:** the printer's number
+  formatter takes its width from the CALLER's v0 via a movz on the hex_digit_count jal's delay
+  slot when the width byte >= 9 (delay-before-callee), a register the dispatch Ret/port never
+  receives; probing settled that every put_byte writes its jal's delay-slot value (space / 0x2D /
+  table char). Lesson recorded: a movz sitting in a jal's delay slot reads the PRE-call result
+  register — probes placed on delay slots read stale values. Counts: 809 dispatched / 127 ported
+  / 5 noentry / 7 stub / 8 hard / 253 todo (86 ready).
+- 2026-12-11: **Port queue log (commits 799–801):** `flow_setup_1b33b20` (0x20CBE8 — the arr20
+  record at 0x1B33B20 built from the block u32@0x1B33B18: header copies, the two early returns,
+  the node-list search per source entry, and the (0x1869F, 0x30D3F] store gate; the not-found walk
+  reads u32@0). **0x21B328 marked `hard`:** its mode 1/2 path stores f0 at rec+0x40 on the
+  flow_f32_by_3c jal's delay slot, and no callee on the path writes f0, so that word is the
+  caller's live f0 — not a function of the arguments, and the dispatch Frame gives ports no f0
+  (the same shape as the existing 0x21D938 hard; a probe with a sentinel f0 settled that the
+  stored value is not the callee's return). Also fixed an off-by-one in the flow_setup_1b33b20
+  diff test (keys[] indexed with the inclusive r.range). Counts: 810 dispatched / 127 ported
+  / 5 noentry / 7 stub / 9 hard / 251 todo (84 ready).
+- 2026-12-15: **`head_aim_set_bone` (0x18B260) ported and dispatched**, the head-aim rig
+  setter of head_aim.md §2: rot_z(pitch), rot_x(yaw) composed, quat_from_matrix of that and
+  of the bone, slerp by s32@(0x357B28 + 4·slot) / 6.0, quat_matrix back into the bone.
+  **Verified:** `t4r_diffharness <disc> head_aim_set_bone` passes 9000 samples / 0 mismatches
+  on seeds 1, 2, 3 and 99. Lessons: v0 at return is not the state-table address the addiu at
+  0x18B2C0 computes, it is what the last quad_scale inside quat_matrix moves through v0 (the
+  mfc1 at 0x1D4DBC), i.e. the bits of the slerped quaternion's z; and the test inputs must stay
+  in the game's domain (countdown 0..6, angles in [-pi, pi], matrix entries in [-1, 1])
+  because quat_slerp is verified exact only for a blend in [0, 1]. **History note:** the whole
+  J8.1 run (from 9f6de79, 2026-12-09, to this port) was squashed into one commit and
+  force-pushed at Angelo's request (2026-12-15); its message lists every port and dispatch.
+  Counts: 816 dispatched / 127 ported / 5 noentry / 7 stub / 9 hard / 245 todo (85 ready).
+
 ## 2026-12-09 — D19: GitHub Actions CI removed
 
 - **Decision (Angelo, 2026-12-09):** the Actions budget is spent, so `.github/workflows/ci.yml` is

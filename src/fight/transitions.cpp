@@ -9,6 +9,7 @@
 #include "fight/moveset.h"
 #include "fight/pose.h"
 #include "fight/reaction.h"
+#include "fight/setup.h"
 
 namespace t4r::fight {
 
@@ -81,6 +82,135 @@ u32 transition_walk(std::span<u8> ram, u32 list, s32 frame, u32 self, u32 other,
         }
         return e;
     }
+}
+
+u32 transition_walk_positional(std::span<u8> ram, u32 list, s32 frame, u32 self, u32 other,
+                               const TransitionHooks& hooks) {
+    u32 e = list, ret = 0;
+    while (rd16(ram, e) != kEnd) {
+        const u16 dir = rd16(ram, e);
+        if (dir == kReturn) {
+            e = ret + 0x14;
+            continue;
+        }
+        if (dir == kCall) {
+            // The sub-list's first entry is evaluated as an ordinary entry, whatever it holds.
+            ret = e;
+            e = rd32(ram, rd32(ram, self + 0x58) + 0x10C) + u32(rd16(ram, e + 8)) * 0x14;
+        }
+        // The window, then the three requirement tests; the positional test is inverted from the
+        // 0x1A04C0 walk: these entries are ONLY handled here.
+        const s32 first = rd8(ram, e + 0x10), last = rd8(ram, e + 0x11);
+        if (frame < first || last < frame || command_match(ram, self, e) == 0 ||
+            req_list_positional(ram, e) == 0 || req_list_all(ram, e, self, other, hooks.req_eval) == 0) {
+            e += 0x14;
+            continue;
+        }
+        transition_effects(ram, e, self, hooks);
+        if ((rd32(ram, e + 0x0C) & 0x3C00) != 0x2400)
+            return e;
+        e += 0x14;
+    }
+    return e;
+}
+
+u32 transition_walk_76(std::span<u8> ram, u32 list, s32 frame, u32 self, u32 other,
+                       const TransitionHooks& hooks) {
+    u32 e = list, ret = 0;
+    bool fired_2400 = false;  // s5: a 0x2400-class entry fired somewhere in the walk
+    while (rd16(ram, e) != kEnd) {
+        const u16 dir = rd16(ram, e);
+        if (dir == kReturn) {
+            e = ret + 0x14;
+            continue;
+        }
+        if (dir == kCall) {
+            ret = e;
+            e = rd32(ram, rd32(ram, self + 0x58) + 0x10C) + u32(rd16(ram, e + 8)) * 0x14;
+        }
+        // The id gate first, then the window, then the two requirement tests.
+        const s32 first = rd8(ram, e + 0x10), last = rd8(ram, e + 0x11);
+        if (req_list_has(ram, e, 0x76) == 0 || frame < first || last < frame ||
+            command_match(ram, self, e) == 0 || req_list_all(ram, e, self, other, hooks.req_eval) == 0) {
+            e += 0x14;
+            continue;
+        }
+        transition_effects(ram, e, self, hooks);
+        if ((rd32(ram, e + 0x0C) & 0x3C00) != 0x2400)
+            return e;
+        fired_2400 = true;
+        e += 0x14;
+    }
+    return fired_2400 ? 0 : e;
+}
+
+void transition_queue_positional(std::span<u8> ram, u32 f, u32 o, const TransitionHooks& hooks) {
+    wr16(ram, f + 0x288, 0);
+    if (rd8(ram, f + 0x254) == 0)
+        return;
+    wr32(ram, f + 0x58, rd32(ram, f + 0xB8));
+    const u32 e = transition_walk_positional(ram, rd32(ram, rd32(ram, f + 0xC0) + 0xC),
+                                             s16(rd16(ram, f + 0x94)), f, o, hooks);
+    if (rd16(ram, e) == 0x8000)
+        return;  // nothing fired
+    wr16(ram, f + 0x328, rd16(ram, e + 8));
+    wr32(ram, f + 0x334, moveset_record(ram, f, rd16(ram, e + 8)));
+    wr8(ram, f + 0x173, 0);
+    wr16(ram, f + 0x322, rd8(ram, e + 0x12));
+    wr8(ram, f + 0x254, 0);
+    wr8(ram, f + 0x256, 0);
+    wr8(ram, f + 0x257, 0);
+    wr16(ram, f + 0x2AC, 0);
+    wr8(ram, o + 0x258, 0);  // the delay slot of the jal 0x1A4C18 runs before the callee
+    setup_clear_104(ram, f);
+    wr8(ram, o + 0x174, 0);
+    wr16(ram, f + 0x324, reaction_class(ram, f, u16(rd16(ram, e + 0x0C) & 0x3FFF)));
+    wr8(ram, f + 0x331, 0);
+    wr8(ram, f + 0x330, 0);
+    wr8(ram, f + 0x332, 0);
+    wr8(ram, f + 0x333, 0);
+    wr16(ram, f + 0x32A, u16(rd16(ram, e + 8) >> 15));
+    wr8(ram, f + 0x56C, 0);
+    wr8(ram, f + 0x59C, 0);  // the two-iteration loop at 0x1A1A20 (stride 0x30)
+    if (req_list_has_condition(ram, e))
+        return;
+    const s32 x = s16(rd16(ram, o + 0x152));
+    wr16(ram, f + 0x288, u16(((x + (x >> 15 & 1)) >> 1) + 0x19));
+}
+
+u32 transition_queue_76(std::span<u8> ram, u32 f, u32 o, const TransitionHooks& hooks) {
+    if (rd8(ram, f + 0x260) == 0)
+        return 0;
+    wr32(ram, f + 0x58, rd32(ram, f + 0xB8));
+    const u32 e = transition_walk_76(ram, rd32(ram, rd32(ram, f + 0xC0) + 0xC),
+                                      s16(rd16(ram, f + 0x94)), f, o, hooks);
+    if (e == 0)
+        return 2;  // a 0x2400-class entry fired: nothing is queued
+    if (rd16(ram, e) == 0x8000)
+        return 0;  // nothing fired
+    wr16(ram, f + 0x328, rd16(ram, e + 8));
+    wr32(ram, f + 0x334, moveset_record(ram, f, rd16(ram, e + 8)));
+    wr16(ram, f + 0x324, reaction_class(ram, f, u16(rd16(ram, e + 0x0C) & 0x3FFF)));
+    const u32 cls = rd32(ram, e + 0x0C);
+    wr8(ram, f + 0x331, u8(cls >> 15 & 1));
+    wr8(ram, f + 0x330, u8(cls >> 14 & 1));
+    wr8(ram, f + 0x332, u8(rd16(ram, e + 0x0E) & 1));
+    wr8(ram, f + 0x178, 2);
+    wr8(ram, f + 0x333, u8(cls >> 17 & 1));
+    wr16(ram, f + 0x322, 1);
+    wr16(ram, f + 0x94, 1);
+    wr16(ram, f + 0x32A, u16(rd16(ram, e + 8) >> 15));
+    return 1;
+}
+
+void transition_phase_positional(std::span<u8> ram, const TransitionHooks& hooks) {
+    if (demo_active(ram))
+        return;
+    const bool p0_first = (rd32(ram, 0x35601C) & 1) != 0;
+    const u32 a = rd32(ram, p0_first ? 0x2A9420u : 0x2A9424u);
+    transition_queue_positional(ram, a, rd32(ram, a + 0x60), hooks);
+    const u32 b = rd32(ram, p0_first ? 0x2A9424u : 0x2A9420u);  // read after the first call
+    transition_queue_positional(ram, b, rd32(ram, b + 0x60), hooks);
 }
 
 void pose_ring_reset(std::span<u8> ram, u32 fighter) {

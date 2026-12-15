@@ -35,7 +35,10 @@ from picture 3)
 
 ## 2. Resources
 
-`u32 0x01B213C0[i]` is a table of buffer pointers (getter `fn 0x205CE8(i)`). The HUD uses:
+`u32 0x01B213C0[i]` is a table of buffer pointers (getter `fn 0x205CE8(i)`; setter
+`fn 0x205CD0(i, v)` — `u32@(0x1B213C0 + 4·i) = v`, ported: `buffer_table_set`, diff test
+`buffer_table_set`; getter `fn 0x205CE8(i)` — returns `u32@(0x1B213C0 + 4·i)`, ported:
+`buffer_table_get`, diff test `buffer_table_get`). The HUD uses:
 
 | i | Content | Status |
 |---|---|---|
@@ -167,7 +170,10 @@ mirror V; bit 5 forces bilinear filtering in TEX1. Vertex RGB 0x80,0x80,0x80. (v
 - **Top line** `0x1EB5A8` (sub-mode > 0xC, not in replay playback or kinds 1/10): per side a code from the game
   kind (0 arcade: `0x1EB328`, 2, 4, 5, 6, 8, 9, 10…) selects one of 15 cases (table `0x30F6B0`) at x
   140 / 480: `STAGE %2d` or ` FINAL  ` plus `  %02d:%02d:%02d` (elapsed time from `G+0x40 + G+0x38`
-  frames, `0x1EAF10`), `GAME OVER`, `PLEASE WAIT`, `TEAM BATTLE`, `TIME ATTACK`, `SURVIVAL`, `PRACTICE`,
+  frames, `0x1EAF10`; `0x1E9C30` does the split — minutes `n/60/60`, seconds `(n/60)%60`,
+  hundredths `(n%60)*100/60`, clamped to 99:59:99 at 100 minutes; ported: `flow_frames_to_time`,
+  diff test `flow_frames_to_time`), `GAME OVER`, `PLEASE WAIT`, `TEAM BATTLE`, `TIME ATTACK`,
+  `SURVIVAL`, `PRACTICE`,
   `STORY BATTLE`, `TRAINING`, `REPLAY`, `WINS:%n` (`0x1EB068`, + pictures 13/14 and 12 via `0x1F2100`),
   `SCORE %8D`. Printer `0x22BAF8`, font 1. (verified: Ghidra + text queue `STAGE 1 … 00:27:38`, `CREDIT 0`)
 - **Time-out percentages** `0x1EADD8`: `%3d%%` for both sides at (212, 74) and (372, 74), font 1, colour 1

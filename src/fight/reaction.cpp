@@ -3,9 +3,8 @@
 #include "fight/moveset.h"
 
 namespace t4r::fight {
-namespace {
 
-// The original's 0x1A0B28: the queued move (fighter+0x334) is a real attack whose active window
+// fn @ 0x1A0B28(fighter): the queued move (fighter+0x334) is a real attack whose active window
 // the defender is inside — record+0x30 set, fighter+0x322 + 1 < record+0x31, record+0x1c >= +0x31.
 bool queued_in_window(ByteSpan ram, u32 fighter) {
     u32 rec = rd32(ram, fighter + 0x334);
@@ -16,8 +15,6 @@ bool queued_in_window(ByteSpan ram, u32 fighter) {
         return false;
     return !(rd8(ram, rec + 0x1c) < rec31);
 }
-
-} // namespace
 
 u16 reaction_class(std::span<u8> ram, u32 fighter, u16 key) {
     s32 s0 = s16(key);

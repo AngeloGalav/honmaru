@@ -31,6 +31,12 @@ u32 req_list_has(ByteSpan ram, u32 entry, u16 id);
 // without bit 15).
 u32 req_list_positional(ByteSpan ram, u32 entry);
 
+// The original's 0x1B4F80(_self, _stop, entry): 1 if the entry's requirement list has a
+// condition id (0xF9..0x7FFF — the positional tail and the conditions; bit-15 effect ids are
+// skipped), 0 when the terminator 0x107 comes first. The original overwrites its second
+// argument with 0x107 in a delay slot and never uses the caller's value.
+u32 req_list_has_condition(ByteSpan ram, u32 entry);
+
 // The original's 0x1A4460(entry, a, b): AND of the entry's requirement list. Evaluates pairs
 // until the first failure, then only walks to the 0x107 terminator. An empty list passes.
 u32 req_list_all(std::span<u8> ram, u32 entry, u32 a, u32 b, ReqEval eval);

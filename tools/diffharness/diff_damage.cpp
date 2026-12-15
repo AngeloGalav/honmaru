@@ -66,4 +66,25 @@ DIFF_TEST(hit_apply_damage, "fn_001A4858 vs t4r::fight::hit_apply_damage") {
              std::to_string(ctx.iterations));
 }
 
+DIFF_TEST(damage_health_adjust, "fn_001A46C0 vs t4r::fight::damage_health_adjust") {
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const u32 f = 0x340000, opp = 0x341000;  // outside .text
+        for (u32 x : {f, opp}) {  // state biased to 1/2/3, +0x28A sometimes zero
+            ee.w8(x + 0x26C, u8(ctx.rng.chance(0.75) ? ctx.rng.range(1, 3) : ctx.rng.range(0, 255)));
+            ee.w16(x + 0x28A, u16(ctx.rng.chance(0.4) ? 0 : ctx.rng.range(-32768, 32767)));
+            ee.w16(x + 0x152, u16(ctx.rng.range(-32768, 32767)));
+        }
+        ee.w16(f + 0x14C, u16(ctx.rng.range(-32768, 32767)));  // negative takes the opp path
+        ee.w32(f + 0x60, opp);
+        std::vector<u8> ram(0x359000);
+        ee.read_bytes(0, ram.data(), ram.size());
+        const u32 orig = u32(ee.call(0x001A46C0, {Arg::ptr(f)}).v0.lo);
+        ctx.sample();
+        ctx.expect_eq(u64(s64(s32(orig))), u64(s64(fight::damage_health_adjust(ByteSpan(ram), f))),
+                      [&] { return "result"; });
+    }
+}
+
 } // namespace t4r::diff

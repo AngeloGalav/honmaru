@@ -16,4 +16,11 @@ namespace t4r::fight {
 // (0x354cdc / 0x354ce0) to the global at 0x2af288, as the original does through its 0x1AC4E0.
 void hit_apply_damage(std::span<u8> ram, u32 defender, u32 attacker, u32 slot);
 
+// fn @ 0x1A46C0(f): the per-frame term the health subtractor adds to the slot damages
+// (frame_data.md "Health"). With g(x) = (s16@x+0x28A == 0 ? s16@x+0x152 : s16@x+0x28A) and
+// s = u8@f+0x26C (a state, meaning unknown): the result is g(f) for s == 2, −g(f) for s == 3,
+// 0 otherwise; and when s16@f+0x14C < 0 with u8@(u32@f+0x60)+0x26C == 1 the opponent's g adds
+// in. Field meanings beyond +0x152 (raw damage) are unknown.
+s32 damage_health_adjust(ByteSpan ram, u32 f);
+
 } // namespace t4r::fight

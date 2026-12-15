@@ -80,8 +80,26 @@ DIFF_TEST(sdk_rot_y_write, "fn_001D68C0 vs t4r::sdk::rot_y_write") {
     }
 }
 
-DIFF_TEST(sdk_rot_y_compose, "fn_001D5C60 vs t4r::sdk::rot_y_compose") {
+DIFF_TEST(sdk_rot_y_transpose_write, "fn_001D6918 vs t4r::sdk::rot_y_transpose_write") {
     ctx.iterations = std::min(ctx.iterations, 3000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const u32 dst = 0x1000;
+        const u32 A = finite_float(ctx);
+        std::vector<u8> base(kRam);
+        ee.read_bytes(0, base.data(), kRam);
+        ee.call(0x001D6918, {Arg::ptr(dst), Arg::fbits(A)});
+        std::vector<u8> orig(kRam);
+        ee.read_bytes(0, orig.data(), kRam);
+        std::vector<u8> port = base;
+        ctx.sample();
+        sdk::rot_y_transpose_write(port, dst, A);
+        expect_window(ctx, orig, port, dst, dst + 0x40);
+    }
+}
+
+DIFF_TEST(sdk_rot_y_compose, "fn_001D5C60 vs t4r::sdk::rot_y_compose") {    ctx.iterations = std::min(ctx.iterations, 3000);
     for (int it = 0; it < ctx.iterations; ++it) {
         ctx.ee.reset();
         Ee& ee = ctx.ee;
@@ -97,6 +115,48 @@ DIFF_TEST(sdk_rot_y_compose, "fn_001D5C60 vs t4r::sdk::rot_y_compose") {
         std::vector<u8> port = base;
         ctx.sample();
         sdk::rot_y_compose(port, dst, src, A);
+        expect_window(ctx, orig, port, dst, dst + 0x40);
+    }
+}
+
+DIFF_TEST(sdk_rot_x_compose, "fn_001D5BF0 vs t4r::sdk::rot_x_compose") {
+    ctx.iterations = std::min(ctx.iterations, 3000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const bool in_place = ctx.rng.chance(0.5);
+        const u32 src = 0x2000, dst = in_place ? 0x2000 : 0x1000;
+        write_floats(ee, src, ctx, 16, modest_float);
+        const u32 A = finite_float(ctx);
+        std::vector<u8> base(kRam);
+        ee.read_bytes(0, base.data(), kRam);
+        ee.call(0x001D5BF0, {Arg::ptr(dst), Arg::ptr(src), Arg::fbits(A)});
+        std::vector<u8> orig(kRam);
+        ee.read_bytes(0, orig.data(), kRam);
+        std::vector<u8> port = base;
+        ctx.sample();
+        sdk::rot_x_compose(port, dst, src, A);
+        expect_window(ctx, orig, port, dst, dst + 0x40);
+    }
+}
+
+DIFF_TEST(sdk_rot_z_compose, "fn_001D5CD0 vs t4r::sdk::rot_z_compose") {
+    ctx.iterations = std::min(ctx.iterations, 3000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const bool in_place = ctx.rng.chance(0.5);
+        const u32 src = 0x2000, dst = in_place ? 0x2000 : 0x1000;
+        write_floats(ee, src, ctx, 16, modest_float);
+        const u32 A = finite_float(ctx);
+        std::vector<u8> base(kRam);
+        ee.read_bytes(0, base.data(), kRam);
+        ee.call(0x001D5CD0, {Arg::ptr(dst), Arg::ptr(src), Arg::fbits(A)});
+        std::vector<u8> orig(kRam);
+        ee.read_bytes(0, orig.data(), kRam);
+        std::vector<u8> port = base;
+        ctx.sample();
+        sdk::rot_z_compose(port, dst, src, A);
         expect_window(ctx, orig, port, dst, dst + 0x40);
     }
 }
@@ -302,6 +362,98 @@ DIFF_TEST(fight_reaction_yaw, "fn_001A0D40 vs t4r::fight::reaction_yaw") {
             ctx.expect_eq(u64(ostack[0x20 + i]), u64(port[frame + 0x20 + i]),
                           [&] { return "quat @" + std::to_string(i); });
         expect_window(ctx, orig, port, 0x2D96A0, 0x2D96B2);
+    }
+}
+
+DIFF_TEST(fight_vec_basis_251da0, "fn_00251DA0 vs t4r::fight::vec_basis_251da0") {
+    ctx.iterations = std::min(ctx.iterations, 2000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const u32 out = 0x5100, fwd = 0x5000, ref = 0x5010, scratch = 0x5200;
+        for (u32 k = 0; k < 4; k++) {
+            ee.w32(fwd + 4 * k, modest_float(ctx));
+            ee.w32(ref + 4 * k, modest_float(ctx));
+        }
+        std::vector<u8> base(0x6000);
+        ee.read_bytes(0, base.data(), base.size());
+        ee.call(0x00251DA0, {Arg::ptr(out), Arg::ptr(fwd), Arg::ptr(ref)});
+        std::vector<u8> orig(base.size());
+        ee.read_bytes(0, orig.data(), orig.size());
+        std::vector<u8> port = base;
+        ctx.sample();
+        fight::vec_basis_251da0(port, out, fwd, ref, scratch);
+        for (u32 i = 0; i < base.size(); i++) {
+            if (i >= scratch && i < scratch + 0x10)
+                continue; // the port's scratch (the original scratches on its own stack)
+            if (orig[i] != port[i]) {
+                ctx.expect_eq(u64(orig[i]), u64(port[i]),
+                              [&] { return "ram @" + std::to_string(i); });
+                break;
+            }
+        }
+    }
+}
+
+DIFF_TEST(fight_vec_basis_251d00, "fn_00251D00 vs t4r::fight::vec_basis_251d00") {
+    ctx.iterations = std::min(ctx.iterations, 2000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const u32 out = 0x5100, fwd = 0x5000, ref = 0x5010, scratch = 0x5200;
+        for (u32 k = 0; k < 4; k++) {
+            ee.w32(fwd + 4 * k, modest_float(ctx));
+            ee.w32(ref + 4 * k, modest_float(ctx));
+        }
+        for (u32 k = 0; k < 0x40 / 4; k++) // out is read at +0x30 and written at +0..0x2F
+            ee.w32(out + 4 * k, modest_float(ctx));
+        std::vector<u8> base(0x6000);
+        ee.read_bytes(0, base.data(), base.size());
+        ee.call(0x00251D00, {Arg::ptr(out), Arg::ptr(fwd), Arg::ptr(ref)});
+        std::vector<u8> orig(base.size());
+        ee.read_bytes(0, orig.data(), orig.size());
+        std::vector<u8> port = base;
+        ctx.sample();
+        fight::vec_basis_251d00(port, out, fwd, ref, scratch);
+        for (u32 i = 0; i < base.size(); i++) {
+            if (i >= scratch && i < scratch + 0x10)
+                continue; // the port's scratch (the original scratches on its own stack)
+            if (orig[i] != port[i]) {
+                ctx.expect_eq(u64(orig[i]), u64(port[i]),
+                              [&] { return "ram @" + std::to_string(i); });
+                break;
+            }
+        }
+    }
+}
+
+DIFF_TEST(fight_vec_basis_2519a0, "fn_002519A0 vs t4r::fight::vec_basis_2519a0") {
+    ctx.iterations = std::min(ctx.iterations, 2000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const u32 out = 0x5100, in = 0x5000, scratch = 0x5300;
+        for (u32 k = 0; k < 0x40 / 4; k++) { // the two vectors and the +0x30 payload
+            ee.w32(in + 4 * k, modest_float(ctx));
+            ee.w32(out + 4 * k, modest_float(ctx));
+        }
+        std::vector<u8> base(0x6000);
+        ee.read_bytes(0, base.data(), base.size());
+        ee.call(0x002519A0, {Arg::ptr(out), Arg::ptr(in)});
+        std::vector<u8> orig(base.size());
+        ee.read_bytes(0, orig.data(), orig.size());
+        std::vector<u8> port = base;
+        ctx.sample();
+        fight::vec_basis_2519a0(port, out, in, scratch);
+        for (u32 i = 0; i < base.size(); i++) {
+            if (i >= scratch && i < scratch + 0x10)
+                continue; // the port's scratch (the original scratches on its own stack)
+            if (orig[i] != port[i]) {
+                ctx.expect_eq(u64(orig[i]), u64(port[i]),
+                              [&] { return "ram @" + std::to_string(i); });
+                break;
+            }
+        }
     }
 }
 

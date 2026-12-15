@@ -9,6 +9,7 @@
 
 #include "base/ee_float.h"
 #include "fight/keyframe.h"
+#include "fight/vec4.h"
 #include "sdk/acos.h"
 #include "sdk/atan2.h"
 #include "sdk/modf.h"
@@ -106,12 +107,11 @@ void quat_slerp(std::span<u8> ram, u32 dst, u32 qa, u32 qb, u32 frac) {
         wr32(ram, dst + 4 * i, q[i]);
 }
 
-void quat_matrix(std::span<u8> ram, u32 out, u32 m) {
-    // q = m[0..3] only: the three 1D4DB8 scales are m[i]*q0, m[i]*q1, m[i]*q2 (the scratch
-    // scr0/scr1/scr2 below), and every output word is a sum/difference of two of those
+void quat_matrix_words(std::span<u8> ram, u32 out, const u32 q[4]) {
+    // q = the quaternion only: the three 1D4DB8 scales are m[i]*q0, m[i]*q1, m[i]*q2 (the
+    // scratch scr0/scr1/scr2 below), and every output word is a sum/difference of two of those
     // products, doubled or subtracted from 1 as noted.
-    const u32 q0 = rd32(ram, m + 0x0), q1 = rd32(ram, m + 0x4), q2 = rd32(ram, m + 0x8),
-            q3 = rd32(ram, m + 0xC);
+    const u32 q0 = q[0], q1 = q[1], q2 = q[2], q3 = q[3];
     const auto twice = [](u32 x) { return ee::add(x, x); };
     const auto one_minus_2x = [](u32 x) { return ee::sub(ee::sub(kOne, x), x); };
     const u32 s00 = ee::mul(q0, q0), s11 = ee::mul(q1, q1), s22 = ee::mul(q2, q2);
@@ -130,6 +130,50 @@ void quat_matrix(std::span<u8> ram, u32 out, u32 m) {
     wr32(ram, out + 0x28, one_minus_2x(ee::add(s00, s11)));
     wr32(ram, out + 0x2C, kZero);
     wr32(ram, out + 0x3C, kOne);
+}
+
+void quat_matrix(std::span<u8> ram, u32 out, u32 m) {
+    const u32 q[4] = {rd32(ram, m + 0x0), rd32(ram, m + 0x4), rd32(ram, m + 0x8),
+                      rd32(ram, m + 0xC)};
+    quat_matrix_words(ram, out, q);
+}
+
+void quat_from_matrix(std::span<u8> ram, u32 out, u32 m) {
+    constexpr u32 kQuarter = 0x3E800000u;  // the lui 0x3E80 constant
+    const u32 m00 = rd32(ram, m + 0x00), m01 = rd32(ram, m + 0x04), m02 = rd32(ram, m + 0x08);
+    const u32 m10 = rd32(ram, m + 0x10), m11 = rd32(ram, m + 0x14), m12 = rd32(ram, m + 0x18);
+    const u32 m20 = rd32(ram, m + 0x20), m21 = rd32(ram, m + 0x24), m22 = rd32(ram, m + 0x28);
+    const auto q4 = [](u32 x) { return ee::mul(x, kQuarter); };
+    const u32 x2 = q4(ee::sub(ee::sub(ee::add(m00, kOne), m11), m22));  // f1
+    const u32 y2 = q4(ee::sub(ee::add(ee::sub(kOne, m00), m11), m22));  // f2
+    const u32 z2 = q4(ee::add(ee::sub(ee::sub(kOne, m00), m11), m22));  // f9
+    const u32 s_xy = q4(ee::add(m01, m10));  // f8
+    const u32 s_xz = q4(ee::add(m20, m02));  // f5
+    const u32 s_yz = q4(ee::add(m12, m21));  // f7
+    const u32 s_wx = q4(ee::sub(m21, m12));  // f14: fixes w's sign when x² is largest
+    const u32 s_wy = q4(ee::sub(m02, m20));  // f10: fixes w's sign when y² is largest
+    const u32 s_wz = q4(ee::sub(m10, m01));  // f3: fixes w's sign when z² is largest
+    u32 x = ee::sqrt(x2), y = ee::sqrt(y2), z = ee::sqrt(z2);
+    u32 w = ee::sqrt(ee::sub(ee::sub(ee::sub(kOne, x2), y2), z2));  // f4
+    // The x²/y² branches' b lands on the z² branch's bc1tl, so its delay slot (neg.s f0) runs
+    // under the last compare of the taken branch — w's sign is fixed in every path.
+    if (ee::compare(y2, x2) < 0 && ee::compare(z2, x2) < 0) {  // x² largest
+        if (ee::compare(s_xy, kZero) < 0) y = ee::neg(y);
+        if (ee::compare(s_xz, kZero) < 0) z = ee::neg(z);
+        if (ee::compare(s_wx, kZero) < 0) w = ee::neg(w);
+    } else if (ee::compare(z2, y2) < 0) {  // y² largest
+        if (ee::compare(s_yz, kZero) < 0) z = ee::neg(z);
+        if (ee::compare(s_xy, kZero) < 0) x = ee::neg(x);
+        if (ee::compare(s_wy, kZero) < 0) w = ee::neg(w);
+    } else {  // z² largest
+        if (ee::compare(s_xz, kZero) < 0) x = ee::neg(x);
+        if (ee::compare(s_yz, kZero) < 0) y = ee::neg(y);
+        if (ee::compare(s_wz, kZero) < 0) w = ee::neg(w);
+    }
+    wr32(ram, out + 0x00, x);
+    wr32(ram, out + 0x04, y);
+    wr32(ram, out + 0x08, z);
+    wr32(ram, out + 0x0C, w);
 }
 
 u32 quat_yaw(std::span<u8> ram, u32 m) {
@@ -184,6 +228,38 @@ u32 reaction_yaw(std::span<u8> ram, u32 fighter, u32 source, u32 t, u32 frame) {
     const u32 blend = ee::compare(t, kZero) <= 0 ? kZero : ee::sub(t, kOne);
     yaw_params(ram, source, frame, fighter, blend);
     return quat_yaw(ram, frame + 0x20);
+}
+
+void vec_basis_251da0(std::span<u8> ram, u32 out, u32 fwd, u32 ref, u32 frame) {
+    for (u32 i = 0; i < 16; i++) ram[(out & ~15u) + i] = ram[(fwd & ~15u) + i]; // lq/sq
+    const u32 d = vec::dot3(vec::load(ByteSpan(ram), ref), vec::load(ByteSpan(ram), out));
+    sdk::quad_scale(ram, frame, out, d); // the jal 0x1D4DB8
+    vec::sub4_to(ram, frame, ref, frame); // the jal 0x1D4D38
+    vec::normalize3_to(ram, out + 0x20, frame); // the jal 0x1D4E90
+    vec::cross_vu_to(ram, out + 0x10, out + 0x20, out); // the jal 0x1D4F58
+}
+
+void vec_basis_251d00(std::span<u8> ram, u32 out, u32 fwd, u32 ref, u32 frame) {
+    vec::sub4_to(ram, frame, fwd, out + 0x30); // the jal 0x1D4D38
+    vec::normalize3_to(ram, out, frame); // the jal 0x1D4E90
+    const u32 d =
+        vec::dot3(vec::load(ByteSpan(ram), ref), vec::load(ByteSpan(ram), out)); // 0x1D4F78
+    sdk::quad_scale(ram, frame, out, d); // the jal 0x1D4DB8
+    vec::sub4_to(ram, frame, ref, frame); // the jal 0x1D4D38
+    vec::normalize3_to(ram, out + 0x20, frame); // the jal 0x1D4E90
+    vec::cross_vu_to(ram, out + 0x10, out + 0x20, out); // the jal 0x1D4F58
+}
+
+void vec_basis_2519a0(std::span<u8> ram, u32 out, u32 in, u32 frame) {
+    vec::normalize3_to(ram, out, in); // the jal 0x1D4E90
+    const u32 d =
+        vec::dot3(vec::load(ByteSpan(ram), in + 0x10), vec::load(ByteSpan(ram), out)); // 0x1D4F78
+    sdk::quad_scale(ram, frame, out, d); // the jal 0x1D4DB8
+    vec::sub4_to(ram, frame, in + 0x10, frame); // the jal 0x1D4D38
+    vec::normalize3_to(ram, out + 0x10, frame); // the jal 0x1D4E90
+    vec::cross_vu_to(ram, out + 0x20, out, out + 0x10); // the jal 0x1D4F58
+    for (u32 i = 0; i < 16; i++) // lq/sq at +0x30, masked
+        ram[((out + 0x30) & ~15u) + i] = ram[((in + 0x30) & ~15u) + i];
 }
 
 } // namespace t4r::fight

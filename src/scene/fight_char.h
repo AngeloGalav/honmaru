@@ -31,8 +31,10 @@ struct SceneCharacter {
     bool load(Vfs&, int rec, std::string& err);
     // The shared motion bank (record 18): some characters' stances live there, not in their own
     // bank (motion_entries.md §4: Kazuya/Combot stance = shared entry 415).
+    // MotionBank only borrows its bytes, so the character keeps its own copy of each bank.
     bool set_shared_bank(ByteSpan bank) {
-        sbank_ready_ = sbank_.parse(bank) && sbank_.is_body_bank();
+        sbank_bytes_.assign(bank.begin(), bank.end());
+        sbank_ready_ = sbank_.parse(sbank_bytes_) && sbank_.is_body_bank();
         return sbank_ready_;
     }
     // Re-skin to motion `entry` at time `t` (entry < 0 = bind pose). The browser's path, verified
@@ -63,10 +65,16 @@ struct SceneCharacter {
 
   private:
     void apply_skin(const std::vector<float>& skin, size_t nbones, bool world);
+    void init_pose_ram();
     Bytes data_;
+    // A small EE RAM image holding what the ported body writer (fight/body_pose.h, the original's
+    // 0x182D28) reads and writes: the channel table, the decoded records, a fighter, its rig, the rest
+    // rotations and the node locals. Set up by load(); set_motion runs the writer on it.
+    Bytes pose_ram_;
     ChrSkeleton sk_;
     std::vector<float> bind_;
     std::vector<ChrTriangle> tris_;
+    Bytes mbank_bytes_, sbank_bytes_; // the banks' storage (MotionBank holds spans into these)
     MotionBank mbank_;
     bool mbank_ready_ = false;
     MotionBank sbank_; // the shared bank (record 18), when the caller set it

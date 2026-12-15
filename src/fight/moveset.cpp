@@ -69,4 +69,13 @@ u32 moveset_record_alt(ByteSpan ram, u32 fighter, u32 id) {
     return rd32(ram, rd32(ram, fighter + 0x54) + 0x11c) + id * 0x34;
 }
 
+u32 bank_entry_u16(ByteSpan ram, u32 bank, u32 idx) {
+    // The clamping: idx outside [0, u16@(bank+2)) becomes 0 (the beql and the bgez both zero it).
+    const u32 i = (s32(idx) >= 0 && s32(idx) < s32(rd16(ram, bank + 2))) ? idx : 0u;
+    if (bank & 1) return 0;
+    const u32 w4 = rd16(ram, bank + 4), w6 = rd16(ram, bank + 6);
+    if (w4 < w6 || w4 >= 0x101) return 0;
+    return rd16(ram, bank + (rd32(ram, bank + 4 * i + 8) & ~1u));
+}
+
 } // namespace t4r::fight

@@ -4,7 +4,10 @@
 #include "fight/round.h"
 
 #include "base/ee_float.h"
+#include "fight/dispatch.h"
 #include "fight/fighters.h"
+#include "fight/frame.h"
+#include "fight/hitconfirm.h"
 
 namespace t4r::fight {
 
@@ -124,6 +127,84 @@ void one_fighter(std::span<u8> ram, u32 f, const RoundHooks& h) {
 
 } // namespace
 
+void round_set_357780(std::span<u8> ram, u32 v) { wr32(ram, 0x357780, v); }
+
+void round_clear_19b_pair_set_357780(std::span<u8> ram) {
+    for (const u32 side : {1u, 0u})  // the original counts a0 down from 1
+        wr8(ram, rd32(ram, 0x2A9420 + 4 * side) + 0x19B, 0);
+    round_set_357780(ram, 0);  // 0x197DA8
+}
+
+void flow_set_3577c8_call_pair(std::span<u8> ram, u32 which, u32 n,
+                               u32 (*call)(std::span<u8>, u32, const u32*, u32)) {
+    wr32(ram, 0x2AC860, 0);
+    wr32(ram, 0x3577C8, which);
+    if (which == 1) {
+        const u32 args[2] = {n, n};  // the jal delay slot moves a1 into a0
+        call(ram, 0x19B2E0, args, 2);
+    } else if (which == 2) {
+        const u32 args[2] = {which, n};
+        call(ram, 0x19BCA8, args, 2);
+    }
+}
+
+void flow_set_2af21c_1_1ac478(std::span<u8> ram, u32 a0) {
+    wr32(ram, 0x2AF21C, 1);
+    wr16(ram, 0x2AF228, 0);  // the sh rides the beqz delay slot
+    if (a0 != 0)
+        wr16(ram, 0x2AF22A, 0xC8);
+}
+
+u32 flow_record_push_19bed0(std::span<u8> ram, u32 ctl, u32 v, u32 w) {
+    const u32 n = rd32(ram, ctl + 8) + 1;
+    if (n < 0x1734) {
+        wr32(ram, ctl + 8, n);  // the bnez delay slot
+    } else {
+        wr32(ram, ctl + 8, 0x1734);
+        flow_set_3577c8_call_pair(ram, 0, rd32(ram, 0x356078),  // the jal 0x19BE08
+                                  [](std::span<u8> r, u32 addr, const u32* a, u32 c) {
+                                      return u32(dispatch(r, addr, a, c).v0);
+                                  });
+        wr32(ram, 0x357794, 0);  // the jal delay slot
+        if (rd32(ram, 0x2A8BF8) == 7)  // bnel: only mode 7 reaches the call
+            flow_set_2af21c_1_1ac478(ram, 1);
+    }
+    const u32 counter = rd32(ram, ctl + 8);
+    store_u16_flag_u8(ram, rd32(ram, ctl + 0xC) + 4 * counter - 4, v, w);  // the jal 0x19BEB8
+    return counter;
+}
+
+u32 flow_record_run_push_19bf80(std::span<u8> ram, u32 f, u32 sub, u32 raw) {
+    const u32 key = raw & 0xF0FC;  // andi
+    const u32 ctl = rd32(ram, f + 0xD80);
+    const u32 table = rd32(ram, ctl + 0xC);  // the bnez delay slot
+    const u32 counter = rd32(ram, ctl + 8);
+    if (counter == 0) {
+        store_u16_flag_u8(ram, table, key, sub);  // the jal 0x19BEB8
+        wr32(ram, ctl + 8, 1);  // the jal delay slot
+        return 1;
+    }
+    const u32 last = table + 4 * counter - 4;
+    if (rd16(ram, last) != key)
+        return flow_record_push_19bed0(ram, ctl, key, sub);  // the jal 0x19BED0
+    if (rd8(ram, last + 3) == (sub & 0xFF)) {
+        const u32 count = rd8(ram, last + 2);  // the beql delay slot (taken path)
+        const u32 v1 = count + 1;
+        wr8(ram, last + 2, u8(v1));  // the bnez delay slot
+        if ((v1 & 0xFF) < 0xFF)
+            return 1;  // v0 from the sltiu
+        wr8(ram, last + 2, u8(count));  // put 0xFE back
+        return flow_record_push_19bed0(ram, ctl, key, sub);  // a0 reloaded by the delay slot
+    }
+    return flow_record_push_19bed0(ram, ctl, key, sub);  // the jal 0x19BED0
+}
+
+u32 round_prompt_shown(ByteSpan ram) { return rd32(ram, 0x357798); }
+
+u32 round_human_lost(ByteSpan ram) { return rd32(ram, 0x357828); }
+
+u32 round_frames(ByteSpan ram) { return rd32(ram, 0x356100); }
+
 void round_set_6d0(std::span<u8> ram, u32 v) {
     const s32 n = s32(fighter_count(ram));
     u32 f = fighter_at(ram, 0);
@@ -241,17 +322,7 @@ void round_fighter_reset(std::span<u8> ram, u32 f, u32 o, u32 act, const RoundHo
     for (u32 o32 : {0x314, 0xE8C, 0xE94, 0xE88, 0xE7C, 0xE80, 0xE84})
         wr32(ram, f + o32, 0);
     // 0x1A59E0: the two hit slots.
-    for (u32 o8 : {0x258, 0x259, 0x254, 0x255})
-        wr8(ram, f + o8, 0);
-    for (u32 i = 0; i < 2; i++) {
-        const u32 e = f + 0x544 + 0x30 * i;
-        wr8(ram, e + 0x2F, 0);
-        wr32(ram, e, f);
-        wr16(ram, e + 0x24, 0);
-        wr16(ram, e + 0x26, 0);
-        for (u32 k = 0x28; k <= 0x2E; k++)
-            wr8(ram, e + k, 0);
-    }
+    fighter_reset_hit_slots(ram, f);
     wr32(ram, f + 0x5A4, f + 0x544);
     call(h, ram, 0x1AEB38, {f});
     { // 0x1B0CB0
@@ -446,7 +517,7 @@ void round_action(std::span<u8> ram, u32 act, const RoundHooks& h) {
     if (tail_fight)
         call(h, ram, 0x1BA508, {});
 
-    wr32(ram, 0x357780, 1); // 0x197DA8
+    round_set_357780(ram, 1); // 0x197DA8
     if (act == 0 || act == 1) {
         const u32 f = act ? b : a, o = act ? a : b;
         call(h, ram, 0x1A25A8, {f, o});
@@ -510,6 +581,12 @@ void round_action(std::span<u8> ram, u32 act, const RoundHooks& h) {
         call(h, ram, 0x1AC5B0, {});
     call(h, ram, 0x1AC738, {});
     call(h, ram, 0x1B4108, {});
+}
+
+void round_reset_action6(std::span<u8> ram, const RoundHooks& h) {
+    round_set_6d0(ram, 0);
+    flow_set_pending_state(ram, 0xB);
+    round_action(ram, 6, h);
 }
 
 } // namespace t4r::fight

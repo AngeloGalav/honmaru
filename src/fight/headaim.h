@@ -22,4 +22,14 @@ struct HeadAimHooks {
 // carries in stale stack - the track flag at sp+0x178 outside the pause path - is the same memory.
 void head_aim(std::span<u8> ram, u32 f, u32 S, const HeadAimHooks& h);
 
+// fn @ 0x18B260(bone, slot, yaw, pitch): head_aim's rig setter (head_aim.md §2). The matrix at
+// S+0x20 becomes rot_z(pitch) (the jal 0x18DCC0) with rot_x(yaw) composed onto it (the jal
+// 0x1D5BF0); its quaternion (quat_from_matrix, the jal 0x252FE0, at S) is slerped from the bone's
+// own matrix quaternion (the second jal 0x252FE0, at S+0x10) by the hit-tracking countdown
+// s32@(0x357B28 + 4·slot) divided by 6.0 (cvt.s.w chopped; the jal 0x252D38), and the result is
+// written back to the bone (quat_matrix, the jal 0x252C28). S is 0x60 bytes of RAM (the
+// original's stack frame). v0 is what the last quad_scale in quat_matrix leaves (its mfc1 at
+// 0x1D4DBC): the bits of the slerped quaternion's z (S+8); the callers 0x18C4F8/0x18C580 ignore it.
+u32 head_aim_set_bone(std::span<u8> ram, u32 bone, u32 slot, u32 yaw, u32 pitch, u32 S);
+
 } // namespace t4r::fight

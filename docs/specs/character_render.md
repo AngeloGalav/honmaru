@@ -35,7 +35,7 @@ So 0x654 receives vertices that are already projected, and 0x58D is the program 
 | Rig field | Content |
 | --- | --- |
 | `+0x178` | `n` = bone count (154 and 142 here) |
-| `+0x18C` | bone records, stride **0x90**. The bone's **world matrix** (row-vector 4×4) is at record `+0x40`. |
+| `+0x18C` | bone records, stride **0x90**. The bone's **world matrix** (row-vector 4×4) is at record `+0x40`; its translation row (`+0x70`, the bone's world position) is copied out by `fn 0x21D528(_, dst, f, bone)` (ported: `bone_world_pos_copy`, diff test `bone_world_pos_copy`). |
 | `+0x190` | the **palette**: `n` × 4×4, stride 0x40 (VU-ready, bone→camera space) |
 | `+0x194` | `B`: the **bind matrices**, `n` × 4×4, stride 0x40; `B₀` is the identity |
 | `+0x160` | bone 13's world position × View (verified exact on P1's rig): a camera-space reference point, use **unknown** |

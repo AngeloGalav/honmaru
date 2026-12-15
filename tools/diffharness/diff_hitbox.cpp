@@ -9,6 +9,8 @@
 
 #include <vector>
 
+#include "base/ee_float.h"
+#include "fight/bones.h"
 #include "fight/hitbox.h"
 
 namespace t4r::diff {
@@ -74,6 +76,38 @@ DIFF_TEST(hitbox_build, "fn_001B4340 vs t4r::fight::hitbox_build") {
                 break;
             }
         }
+    }
+}
+
+// fn @ 0x1B4210 (the bone_adjust helper, dispatched): shift the scratch point p = {x, y, z}
+// by the body-collision offset entry e at 0x1CE6630 + kind(id)*0x70 + side*0x310 + 0x50,
+// side = u16 f+0x3E: subtract trunc(e.x)/trunc(e.z) when 0 < e.y, add otherwise. The side is
+// kept 0/1 (the real values) so the RAM window stays small. The return value is undefined.
+DIFF_TEST(bone_adjust, "fn_001B4210 vs t4r::fight::bone_adjust") {
+    ctx.iterations = std::min(ctx.iterations, 300);  // the snapshot spans the offset blocks
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        Rng& r = ctx.rng;
+        const u32 f = 0x340000, p = 0x340100;  // outside .text
+        auto flt = [&] {
+            return t4r::ee::from_int(r.range(-1000, 1000)) ^ (r.chance(0.5) ? 0u : 0x80000000u);
+        };
+        ee.w16(f + 0x3E, u16(r.range(0, 1)));
+        ee.w32(p, flt());
+        ee.w32(p + 4, flt());
+        ee.w32(p + 8, flt());
+        const u32 id = r.chance(0.6) ? u32(r.range(0, 0x18)) : u32(r.range(0, 0xFFFF));
+        for (u32 o = 0; o < 0x310 * 2; o += 4)  // both sides' body-collision blocks
+            ee.w32(0x1CE6630u + o, flt());
+        std::vector<u8> ram(0x1CE7000);
+        ee.read_bytes(0, ram.data(), ram.size());
+        ee.call(0x001B4210, {Arg::ptr(f), Arg::ptr(id), Arg::ptr(p)});
+        u32 px = rd32(ByteSpan(ram), p), pz = rd32(ByteSpan(ram), p + 8);
+        fight::bone_adjust(ByteSpan(ram), f, id, px, pz);
+        ctx.sample();
+        ctx.expect_eq(u64(ee.r32(p)), u64(px), [&] { return "x"; });
+        ctx.expect_eq(u64(ee.r32(p + 8)), u64(pz), [&] { return "z"; });
     }
 }
 

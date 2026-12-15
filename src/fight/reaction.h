@@ -14,6 +14,10 @@ namespace t4r::fight {
 // to defender+0x324 in the picker; & 0x3c00 == 0x400 marks throw-type reactions.
 u16 reaction_class(std::span<u8> ram, u32 fighter, u16 key);
 
+// fn @ 0x1A0B28(fighter): the queued move (fighter+0x334) is a real attack whose active window
+// the defender is inside — record+0x30 set, fighter+0x322 + 1 < record+0x31, record+0x1c >= +0x31.
+bool queued_in_window(ByteSpan ram, u32 fighter);
+
 // The indirect reaction id (the original's 0x1B19B8): picks a sidestep/dodge id from the six-entry
 // table at 0x30A6B0 by the defender's direction state (+0xc8 bit 9, +0x88 direction, +0x15a),
 // stores the class id at +0x158 (and +0x331 = 1 when +0x15a is 0 in the bit-9 path) and the move

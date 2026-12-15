@@ -36,6 +36,10 @@ void throw_pickup(std::span<u8> ram, u32 partner, u32 thrower, HitRequirement hi
 // step's callees.
 void pickup_phase(std::span<u8> ram, u32 frame, const PickupHooks& hooks);
 
+// fn @ 0x1A6988(v): u32@0x3560A0 = v; non-zero makes the next pickup_phase skip its frame
+// (transitions.md §6).
+void pickup_skip_set(std::span<u8> ram, u32 v);
+
 // The original's 0x1A16F8(fighter, other): put a fighter into its first move (transitions.md §8).
 void fighter_setup(std::span<u8> ram, u32 fighter, u32 other, u32 frame, const PickupHooks& hooks);
 

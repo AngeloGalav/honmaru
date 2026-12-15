@@ -33,4 +33,8 @@ u32 bone_group_match(ByteSpan ram, u32 bytes, u16 p);
 // The original's 0x1AF0F8(f): the height correction of the bone-height ids (float bits).
 u32 height_correction(ByteSpan ram, u32 fighter);
 
+// fn @ 0x1B4EC0(a, id, p): 1 when id occurs in the 0-terminated u16 list at
+// u32@(u32@(a+0xB8)+0x13C) starting at index p (requirements.md §3.3).
+bool move_group_has(ByteSpan ram, u32 a, u16 id, u16 p);
+
 } // namespace t4r::fight

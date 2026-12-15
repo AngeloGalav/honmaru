@@ -30,7 +30,9 @@ The round object is `R = 0x2DFBB8`, and `u32 R+4` is its current state record. "
 1. `0x1A9100()`.
 2. `o = u32 (u32 R+4)+0x20`, stored at `0x35607C`.
 3. `play = (0x1A8F70(o) == 0)`.
-4. `0x197A58(play)`, `0x222420(P0, P1)`, `0x1BE1D0()`.
+4. `0x197A58(play)` (ported: `flow_set_play`, diff test `flow_set_play`), `0x222420(P0, P1)`
+   (whose callee `0x2251D8` stores an f32 to `0x2CC7AC`, ported: `flow_set_f_2cc7ac`, diff test
+   `flow_set_f_2cc7ac`; meaning unknown), `0x1BE1D0()`.
 5. Return `play`.
 
 ## 4. Movement phase, `fn @ 0x19A460(play)` (verified)
@@ -40,7 +42,9 @@ The round object is `R = 0x2DFBB8`, and `u32 R+4` is its current state record. "
 
 1. When `u32 C+0 = 7`: `0x1AE4A0()`, `0x20DE20()`.
 2. **play = 0:** `0x2602C0(a)` when `0x25C028()` (demo) ≠ 0; pair tail; `0x1C2BD0()`; `0x198130(0)` when
-   closing. Done.
+   closing. Done. (One callee of `0x198130`, `0x26AC88`, clears the word `0x2E0750`; ported:
+   `flow_clear_2e0750`, diff test `flow_clear_2e0750`; its sibling getter `0x26AC98` is ported:
+   `flow_get_2e0750`, diff test `flow_get_2e0750`; meaning unknown.)
 3. **Closing:** `0x2693F0(P0, P1)`; `0x1A6990()` when `u32 (u32 R+4)+0x20 ≠ 0`; `0x198130(0)`; `0x2433C0()`;
    pair tail. Done.
 4. Otherwise: the phase tick counter `u32@0x35601C` is incremented unless it is `0xFFFFFFFF`. Then:
@@ -93,6 +97,34 @@ The traces that found them (`mid_fight2` image, with the pickup port swapped in,
 - frame 133: `0x73F9D8`/`0x73F9E8`, through `0x1A6CA0` → `0x1A5DA8` → `0x1A4510` → `0x23C178` → `0x269180`.
 
 Whether the game reads those bytes back is unknown. The event log may feed the replay.
+
+### 4.2 The phase-7 end-pose setup `fn @ 0x1AE4A0()` (verified)
+
+Runs in the movement phase when `u32 C+0 = 7` (game mode 7, meaning unknown), before `0x20DE20`.
+`(a, b) = (P0, P1)`, swapped when `u8 P0+0x19D ≠ 0` (the §4 convention). Ported: `src/fight/frame.cpp`,
+diff test `flow_phase7_end_pose`.
+
+1. When `flow_wall_gate_2ae618_2af140()` (`0x1AD788`) ≠ 0: `u32@0x2C7A24 = u16(b+0x3E) & 1` (the setter
+   `fn @ 0x20DD68`; `0x2C7A24` is the second word of the block at `0x2C7A20` that `0x20DE20` consumes),
+   and `u16 b+0x40 = u16 b+0x42 = 9`.
+2. Otherwise, with `id = u16 b+0x3E` (the current move): `u16 b+0x40 = u16@(0x2AEF78 + 0x63C + 2·id)`,
+   `u16 b+0x42 = u16@(0x2AEF78 + 0x640 + 2·id)`.
+3. When `u32@0x2AF210 = 0` it returns. Otherwise, for `f = a` then `f = b`: when `u8 f+0x278 ≠ 0` and
+   `u8 f+0x27B = 0` it applies the end-pose vector tables `0x30A450`/`0x30A410` to move `u16 f+0x3E`;
+   in every other case — including `u8 f+0x278 = 0`, whose branch skips the `+0x27B` test — the tables
+   `0x30A420`/`0x30A400`. Then `u8 f+0x27B = 0`.
+
+`fn @ 0x1AE420(id, table1, table2)` is the apply (its four small writers `0x207AC8`, `0x207AF0`,
+`0x207AA0` and `0x207A70` are inlined in the port): copy the 12 bytes at `table2` to
+`0x1B21850 + 16·id`; `u32@(0x357970 + 4·id) = 1`; then for `i = 0, 1, 2`:
+`u32@(0x1B21870 + 12·id + 4i) = 1` and copy the 12 bytes at `table1 + 16i` to
+`0x1B21890 + 0x30·id + 16i`.
+
+The four tables are f32 vectors with a trailing 1.0: `0x30A400` starts (16, 16, 32), `0x30A410` starts
+(32, 32, 64), `0x30A420` holds (32, 32, 64), (64, 64, 140), (140, 140, 140) and `0x30A450` holds
+(140, 140, 140) three times. The blocks at `0x1B21850`/`0x1B21870`/`0x1B21890` and the flag at
+`0x357970` are read on the render side (`0x207B80`, called from `0x1833D0`/`0x1839E0`; `0x207B08`
+clears the flags). Per-move end-pose vectors, **inferred**.
 
 ## 5. Hit phase, `fn @ 0x19A7B0(play)` (verified)
 

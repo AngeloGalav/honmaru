@@ -15,22 +15,31 @@ are the two fighters a handler is called with (`0x1BE1D0` passes P0, P1).
 | Address | Type | Meaning |
 |---|---|---|
 | `0x357830` | s32 | **round state** (§2). Getter `0x1BB590` |
-| `0x357834` | s32 | pending round state. Setter `0x1BB598(s)`; `0x1BB580` copies it to `0x357830` at the start of each tick |
+| `0x357834` | s32 | pending round state. Setter `0x1BB598(s)` (ported: `flow_set_pending_state`, diff test `flow_set_pending_state`); `0x1BB580` copies it to `0x357830` at the start of each tick (ported: `flow_state_sync`, diff test `flow_state_sync`) |
 | `0x356064` | s32 | **round timer**, frames left. Counts down in state 5 (§4) |
-| `0x356100` | s32 | frames since the round state machine started counting (§2) |
+| `0x356100` | s32 | frames since the round state machine started counting (§2; getter `0x1BE4A8`, ported: `round_frames`, diff test `round_frames`) |
 | `0x35606C` | u32 | frame counter of the current round state (cleared by `0x198DD0`, §7) |
 | `0x356074` | u32 | set to 1 when the round ends (§4) |
 | `0x356078` | u32 | **rounds played** (incremented by `0x198DD0`) |
 | `0x356080` | u32 | non-zero: the timer does not count down |
-| `0x357838` | u32 | **round result flags** (§5) |
+| `0x357838` | u32 | **round result flags** (§5); getter `0x1BE5C0` returns it masked with `0x1E` (ported: `flow_result_flags`, diff test `flow_result_flags`) |
 | `0x35783C` | u32 | set to 1 when a round ends by KO (§5) |
 | `0x357840` | s32 | countdown to the winner's voice (§6) |
-| `0x357828` | u32 | set/read by `0x1BB6C0`/`0x1BB6C8`; cleared when the human loses (§5.3) |
-| `0x357D74` | u32 | **rounds to win** (getter `0x197B78`) |
-| `0x357D78` | u32 | **round limit** (getter `0x197B98`, setter `0x197B88`) |
+| `0x357828` | u32 | set/read by `0x1BB6C0`/`0x1BB6C8` (the getter is ported: `round_human_lost`, diff test `round_human_lost`); cleared when the human loses (§5.3) |
+| `0x357864` | u32 | snapshot of the meter counter `0x357860` (copy `0x1DE740`, getter `0x1DE760`, cleared with the counter by `0x1DE6A8`); the HUD routine `0x1EAFE8` draws a meter from it after a tie-break (inferred) (getter ported: `flow_get_357864`, diff test `flow_get_357864`) |
+| `0x357384` | u32 | flag read by `0x248480`/`0x2484A0`, set by `0x248488`, cleared by `0x248490`/`0x2484A0` (meaning unknown; the clearer `0x248490` is ported: `flow_clear_357384`, diff test `flow_clear_357384`) |
+| `0x357278` | u32 | set to 1 by `0x233328` (states 0x1D/0x1E, §7; meaning unknown; ported: `flow_set_357278_1`, diff test `flow_set_357278_1`) |
+| `0x357330`/`0x357334` | u32 pair | set together by `0x23E908(a, b)` near the round states (meaning unknown; ported: `flow_set_357330_pair`, diff test `flow_set_357330_pair`) |
+| `0x357338`/`0x35733C` | u32 pair | cleared together by `0x23F660()` (meaning unknown; ported: `flow_clear_357338_pair`, diff test `flow_clear_357338_pair`) |
+| `0x357AFC` | u32 | flag set by `0x24F088`/`0x24F098`, read by `0x24F0A0`/`0x24F0B0`, cleared by `0x24F078` (meaning unknown; the clearer `0x24F078` is ported: `flow_clear_357afc`, diff test `flow_clear_357afc`) |
+| `0x357D74` | u32 | **rounds to win** (getter `0x197B78`, ported: `flow_rounds_to_win`, diff test `flow_rounds_to_win`) |
+| `0x357D78` | u32 | **round limit** (getter `0x197B98`, ported: `flow_round_limit`, diff test `flow_round_limit`; setter `0x197B88`) |
 | `0x357D8C` | u32 | getter `0x197A48`; the round can end only while it is non-zero (§4) |
 | `0x357D60` | u32 | getter `0x197AD8` (tie-break winner, §5.4) |
-| `0x3580A0`, `0x3580AC` | u32 | `0x1A8F70()` = 1 if either is non-zero (the timer and `G+0x38` stand still) |
+| `0x3580A0`, `0x3580AC` | u32 | `0x1A8F70()` = 1 if either is non-zero (the timer and `G+0x38` stand still); setter of `0x3580AC` is `0x1A8FE0` (ported: `flow_set_pause2`, diff test `flow_set_pause2`) |
+| `0x3580A8` | u32 | pause reason word, written by the frame-spine step 1 (`0x1A9100`: 1 = P1 pad, 2 = P2 pad, 4 = `0x3580D0`); getter `0x1A8FC0` (ported: `flow_get_3580a8`, diff test `flow_get_3580a8`) |
+| `0x3580E0` | u32 | pause flag: `0x1A9100` sets it to 1 when a pad pause fires and clears it while the demo byte `u8@0x2A8BFC` is 0; getter `0x1A90A0` (ported: `flow_get_3580e0`, diff test `flow_get_3580e0`) |
+| `0x3580B0` | u32 | pause block word, cleared by the pause reset `0x1A8F30`, set by `0x1A90D8`/`0x1A90F0` (setter ported: `flow_set_3580b0`, diff test `flow_set_3580b0`); getter `0x1A90E0` (ported: `flow_get_3580b0`, diff test `flow_get_3580b0`) |
 | `G+0x14`, `G+0x15`, `G+0x16` | u8 | intro flags (§3) |
 | `G+0x08` | u8 | draw rule switch (§5.2) |
 | `G+0x27` | u8 | player-count style byte: 1 and 2 have rules below |
@@ -52,7 +61,8 @@ round (§5.5), `+0x6C8` u16 health percentage, `+0x8E` s16 rounds won, `+0x90` s
 Called once per frame from `0x19A3E8` (the first phase of the fight update `0x19AA48`). With A = P0, B = P1:
 
 1. `0x1BB580`: state = pending state.
-2. If state ≥ 6, `u32@0x3580A0 == 0` (`0x1A8FB0`) and state is neither 0xF nor 0xE: `0x356100 += 1`.
+2. If state ≥ 6, `u32@0x3580A0 == 0` (`0x1A8FB0`, ported: `flow_get_3580a0`, diff test
+   `flow_get_3580a0`) and state is neither 0xF nor 0xE: `0x356100 += 1`.
 3. `0x1BB5A8`: for each fighter, `+0x6C8 = (+0x6BC · 100) / +0x6C0` (signed 32-bit product and divide).
 4. Dispatch on the state (`< 0x1F`, table `0x30B8F0`; other values do nothing):
 
@@ -91,8 +101,10 @@ pending state with `0x1BB598` keeps running this frame in the old state.
 
 ## 3. State 3 `fn @ 0x1BC808` and the round start `fn @ 0x1BB6D0` (verified)
 
-`0x1BC808(A, B)`: `u32@0x357D58 = 0` (`0x197A68(0)`), `0x35606C += 1`; when `A+0x272` or `B+0x272` is
-non-zero: `0x356074 = 1`, pending state 6, `u32@0x357D48 = 0x14` (`0x197A18`, the sub-mode request).
+`0x1BC808(A, B)`: `u32@0x357D58 = 0` (`0x197A68(0)`; the setter is ported: `global_357D58_set`,
+covered by the diff test `input_pad_accessors`), `0x35606C += 1`; when `A+0x272` or `B+0x272` is
+non-zero: `0x356074 = 1`, pending state 6, `u32@0x357D48 = 0x14` (`0x197A18`, the sub-mode request;
+ported: `flow_set_submode`, diff test `flow_set_submode`).
 
 `0x1BB6D0()` (called from `0x1DEBC8`, the round start), with s0 = `P0+0x19D`, s1 = `P1+0x19D`:
 
@@ -105,10 +117,17 @@ non-zero: `0x356074 = 1`, pending state 6, `u32@0x357D48 = 0x14` (`0x197A18`, th
 
 ## 3a. Before the round: states 0, 1, 2 and the intro, state 4 (verified)
 
-Shared pieces: the button mask m = `0x8F0` when the replay flag `u32@0x2AC868` (getter `0x19AAA8`) is
+Shared pieces: the button mask m = `0x8F0` when the replay flag `u32@0x2AC868` (getter `0x19AAA8`,
+ported: `flow_replay_mode`, diff test `flow_replay_mode`) is
 set, else `0x800`. A fighter is **pad-driven** when `+0x4C == 0` and `+0x19D == 0`. Pad words:
 `0x356028`/`0x35602C` (ports 0/1) and `0x356054`; `u32@0x357D84 + 4·port` enables a port (getter
-`0x197BF0`). `0x1989C0(f)` ("move done") = 1 when `(s16)f+0x94 + 1 ≥ u8 (f+0xC0)->+0x1C` or `f+0x272 ≠ 0`.
+`0x197BF0`, ported: `pad_active`; setter `0x197BD8`, ported: `pad_active_set`, diff test
+`pad_active_set`). `0x1989C0(f)` ("move done") = 1 when `(s16)f+0x94 + 1 ≥ u8 (f+0xC0)->+0x1C` or `f+0x272 ≠ 0`.
+`0x198A00(a, b)` is the pair test: 1 when either fighter's move is done (it checks b's frame count,
+then a's, then the two `+0x272` flags, which for pure reads is exactly that); ported as
+`round_move_done_any`, diff test `round_move_done_any`. `0x198950(a, b)` is the single test of **one**
+fighter: b when the round-flow flag `u8@0x2A8C25` (`G+0x2D`) is set, a when clear (ported:
+`round_move_done_pick`, diff test `round_move_done_pick`).
 "Intro" below = action 4, pending state 4, `0x35606C += 1`, `0x224B78()`.
 
 **States 0, 0x16, 0x17, 0x19, 0x1A, `0x1BC2A8(A, B)`:** `u32@0x357D58 = 0`, `0x35606C += 1`. It goes on
@@ -140,7 +159,9 @@ measured by `0x22B330`, drawn by `0x1EFD20(0xE1, 0xBA, 0xA, 2, buffer, 0x1E, $f1
 `0x2248A0(0x10CA, 0, 0x100)` and, from the third round on (rounds played ≥ 2), `0x222FE8(u32@0x357788,
 0, 1, 0, 0)`. Then in every mode: c ≥ 2 → `P0+0x6D0 = P1+0x6D0 = 1` (`0x199D08(1)`); c ≥ 0x97 →
 `0x199C78(2)`, `0x2684F0(0x2DFBB8, 1)` unless the mode is 1 or 0xA, and pending state 5 (the round
-starts). The intro thus lasts 0x97 = 151 frames.
+starts). `fn 0x2684F0(p, v)` sets `u32@(p+0xF8)` to `v` when it is 0 and returns the old value
+(ported: `flow_event_word_set_if_zero`, diff test `flow_event_word_set_if_zero`). The intro thus
+lasts 0x97 = 151 frames.
 
 ## 4. The live round, state 5 `fn @ 0x1BCB08` (verified)
 
@@ -170,7 +191,8 @@ Builds `flags` from 0, with hA/hB = the two healths:
    is W). If L's health ≠ 0 (time-out with a leader), go to 5. Otherwise (**KO**): flags |= 2,
    `0x35783C = 1`; W's percentage = 100: flags |= 8 (**perfect**); else W's percentage < 5 and
    (`W+0x3E == G+0x29` or `G+0x27 == 2`): flags |= 0x10 (**close win**). Then
-   `0x222FE8(u32@0x357788, 0, 0, 0, 0x356078 % 3)` (outside the fight core).
+   `0x222FE8(u32@0x357788, 0, 0, 0, 0x356078 % 3)` (outside the fight core; the getter of
+   `u32@0x357788`, `0x19A330`, is ported: `flow_get_357788`, diff test `flow_get_357788`).
 5. `0x357838 = flags`. Return when the mode is 1, 0xA or 9, the main mode is 9, or the mode is 2 with
    `G+0x30 == 6` and the human-side fighter (P1 if `P0+0x19D ≠ 0`, else P0) has `+0x42 == 0xE`.
    Otherwise `0x224A48(0, table[code].word2, 1, 0x100)` with code = `0x1BB5E8()` and table = 12-byte rows
@@ -228,15 +250,34 @@ Mode 6: `u32@0x3575DC = G+0x38` and `u32@0x3575D8 += G+0x38`.
 
 With t = `0x356100`: modes 1 and 0xA call `0x250C78(0xC, 0, 0, 0)` at t = 0x6E; other modes call
 `0x1BB7B0()` (the result text) at t = 2 unless the main mode is 9. Nothing more while t < 0x78. Then modes
-1/0xA request sub-mode 0x14 and stop. Otherwise: k = 4, except when `u32@0x357598 ≠ 0` and the result
-flags & 0x1E: then k = 2 when `u32@0x3575A4 ≠ 0` and the match is over (`0x1BE540`), else k = 4 if
-`u32@0x3575A4 ≠ 0`, else 2. `0x2694B0(A, B)`, `0x2684F0(0x2DFBB8, k)`, pending state 9,
+1/0xA request sub-mode 0x14 and stop. Otherwise: k = 4, except when `u32@0x357598 ≠ 0` (address
+getter `0x267458`, ported: `flow_addr_357598`, diff test `flow_addr_357598`) and the result
+flags & 0x1E: then k = 2 when `u32@0x3575A4 ≠ 0` (address getter `0x267488`, ported:
+`flow_addr_3575a4`, diff test `flow_addr_3575a4`) and the match is over (`0x1BE540`), else k = 4 if
+`u32@0x3575A4 ≠ 0`, else 2. `0x2694B0(A, B)` (ported: `flow_set_1d84080_pair` — records each
+fighter's `+0x2DE`, `+0xEDC`, `+0xEE0`, `+0xEE2` into the 2 × 0xC-byte array at `0x1D84080`),
+`0x2684F0(0x2DFBB8, k)`, pending state 9,
 `u32@0x357844 = 1`; without the replay flag `0x19B490(rounds played)`. When the match is over and the
 replay flag is clear: with `G+0x27 == 2`, mode 3 → `0x1E8E28(G)`, mode 0 → `0x1E8A48(G)`; mode 6 →
 `0x1E9970(G)`.
 
 `0x1BE540(A, B)` (match over) = rounds played ≥ round limit, or A or B has ≥ R rounds won (the s16 counts
 compared unsigned).
+
+### 5.8 Round-end handler, sub-mode 13 entry 0, `fn @ 0x1E8B08(G)` — ported
+
+`flow_round_end_entry0` (diff test `flow_round_end_entry0`). With file = `flow_player_file(u8 G+0x29)`
+and id = `file_char_id(file)` (both computed before the switch), by `u8 G+0x27`:
+
+- 0 or > 2: request sub-mode 0xE (`0x197A18`).
+- 2: request sub-mode 1.
+- 1 (the player match):
+  - Winner `u8 G+0x2D` ≠ `u8 G+0x29` (the player lost): `0x1EAB28(id)` (mod-19 counter),
+    `u32 G+0x3C = u32 G+0x38`, disable the loser's pad `0x197BD8(u8 G+0x2E, 0)`, sub-mode 0x12.
+  - Else (the player won): `u32 G+0x40 += u32 G+0x38`, `u32 G+0x3C = u32 G+0x38 = 0`,
+    `u32 G+0x30 += 1`; while `u32 G+0x30 < u8 G+0x24` request sub-mode 1 (next round). On the last
+    round: unlock the character `0x1EC1A0(file)`, `0x1EAB28(id)`, disable the winner's pad
+    (`u8 G+0x2D`), clear the round intro flag (`0x197A68(0)`) and request mode 9 sub 0 (`0x197888(9, 0)`).
 
 ## 5a. After the round: states 9 to 0x1E (verified)
 
@@ -245,7 +286,8 @@ with A CPU-driven, `u32@(base + 4·(B+0x3E & 1))`; else with B CPU-driven, `u32@
 else `u32@single`. The save flag is `u32@0x357848`, the memory-card byte `u8@0x1CD58C1` (getter
 `0x231730`), the block pointer `u32@0x357468` (getter `0x25C020`). `0x19C890` (once per match, not in
 replay mode, while `0x357798 == 0`): `0x35779C = (0x356024 & 0x100) ? 1 : 0`, `0x3577A0 = 0x357828`,
-`0x357828 = 0`, `0x357798 = 1`. `0x19ABB0`: `0x357828 = 0x3577A0`. The save line: w =
+`0x357828 = 0`, `0x357798 = 1` (the getter of `0x357798`, `0x19C8F8`, is ported:
+`round_prompt_shown`, diff test `round_prompt_shown`). `0x19ABB0`: `0x357828 = 0x3577A0`. The save line: w =
 `0x22C2B0(6, 0x30B8B0)`, `0x22BAF8(0x30B8C8, 6, 7, 0x140 − w/2 (toward zero), 0x167, 0x30B8B0)`.
 
 **`0x1BB840(A, B)`, the result text:** `0x356104 = 1`, `0x356108 = 5`. Both `+0x90 == −1` (draw):
@@ -271,7 +313,9 @@ replay mode, while `0x357798 == 0`): `0x35779C = (0x356024 & 0x100) ? 1 : 0`, `0
   `0x356100 % 60 ≥ 0x15` and `0x357D8C ≠ 0`: `0x22BAF8(0x30B8D8, 2, 0x15, (s16)B+0x90 < 1 ? 0x1CA : 0x14,
   0x18E)`. Then `u32@(skeleton + 0x1F0) = 1`, skeleton = `B+0xF08` when `(s16)B+0x90 ≤ 0`, else `A+0xF08`.
   Then, when side word (0x356028, 0x356054) & m and `0x357844 == 0`: `0x2684F0(0x2DFBB8, 4)`.
-- Otherwise: `0x269520(A, B)`, `0x20D420(0x2DFEC0)`, `0x233548()`, `0x356100 = 0x78`, `0x1BB840(A, B)`
+- Otherwise: `0x269520(A, B)`, `0x20D420(0x2DFEC0)` (whose callee `0x269E08(base, off)` returns the
+  byte at `base+off+8`; ported: `byte_at_plus8`, diff test `byte_at_plus8`), `0x233548()`,
+  `0x356100 = 0x78`, `0x1BB840(A, B)`
   unless the main mode is 9. Match not over: `0x1988C8(A)`, `0x1988C8(B)`, pending 0xB, then `0x1BD008`
   = `0x199C78(0)`, pending 0xB, action 6. Match over: pending 0xA, then `0x1BCEA8` = `0x199C78(0)`;
   when the match is over (again): `0x222F80(−1, 0x78, 0)`; then pending 0x18 and action 0x1D when
@@ -281,7 +325,9 @@ replay mode, while `0x357798 == 0`): `0x35779C = (0x356024 & 0x100) ? 1 : 0`, `0
 **States 0xA, 0x18, 0x1B, `0x1BD3F0(A, B)`:** `0x35606C += 1`; at `0x356100 == 0x82` `0x1BB9F0(A, B)`.
 With the timer hold clear, the match over and `0x1EC490() ≠ 0`: unless the save flag is set, and only
 while `0x357D8C ≠ 0`, the `0x19C890` rule above and the save line (when `0x357798 == 0`, not replay mode,
-save flag still 0). Then, if the save flag is 0: `u32@0x357E18 = 0x2257E0(P0, P1)` (`0x19B260`),
+save flag still 0). Then, if the save flag is 0: `u32@0x357E18 = 0x2257E0(P0, P1)` (`0x19B260`;
+the stub ignores its arguments and returns `u32@0x357A10`; getter ported: `flow_get_357a10`, diff
+test `flow_get_357a10`),
 and, only when `0x357798 ≠ 0`, `0x19C900()` and save flag = 1. Then a key test: port 0 enabled with
 `0x356028 & 0x800`, `0x357D8C ≠ 0` and no card, or the same for port 1: `0x224B78()` and go on. Otherwise
 go on when (states 0x18/0x1B) `A+0x272` or `B+0x272`, (others) the move of the match winner (B if
@@ -289,7 +335,8 @@ go on when (states 0x18/0x1B) `A+0x272` or `B+0x272`, (others) the move of the m
 0x1C, `0x3580D0 = 2`, `0x357D90 = 0`, `G+0x04 = 0`, `0x356100 = 0`, `0x35606C += 1`; else (save flag →
 `0x19ABB0()`) pending 0x1D. Then, unless the match is over outside replay mode: `s8@0x3564B8 ≠ 0` →
 `0x1DE050()`, `0x3564B8 = 0`, `G+0x04 = 1`, `0x357D3C = s8@0x357890`, `0x357D48 = s8@0x357891`; else
-sub-mode request 0xC.
+sub-mode request 0xC. (The getter of `0x3564B8`, `0x1DFFD0`, is ported: `flow_get_3564b8`, diff test
+`flow_get_3564b8`.)
 
 **State 0xB, `0x1BD7B0(A, B)`:** `0x35606C += 1`; at `0x356100 == 0x82` `0x1BB9F0(A, B)`. Goes on when
 `0x357D8C ≠ 0` and (port 0 enabled and `0x356028 & m`, or replay flag and `0x356054 & m`), or `0x357D8C ≠
@@ -308,7 +355,9 @@ fighter+0x48)`, `0x2248A0(1, 0, 0x100)`, `0x224A48(0, 0x1E2C90(v), 1, 0x100)`, `
 and `0x24EC90() ≠ 0`: `0x215410(0)`; pad fighter's port word (`0x356028 + 4·+0x3E`) & 0x800 → `G+0x04 =
 1`, `0x19A338(−1)`, `0x3580A4 |= 1`; else `0x357844 = 0`.
 
-**State 0x10, `0x1BDD78`:** `0x35606C += 1` while `0x357D8C ≠ 0`; `0x1AD968()`.
+**State 0x10, `0x1BDD78`:** `0x35606C += 1` while `0x357D8C ≠ 0`; `0x1AD968()`. The attract-mode
+block word `u32@0x2AF5AC` (getter `0x1AD440`, ported: `flow_get_2af5ac`, diff test
+`flow_get_2af5ac`) is cleared by the attract setup and read by `0x1AD968`.
 
 **State 0x11, `0x1BDDB0`:** `0x35606C += 1`; on port 0 or 1 enabled with `& 0x800`, or `0x35606C ≥ 0xF1`:
 `0x224B78()`, action 0x12, pending 0x12.
@@ -352,7 +401,8 @@ Called with an action 0..0x21 by the round states, `0x19C1B0` (replay), `0x1AB24
 handlers. It sets up a round phase once (counters, timer, both fighters, camera, sound); it is not per frame.
 A = P0 and B = P1 as read on entry. Two jump tables drive it: `0x309D40` (34 entries, the counters) and
 `0x309E60` (34 entries, the fighter resets); a third, `0x309DD0`, and the one at `0x309CF0` lead to the
-same code for every entry (shown below as plain calls). `0x197CC0` always returns 0.
+same code for every entry (shown below as plain calls). `0x197CC0` always returns 0 (ported:
+`gate_zero`, diff test `gate_zero`).
 
 **Helpers.** `0x199C78(v)`: `+0x6D0 = v` on A, on B and on the first `u32@0x3560E0` fighters of the roster
 (`0x1B9E08(0)`, stride 0xF20); v = 0 also clears `+0x6D4` on A and B. `0x19B030(x, y)`: i = `0x3577B8`,
@@ -363,7 +413,11 @@ same code for every entry (shown below as plain calls). `0x197CC0` always return
 **Order:**
 
 1. Replay mode → `0x19B068()`; else v = `0x20E090()` and, unless the action is 9, `0x19B030(v,
-   u32@0x3569D8)`. Then `0x19BE08(0, 0)`, `0x2AE618 = 0`, `0x1AA0F0(0)`, `0x35601C = 0`, `0x1D3F10()`,
+   u32@0x3569D8)`. Then `0x19BE08(0, 0)`, `0x2AE618 = 0` (setter `0x1AA0D0`, ported:
+   `flow_set_2ae618`, diff test `flow_set_2ae618`), `0x1AA0F0(0)` (setter ported:
+   `flow_set_2ae61c`, diff test `flow_set_2ae61c`), `0x35601C = 0`, `0x1D3F10()` (clears
+   `u32@0x2B61EC`/`0x2B61F4`; ported: `flow_clear_2b61ec_pair`, diff test
+   `flow_clear_2b61ec_pair`; meaning unknown),
    `0x1AA9F0()`.
 2. By action (n = `0x356078`, the rounds played):
    - 0, 1, 0x1D, 0x20: `0x1BB3A0(act)`, `0x199C78(2)`.
@@ -380,7 +434,9 @@ same code for every entry (shown below as plain calls). `0x197CC0` always return
 3. `0x35606C = 0`, `0x356070 = 0`, `0x357784 = 1`. Actions 1 and 0xD: B alone, 0 and 0xC: A alone —
    `0x182430(f)`, `0x253420(f)`, `0x1BF2A8(f)`, `0x253400(f)`. Others: for both fighter slots (P0, P0 +
    0xF20) `0x182430`, `0x253400`, `0x1BF2A8`, `0x1A7180(f, 1)`, then `0x2533A8()`, `0x233548()`,
-   `0x20D3F8()`. Then `0x216528()`, `0x25DBE8()` for 0x11/0x12, `0x1A74C0(act)`, `0x1A1530()`.
+   `0x20D3F8()`. Then `0x216528()` (clears `u32@0x3579F0`/`0x3579F4`; ported:
+   `flow_clear_3579f0_pair`, diff test `flow_clear_3579f0_pair`; meaning unknown), `0x25DBE8()` for
+   0x11/0x12, `0x1A74C0(act)`, `0x1A1530()`.
 4. The fighter resets `R(f, o)` = `0x199E08(f, o, act)`. "pair(A first)" = R(A, B), R(B, A), `A+0x19B = 0`,
    `B+0x19B = 1`; "pair(B first)" = R(B, A), R(A, B), `A+0x19B = 1`, `B+0x19B = 0`. Then `0x1BA508()`
    unless noted.
@@ -398,21 +454,46 @@ same code for every entry (shown below as plain calls). `0x197CC0` always return
      F = A if `A+0x19D == 1` else B: `F+0xE += u16@0x2AE60C`, `F+0x7E += u16@0x2AE60C`; `0x1AA198(pad
      fighter)`.
    - Every other action (and ≥ 0x22): R(B, A), R(A, B).
-5. `0x197DA8(1)`. Actions 0/1 (f = A for 0, B for 1, o the other): `0x1A25A8(f, o)`, `0x225658(f)`,
-   `0x182430(f)`, `0x216810(2)`. Others: `0x1A4DE0()`, `0x1A6990()`, `0x1A6988(1)`, `0x1A8A78(A, B, act)`
+5. `0x197DA8(1)` (ported: `round_set_357780`, diff test `round_set_357780`). Actions 0/1 (f = A for 0, B for 1, o the other): `0x1A25A8(f, o)`, `0x225658(f)`,
+   `0x182430(f)`, `0x216810(2)`. `0x225658(f)` (ported: `fighter_set_ef4_clear_ef8_f00_f04`, diff test
+   `fighter_set_ef4_clear_ef8_f00_f04`) clears `u32 f+0xEF8/f+0xF00/f+0xF04` and sets `u32 f+0xEF4`
+   to 8 when `u32 f+0x44` ∈ {5, 7, 8, 0xA, 0x15}, to 2 when it is 0x13, else 0 (meaning unknown). Others: `0x1A4DE0()`, `0x1A6990()`, `0x1A6988(1)`, `0x1A8A78(A, B, act)`
    for 7 and 8, `0x1A8320()`, `0x2598F8()`, for both slots `0x182430(f)`, `0x1A7180(f, 1)`; replay playing
    (`0x2DFBBC` = `0x2DFC44`/`0x2DFC84`) → `0x198130(1)` else `0x197EE0(1)`; `0x216810(0)` for 0xF, 0x18,
    0x19, else `0x216810(2)`; `0x216928(A, B)`, `0x21E890(0x2CA540, 7, A, B, act, 0)`, `0x216BB8()`,
-   `0x1BA7A0()`, `0x25B330(1)`, `0x225898(A, B, 1, n)`, `0x222408()`, `0x225658(A)`, `0x225658(B)`,
+   `0x1BA7A0()`, `0x25B330(1)`, `0x225898(A, B, 1, n)`, `0x222408()` (clears
+   `u32@0x1CC9CB4/0x1CC9CB8`; ported: `flow_clear_1cc9cb4_pair`, diff test
+   `flow_clear_1cc9cb4_pair`; meaning unknown), `0x225658(A)`, `0x225658(B)`,
    `0x1C3920()`, `0x1BAE60()`, `0x18CAF8(1)` for 0xF.
 6. Unless the main mode is 6: for both slots `0x18DE48((s16)f+0x3C, 1)`, `0x193A90(f+0xF08, 1)`; then
    `0x247DE8(A, B)`, `0x247ED8(A, B)`, `0x246CD8(A, B)`. 0x11 → `0x25DCA0()`. 0x12 → `0x25DCA0()` and,
-   when `u32@0x357D5C == 0xD`, `0x25CED8()`, `0x18CAF8(1)`. 0x18 → `0x1AC5B0()`. Last `0x1AC738()`,
-   `0x1B4108()`.
+   when `u32@0x357D5C == 0xD`, `0x25CED8()`, `0x18CAF8(1)`. 0x18 → `0x1AC5B0()`. Last `0x1AC738()`
+   (ported: `flow_call_1ac228_pair`, diff test `flow_call_1ac228_pair`: when `u32@0x2A8BF8 == 7`
+   it calls `0x1AC228(u32@0x2A9420, u32@0x2AF250)` and then `0x1AC228(u32@0x2A9424,
+   u32@0x2AF250)`; `0x1AC228(a, k)` jumps through `0x30A3D0` to call `0x1D36B8(a, k', n)` for
+   `k < 5` — `0x1D36B8` reads `u16@(a+0x3E)`, the fighter's model index, so this looks like a
+   per-fighter resource release; meaning unverified),
+   `0x1B4108()` (clears `u32@0x3577FC/0x357800/0x357804/0x357808`, the recorder counters of
+   frame_data.md; ported: `flow_clear_3577fc_quad`, diff test `flow_clear_3577fc_quad`).
+
+**`0x1BA508()`, the extra-fighter reset** (the replay start of state 9 and the round actions that end
+with it; ported: `round_extra_fighters_reset`, diff test `round_extra_fighters_reset`): `u32@0x3560F0 = 0`,
+`0x20E168(0x2C7E08)` (ported: `obj_load_rig_list`). With r = `0x20CAB8(1)` (ported: `flow_get_1b33b08`),
+s = r ? `u32@(r+0x4C)` : 0 and the n = `(s32)u32@0x3560E0` extra fighters `f = 0x1B9E08(0) + k·0xF20`
+(ported: `fighter_at`), for each k < n (n re-read before every repeat) with entry `e = s + 0x70k`: the
+fighter reset `0x199E08(f, u32@0x2A9420, 4)`; `0x25B078(f, k, u32@(e+0x68))` (ported:
+`fighter_reset_rig_matrices`); the entry kind `u32@(e+0x68)` 0 → `0x25B148(f, u32@(e+0x6C))`
+(`flow_demo_record_setup`), 1 → append f to the rig list `0x2C7E08` (`0x20E1E8`, ported:
+`rig_list_append`) and, only there, when `0x197A98()` = `u32@0x357D5C` equals the kind or `0xB`,
+`f+0xDB0/0xDB4/0xDB8 = f32@0x355068` (read once, before the loop) — the kind-0 and other-kind paths jump
+straight to the reacquire. Then (all kinds) `0x197EC0(f)` (`input_reacquire`);
+`0x25A080(f)` (`fighter_reset_rig_quaternions`). Then `0x199D28(2)` (`fighter_extra_set_6d0`), and the
+epilogue stores the return 1 back to `u32@0x3560F0` (the gate word cleared on entry); returns 1.
 
 **`0x199E08(f, o, act)`, the fighter reset:**
 
-1. `f+0x60 = f+0x68 = o`; s = `u16 f+0x3E`. `0x1A4CD0`: `f+0x20C = f+0x210 = 0x356060 = 1000.0`.
+1. `f+0x60 = f+0x68 = o`; s = `u16 f+0x3E`. `0x1A4CD0`: `f+0x20C = f+0x210 = 0x356060 = 1000.0`
+   (ported: `flow_set_1000_triple`, diff test `flow_set_1000_triple`).
    `0x1B0E78`: `f+0xEB8 = f+0xEBA = 0` (16-bit), `f+0xEB4 = 1.0`, `f+0x2D2 = 0x2A2538() rem 60` (signed).
 2. act 0xF → `0x1A7228(f)`, else `0x1A7180(f, 0xA)`. `0x1B2208(f, act)`. `0x1B1188(f, 1)` for act 2, 3,
    4, 0x12, 0x16, 0x18, else `0x1B1188(f, 0)`.
@@ -423,7 +504,8 @@ same code for every entry (shown below as plain calls). `0x197CC0` always return
 5. The saved x goes to `f+0x0`, `f+0x14`, `f+0xE00`, z to `f+0x8`, `f+0x1C`, `f+0xE08`. The saved yaws go
    back when act is 7, 8 or 0x15, or `1 ≤ f+0x4C ≤ 7`. `0x1A7F58(f)`. `f+0xDA8` = s ? 100 : −100.
 6. `0x199D88`: `f+0x650/658/654 = 0`, `f+0x630` and the six 16-byte slots at `f+0x5B0` = the 16 bytes at
-   `f+0xE00`, `f+0x6B0/6B8/6B4 = 0`, `0x1BF2A8(f)`, `0x1BF2F0`: `f+0x538..540` = position.
+   `f+0xE00`, `f+0x6B0/6B8/6B4 = 0`, `0x1BF2A8(f)`, `0x1BF2F0`: `f+0x538..540` = position (ported:
+   `copy_e00_to_538`, diff test `copy_e00_to_538`).
 7. `f+0x4C == 0` → `0x1988C8(f)`; else `f+0x6BC = f+0x6C0 = 0x500000`.
 8. Clears: bytes 0x172, 0x173, 0x175, 0x176, 0x179, 0x17E, 0x180, 0x181, 0x183, 0x184, 0x186, 0x191;
    `f+0x148 = −1`; halves 0x15A, 0x158; for act 2, 3, 4, 0x16, 0x17, 0x18 also halves 0x2DE, 0x90, 0x92;
@@ -432,8 +514,10 @@ same code for every entry (shown below as plain calls). `0x197CC0` always return
    0x26C, 0x26D, 0x265, 0x277–0x279, 0x27B, 0x198, 0x199, 0x19C, 0x1A0; words 0x2EC, 0x2F0, 0x2FC, 0x300,
    0x314, 0xE7C–0xE94 (step 4, not 0xE90); `f+0x19B = 1`.
 9. `0x1A59E0`: bytes 0x254, 0x255, 0x258, 0x259 = 0; two 0x30-byte hit slots at `f+0x544`: word 0 = f,
-   halves 0x24/0x26 and bytes 0x28–0x2F = 0. `f+0x5A4 = f+0x544`. `0x1AEB38(f)`. `0x1B0CB0`: `f+0x630` =
-   the 16 bytes at `f+0xE00`, `f+0x674/678/67C` = `f+0x0/4/8`. `0x1B9478`: `f+0x292 = 0`, `f+0x208 = 0`,
+   halves 0x24/0x26 and bytes 0x28–0x2F = 0 (ported: `fighter_reset_hit_slots`, diff test
+   `fighter_reset_hit_slots`). `f+0x5A4 = f+0x544`. `0x1AEB38(f)`. `0x1B0CB0`: `f+0x630` =
+   the 16 bytes at `f+0xE00`, `f+0x674/678/67C` = `f+0x0/4/8` (ported: `fighter_copy_e00_630_pos_674`,
+   diff test `fighter_copy_e00_630_pos_674`). `0x1B9478`: `f+0x292 = 0`, `f+0x208 = 0`,
    bytes 0x280–0x285 and 0x277 = 0.
 10. `f+0x1A1 = 1`; then with `f+0x19D == 1`: `f+0x1A1` = (`G == 7`, `u32@0x2AF1F8 == 0` and `u32@0x2AF248`
     is 5 or 10) (`0x1AC3F8`); with `f+0x19D == 4` or act 0x15: `f+0x1A1 = 0`.

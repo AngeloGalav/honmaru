@@ -121,7 +121,8 @@ mode 0 boot → 5 title → (movie 1 → 1 attract fight ↔ 0xB records) … St
 ### 4.2 Per-file table `0x0030E100` (verified, `t4flow.py chars`)
 
 112 files × 0x1C: `{u16 c, u16 costume, u32 name index (text.md §2.1), s32 ids at +8/+0xC/+0x10, s32 story index
-at +0x14, fn *unlock at +0x18}`.
+at +0x14, fn *unlock at +0x18}`. The `+0` char id getter is `fn 0x001E2FA0(i)` (reads `s16@(0x30E100 +
+0x1C·i)`) — ported: `file_char_id`, diff test `file_char_id`.
 
 - Unlock functions: `0x001E2C88` returns 1 (always), `0x001E2C80` returns 0 (never), and `0x001EC350` tests a
   progress bit (`fn 0x001EC0A0(0x0036C2B8, c, bit)`).
@@ -131,7 +132,9 @@ at +0x14, fn *unlock at +0x18}`.
 - Files 76–111 are TEKKEN FORCE fighters (FORCE soldiers and PAUL/KAZUYA variants), never selectable.
 - **Character file n → records 319 + 6n … 324 + 6n**; the model is record 321 + 6n (resolver type 2, §6).
 
-The per-player file is the int[2] at `0x003578A0` (setter `fn 0x001E50A0`, getter `fn 0x001E5070`), mirrored as
+The per-player file is the int[2] at `0x003578A0` (setter `fn 0x001E50A0`, getter `fn 0x001E5070` —
+the getter reads `u32@(0x3578A0 + 4·n)`, ported: `flow_player_file`, diff test `flow_player_file`),
+mirrored as
 u16 at `0x00357F80`. Captures (`t4flow.py state`), all verified:
 
 | Save | P1 | P2 |

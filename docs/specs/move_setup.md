@@ -228,14 +228,16 @@ Small leaves of `0x1A25A8`, ported in `src/fight/setup.cpp` (diff test `setup_cl
 - `fn @ 0x1A4C18(F)`: zero the three words at `F+0x104`.
 - `fn @ 0x1B94B0(F)`: zero the first word of each of the four 12-byte rows at `F+0x118`.
 - `fn @ 0x189798(F)`: zero `+0x04` of row `s16 F+0x3C` (stride 0x14) of the table at `0x1CE6C50`.
-- `fn @ 0x1BB590()` returns `u32@0x357830` (game-flow state); `fn @ 0x197DC8()` returns `u32@0x35778C`.
+- `fn @ 0x1BB590()` returns `u32@0x357830` (game-flow state; ported: `flow_state`, diff test
+  `flow_state`); `fn @ 0x197DC8()` returns `u32@0x35778C`.
 
 - `fn @ 0x182820(fighter)` (0x182820..0x182A28) — per-frame speed smoothing: keeps
   `+0xDB0 → +0xDB8` blended over a 10-step ramp (`int +0xDC0`, saved float `+0xDBC`, prev float
   `+0xDB4`); plain lerp when `s16 +0x14C == 0` or the game-state global `0x357830`
   (`fn @ 0x1BB590`) ∉ {4,5,6,8,9,0xE,0xF,0x10,0x12,0x13,0x14}; otherwise blends with the context
   pointer `fn @ 0x1827F8` — `*(0x2A9420)` when `s16 fighter+0x3C != 0`, `*(0x2A9424)` when it is zero
-  (the `movn` at `0x182808` clears the index) — using 0.8/0.2 weights
+  (the `movn` at `0x182808` clears the index; ported: `opponent_context_ptr`, diff test
+  `opponent_context_ptr`) — using 0.8/0.2 weights
   (floats `0x355DA4..0x355DB0`, plus 1.15 at `0x355DB4`) and the `fn @ 0x1A03B0` move-id test
   (ids 0x562C/0x562E). Port (game logic), not inject.
 - `fn @ 0x182CC8(buf, fighter)` (0x182CC8..0x182D24) — scales the 6-float parameter vector in
@@ -280,6 +282,9 @@ Small leaves of `0x1A25A8`, ported in `src/fight/setup.cpp` (diff test `setup_cl
 - `fn @ 0x297B30(f)` (0x297B30..0x297C20) — SDK `sinf`. Inject as libm.
 - `fn @ 0x2A2538()` (0x2A2538..0x2A2568) — LCG random: `state = *(0x304B94)+0x58` (initial state
   block pointer `0x3048A8`); `state = state·0x41C64E6D + 0x3039`; returns `state & 0x7FFFFFFF`.
+- `fn @ 0x2A2528(v)` (0x2A2528..0x2A2538) — LCG seed setter: `*(0x304B94)+0x58 = v` (the state of
+  the line above). Its return value (`0x30000000`) is incidental; callers ignore it. Ported:
+  `sdk::rand_lcg_seed`, diff test `sdk_rand_lcg_seed`.
 - `fn @ 0x189D18(point)` (0x189D18..0x18A224) — stage **floor** query (not a wall query): the highest
   plane height among the collision polygons whose x–z outline contains the point, from −max float.
   Specified and ported: `stage_floor.md`, `t4r::fight::stage_floor_height`.
@@ -303,8 +308,10 @@ Small leaves of `0x1A25A8`, ported in `src/fight/setup.cpp` (diff test `setup_cl
   the global float `0x3560C8` = FLT_MAX, initial pointer `fn @ 0x25C0C0()`; its `count ≤ 0`
   path loops on the caller's `a1` — unspecified, the port returns the initial pointer). Port.
 - `fn @ 0x197A98(a0, a1)` (0x197A98..0x197AA4) — 3-instruction stub: returns global int
-  `0x357D5C` (a ground/physics state code; callers test `== 8`), ignoring its arguments.
-- `fn @ 0x197DB8()` (0x197DB8..0x197DC0) — stub: returns global int `0x357784`.
+  `0x357D5C` (a ground/physics state code; callers test `== 8`), ignoring its arguments (ported:
+  `flow_get_357d5c`, diff test `flow_get_357d5c`).
+- `fn @ 0x197DB8()` (0x197DB8..0x197DC0) — stub: returns global int `0x357784` (ported:
+  `flow_get_357784`, diff test `flow_get_357784`).
 - `fn @ 0x201130(point, matrix)` (0x201130..0x201190) — transforms the 16-byte `{x,y,z,w}` point by
   the 4×4 matrix at `matrix` (row stride 0x10, translation row +0x30, `w` forced to 1.0) and
   returns `fn @ 0x200F40` — the stage-box probe (box block `0x2C66A0`: centre `0x2C67F0`,

@@ -47,4 +47,31 @@ size_t namco_lz_decompress(ByteSpan src, size_t start, Bytes& out, size_t max_ou
     return i;
 }
 
+u32 namco_lz_decompress_ram(std::span<u8> ram, u32 src, u32 dst) {
+    const u32 out0 = dst;
+    u32 p = src;
+    u8 flag = rd8(ram, p++);
+    while (flag != 0) {
+        for (u8 f = flag; f > 1; f >>= 1) {  // the bits below the highest set bit
+            if (f & 1) {
+                wr8(ram, dst++, rd8(ram, p++));
+            } else {
+                const u32 tok = u32(rd8(ram, p)) << 8 | rd8(ram, p + 1);  // big-endian token
+                p += 2;
+                u32 dist = tok & 0x7FF;
+                if (!dist)
+                    dist = 0x800;
+                u32 count = tok >> 11;
+                if (!count)
+                    count = 32;
+                for (u32 k = 0; k < count; k++)
+                    wr8(ram, dst + k, rd8(ram, dst - dist + k));  // byte by byte: overlaps
+                dst += count;
+            }
+        }
+        flag = rd8(ram, p++);
+    }
+    return dst - out0;
+}
+
 } // namespace t4r

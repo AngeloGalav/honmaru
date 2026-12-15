@@ -49,7 +49,7 @@ struct MotionBank {
     // 12/8 type codes throughout and an identity bone map: the standard 23-channel body bank.
     bool is_body_bank() const;
 
-    ByteSpan bank;
+    ByteSpan bank; // borrowed: the caller keeps the bytes alive as long as the bank is used
     std::vector<u32> offsets;
     std::array<u16, kMotionChannels> types{}, bones{};
 };

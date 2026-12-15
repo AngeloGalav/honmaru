@@ -146,4 +146,16 @@ void hit_confirm(std::span<u8> ram, u32 att, u32 def) {
     tail(ram, att, def);
 }
 
+void fighter_reset_hit_slots(std::span<u8> ram, u32 f) {
+    for (const u32 off : {0x258u, 0x259u, 0x254u, 0x255u}) wr8(ram, f + off, 0);
+    for (u32 i = 0; i < 2; i++) {
+        const u32 e = f + 0x544 + 0x30 * i;
+        wr8(ram, e + 0x2F, 0);  // the loop's branch delay slot
+        wr32(ram, e, f);
+        wr16(ram, e + 0x24, 0);
+        wr16(ram, e + 0x26, 0);
+        for (u32 k = 0x28; k <= 0x2E; k++) wr8(ram, e + k, 0);
+    }
+}
+
 } // namespace t4r::fight

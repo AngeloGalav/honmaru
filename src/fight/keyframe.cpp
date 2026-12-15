@@ -1,7 +1,9 @@
 #include "fight/keyframe.h"
 
 #include "base/ee_float.h"
+#include "fight/speed.h"
 #include "sdk/modf.h"
+#include "sdk/trig.h"
 
 namespace t4r::fight {
 
@@ -47,7 +49,8 @@ void keyframe_row_decode(std::span<u8> ram, u32 source, u32 dst, s32 row, s32 co
         t2 -= 9;
         s32 t4 = s16(rd16(ram, dst + u32(t0) * 2));
         u32 a3 = 0;
-        const u32 s1 = ((0xFF00FFBCu >> (t0 / 3)) & 1u) ? 4u : 2u;
+        // lui 0xFF + ori 0xFFBC = 0x00FFFFBC; bit (t0/3) picks the delta scale 4 vs 2.
+        const u32 s1 = ((0x00FFFFBCu >> (t0 / 3)) & 1u) ? 4u : 2u;
         for (s32 t5 = 0; t5 < inner; t5++) {
             if (t2 < 16) {
                 t1 += rd16(ram, a2) << (u32(t2) & 31);
@@ -139,6 +142,35 @@ void keyframe_sample(std::span<u8> ram, u32 source, u32 out, u32 fighter, u32 bl
             v = ee::neg(v);
         wr32(ram, out + kOff[i], v);
     }
+}
+
+u32 keyframe_sample_rotate(std::span<u8> ram, u32 fighter, u32 source, u32 out, u32 blend,
+                           u32 sp) {
+    const u32 mode = rd32(ram, fighter + 0x4C);
+    // The beqz at 0x1A159C sends mode 0 to the same jal speed_smooth as mode 6, so both modes
+    // smooth first; every other mode jumps past the whole sample/rotate block.
+    if (mode == 0 || mode == 6) {
+        speed_smooth(ram, fighter);
+        keyframe_sample(ram, source, sp, fighter, blend);
+        keyframe_scale(ram, sp, fighter);
+        const u32 v0 = rd32(ram, fighter), v1 = rd32(ram, fighter + 4), v2 = rd32(ram, fighter + 8);
+        const u32 kf0 = rd32(ram, sp), kf1 = rd32(ram, sp + 4), kf2 = rd32(ram, sp + 8);
+        const u32 ang = ee::mul(ee::from_int(s32(s16(0u - rd16(ram, fighter + 0xE)))),
+                                rd32(ram, 0x354BC8));  // 2π/65536
+        const u32 c = sdk::cosf(ang), s = sdk::sinf(ang);
+        wr32(ram, out, ee::add(v0, ee::add(ee::mul(kf0, c), ee::mul(kf2, s))));
+        wr32(ram, out + 4, ee::add(v1, kf1));
+        wr32(ram, out + 8, ee::add(v2, ee::sub(ee::mul(kf0, s), ee::mul(kf2, c))));
+    }
+    // The copy runs when mode != 0 and mode < 8 (mode >= 8 branches past it to the epilogue).
+    // For mode 6 it overwrites the rotation above.
+    if (mode != 0 && mode < 8) {
+        wr32(ram, out, rd32(ram, fighter));
+        wr32(ram, out + 4, rd32(ram, fighter + 4));
+        wr32(ram, out + 8, rd32(ram, fighter + 8));
+        wr32(ram, out + 0xC, 0x3F800000u);  // 1.0
+    }
+    return mode < 8 ? 1u : 0u;  // the sltiu residue
 }
 
 } // namespace t4r::fight

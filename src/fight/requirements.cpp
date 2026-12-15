@@ -180,6 +180,16 @@ u32 req_list_positional(ByteSpan ram, u32 entry) {
     }
 }
 
+u32 req_list_has_condition(ByteSpan ram, u32 entry) {
+    for (u32 r = rd32(ram, entry + 4);; r += 4) {
+        const u32 id = rd16(ram, r);
+        if (id == 0x107)
+            return 0;
+        if (id >= 0xF9 && (id & 0x8000) == 0)
+            return 1;
+    }
+}
+
 u32 req_list_all(std::span<u8> ram, u32 entry, u32 a, u32 b, ReqEval eval) {
     u32 ok = 1;
     for (u32 r = rd32(ram, entry + 4); rd16(ram, r) != 0x107; r += 4)

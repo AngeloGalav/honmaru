@@ -27,11 +27,22 @@ inline V4 add4(const V4& a, const V4& b) { // 0x1D4CF8
         r.v[i] = ee::add(a.v[i], b.v[i]);
     return r;
 }
+// The RAM form of the 0x1D4CF8 macro: *dst = *pa + *pb (dispatched at the original's entry).
+// lqc2/sqc2 ignore the low 4 address bits, so the ports mask like the interpreter does.
+inline void add4_to(std::span<u8> ram, u32 dst, u32 pa, u32 pb) {
+    const V4 a = load(ByteSpan(ram), pa & ~15u), b = load(ByteSpan(ram), pb & ~15u);
+    store(ram, dst & ~15u, add4(a, b));
+}
 inline V4 add3(const V4& a, const V4& b) { // 0x1D4D18: w from a
     V4 r = a;
     for (u32 i = 0; i < 3; i++)
         r.v[i] = ee::add(a.v[i], b.v[i]);
     return r;
+}
+// The RAM form of the 0x1D4D18 macro: *dst = *pa + *pb (xyz; w from pa).
+inline void add3_to(std::span<u8> ram, u32 dst, u32 pa, u32 pb) {
+    const V4 a = load(ByteSpan(ram), pa & ~15u), b = load(ByteSpan(ram), pb & ~15u);
+    store(ram, dst & ~15u, add3(a, b));
 }
 inline V4 sub4(const V4& a, const V4& b) { // 0x1D4D38
     V4 r;
@@ -39,11 +50,49 @@ inline V4 sub4(const V4& a, const V4& b) { // 0x1D4D38
         r.v[i] = ee::sub(a.v[i], b.v[i]);
     return r;
 }
+// The RAM form of the 0x1D4D38 macro: *dst = *pa − *pb.
+inline void sub4_to(std::span<u8> ram, u32 dst, u32 pa, u32 pb) {
+    const V4 a = load(ByteSpan(ram), pa & ~15u), b = load(ByteSpan(ram), pb & ~15u);
+    store(ram, dst & ~15u, sub4(a, b));
+}
 inline V4 sub3(const V4& a, const V4& b) { // 0x1D4D58: w from a
     V4 r = a;
     for (u32 i = 0; i < 3; i++)
         r.v[i] = ee::sub(a.v[i], b.v[i]);
     return r;
+}
+// The RAM form of the 0x1D4D58 macro: *dst = *pa − *pb (xyz; w from pa).
+inline void sub3_to(std::span<u8> ram, u32 dst, u32 pa, u32 pb) {
+    const V4 a = load(ByteSpan(ram), pa & ~15u), b = load(ByteSpan(ram), pb & ~15u);
+    store(ram, dst & ~15u, sub3(a, b));
+}
+inline V4 mul4(const V4& a, const V4& b) { // 0x1D4D78
+    V4 r;
+    for (u32 i = 0; i < 4; i++)
+        r.v[i] = ee::mul(a.v[i], b.v[i]);
+    return r;
+}
+// The RAM form of the 0x1D4D78 macro: *dst = *pa * *pb.
+inline void mul4_to(std::span<u8> ram, u32 dst, u32 pa, u32 pb) {
+    const V4 a = load(ByteSpan(ram), pa & ~15u), b = load(ByteSpan(ram), pb & ~15u);
+    store(ram, dst & ~15u, mul4(a, b));
+}
+inline V4 mul3(const V4& a, const V4& b) { // 0x1D4D98: w from a
+    V4 r = a;
+    for (u32 i = 0; i < 3; i++)
+        r.v[i] = ee::mul(a.v[i], b.v[i]);
+    return r;
+}
+// The RAM form of the 0x1D4D98 macro: *dst = *pa * *pb (xyz; w from pa).
+inline void mul3_to(std::span<u8> ram, u32 dst, u32 pa, u32 pb) {
+    const V4 a = load(ByteSpan(ram), pa & ~15u), b = load(ByteSpan(ram), pb & ~15u);
+    store(ram, dst & ~15u, mul3(a, b));
+}
+// fn @ 0x1D4690(p): the length of the vector at p — sqrt(x² + y² + z²) (mula/madda/madd, then
+// sqrt.s; the trailing compare's condition code is unused by the callers).
+inline u32 len3(ByteSpan ram, u32 p) {
+    const u32 x = rd32(ram, p), y = rd32(ram, p + 4), z = rd32(ram, p + 8);
+    return ee::sqrt(ee::madd(ee::madd(ee::mul(x, x), y, y), z, z));
 }
 inline V4 scale4(const V4& a, u32 f) { // 0x1D4DB8
     V4 r;
@@ -68,6 +117,33 @@ inline void store_rows(std::span<u8> ram, u32 a, const Mat& m, u32 rows) {
     for (u32 i = 0; i < rows; i++)
         store(ram, a + 0x10 * i, m[i]);
 }
+// The RAM form of the 0x1D5990 helper: copies the 64-byte matrix at src to dst — four lq/sq
+// pairs, so row k is read from (src + 0x10k) & ~15 and written to (dst + 0x10k) & ~15.
+inline void copy_m(std::span<u8> ram, u32 dst, u32 src) {
+    for (u32 k = 0; k < 4; k++)
+        store(ram, (dst + 0x10 * k) & ~15u, load(ByteSpan(ram), (src + 0x10 * k) & ~15u));
+}
+// The RAM form of the 0x20E670 macro: the original computes *dst − *src into its own stack frame
+// (through 0x1D4D38, discarded) and then copies the first quad: *dst = *src. lq/sq mask & ~15.
+inline void copy4_after_dead_sub(std::span<u8> ram, u32 dst, u32 src) {
+    store(ram, dst & ~15u, load(ByteSpan(ram), src & ~15u));
+}
+// The RAM form of the 0x1D59D8 helper: zeroes rows 0–2 (three sq of $zero, masked with & ~15),
+// stores vf0 = (0, 0, 0, 1.0) to row 3 (the VU0 zero register has w = 1), then writes 1.0f to
+// the raw offsets +0x00, +0x14 and +0x28 — the identity matrix (frame_data.md).
+inline void identity_to(std::span<u8> ram, u32 dst) {
+    for (u32 k = 0; k < 3; k++)
+        for (u32 i = 0; i < 4; i++)
+            wr32(ram, ((dst + 0x10 * k) & ~15u) + 4 * i, 0);
+    const u32 r3 = (dst + 0x30) & ~15u;
+    wr32(ram, r3, 0);
+    wr32(ram, r3 + 4, 0);
+    wr32(ram, r3 + 8, 0);
+    wr32(ram, r3 + 12, 0x3F800000);  // vf0.w
+    wr32(ram, dst + 0x28, 0x3F800000);
+    wr32(ram, dst + 0x00, 0x3F800000);
+    wr32(ram, dst + 0x14, 0x3F800000);
+}
 inline Mat identity() { // 0x1D59D8
     Mat m{};
     m[0].v[0] = m[1].v[1] = m[2].v[2] = m[3].v[3] = 0x3F800000;
@@ -83,6 +159,27 @@ inline Mat mat_mul(const Mat& a, const Mat& b) {
                                  b[3].v[l], a[i].v[3]);
     return r;
 }
+// The RAM form of 0x1D57C0(dst, m1, m2): *dst = [m2] × [m1] — row i of dst = m2's row i (as a
+// row vector) times m1, all four rows read before any is written. lqc2/sqc2 ignore the low 4
+// address bits, so the ports mask like the interpreter does.
+inline void mat_mul_to(std::span<u8> ram, u32 dst, u32 m1, u32 m2) {
+    Mat a, b;
+    for (u32 k = 0; k < 4; k++) {
+        a[k] = load(ByteSpan(ram), (m2 + 0x10 * k) & ~15u);
+        b[k] = load(ByteSpan(ram), (m1 + 0x10 * k) & ~15u);
+    }
+    const Mat r = mat_mul(a, b);
+    for (u32 k = 0; k < 4; k++)
+        store(ram, (dst + 0x10 * k) & ~15u, r[k]);
+}
+// The RAM form of 0x18DD88(dst, m, a): *dst = [a] × [m] (0x1D57C0), then row 3 of dst is a's
+// row 3 — the original reads a's row 3 into a stack slot before the product and stores it back
+// after, so the product's row 3 is discarded.
+inline void mat_mul_row3_to(std::span<u8> ram, u32 dst, u32 m, u32 a) {
+    const V4 row3 = load(ByteSpan(ram), (a + 0x30) & ~15u);  // the lq before the jal
+    mat_mul_to(ram, dst, m, a);
+    store(ram, (dst + 0x30) & ~15u, row3);
+}
 // The x, y, z of a x b as the original's six products and three differences.
 inline V4 cross(const V4& a, const V4& b, u32 w) {
     return {{ee::sub(ee::mul(a.v[1], b.v[2]), ee::mul(a.v[2], b.v[1])),
@@ -95,6 +192,19 @@ inline V4 normalize3(const V4& a) {
     const u32 inv = ee::rsqrt(0x3F800000, l2);
     return {{ee::mul(a.v[0], inv), ee::mul(a.v[1], inv), ee::mul(a.v[2], inv), 0}};
 }
+// The RAM form of the 0x1D4E90 macro: *dst = *src with xyz scaled to unit length and w = 0
+// (lqc2/sqc2 mask & ~15). Returns the scale, which the original leaves in v0 with mfc1. The
+// length sum comes from plain lwc1 reads at src, so an unaligned src squares the words at
+// src..src+8 but scales and stores the quad at (src & ~15).
+inline u32 normalize3_to(std::span<u8> ram, u32 dst, u32 src) {
+    const u32 x = rd32(ram, src), y = rd32(ram, src + 4), z = rd32(ram, src + 8);
+    const u32 l2 = ee::madd(ee::madd(ee::mul(x, x), y, y), z, z);
+    const u32 inv = ee::rsqrt(0x3F800000u, l2);
+    const V4 a = load(ByteSpan(ram), src & ~15u);
+    store(ram, dst & ~15u,
+          V4{{ee::mul(a.v[0], inv), ee::mul(a.v[1], inv), ee::mul(a.v[2], inv), 0}});
+    return inv;
+}
 // 0x1D5750(dst, m, v): v (row) times m.
 inline V4 vec_mat(const Mat& m, const V4& v) {
     V4 r;
@@ -103,10 +213,61 @@ inline V4 vec_mat(const Mat& m, const V4& v) {
                           m[3].v[l], v.v[3]);
     return r;
 }
+// The RAM form of the 0x1D5750 macro: *dst = *pv · *pm (v as a row vector, the matrix rows
+// are the basis vectors). lqc2/sqc2 ignore the low 4 address bits, so the ports mask.
+inline void vec_mat_to(std::span<u8> ram, u32 dst, u32 pm, u32 pv) {
+    store(ram, dst & ~15u,
+          vec_mat(load_m(ByteSpan(ram), pm & ~15u), load(ByteSpan(ram), pv & ~15u)));
+}
+// The RAM form of the 0x18DE08 macro: for each of the three vectors at *pv (+0x10 apart),
+// *dst+i = v.xyz · *pm using only the matrix's first three rows (no w term) — the
+// local-matrix-from-world helper (head_aim.md, juggle_walls.md). Ports mask like the interpreter.
+inline void vec_mat3_to(std::span<u8> ram, u32 dst, u32 pm, u32 pv) {
+    const Mat m = load_m(ByteSpan(ram), pm & ~15u);
+    for (u32 i = 0; i < 3; i++) {
+        const V4 v = load(ByteSpan(ram), (pv + 0x10 * i) & ~15u);
+        V4 r;
+        for (u32 l = 0; l < 4; l++)
+            r.v[l] = ee::madd(ee::madd(ee::mul(m[0].v[l], v.v[0]), m[1].v[l], v.v[1]), m[2].v[l],
+                                    v.v[2]);
+        store(ram, (dst + 0x10 * i) & ~15u, r);
+    }
+}
+// The RAM form of the 0x1D4ED8 macro: *dst = *pa·t + *pb·(1 − t) per lane (the foot
+// interpolation of juggle_walls.md; the 1 − t is an FPU sub.s). Ports mask like the interpreter.
+inline void lerp4_to(std::span<u8> ram, u32 dst, u32 pa, u32 pb, u32 t) {
+    const V4 a = load(ByteSpan(ram), pa & ~15u), b = load(ByteSpan(ram), pb & ~15u);
+    const u32 u = ee::sub(0x3F800000u, t);
+    V4 r;
+    for (u32 l = 0; l < 4; l++)
+        r.v[l] = ee::madd(ee::mul(a.v[l], t), b.v[l], u);
+    store(ram, dst & ~15u, r);
+}
+// The RAM form of the 0x1D5958 macro: *dst = *psrc with the xyz of *pv added to row 3's xyz
+// (w copied). The VU0 add takes (vec, row) — the shared float model is operand-order
+// sensitive. lq/sq/lqc2/sqc2 ignore the low 4 address bits, so the ports mask.
+inline void copy_add_row3_to(std::span<u8> ram, u32 dst, u32 src, u32 pv) {
+    const V4 vec = load(ByteSpan(ram), pv & ~15u);
+    Mat m = load_m(ByteSpan(ram), src & ~15u);
+    for (u32 i = 0; i < 3; i++)
+        m[3].v[i] = ee::add(vec.v[i], m[3].v[i]);
+    store_m(ram, dst & ~15u, m);
+}
 // 0x1D4F58(dst, a, b): a x b through the VU0 outer product (vopmula then vopmsub); w = a.w.
 inline V4 cross_vu(const V4& a, const V4& b) {
     return {{ee::msub(ee::mul(a.v[1], b.v[2]), b.v[1], a.v[2]), ee::msub(ee::mul(a.v[2], b.v[0]), b.v[2], a.v[0]),
              ee::msub(ee::mul(a.v[0], b.v[1]), b.v[0], a.v[1]), a.v[3]}};
+}
+// The RAM form of the 0x1D4F58 macro: *dst = *pa x *pb (w from pa).
+inline void cross_vu_to(std::span<u8> ram, u32 dst, u32 pa, u32 pb) {
+    const V4 a = load(ByteSpan(ram), pa & ~15u), b = load(ByteSpan(ram), pb & ~15u);
+    store(ram, dst & ~15u, cross_vu(a, b));
+}
+// The RAM form of the 0x1D4DF8 macro: *dst = *pa · (1 / w) with w = f12 — the perspective
+// divide: vdiv $Q = vf0.w / w, then vmulq.xyzw; lqc2/sqc2 mask the addresses with & ~15.
+inline void div_w_to(std::span<u8> ram, u32 dst, u32 src, u32 w) {
+    const V4 a = load(ByteSpan(ram), src & ~15u);
+    store(ram, dst & ~15u, scale4(a, ee::div(0x3F800000u, w)));
 }
 // 0x1D58A8(dst, m): the full 4x4 transpose.
 inline Mat transpose(const Mat& m) {
@@ -115,6 +276,10 @@ inline Mat transpose(const Mat& m) {
         for (u32 j = 0; j < 4; j++)
             r[i].v[j] = m[j].v[i];
     return r;
+}
+// The RAM form of the 0x1D58A8 macro: *dst = the 4x4 transpose of *src (pextl/pextu/pcpy shuffle).
+inline void transpose_to(std::span<u8> ram, u32 dst, u32 src) {
+    store_m(ram, dst & ~15u, transpose(load_m(ByteSpan(ram), src & ~15u)));
 }
 // 0x252FE0(out, m): the unit quaternion of the rotation m (rows 0..2), from the largest of the
 // squared components, each sign then fixed by the matching off-diagonal sums.
@@ -150,6 +315,11 @@ inline V4 quat_mul(const V4& a, const V4& b) {
     r.v[3] = ee::sub(ee::mul(a.v[3], b.v[3]), dot3(a, b));
     return r;
 }
+// The RAM form of the 0x252F28 routine: *dst = quat_mul(*pa, *pb). The original runs it as VU0
+// macros over two stack scratch quads and returns the result's low 8 bytes in v0 (the final lq).
+inline void quat_mul_to(std::span<u8> ram, u32 dst, u32 pa, u32 pb) {
+    store(ram, dst, quat_mul(load(ram, pa), load(ram, pb)));
+}
 // 0x1D58F0: the inverse of a rigid transform (rows 0..2 transposed with w = 0; row 3 = -t times
 // them, accumulated from zero, w kept).
 inline Mat rigid_inverse(const Mat& m) {
@@ -160,6 +330,36 @@ inline Mat rigid_inverse(const Mat& m) {
     for (u32 l = 0; l < 3; l++)
         r[3].v[l] = ee::msub(ee::msub(ee::msub(0, r[0].v[l], m[3].v[0]), r[1].v[l], m[3].v[1]), r[2].v[l], m[3].v[2]);
     return r;
+}
+
+// The RAM form of the 0x1D58F0 macro: *dst = the inverse of the rigid transform *src — the three
+// rows transposed with w = 0 (the pextl/pextu/pcpy shuffle, with the VU0 zero register for the w
+// lane) and row 3 = −t times them through the accumulator, its w kept. lq/sq mask & ~15.
+inline void rigid_inverse_to(std::span<u8> ram, u32 dst, u32 src) {
+    store_m(ram, dst & ~15u, rigid_inverse(load_m(ByteSpan(ram), src & ~15u)));
+}
+
+// The RAM form of 0x2518B0(dst, pm, pv): the two macros above in one go — the original builds the
+// inverse in its stack frame and then does *dst = *pv · inverse(*pm).
+inline void vec_mat_rigid_inverse_to(std::span<u8> ram, u32 dst, u32 pm, u32 pv) {
+    store(ram, dst & ~15u,
+          vec_mat(rigid_inverse(load_m(ByteSpan(ram), pm & ~15u)),
+                  load(ByteSpan(ram), pv & ~15u)));
+}
+
+// sqrt(x² + z²) of a − b: the same squares as dist_3d, summed without the y lane — the arithmetic of
+// the 0x21CB58 macro.
+inline u32 dist_xz(const V4& a, const V4& b) {
+    const V4 d = sub4(a, b);
+    const V4 sq = mul4(d, d);
+    return ee::sqrt(ee::add(sq.v[0], sq.v[2]));
+}
+// sqrt(x² + y² + z²) of a − b: the two vec macros' squares summed by two add.s, then the hardware
+// sqrt.s — the arithmetic of the 0x21CA58 macro, shared by its ports.
+inline u32 dist_3d(const V4& a, const V4& b) {
+    const V4 d = sub4(a, b);
+    const V4 sq = mul4(d, d);
+    return ee::sqrt(ee::add(ee::add(sq.v[0], sq.v[1]), sq.v[2]));
 }
 
 } // namespace t4r::fight::vec

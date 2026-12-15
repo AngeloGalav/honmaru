@@ -39,7 +39,8 @@ is `0x1CC9800` (`fn @ 0x216640(1)`: slot 1 of the 0x150-byte array at `0x1CC96B0
    - `u16 F+0x15C ≠ u16 (F+0xC0)+0x10`: `S.state = 0`, return 0.
    - `F+0x19B == 0`: `S.state = 3`, return 1.
    - Otherwise continue.
-2. If `u32@0x3560F0 == 0` or `u32@0x357784 ≠ 0` (`fn @ 0x197DB8`): `S.state = 0`, return 0.
+2. If `u32@0x3560F0 == 0` (setter `0x1B9E48`, ported: `flow_set_3560f0`) or `u32@0x357784 ≠ 0`
+   (`fn @ 0x197DB8`): `S.state = 0`, return 0.
 3. The sphere: `(F+0x00, F+0x04 + 1150.0, F+0x08)` with radius 1000.0. When `u32@0x357D5C == 8`
    (`fn @ 0x197A98`) and `F+0x50 == 0xF`, it is `F+0x04 + 1150.0 + 200.0` with radius 2000.0. In a demo
    (`fn @ 0x25C028`), `S+0x58` is added to y. 1150.0 is the float at `0x355048` and `0x35504C`.

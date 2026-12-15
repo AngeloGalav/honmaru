@@ -110,6 +110,32 @@ DIFF_TEST(sdk_rem_pio2f, "fn_00298F30 vs t4r::sdk::rem_pio2f") {
     }
 }
 
+DIFF_TEST(sdk_fabsf, "fn_00297A70 vs t4r::sdk::fabsf") {
+    ctx.iterations = std::min(ctx.iterations, 2000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        const u32 x = u32(ctx.rng.range(0, 0xFFFFFFFF));  // integer AND: any bit pattern
+        ctx.ee.reset();
+        ctx.ee.call(0x00297A70, {Arg::fbits(x)});
+        const u32 ours = sdk::fabsf(x);
+        ctx.expect_eq(u64(ctx.ee.fpr[0]), u64(ours), [&] { return "fabs(" + hexf(x) + ")"; });
+    }
+}
+
+DIFF_TEST(sdk_is_nanf, "fn_0029A3A0 vs t4r::sdk::is_nanf") {
+    ctx.iterations = std::min(ctx.iterations, 2000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        // NaNs, infinities and plain values: only NaN returns 1.
+        static constexpr u32 kSpecial[4] = {0x7FC00000u, 0xFFC00001u, 0x7F800000u, 0xFF800000u};
+        const u32 x = ctx.rng.chance(0.5) ? u32(ctx.rng.range(0, 0xFFFFFFFF))
+                                          : kSpecial[ctx.rng.next() % 4];
+        ctx.ee.reset();
+        const u64 orig = u32(ctx.ee.call(0x0029A3A0, {Arg::fbits(x)}).v0.lo);
+        const u32 ours = sdk::is_nanf(x);
+        ctx.sample();
+        ctx.expect_eq(orig, u64(ours), [&] { return "isnan(" + hexf(x) + ")"; });
+    }
+}
+
 DIFF_TEST(sdk_cosf, "fn_00297988 vs t4r::sdk::cosf") {
     ctx.iterations = std::min(ctx.iterations, 2000);
     for (int it = 0; it < ctx.iterations; ++it) {
@@ -129,6 +155,68 @@ DIFF_TEST(sdk_sinf, "fn_00297B30 vs t4r::sdk::sinf") {
         ctx.ee.call(0x00297B30, {Arg::fbits(x)});
         const u32 ours = sdk::sinf(x);
         ctx.expect_eq(u64(ctx.ee.fpr[0]), u64(ours), [&] { return "sin(" + hexf(x) + ")"; });
+    }
+}
+
+DIFF_TEST(sdk_sin_poly, "fn_001D4450 vs t4r::sdk::sin_poly") {
+    ctx.iterations = std::min(ctx.iterations, 4000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        // Mostly the +-pi/2 the callers reduce to, plus random finite magnitudes.
+        u32 mag;
+        switch (ctx.rng.range(0, 3)) {
+        case 0:
+            mag = std::bit_cast<u32>(float(ctx.rng.range(0, 1570796)) / 1e6f);
+            break;
+        case 1: mag = u32(ctx.rng.range(0x30000000, 0x42000000)); break;
+        default: mag = u32(ctx.rng.range(0, 0x7F7FFFFF)); break;
+        }
+        const u32 x = mag | (u32(ctx.rng.range(0, 1)) << 31);
+        ctx.ee.reset();
+        ctx.ee.call(0x001D4450, {Arg::fbits(x)});
+        const u32 ours = sdk::sin_poly(x);
+        ctx.expect_eq(u64(ctx.ee.fpr[0]), u64(ours), [&] { return "P(" + hexf(x) + ")"; });
+    }
+}
+
+DIFF_TEST(sdk_cos_poly, "fn_001D44E8 vs t4r::sdk::cos_poly") {
+    ctx.iterations = std::min(ctx.iterations, 4000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        // The angles the callers pass (|x| up to about pi) plus random finite magnitudes.
+        u32 mag;
+        switch (ctx.rng.range(0, 3)) {
+        case 0:
+            mag = std::bit_cast<u32>(float(ctx.rng.range(0, 3141593)) / 1e6f);
+            break;
+        case 1: mag = u32(ctx.rng.range(0x30000000, 0x42000000)); break;
+        default: mag = u32(ctx.rng.range(0, 0x7F7FFFFF)); break;
+        }
+        const u32 x = mag | (u32(ctx.rng.range(0, 1)) << 31);
+        ctx.ee.reset();
+        ctx.ee.call(0x001D44E8, {Arg::fbits(x)});
+        const u32 ours = sdk::cos_poly(x);
+        ctx.expect_eq(u64(ctx.ee.fpr[0]), u64(ours), [&] { return "C(" + hexf(x) + ")"; });
+    }
+}
+
+DIFF_TEST(sdk_sin_poly_fold, "fn_001D4498 vs t4r::sdk::sin_poly_fold") {
+    ctx.iterations = std::min(ctx.iterations, 4000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        // Angles around all three fold paths: |x| <= pi/2, pi/2 < x <= pi, -pi <= x < -pi/2.
+        u32 mag;
+        switch (ctx.rng.range(0, 3)) {
+        case 0:
+            mag = std::bit_cast<u32>(float(ctx.rng.range(0, 1570797)) / 1e6f);
+            break;
+        case 1:
+            mag = std::bit_cast<u32>(float(ctx.rng.range(1570797, 3141593)) / 1e6f);
+            break;
+        default: mag = u32(ctx.rng.range(0, 0x7F7FFFFF)); break;
+        }
+        const u32 x = mag | (u32(ctx.rng.range(0, 1)) << 31);
+        ctx.ee.reset();
+        ctx.ee.call(0x001D4498, {Arg::fbits(x)});
+        const u32 ours = sdk::sin_poly_fold(x);
+        ctx.expect_eq(u64(ctx.ee.fpr[0]), u64(ours), [&] { return "S(" + hexf(x) + ")"; });
     }
 }
 

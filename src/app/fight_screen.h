@@ -54,7 +54,7 @@ private:
     SceneCamera cam_;
     std::vector<std::pair<size_t, size_t>> fighter_ranges_; // each fighter's span in verts_
     bool from_state_ = false; // --from-state: the HUD comes from the capture, no live round flow
-    bool animate_ = false; // T4R_ANIMATE: re-skin the fighters every frame (research aid)
+    bool animate_ = true; // re-skin the fighters every frame (T4R_STATIC=1 freezes the pose)
     std::vector<std::uint8_t> rgba_; // per-frame readback (rw*rh*4)
     int rw_ = 640, rh_ = 448;        // the game's fight resolution
     TextPrinter text_;               // HUD/announcement text over the 3D frame (hud.md)

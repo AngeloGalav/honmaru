@@ -26,6 +26,8 @@ container's python cannot read the zstd members:
 |---|---|
 | Strings are byte strings ending in NUL. Bytes 0x20–0x7E are ASCII. `\n` (0x0A) starts a new line. | verified (Ghidra: printer `0x0022BAF8`; every string in `build/re/strings.tsv`) |
 | A byte ≥ 0x80 is a **lead byte** when the 128-byte table at `0x0030F9D0`, indexed by `byte − 0x80`, is non-zero (test `fn 0x001EC678`). A lead byte and the next byte form one 16-bit code `lead << 8 \| trail`. | verified (Ghidra) |
+| `fn 0x0022B330(p)` counts the bytes of a string up to its NUL (the round text is "measured by `0x22B330`", round_flow.md). It runs the lead test on each byte but skips it for the trail byte right after a lead — and a NUL sitting in a trail position does **not** end the walk. | verified (diff test) |
+| `fn 0x0022B1C0(dst, src)` copies a string with the same rule (`fn 0x0022B1C0` is the "Shift-JIS-aware string copy", saves.md): a lead byte's trail is copied untested — even a NUL — so only a NUL outside a trail position ends the copy; that NUL is stored and its dst address returned. | verified (diff test) |
 | The table's value is a **glyph row**: 0x81–0x84 → rows 1–4, 0x87–0x9F → rows 5–0x1D, 0xE0–0xEA → 0x1E–0x28, 0xED–0xEE → 0x29–0x2A, **0xF0 → 0x2B**. Those are Shift-JIS lead bytes, plus 0xF0 for icons (§6). | verified (dump the 128 bytes at `0x30F9D0`) |
 | Bytes 0x80, 0x85, 0x86, 0xA3, 0xA6, 0xB0, 0xB7, 0xB8, 0xBD, 0xBE, 0xC3, 0xC6, 0xD0, 0xD7, 0xD8, 0xDD, 0xDE, 0xEB, 0xEC, 0xEF and 0xF1–0xFF are 0xFF in the table: they are treated as lead bytes, but no glyph exists for them. | verified (table dump) |
 | The remaining bytes 0xA0–0xDF are **single-byte accented Latin** in fonts 6 and 7: byte `b` shows Latin-1 `b + 0x20` (0xA0 À … 0xDF ÿ), except 0xA5 = Œ, 0xB5 = œ, 0xC5 = ¡, 0xD5 = ¿, 0xDF = °. NTSC-U text does not use them (inferred: they serve the PAL languages). | verified (glyphs rendered: `t4flow.py fonts` → `program_font6.png`, glyphs 96–145) |
@@ -78,6 +80,10 @@ All on-screen program text goes through one printf-like routine with **layout es
   x advances by the run's measured width (`fn 0x0022C2B0`, §4). (verified)
 - Typical use: `"%F%C%H%VSTAGE %d"` with (font, colour, x, y, n). The escapes are consumed in string order, so
   `%F%C%H%V` and `%H%V%F%C` take their arguments in different orders. (verified)
+- The `%d` conversion is `fn 0x0022AFD0(v)`: it packs the decimal digits of `v` into nibbles (BCD) by walking
+  the divisor table `u32@0x31F030 = {10⁷, 10⁶, …, 10, 0}` (each divisor's quotient goes into the nibble at
+  bit 28 stepping down, the final remainder is the ones digit), and returns `0x99999999` when `v ≥ 10⁸`.
+  (verified: disasm; ported: `text_dec_bcd`, diff test `text_dec_bcd`)
 
 ### 3.1 The text queue (verified, saves)
 
@@ -94,8 +100,22 @@ Records are appended to a buffer whose write pointer is at `0x01CD07A0`; the rec
 | +10 | u8 | alpha |
 | +11 | char[] | the run's bytes, NUL-terminated, padded to 2 bytes |
 
-The queue is drawn by `fn 0x0022C7B8` (draw pass `0x0022C670`) and then rewound. Rewinding resets only the write
-pointer, so the last frame's records survive in a save state. Captures (`t4flow.py state`):
+The queue is drawn by `fn 0x0022C7B8` (draw pass `0x0022C670`) and then rewound: `fn 0x22C798(q)`
+sets `q+0 = q+8` (the write pointer back to the records, `q` = `0x1CD07A0` − 8) and returns `q+8`
+(ported: `text_queue_rewind`, diff test `text_queue_rewind`). Rewinding resets only the write
+pointer, so the last frame's records survive in a save state. `fn 0x22C7A8(wp)` terminates the
+queue: it reads the write pointer `wp+0` and stores a 0 u16 there (the end-of-queue record),
+returning the pointer (ported: `text_queue_terminate`, diff test `text_queue_terminate`).
+A record builder is reset the same way:
+`fn 0x22B6C0(b)` sets `b+0x10 = b+0x14` (the write cursor back to the inline buffer) and returns
+`b+0x14` (ported: `text_builder_reset`, diff test `text_builder_reset`).
+`fn 0x22B750(b, byte)` appends a byte at the write cursor `b+0x10`, advances the cursor by one and
+returns the new cursor (ported: `text_builder_put_byte`, diff test `text_builder_put_byte`).
+`fn 0x22C370(rec)` stores `rec+0xB` — the address of the record's string field — into the global
+`u32@0x357A54` and returns `rec` (ported: `text_record_str_addr`, diff test `text_record_str_addr`).
+`fn 0x22C3A8(src)` copies a string to that cursor with the Shift-JIS rule (`fn 0x22B1C0`), moves the
+cursor to the written terminator and returns it (ported: `text_record_str_copy`, diff test
+`text_record_str_copy`). Captures (`t4flow.py state`):
 
 | Save | Record | Screenshot | Status |
 |---|---|---|---|
@@ -106,7 +126,9 @@ pointer, so the last frame's records survive in a save state. Captures (`t4flow.
 
 ## 4. Fonts: descriptors and metrics
 
-Nine 8-byte descriptors at `0x0031F1D8` (`fn 0x0022C210(font)`): `{u32 widths*, u8 advance, u8 line, u8 glyph_w,
+Nine 8-byte descriptors at `0x0031F1D8` (`fn 0x0022C210(font)` returns the descriptor address
+`0x31F1D8 + 8·font`; ported: `text_font_desc_addr`, diff test `text_font_desc_addr`):
+`{u32 widths*, u8 advance, u8 line, u8 glyph_w,
 u8 glyph_h}`. (verified, `t4flow.py fonts`)
 
 | Font | widths* | advance | line | glyph w×h | Drawn from | Status |
@@ -121,7 +143,7 @@ u8 glyph_h}`. (verified, `t4flow.py fonts`)
 | 7 | `0x002CEDE8` | 22 | 22 | 24×24 | program glyphs, set `0x002BD130` | verified |
 | 8 | `0x002CEFE8` | 18 | 18 | 20×20 | program glyphs, set `0x002BD160` | verified |
 
-Advance of one character (`fn 0x0022C228`):
+Advance of one character (`fn 0x0022C228`, ported: `text_char_advance`, diff test `text_char_advance`):
 
 - single byte, no width table: `advance >> 1`;
 - single byte, with a width table: `widths[byte]`. The table is 256 bytes; 0xFE marks a missing glyph.
@@ -200,7 +222,8 @@ Each set is a 0x30-byte descriptor: `+0x00` TEX0 (u64), `+0x08` TEX1/CLAMP words
 ## 6. Icon codes `0xF0xx`
 
 A two-byte code with lead 0xF0 draws a **pad-button icon** instead of a glyph (`fn 0x001DC7E8`), in fonts 6–8
-only. Its advance comes from a per-group size table (`fn 0x001DC5A0`):
+only. Its advance comes from a per-group size table (`fn 0x001DC5A0`, ported: `text_icon_width`, diff test
+`text_icon_width`):
 
 | Codes | Size table | Width × height | Sprite set | Status |
 |---|---|---|---|---|
@@ -209,6 +232,7 @@ only. Its advance comes from a per-group size table (`fn 0x001DC5A0`):
 | F064–F067 | `0x0030CED0` | 24×24 | `0x0036BBE0` | verified |
 | F076 | `0x0030CEE0` | 41 wide | — | verified |
 | F077 | `0x0030CEF0` | 48 wide | — | verified |
+| any other low byte | `0x0030CF00` | — | — | verified (diff test) |
 
 Meaning (inferred from the help texts in record 6, §7): `F044` is the button that switches Arcade to Time Attack,
 `F046`/`F041` the left/right pair used for the difficulty prompt, `F076` the instruction-close (Start) button,

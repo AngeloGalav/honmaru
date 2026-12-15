@@ -156,4 +156,29 @@ DIFF_TEST(move_hit_condition, "fn_001A4298 vs t4r::fight::move_hit_condition") {
     ctx.note("chosen entry index " + std::to_string(double(chosen) / total_entries) + " of list");
 }
 
+DIFF_TEST(bank_entry_u16, "fn_00185650 vs t4r::fight::bank_entry_u16") {
+    ctx.iterations = std::min(ctx.iterations, 2000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const u32 bank = 0x340000;  // outside .text; odd banks trap on the first lhu
+        ee.w16(bank + 0, u16(ctx.rng.range(0, 0xFFFF)));
+        ee.w16(bank + 2, u16(ctx.rng.range(0, 6)));  // the entry count
+        ee.w16(bank + 4, u16(ctx.rng.range(0, 0x210)));
+        ee.w16(bank + 6, u16(ctx.rng.range(0, 0x210)));
+        for (u32 i = 0; i < 8; i++)  // the directory: byte offsets into the bank, sometimes odd
+            ee.w32(bank + 8 + 4 * i,
+                   2 * u32(ctx.rng.range(0, 0x40)) + (ctx.rng.chance(0.3) ? 1u : 0u));
+        for (u32 p = bank + 0x28; p < bank + 0x100; p += 2)
+            ee.w16(p, u16(ctx.rng.range(0, 0xFFFF)));
+        const s32 idx = ctx.rng.range(-2, 9);
+        const u64 orig = ee.call(0x00185650, {Arg::ptr(bank), Arg::integer(u32(idx))}).v0.lo;
+        std::vector<u8> ram(0x359000);
+        ee.read_bytes(0, ram.data(), ram.size());
+        const u32 ours = fight::bank_entry_u16(ByteSpan(ram), bank, u32(idx));
+        ctx.sample();
+        ctx.expect_eq(u64(s64(s32(u32(orig)))), u64(s64(s32(ours))), [&] { return "v0"; });
+    }
+}
+
 } // namespace t4r::diff

@@ -180,7 +180,8 @@ class type 0x400 continues at `f + 1` (§6 table; run `cr3`, frames 11–12).
      floats at `0x354BCC` (π) and `0x354BD0` (65535.0), then alternating 2π/−π/2π/π up to `0x354BFC`.
 4. `facing_update(F, O)`.
 5. `own = (e+0x08 & 0x8000) ≠ 0`. `F+0x58 = own ? F+0x54 : F+0xb8`.
-6. `fn @ 0x1B4C50(1, e)`: sets `u32@0x3560CC = 1` (look-ahead flag) and `u32@0x3560D0 = e`. Requirement
+6. `fn @ 0x1B4C50(1, e)`: sets `u32@0x3560CC = 1` (look-ahead flag) and `u32@0x3560D0 = e` (ported:
+   `flow_set_look_ahead`, diff test `flow_set_look_ahead`). Requirement
    id 0x6d reads both (`requirements.md` §3.4).
 7. `e2 = 0x1A04C0(list2, 1, F, O)`: the follow-up's list at **frame 1**. The globals `0x3577D8/DC` it sets
    are not read afterwards.
@@ -245,7 +246,8 @@ and the return value are in `requirements.md` §1–§5. `0x1A04C0` reaches requ
 
 `0x1A6990`, once per frame in the movement phase:
 
-1. If `u32@0x3560A0 ≠ 0`: clear it and return (one frame skipped).
+1. If `u32@0x3560A0 ≠ 0`: clear it and return (one frame skipped). The setter of `0x3560A0`,
+   `0x1A6988`, is ported: `pickup_skip_set`, diff test `pickup_skip_set`.
 2. Over the fighter array `u32@0x2A9420 + 4i`, with `i` from 0 (or 2 in the special mode of §2) to
    `count + 2`: collect the fighters with a queued move (`+0x334 ≠ 0`), `(s16)+0x94 ≥ (s16)+0x322`, and
    class type `+0x324 & 0x3c00 == 0x1800`.
@@ -348,7 +350,9 @@ for `+0x148` frames. 255 comes from the launch arc (`0x1B1550`), −1 means off.
 
 1. `F+0x19b = 0`.
 2. `F+0x328 = fn @ 0x1A0360(F, 0)` (the default move id).
-3. An override of that id: when `u32@0x2AE618 ≠ 0` (`fn @ 0x1AA0E0`), `u32@0x2AE61C == 0` (`fn @ 0x1AA100`)
+3. An override of that id: when `u32@0x2AE618 ≠ 0` (`fn @ 0x1AA0E0`, ported: `flow_get_2ae618`, diff
+   test `flow_get_2ae618`), `u32@0x2AE61C == 0` (`fn @ 0x1AA100`, ported: `flow_get_2ae61c`, diff
+   test `flow_get_2ae61c`)
    and `u32@0x2AE620 == F` (`fn @ 0x1AA360`), `fn @ 0x1AA3C0(F)` reads `c = u16@0x2AE610` (`fn @ 0x1AA170`)
    and, for `c` = 2..7, sets `F+0x328` to `0x8004, 0x1DC, 0x1FB, 0x220, 0x20A, 0x231` (jump table at
    `0x30A310`). Any other `c` leaves `+0x328` alone. The default id is stored as a u16 and re-read as one,

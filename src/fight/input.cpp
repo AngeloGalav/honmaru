@@ -1,4 +1,5 @@
 #include "fight/input.h"
+#include "fight/frame.h"
 
 namespace t4r::fight {
 namespace {
@@ -89,7 +90,11 @@ u32 pad_active(std::span<u8> ram, u32 port) { return rd32(ram, 0x357D84 + 4 * po
 
 u32 pad_active_p2(std::span<u8> ram) { return rd32(ram, 0x357D8C); }
 
+void pad_active_set(std::span<u8> ram, u32 port, u32 v) { wr32(ram, 0x357D84 + 4 * port, v); }
+
 void global_357D58_set(std::span<u8> ram, u32 v) { wr32(ram, 0x357D58, v); }
+
+u32 global_357D58_get(ByteSpan ram) { return rd32(ram, 0x357D58); }
 
 u32 pad_present_scan(std::span<u8> ram, s32 stop) {
     for (s32 i = 1; i >= 0; --i) {
@@ -99,6 +104,128 @@ u32 pad_present_scan(std::span<u8> ram, s32 stop) {
             return 1;
     }
     return 0;
+}
+
+void input_rings_clear(std::span<u8> ram, u32 obj) {
+    wr32(ram, obj + 0x6D8, 0);
+    wr32(ram, obj + 0x6DC, 0);
+    wr32(ram, obj + 0x6E0, 0);
+    wr16(ram, obj + 0x6E4, 0);
+    wr16(ram, obj + 0x6E6, 0);
+    wr16(ram, obj + 0x6E8, 0);
+    for (u32 i = 0; i < 0x100; i++) { // the three 256-entry rings (+0xAEA rides this loop:
+        wr16(ram, obj + 0x6EA + 2 * i, 0); // the original reuses its cursor register)
+        wr16(ram, obj + 0x8EA + 2 * i, 0);
+        wr16(ram, obj + 0xAEA + 2 * i, 0);
+    }
+    for (u32 i = 0; i < 0x19; i++) { // the three 25-entry change logs
+        wr16(ram, obj + 0xCEA + 2 * i, 0);
+        wr16(ram, obj + 0xD1C + 2 * i, 0);
+        wr16(ram, obj + 0xD4E + 2 * i, 0);
+    }
+}
+
+void input_reacquire(std::span<u8> ram, u32 obj) {
+    wr16(ram, obj + 0x6CC, 0x20);
+    wr16(ram, obj + 0x6CA, 0);
+    wr16(ram, obj + 0x6CE, 0);
+    const u32 port = rd16(ram, obj + 0x3E) & 1;
+    wr32(ram, obj + 0x6D4, rd32(ram, kMapped + 4 * port)); // the jal delay slot
+    input_rings_clear(ram, obj); // the jal 0x19D838
+}
+
+u32 input_history_record(std::span<u8> ram, u32 obj) {
+    const u32 i25 = u32(s32(rd32(ram, obj + 0x6E0)) % 25); // the div-by-25 remainder
+    const u16 btn = rd16(ram, obj + 0x6CA);
+    const u16 held = rd16(ram, obj + 0x6CC);
+    const u16 fresh = rd16(ram, obj + 0x6CE);
+    bool log_full = false, log_held = false;
+    if (rd32(ram, obj + 0x6D8) != 0) {
+        if ((btn & 0xF0) != (rd16(ram, obj + 0x6E4) & 0xF0))
+            log_held = true;
+        else if (held != rd16(ram, obj + 0x6E6))
+            log_full = true;
+    } else if (rd32(ram, obj + 0x6CA) != rd32(ram, obj + 0x6E4) ||
+               fresh != rd16(ram, obj + 0x6E8))
+        log_full = true;
+    if (log_held || log_full) {
+        wr16(ram, obj + 0xCEA + 2 * i25, log_held ? u16(btn & 0xF0) : btn);
+        wr16(ram, obj + 0xD1C + 2 * i25, held);
+        wr16(ram, obj + 0xD4E + 2 * i25, log_held ? 0 : fresh);
+        const u32 old = rd32(ram, obj + 0x6E0);
+        wr32(ram, obj + 0x6E0, old > 0x17 ? 0 : old + 1);
+        if (log_held) {
+            wr16(ram, obj + 0x6E8, 0);
+            wr16(ram, obj + 0x6E4, u16(btn & 0xF0));
+        } else {
+            wr16(ram, obj + 0x6E8, fresh);
+            wr16(ram, obj + 0x6E4, btn);
+        }
+        wr16(ram, obj + 0x6E6, held);
+    }
+    const s32 a1 = s32(rd32(ram, obj + 0x6DC));
+    const s32 v0 = a1 >= 0 ? a1 : a1 + 0xFF; // the slt(-1, a1) / movn
+    const u32 idx = u32(a1 - ((v0 >> 8) << 8)) << 1;
+    wr16(ram, obj + 0x6EA + idx, btn);
+    wr16(ram, obj + 0x8EA + idx, held);
+    wr16(ram, obj + 0xAEA + idx, fresh);
+    const u32 raw = rd32(ram, obj + 0x6DC);
+    const u32 nxt = raw > 0xFE ? 0 : raw + 1;
+    wr32(ram, obj + 0x6DC, nxt); // the jr delay slot
+    return nxt;
+}
+
+u32 input_sync_round_reset(std::span<u8> ram, u32 f, u32 act) {
+    const u32 p = rd16(ram, f + 0x3E);
+    if (p >= 2)
+        return 0;
+    const u32 pad = rd32(ram, 0x3577C0);
+    const u32 mapped = kMapped + 4 * p;
+    if (flow_replay_mode(ram) != 0) {
+        switch (u32(act - 2)) { // the table at 0x309EF0: the AI word into kMapped[p]
+            case 0:
+            case 1: {
+                const u32 v = rd32(ram, pad + 8 * p + 0x20);
+                wr32(ram, mapped, v);
+                return v;
+            }
+            case 2:
+            case 3:
+                wr32(ram, mapped, rd32(ram, pad + 4 * p + 0x30));
+                return mapped;
+            case 4:
+            case 5:
+            case 6:
+            case 7: {
+                const u32 v = rd32(ram, pad + 8 * p + 0x24);
+                wr32(ram, mapped, v);
+                return v;
+            }
+            default:
+                return 0x310000; // the beqz delay slot's lui $v0, 0x31
+        }
+    }
+    const u32 v = rd32(ram, mapped);
+    switch (u32(act - 2)) { // the table at 0x309F10: kMapped[p] back into the pad block
+        case 0:
+        case 1:
+            wr32(ram, pad + 8 * p + 0x20, v);
+            return mapped;
+        case 2:
+        case 3:
+            wr32(ram, pad + 4 * p + 0x30, v);
+            return mapped;
+        case 4:
+        case 5:
+        case 6:
+        case 7: {
+            const u32 slot = pad + 8 * p + (rd32(ram, 0x356078) % 10) * 0x70;
+            wr32(ram, slot + 0x24, v);
+            return slot;
+        }
+        default:
+            return 0x310000; // the beqz delay slot's lui $v0, 0x31
+    }
 }
 
 } // namespace t4r::fight

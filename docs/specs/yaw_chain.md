@@ -54,12 +54,29 @@ intermediate quaternions live on its own stack.
   single rounded `ee::sqrt` in the interpreter); `sin = (x < 0) ? -q : q` (`vsubq`/`vaddq`
   picked by the x<0 flag). Interpreter facts: `qmtc2.ni` writes the GPR's 4 words (x = the
   value, yzw = 0); `vmr32.w` copies lane x to lane w (lane rotate).
+- `fn @ 0x1D4450(f12 = x)` -> `f0`: the same table as a plain-FPU sine polynomial (the callers
+  reduce the angle into ±pi/2 first: `0x1D4498` and `0x1D44E8` subtract it from pi/2 or add
+  pi/4, at `0x355150`/`0x355154`/`0x355158`). `x2 = x·x`, `x3 = x2·x`, then one more `·x2` per
+  power up to `x9`; the FPU accumulator runs `acc = 0 + x`, `acc += x3·c3`, `acc += x5·c2`,
+  `acc += x7·c1` (`adda.s`/`madda.s`) and `f0 = x9·c0 + acc` (`madd.s`). Ported as
+  `t4r::sdk::sin_poly`, diff test `sdk_sin_poly`.
+- `fn @ 0x1D44E8(f12 = x)` -> `f0`: `cos` through that polynomial — `c = 0x355158` (pi/2),
+  `a = (x < 0) ? x + c : c - x` (`c.lt.s` against +0), result `sin_poly(a)`. Ported as
+  `t4r::sdk::cos_poly`, diff test `sdk_cos_poly`.
 - `fn @ 0x1D68C0(dst, f12 = A)`: `(s, c) = 1D4C60(A)`; writes the 4x4 Y-rotation matrix:
   rows `+0x00 (1,0,0,0)`, `+0x10 (0,c,s,0)`, `+0x20 (0,-s,c,0)`, `+0x30 (0,0,0,1)`.
 - `fn @ 0x1D5C60(dst, src, f12 = A)`: loads 4 quads from src; `(s, c) = 1D4C60(A)`; per row
   `v` (all four): `acc.x = s * v.z; acc.z = c * v.z; v.x' = madd(acc.x, c, v.x);
   v.z' = madd(acc.z, -s, v.x)` (original v.x; reads snapshot before writes) - a Y-rotation
   composition `(x,z) <- (c*x + s*z, c*z - s*x)` per row. Stores 4 quads to dst.
+- `fn @ 0x1D5BF0(dst, src, f12 = A)`: the (y,z) sibling of `0x1D5C60` — same shape with
+  `vf28.z = s`, `vf29.y = -s`, `vf29.z = c`: per row `acc.y = c * v.y; acc.z = s * v.y;
+  v.y' = madd(acc.y, -s, v.z); v.z' = madd(acc.z, c, v.z)` — an X-rotation composition
+  `(y,z) <- (c*y - s*z, s*y + c*z)` per row, x and w unchanged (ported: `sdk::rot_x_compose`).
+- `fn @ 0x1D5CD0(dst, src, f12 = A)`: the (x,y) sibling — same shape with `vf29.y = c`,
+  `vf29.x = s`, `vf28.x = -s`: per row `acc.x = c * v.x; acc.y = s * v.x; v.x' = madd(acc.x,
+  -s, v.y); v.y' = madd(acc.y, c, v.y)` — a Z-rotation composition `(x,y) <- (c*x - s*y,
+  s*x + c*y)` per row, z and w unchanged (ported: `sdk::rot_z_compose`).
 - `fn @ 0x252B88(dst, axis, f12 = theta)`: `h = theta * 0.5`; `fn @ 0x1D4DD8(dst, axis,
   sinf(h))`; `dst+0xC = cosf(h)` (recomputed with fresh `sinf`/`cosf` calls, `0x252BD4..
   0x252C08` recomputes the same values - same bits). Quaternion `(axis.xyz * sin(h), cos(h))`.

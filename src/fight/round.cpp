@@ -1,6 +1,8 @@
 #include "fight/round.h"
 
 #include "base/ee_float.h"
+#include "fight/fighters.h"
+#include "fight/frame.h"
 
 namespace t4r::fight {
 
@@ -273,6 +275,14 @@ u32 round_match_over(ByteSpan ram, u32 a, u32 b) {
 u32 round_move_done(ByteSpan ram, u32 f) {
     const u32 rec = rd32(ram, f + 0xC0);
     return !(s32(s16(rd16(ram, f + 0x94))) + 1 < s32(rd8(ram, rec + 0x1C))) || rd8(ram, f + 0x272) != 0;
+}
+
+u32 round_move_done_any(ByteSpan ram, u32 a, u32 b) {
+    return round_move_done(ram, b) != 0 || round_move_done(ram, a) != 0 ? 1u : 0u;
+}
+
+u32 round_move_done_pick(ByteSpan ram, u32 a, u32 b) {
+    return round_move_done(ram, rd8(ram, 0x2A8C25) != 0 ? b : a);
 }
 
 namespace {
@@ -576,6 +586,75 @@ void round_reset_health(std::span<u8> ram, u32 f, const RoundHooks& h) {
     wr16(ram, f + 0x6C8, 0);
 }
 
+// fn @ 0x1BCEA8(a, b): the match-end tail of state 9 (round_flow.md §2). round_set_6d0(0), and
+// nothing more while the match is not over (the original's bnez jumps straight to the epilogue).
+// Otherwise sound_70_gate_356efc(−1, 0x78, 0), then pending 0x18 and action 0x1D when the game-flow
+// phase G+0x30 is 7, the main mode is 2, a pad-driven fighter has animation 0xE, and the fighter
+// with animation 0xE has more rounds than the other; else pending 0xA and action 7.
+void round_state9_match_end(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
+    round_set_6d0(ram, 0);
+    if (!round_match_over(ram, a, b))
+        return;
+    call(h, ram, 0x222F80, {0xFFFFFFFF, 0x78, 0});
+    bool boss = false;
+    if (rd32(ram, kG + 0x30) == 7 && mode(ram) == 2) {
+        const u32 p0 = p(ram, 0), p1 = p(ram, 1);
+        boss = (!rd8(ram, p0 + 0x19D) && s16(rd16(ram, p0 + 0x42)) == 0xE) ||
+               (!rd8(ram, p1 + 0x19D) && s16(rd16(ram, p1 + 0x42)) == 0xE);
+    }
+    if (boss && ((s16(rd16(ram, a + 0x42)) == 0xE && wins(ram, b) < wins(ram, a)) ||
+                 (s16(rd16(ram, b + 0x42)) == 0xE && wins(ram, a) < wins(ram, b)))) {
+        wr32(ram, kRoundPending, 0x18);
+        round_action(ram, 0x1D, h);
+    } else {
+        wr32(ram, kRoundPending, 0xA);
+        round_action(ram, 7, h);
+    }
+}
+
+// fn @ 0x1BA508(): the extra-fighter reset (round_flow.md). Clears u32@0x3560F0 and reloads the stage
+// rig list 0x2C7E08, then for each of the s32@0x3560E0 extra fighters f = fighter_at(0) + k·0xF20,
+// with roster entry e = (flow_get_1b33b08(1) ? u32@(block+0x4C) : 0) + 0x70k (the count re-read before
+// every repeat): the fighter reset with the first fighter slot u32@0x2A9420 as the opponent and action
+// 4; the rig-matrix reset with the loop index and the entry's kind u32@(e+0x68); kind 0 loads the demo
+// record u32@(e+0x6C) over the fighter; kind 1 appends the fighter to the rig list and, only there,
+// when u32@0x357D5C equals the kind or 0xB the float u32@0x355068 (read once, before the loop) goes to
+// f+0xDB0/0xDB4/0xDB8 (the kind-0 and other-kind paths jump straight to the reacquire); then the input
+// reacquire and the rig-quaternion reset, all kinds alike. Ends with fighter_extra_set_6d0(2), stores
+// the return 1 back to u32@0x3560F0 and returns 1.
+u32 round_extra_fighters_reset(std::span<u8> ram, const RoundHooks& h) {
+    u32 f = fighter_at(ram, 0);
+    const u32 opp = rd32(ram, kP0);
+    const u32 block = flow_get_1b33b08(ram, 1);
+    const u32 entries = block ? rd32(ram, block + 0x4C) : 0;
+    wr32(ram, 0x3560F0, 0);
+    call(h, ram, 0x20E168, {0x2C7E08});  // obj_load_rig_list
+    const u32 scale = rd32(ram, 0x355068);
+    for (s32 k = 0; k < s32(rd32(ram, 0x3560E0)); k++, f += 0xF20) {
+        const u32 e = entries + 0x70 * u32(k);
+        const u32 kind = rd32(ram, e + 0x68);
+        call(h, ram, 0x199E08, {f, opp, 4});
+        call(h, ram, 0x25B078, {f, u32(k), kind});
+        if (kind == 0) {
+            call(h, ram, 0x25B148, {f, rd32(ram, e + 0x6C)});
+        } else if (kind == 1) {
+            // Only this path reaches the 0x357D5C compare: the other two jump straight to the
+            // input reacquire.
+            rig_list_append(ram, 0x2C7E08, f);
+            if (const u32 v = flow_get_357d5c(ram); v == kind || v == 0xB) {
+                wr32(ram, f + 0xDB0, scale);
+                wr32(ram, f + 0xDB4, scale);
+                wr32(ram, f + 0xDB8, scale);
+            }
+        }
+        call(h, ram, 0x197EC0, {f});
+        call(h, ram, 0x25A080, {f});
+    }
+    call(h, ram, 0x199D28, {2});
+    wr32(ram, 0x3560F0, 1);  // the epilogue stores v0 back to the gate word it cleared on entry
+    return 1;
+}
+
 void round_state9(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
     inc32(ram, kStateFrames);
     const u32 m = button_mask(ram);
@@ -631,25 +710,7 @@ void round_state9(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {
         return;
     }
     wr32(ram, kRoundPending, 0xA);
-    // 0x1BCEA8
-    round_set_6d0(ram, 0);
-    if (!round_match_over(ram, a, b))
-        return;
-    call(h, ram, 0x222F80, {0xFFFFFFFF, 0x78, 0});
-    bool boss = false;
-    if (rd32(ram, kG + 0x30) == 7 && mode(ram) == 2) {
-        const u32 p0 = p(ram, 0), p1 = p(ram, 1);
-        boss = (!rd8(ram, p0 + 0x19D) && s16(rd16(ram, p0 + 0x42)) == 0xE) ||
-               (!rd8(ram, p1 + 0x19D) && s16(rd16(ram, p1 + 0x42)) == 0xE);
-    }
-    if (boss && ((s16(rd16(ram, a + 0x42)) == 0xE && wins(ram, b) < wins(ram, a)) ||
-                 (s16(rd16(ram, b + 0x42)) == 0xE && wins(ram, a) < wins(ram, b)))) {
-        wr32(ram, kRoundPending, 0x18);
-        round_action(ram, 0x1D, h);
-    } else {
-        wr32(ram, kRoundPending, 0xA);
-        round_action(ram, 7, h);
-    }
+    round_state9_match_end(ram, a, b, h);
 }
 
 void round_match_end(std::span<u8> ram, u32 a, u32 b, const RoundHooks& h) {

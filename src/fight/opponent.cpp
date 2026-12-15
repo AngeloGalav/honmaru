@@ -49,6 +49,10 @@ s32 anchor_angle(ByteSpan ram, u32 from, u32 to, u32 scale) {
 
 } // namespace
 
+u32 opponent_context_ptr(ByteSpan ram, u32 f) {
+    return rd32(ram, s16(rd16(ram, f + 0x3C)) != 0 ? 0x2A9420u : 0x2A9424u);
+}
+
 u32 fighter_list_base(ByteSpan ram) {
     const u32 g = rd32(ram, 0x357468);
     const u32 t = rd32(ram, g + 0x7A4);

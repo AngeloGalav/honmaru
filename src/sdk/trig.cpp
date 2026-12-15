@@ -199,4 +199,38 @@ u32 sinf(u32 x) {
     return 0; // unreachable
 }
 
+u32 sin_poly(u32 x) {
+    using namespace ee;
+    // The table at 0x2B6330 (verified against the disc): the public Sony VU0 sinf
+    // coefficients, the same four the VU0 form at 0x1D4C60 loads.
+    constexpr u32 kC0 = 0x362E9C14u, kC1 = 0xB94FB21Fu, kC2 = 0x3C08873Eu,
+                kC3 = 0xBE2AAAA4u;
+    const u32 x2 = mul(x, x);
+    const u32 x3 = mul(x2, x);
+    u32 acc = add(0u, x);  // adda.s with f3 = 0
+    const u32 x5 = mul(x3, x2);
+    acc = madd(acc, x3, kC3);
+    const u32 x7 = mul(x5, x2);
+    acc = madd(acc, x5, kC2);
+    const u32 x9 = mul(x7, x2);
+    acc = madd(acc, x7, kC1);
+    return madd(acc, x9, kC0);
+}
+
+u32 cos_poly(u32 x) {
+    constexpr u32 kPio2 = 0x3FC90FDBu;  // the float at 0x355158
+    const u32 a = ee::compare(x, 0u) < 0 ? ee::add(x, kPio2) : ee::sub(kPio2, x);
+    return sin_poly(a);
+}
+
+u32 sin_poly_fold(u32 x) {
+    constexpr u32 kPio2 = 0x3FC90FDBu;  // the float at 0x355150
+    constexpr u32 kPi = 0x40490FDBu;    // the float at 0x355154
+    if (ee::compare(kPio2, x) < 0)
+        x = ee::sub(kPi, x);
+    else if (ee::compare(x, kPio2 ^ 0x80000000u) < 0)
+        x = ee::sub(kPi ^ 0x80000000u, x);
+    return sin_poly(x);
+}
+
 } // namespace t4r::sdk

@@ -20,10 +20,24 @@ std::pair<u32, u32> vu0_sincos(u32 x);
 // (1,0,0,0), (0,c,s,0), (0,-s,c,0), (0,0,0,1) with (s,c) = vu0_sincos(A).
 void rot_y_write(std::span<u8> ram, u32 dst, u32 A);
 
+// fn @ 0x1D6918(dst, f12 = A): the Y rotation in the other layout — rows (c,0,−s,0), (0,1,0,0),
+// (s,0,c,0), (0,0,0,1) with (s,c) = vu0_sincos(A) (juggle_walls.md, the wall frame).
+void rot_y_transpose_write(std::span<u8> ram, u32 dst, u32 A);
+
 // fn @ 0x1D5C60(dst, src, f12 = A): compose a Y rotation onto each of the four rows of src:
 // (x,z) <- (c*x + s*z, c*z - s*x) with (s,c) = vu0_sincos(A), each row read as a snapshot
 // before it is written (the original loads all four quads up front).
 void rot_y_compose(std::span<u8> ram, u32 dst, u32 src, u32 A);
+
+// fn @ 0x1D5BF0(dst, src, f12 = A): the (y,z) sibling of 0x1D5C60 — compose an X rotation onto
+// each of the four rows of src: (y,z) <- (c*y - s*z, s*y + c*z) with (s,c) = vu0_sincos(A),
+// x and w riding through unchanged, each row read as a snapshot before it is written.
+void rot_x_compose(std::span<u8> ram, u32 dst, u32 src, u32 A);
+
+// fn @ 0x1D5CD0(dst, src, f12 = A): the (x,y) sibling of 0x1D5C60 — compose a Z rotation onto
+// each of the four rows of src: (x,y) <- (c*x - s*y, s*x + c*y) with (s,c) = vu0_sincos(A),
+// z and w riding through unchanged, each row read as a snapshot before it is written.
+void rot_z_compose(std::span<u8> ram, u32 dst, u32 src, u32 A);
 
 // fn @ 0x1D4DB8(dst, src, f12): dst.xyzw = src.xyzw * f12.
 void quad_scale(std::span<u8> ram, u32 dst, u32 src, u32 f);

@@ -245,4 +245,31 @@ DIFF_TEST(hit_confirm_demo, "fn_001A5A48 forced hit with the demo playing (recor
     }
 }
 
+DIFF_TEST(fighter_reset_hit_slots, "fn_001A59E0 vs t4r::fight::fighter_reset_hit_slots") {
+    ctx.iterations = std::min(ctx.iterations, 2000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const u32 f = 0x330000;  // outside .text
+        for (const u32 off : {0x254u, 0x255u, 0x258u, 0x259u})
+            ee.w8(f + off, u8(ctx.rng.range(0, 255)));
+        for (u32 i = 0; i < 2; i++)
+            for (u32 k = 0; k < 0x30; k++)
+                ee.w8(f + 0x544 + 0x30 * i + k, u8(ctx.rng.range(0, 255)));
+        std::vector<u8> ram(0x359000);  // snapshot before: the original writes the slots
+        ee.read_bytes(0, ram.data(), ram.size());
+        ee.call(0x001A59E0, {Arg::ptr(f)});
+        fight::fighter_reset_hit_slots(ram, f);
+        ctx.sample();
+        for (const u32 off : {0x254u, 0x255u, 0x258u, 0x259u})
+            ctx.expect_eq(ee.r8(f + off), ram[f + off], [&] { return "flag"; });
+        for (u32 i = 0; i < 2; i++) {
+            const u32 e = f + 0x544 + 0x30 * i;
+            ctx.expect_eq(ee.r32(e), rd32(ByteSpan(ram), e), [&] { return "owner"; });
+            for (u32 k = 0x24; k < 0x30; k++)
+                ctx.expect_eq(ee.r8(e + k), ram[e + k], [&] { return "byte"; });
+        }
+    }
+}
+
 } // namespace t4r::diff

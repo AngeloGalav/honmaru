@@ -313,6 +313,108 @@ DIFF_TEST(fight_body_layer_clamp, "fn_001B9398 vs t4r::fight::body_layer_clamp")
     ctx.note("linked " + std::to_string(linked) + ", 120-frame word set " + std::to_string(bumped));
 }
 
+// The hook of the 0x1B8C18 port: the unported 0x1AC4F0 runs as the original does, in the
+// interpreter, nested below the port's frame (the original's own frame is 0x40 bytes); its one
+// writable word, 0x2AF5A8, is copied back into the port's RAM.
+Ee* s_layer5_ee = nullptr;
+std::span<u8> s_layer5_ram;
+
+u32 layer5_call(std::span<u8>, u32 addr, const u32* a, u32 n) {
+    std::vector<Arg> args;
+    for (u32 i = 0; i < n; i++)
+        args.push_back(Arg::integer(s64(s32(a[i]))));
+    const u32 r = u32(s_layer5_ee->call_nested(addr, args, Ee::kStackTop - 0x40).v0.lo);
+    s_layer5_ee->read_bytes(0x2AF5A8, s_layer5_ram.data() + 0x2AF5A8, 4);
+    return r;
+}
+
+DIFF_TEST(body_step_history_shift,
+          "fn_001896E0 vs t4r::fight::body_step_history_shift") {
+    std::vector<u8> ram(0x2000000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const u32 F = 0x340000, ctrl = 0x341000, m = 0x342000;  // outside .text
+        const u32 side = u32(ctx.rng.range(0, 1));
+        ee.w16(F + 0x3C, u16(side));
+        ee.w32(F + 0xF08, ctrl);
+        ee.w32(ctrl + 0x18C, m);
+        for (u32 a = m; a < m + 0xC00; a += 4)  // the motion blocks
+            if (ctx.rng.chance(0.6)) ee.w32(a, u32(ctx.rng.range(0, 0xFFFFFFFF)));
+        for (u32 a = 0x1CE6600; a < 0x1CE6F00; a += 4)  // the state and the A table
+            if (ctx.rng.chance(0.6)) ee.w32(a, u32(ctx.rng.range(0, 0xFFFFFFFF)));
+        // The port's image: every region the shift reads, copied before the call.
+        std::fill(ram.begin(), ram.end(), u8(0));
+        const std::pair<u32, u32> regions[] = {
+            {F, 0xF10}, {ctrl + 0x18C, 4}, {m, 0xC00}, {0x1CE6600, 0x900}};
+        for (auto [at, len] : regions)
+            ee.read_bytes(at, ram.data() + at, len);
+        const u64 orig = ee.call(0x001896E0, {Arg::ptr(F)}).v0.lo;
+        const u64 got = fight::body_step_history_shift(ram, F);
+        ctx.expect_eq(orig, got, [&] { return "return"; });
+        for (auto [at, len] : {std::pair<u32, u32>{0x1CE6600, 0x900}}) {
+            for (u32 k = 0; k < len; k++) {
+                const u8 o = ee.r8(at + k), b = ram[at + k];
+                if (o != b) {
+                    ctx.expect_eq(u64(o), u64(b),
+                                  [&] { return "byte @" + std::to_string(at + k); });
+                    break;
+                }
+            }
+        }
+    }
+}
+
+DIFF_TEST(body_layer5_clamp, "fn_001B8C18 vs t4r::fight::body_layer5_clamp") {
+    ctx.iterations = std::max(ctx.iterations, 4000);
+    std::vector<u8> ram(0x2000000);
+    s_layer5_ram = ram;
+    constexpr u32 F = 0x2A95B0;
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        s_layer5_ee = &ee;
+        Rng& r = ctx.rng;
+        auto fv = [](float v) { return t4r::ee::from_host(v); };
+        const float cx = r.uniform(-500, 500), cz = r.uniform(-500, 500), y = r.uniform(-100, 100);
+        ee.w32(0x356C08, r.chance(0.05) ? 1u : 0u);
+        square_cell(ee, r, kCeilCell, cx, cz, y + r.uniform(-60, 60), r.uniform(20, 400));
+        ee.w32(0x1B3D770 + 8 * 5, r.chance(0.1) ? 0u : 1u);
+        ee.w32(0x1B3D770 + 8 * 5 + 4, kLayerArray);
+        ee.w32(kLayerArray, kCeilCell);
+        ee.w32(0x356BF0, 0x7F7FFFFF);
+        ee.w32(0x2A8BF8, r.chance(0.5) ? 7u : u32(r.range(0, 9)));
+        ee.w32(0x2AF5A8, u32(r.range(0, 200)));
+        ee.w32(F + 0x4C, r.chance(0.7) ? 0u : 1u);
+        ee.w8(F + 0x19D, u8(r.range(0, 2)));
+        ee.w32(F + 0x654, fv(r.chance(0.3) ? 0.0f : r.uniform(-30, 30)));
+        ee.w32(F + 0xE00, fv(cx));
+        ee.w32(F + 0xE04, fv(y + r.uniform(-60, 60)));  // sometimes below the surface, sometimes not
+        ee.w32(F + 0xE08, fv(cz));
+        std::fill(ram.begin(), ram.end(), u8(0));
+        const std::pair<u32, u32> regions[] = {{kFloorCell, 0x4000}, {0x1B3D700, 0x100}, {0x355400, 0x200},
+                                               {0x356B00, 0x200}, {0x2A8BF8, 4}, {0x2AF5A8, 4}, {0x2A95B0, 0x1E40}};
+        for (auto [at, len] : regions)
+            ee.read_bytes(at, ram.data() + at, len);
+        ee.call(0x1B8C18, {Arg::integer(F)});
+        fight::body_layer5_clamp(ram, F, layer5_call);
+        for (auto [at, len] : {std::pair<u32, u32>{0x2A95B0, 0x1E40}, {0x2AF5A8, 4}}) {
+            for (u32 k = 0; k < len; k += 4) {
+                const u32 o = ee.r32(at + k), m = rd32(ram, at + k);
+                if (o != m) {
+                    ctx.expect_eq(u64(o), u64(m), [&] {
+                        char t[48];
+                        snprintf(t, sizeof t, "word @0x%X", at + k);
+                        return std::string(t);
+                    });
+                    break;
+                }
+            }
+        }
+        ctx.sample();
+    }
+}
+
 DIFF_TEST(fight_wall_segment_push, "fn_001B7BB0 vs t4r::fight::wall_segment_push") {
     ctx.iterations = std::max(ctx.iterations, 8000);
     std::vector<u8> ram(0x2000000);
@@ -900,6 +1002,143 @@ DIFF_TEST(fight_body_apply_wall_push, "fn_001B8C88 vs t4r::fight::body_apply_wal
         demo += fight::demo_active(ram);
     }
     ctx.note("linked-ish " + std::to_string(linked) + ", demo " + std::to_string(demo));
+}
+
+DIFF_TEST(fighter_clear_wall_hits, "fn_001B9478 vs t4r::fight::fighter_clear_wall_hits") {
+    ctx.iterations = std::min(ctx.iterations, 2000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const u32 f = 0x340000;  // outside .text
+        ee.w16(f + 0x292, u16(ctx.rng.range(0, 0xFFFF)));
+        ee.w32(f + 0x208, u32(ctx.rng.range(0, 0xFFFFFFFF)));
+        for (u32 k = 0; k < 6; k++)
+            ee.w8(f + 0x280 + k, u8(ctx.rng.range(0, 0xFF)));
+        ee.w8(f + 0x277, u8(ctx.rng.range(0, 0xFF)));
+        ee.call(0x001B9478, {Arg::ptr(f)});
+        std::vector<u8> ram(0x359000);
+        ee.read_bytes(0, ram.data(), ram.size());
+        fight::fighter_clear_wall_hits(ram, f);
+        ctx.sample();
+        ctx.expect_eq(ee.r16(f + 0x292), rd16(ByteSpan(ram), f + 0x292), [&] { return "292"; });
+        ctx.expect_eq(ee.r32(f + 0x208), rd32(ByteSpan(ram), f + 0x208), [&] { return "208"; });
+        for (u32 k = 0; k < 6; k++)
+            ctx.expect_eq(ee.r8(f + 0x280 + k), ram[f + 0x280 + k], [&] { return "byte"; });
+        ctx.expect_eq(ee.r8(f + 0x277), ram[f + 0x277], [&] { return "277"; });
+    }
+}
+
+DIFF_TEST(body_target_to_x_frame,
+          "fn_00186CB8 vs t4r::fight::body_target_to_x_frame") {
+    std::vector<u8> ram(0x359000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const u32 out = 0x340000, x = 0x340100, tp = 0x340200;  // outside .text
+        auto rnd = [&] { return u32(ctx.rng.range(0xc0000000u, 0x42000000)); };
+        for (u32 a = x; a < x + 0x40; a += 4)  // the frame X and its row 3
+            ee.w32(a, rnd());
+        for (u32 a = tp; a < tp + 0x10; a += 4)
+            ee.w32(a, rnd());
+        for (u32 a = out; a < out + 0x10; a += 4)
+            if (ctx.rng.chance(0.5)) ee.w32(a, rnd());
+        std::fill(ram.begin(), ram.end(), u8(0));
+        ee.read_bytes(0, ram.data(), ram.size());  // snapshot before: the original writes
+        ee.call(0x00186CB8, {Arg::ptr(out), Arg::ptr(x), Arg::ptr(tp)});
+        fight::body_target_to_x_frame(ram, out, x, tp);
+        ctx.sample();
+        for (u32 a = out; a < out + 0x10; a += 4)
+            ctx.expect_eq(ee.r32(a), rd32(ByteSpan(ram), a),
+                          [&] { return "word @" + std::to_string(a); });
+    }
+}
+
+DIFF_TEST(fighter_fill_29c_neg1, "fn_001C1150 vs t4r::fight::fighter_fill_29c_neg1") {
+    ctx.iterations = std::min(ctx.iterations, 2000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const u32 f = 0x340000;  // outside .text
+        for (u32 k = 0; k < 16; k += 4)
+            ee.w32(f + 0x29C + k, u32(ctx.rng.range(0, 0xFFFFFFFF)));
+        ee.call(0x001C1150, {Arg::ptr(f)});
+        std::vector<u8> ram(0x359000);
+        ee.read_bytes(0, ram.data(), ram.size());
+        fight::fighter_fill_29c_neg1(ram, f);
+        ctx.sample();
+        for (u32 i = 0; i < 8; i++)
+            ctx.expect_eq(ee.r16(f + 0x29C + 2 * i), rd16(ByteSpan(ram), f + 0x29C + 2 * i),
+                          [&] { return "half"; });
+    }
+}
+
+DIFF_TEST(quad_inside, "fn_001B74F8 vs t4r::fight::quad_inside") {
+    ctx.iterations = std::min(ctx.iterations, 2000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        Rng& r = ctx.rng;
+        auto f = [&] {  // mostly tame floats, some full random patterns
+            if (r.chance(0.25)) return u32(r.range(0, 0xFFFFFFFF));
+            return u32(r.range(0, 1) << 31) | u32(0x3C + r.range(0, 6)) << 23 |
+                   u32(r.range(0, 0x7FFFFF));
+        };
+        const u32 E = 0x340000, n = 0x340040, x = 0x340050;
+        for (u32 a = 0x340000; a < 0x340060; a += 4) ee.w32(a, f());
+        if (r.chance(0.4)) {
+            // a clockwise square in (x, y) with n = (0, 0, 1): the rotation is the identity and
+            // the point below is inside; a quarter of the time push it out in x.
+            const float a = float(r.uniform(0.5, 2.0)), b = float(r.uniform(0.5, 2.0));
+            const auto w = [](float v) { return u32(t4r::ee::from_host(v)); };
+            const float sx = r.chance(0.25) ? a * 1.5f : float(r.uniform(-0.9, 0.9)) * a,
+                        sy = float(r.uniform(-0.9, 0.9)) * b;
+            const u32 corner[4][3] = {
+                {w(-a), w(-b), 0}, {w(-a), w(b), 0}, {w(a), w(b), 0}, {w(a), w(-b), 0}};
+            for (u32 k = 0; k < 4; k++)
+                for (u32 l = 0; l < 3; l++) ee.w32(E + 0x10 * k + 4 * l, corner[k][l]);
+            ee.w32(n, 0), ee.w32(n + 4, 0), ee.w32(n + 8, 0x3F800000u);
+            ee.w32(x, w(sx)), ee.w32(x + 4, w(sy)), ee.w32(x + 8, 0);
+        }
+        std::vector<u8> ram(0x359000);
+        ee.read_bytes(0, ram.data(), ram.size());  // BEFORE the call: everything is input
+        const u32 orig_ret = u32(ee.call(0x001B74F8, {Arg::ptr(E), Arg::ptr(n), Arg::ptr(x)}).v0.lo);
+        std::vector<u8> port = ram;
+        const u32 ours = fight::quad_inside(ByteSpan(port), E, n, x);
+        ctx.sample();
+        ctx.expect_eq(orig_ret, ours, [&] { return "ret"; });
+        for (u32 a = 0x340000; a < 0x340060; a += 4)
+            ctx.expect_eq(ee.r32(a), rd32(ByteSpan(port), a), [&] { return "word@" + hex32(a); });
+    }
+}
+
+DIFF_TEST(body_plane_intersect, "fn_001B7678 vs t4r::fight::body_plane_intersect") {
+    ctx.iterations = std::min(ctx.iterations, 2000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        Rng& r = ctx.rng;
+        auto f = [&] {  // mostly tame floats, some full random patterns
+            if (r.chance(0.25)) return u32(r.range(0, 0xFFFFFFFF));
+            return u32(r.range(0, 1) << 31) | u32(0x3C + r.range(0, 6)) << 23 |
+                   u32(r.range(0, 0x7FFFFF));
+        };
+        const u32 out = 0x340000;
+        const u32 n = 0x340010 + 4 * u32(r.range(0, 4)), k = 0x340040 + 4 * u32(r.range(0, 4));
+        const u32 q = 0x340080 + 4 * u32(r.range(0, 4)), p = 0x3400C0 + 4 * u32(r.range(0, 4));
+        for (u32 a = 0x340000; a < 0x340100; a += 4) ee.w32(a, f());
+        if (r.chance(0.3)) {  // force n.D = 0: n along x, p under q in x and z
+            ee.w32(n, 0x3F800000u), ee.w32(n + 4, 0), ee.w32(n + 8, 0);
+            ee.w32(p, ee.r32(q)), ee.w32(p + 8, ee.r32(q + 8));
+        }
+        std::vector<u8> ram(0x359000);
+        ee.read_bytes(0, ram.data(), ram.size());  // BEFORE the call: everything is input
+        ee.call(0x001B7678, {Arg::ptr(out), Arg::ptr(n), Arg::ptr(k), Arg::ptr(q), Arg::ptr(p)});
+        fight::body_plane_intersect(ram, out, n, k, q, p);
+        ctx.sample();
+        for (u32 a = 0x340000; a < 0x340100; a += 4)
+            ctx.expect_eq(ee.r32(a), rd32(ByteSpan(ram), a),
+                          [&] { return "word@" + hex32(a); });
+    }
 }
 
 } // namespace t4r::diff

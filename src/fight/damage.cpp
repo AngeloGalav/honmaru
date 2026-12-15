@@ -60,4 +60,20 @@ void hit_apply_damage(std::span<u8> ram, u32 defender, u32 attacker, u32 slot) {
     wr16(ram, slot + 0x26, u16(d + rd16(ram, slot + 0x26)));
 }
 
+s32 damage_health_adjust(ByteSpan ram, u32 f) {
+    // g(x): the beql's delay slot loads +0x152 only when +0x28A is zero, and the branch
+    // target then reads v0/a1 — so the term is +0x28A, falling back to +0x152 when zero.
+    auto g = [ram](u32 x) {
+        const s32 v = s16(rd16(ram, x + 0x28A));
+        return v == 0 ? s32(s16(rd16(ram, x + 0x152))) : v;
+    };
+    const u32 s = rd8(ram, f + 0x26C);
+    s32 a1 = s == 2 ? g(f) : s == 3 ? -g(f) : 0;
+    if (s16(rd16(ram, f + 0x14C)) < 0) {  // bgez: a non-negative +0x14C returns here
+        const u32 opp = rd32(ram, f + 0x60);
+        if (rd8(ram, opp + 0x26C) == 1) a1 += g(opp);
+    }
+    return a1;
+}
+
 } // namespace t4r::fight

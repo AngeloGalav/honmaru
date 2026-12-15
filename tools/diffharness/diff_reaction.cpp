@@ -46,6 +46,26 @@ DIFF_TEST(reaction_class, "fn_001A0B68 vs t4r::fight::reaction_class") {
              std::to_string(ctx.iterations));
 }
 
+DIFF_TEST(queued_in_window, "fn_001A0B28 vs t4r::fight::queued_in_window") {
+    static constexpr u32 kWin = 0x20000;
+    const u32 fighter = 0x11000, queued = 0x15000;
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        ee.w32(fighter + 0x334, queued);
+        ee.w16(fighter + 0x322, u16(ctx.rng.range(-3, 60)));
+        ee.w8(queued + 0x1c, u8(ctx.rng.range(0, 60)));
+        ee.w8(queued + 0x30, u8(ctx.rng.chance(0.4) ? 0 : ctx.rng.range(1, 40)));
+        ee.w8(queued + 0x31, u8(ctx.rng.range(0, 60)));
+        const u64 orig = ee.call(0x001A0B28, {Arg::integer(fighter)}).v0.lo & 1;
+        std::vector<u8> img(kWin);
+        ee.read_bytes(0, img.data(), kWin);
+        ctx.sample();
+        ctx.expect_eq(orig, u64(fight::queued_in_window(ByteSpan(img), fighter) ? 1 : 0),
+                      [&] { return "in-window"; });
+    }
+}
+
 DIFF_TEST(reaction_indirect, "fn_001B19B8 vs t4r::fight::reaction_indirect") {
     static constexpr u32 kWin = 0x30A6C0; // covers the id table at 0x30A6B0
     u32 defender = 0x11000;

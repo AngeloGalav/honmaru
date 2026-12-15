@@ -243,6 +243,14 @@ high nibble selects the command and the low nibble often carries a channel. Oper
 (sample key-on, stop, volume, music) is **unknown**: what it does needs the IOP driver read, or a stream log
 correlated with sounds.
 
+`0x002249E0(id)` maps a sound id to the kind the caller puts in the `0x40 | n` operand: it scans the four
+0x10-byte records at `0x01CCA468` (just before the state block above) for `u32@+4 == id` and returns `u32@+8`,
+or **4** when no record matches (the exit branch of the search lands past the load, so the initial register
+value 4 is returned). The caller `0x00224A48` compares the kind with 4 and 8. `0x00224EF8` fills record `a3`
+(`+0` and the choice of source table come from `t0`, `+4` the id read from the table at `0x0031B560`,
+`0x0031B620` or `0x00356F00`, `+8` the kind from `a2`, `+C` cleared); the meaning of the ids and kinds is
+**unknown**.
+
 The 0x20-byte reply: `+0x4`/`+0x8` go to `0x00223EA0`, `+0x10`/`+0x14` are stored at `0x00357A08`/`0x00357A0C`,
 `+0x18`/`+0x1C` go to `0x002153F8`, and `+0xC` is a status word whose bits 8 and 9 trigger `0x002286D0` and
 `0x002286E0`, and whose bits 10 and 11 are stored at `0x00356EF4`/`0x00356EF8`. (verified by reading)

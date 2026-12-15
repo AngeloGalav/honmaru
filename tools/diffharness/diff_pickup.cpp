@@ -260,4 +260,21 @@ DIFF_TEST(fight_fighter_setup, "fn_001A16F8 vs t4r::fight::fighter_setup") {
     ctx.note("override ids " + std::to_string(overridden) + ", linked pairs " + std::to_string(linked));
 }
 
+DIFF_TEST(pickup_skip_set, "fn_001A6988 vs t4r::fight::pickup_skip_set") {
+    ctx.iterations = std::min(ctx.iterations, 2000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        ee.w32(0x3560A0, u32(ctx.rng.range(0, 0x7FFFFFFF)));
+        const u32 v = u32(ctx.rng.range(0, 0x7FFFFFFF)) | (ctx.rng.chance(0.5) ? 0x80000000u : 0u);
+        ee.call(0x001A6988, {Arg::integer(v)});
+        const u64 orig = ee.r32(0x3560A0);
+        std::vector<u8> ram(0x358000);
+        ee.read_bytes(0, ram.data(), ram.size());
+        fight::pickup_skip_set(ram, v);
+        ctx.sample();
+        ctx.expect_eq(orig, rd32(ByteSpan(ram), 0x3560A0), [&] { return "word"; });
+    }
+}
+
 } // namespace t4r::diff

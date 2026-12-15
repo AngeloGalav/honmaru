@@ -54,6 +54,7 @@ inline void write_le(std::span<u8> data, size_t offset, T v) {
 inline void wr8(std::span<u8> d, size_t o, u8 v) { write_le<u8>(d, o, v); }
 inline void wr16(std::span<u8> d, size_t o, u16 v) { write_le<u16>(d, o, v); }
 inline void wr32(std::span<u8> d, size_t o, u32 v) { write_le<u32>(d, o, v); }
+inline void wr64(std::span<u8> d, size_t o, u64 v) { write_le<u64>(d, o, v); }
 
 inline bool has_magic(ByteSpan d, const char* magic) {
     size_t n = std::strlen(magic);

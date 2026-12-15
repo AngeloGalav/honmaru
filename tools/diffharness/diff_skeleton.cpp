@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -230,6 +231,32 @@ DIFF_TEST(fight_body_collision, "fn_00187808 vs t4r::fight::body_collision (rand
     }
     ctx.note("pauses " + std::to_string(pauses) + ", motion samples " + std::to_string(samples) + ", object floors " +
              std::to_string(objects) + ", asinf errors " + std::to_string(asin_err));
+}
+
+DIFF_TEST(fight_rot_z, "fn_0018DCC0 vs t4r::fight::rot_z") {
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const u32 dst = 0x330000;  // outside .text, 16-aligned (the original stores quads)
+        // Mostly the +-pi the callers (atan2f, head pitch) hand over, plus random finite bits.
+        u32 mag;
+        switch (ctx.rng.range(0, 3)) {
+        case 0: mag = std::bit_cast<u32>(float(ctx.rng.range(0, 6283185)) / 1e6f); break;
+        case 1: mag = u32(ctx.rng.range(0x30000000, 0x42000000)); break;
+        default: mag = u32(ctx.rng.range(0, 0x7F7FFFFF)); break;
+        }
+        const u32 a = mag | (u32(ctx.rng.range(0, 1)) << 31);
+        for (u32 o = 0; o < 0x40; o += 4)  // pre-fill, row 3 must stay
+            ee.w32(dst + o, u32(ctx.rng.range(0, 0xFFFFFFFF)));
+        std::vector<u8> ram(0x356000);  // covers the pi/2 word at 0x355BBC
+        ee.read_bytes(0, ram.data(), ram.size());
+        ee.call(0x0018DCC0, {Arg::ptr(dst), Arg::fbits(a)});
+        fight::rot_z(ram, dst, a);
+        ctx.sample();
+        for (u32 o = 0; o < 0x40; o += 4)
+            ctx.expect_eq(ee.r32(dst + o), rd32(ByteSpan(ram), dst + o),
+                          [&] { return "word @" + hex32(dst + o); });
+    }
 }
 
 } // namespace t4r::diff

@@ -32,5 +32,15 @@ void keyframe_row_decode(std::span<u8> ram, u32 source, u32 dst, s32 row, s32 co
 // (int+1)·frac) unless frac is below the float global 0x355AEC (1e-5), which also takes row
 // (int)blend directly. Elements 2 and 5 are negated.
 void keyframe_sample(std::span<u8> ram, u32 source, u32 out, u32 fighter, u32 blend);
+// fn @ 0x1A1570(fighter, source, out, blend, sp): sample a keyframe and rotate it into out.
+// With mode = u32@(fighter+0x4C): mode 0 or 6 runs speed_smooth(fighter), then samples
+// keyframe_sample(source, sp, fighter, blend) into the sp scratch, scales it with
+// keyframe_scale, and writes out = vec3(fighter) + (kf0·c + kf2·s, kf1, kf0·s − kf2·c) with
+// c/s = cosf/sinf of float(s16(−u16@(fighter+0xE))) · f32@0x354BC8 (2π/65536). Then, when
+// 0 < mode < 8, out is overwritten with (vec3(fighter), 1.0) — so the rotation only survives
+// mode 0 (mode 6 smooths and samples for their side effects, then the copy wins). Returns
+// mode < 8 (unsigned).
+u32 keyframe_sample_rotate(std::span<u8> ram, u32 fighter, u32 source, u32 out, u32 blend,
+                           u32 sp);
 
 } // namespace t4r::fight

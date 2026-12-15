@@ -13,6 +13,10 @@ namespace t4r::fight {
 // else the list entry at 0x2A9424.
 u32 fighter_list_base(ByteSpan ram);
 
+// fn @ 0x1827F8(f): the per-side opponent context pointer — *(0x2A9420) when s16 f+0x3C != 0,
+// *(0x2A9424) when it is zero (move_setup.md: the blend context).
+u32 opponent_context_ptr(ByteSpan ram, u32 f);
+
 // The original's 0x1B2F60(fighter): fallback opponent pick. Walks the same candidate list as
 // opponent_pick (list entry (fighter+0x3E+1)&1 of 0x2A9420 first, then *(0x2A9428) +
 // k*0xF20 for k = 0..count-1; with count <= 0 the original loops on the caller's a1 —

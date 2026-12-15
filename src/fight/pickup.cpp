@@ -81,6 +81,8 @@ void pickup_phase(std::span<u8> ram, u32 frame, const PickupHooks& hooks) {
     }
 }
 
+void pickup_skip_set(std::span<u8> ram, u32 v) { wr32(ram, kSkipFrame, v); }
+
 void fighter_setup(std::span<u8> ram, u32 f, u32 o, u32 frame, const PickupHooks& hooks) {
     wr8(ram, f + 0x19B, 0);
     wr16(ram, f + 0x328, u16(moveset_indirect(ram, rd32(ram, f + 0x54), 0)));

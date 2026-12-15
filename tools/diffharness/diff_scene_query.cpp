@@ -206,6 +206,77 @@ DIFF_TEST(fight_scene_circle_query, "fn_001952B0 vs t4r::fight::scene_circle_que
     ctx.note("entries listed " + std::to_string(listed) + ", queries hitting the 255 cap " + std::to_string(capped));
 }
 
+DIFF_TEST(scene_loose_objects, "fn_001951C8 vs t4r::fight::scene_loose_objects") {
+    constexpr u32 kFull = 0x2C6000, kHold = 0x4000, kArr = 0x5000, kQ = 0x6000;
+    auto fb = [](float f) { u32 v; std::memcpy(&v, &f, 4); return v; };
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        Rng& r = ctx.rng;
+        const u32 n = u32(r.range(0, 6));
+        for (u32 a = kArr; a < kArr + 6 * 0x80; a += 4) ee.w32(a, u32(r.range(0, 0xFFFFFFFF)));
+        for (u32 k = 0; k < n; k++) {  // lattice positions so the ties meet exactly
+            const u32 o = kArr + 0x80 * k;
+            ee.w8(o + 0x5C, u8(r.range(0, 3)));
+            ee.w32(o + 0x60, fb(16.0f * float(s32(r.range(-20, 20)))));
+            ee.w32(o + 0x68, fb(16.0f * float(s32(r.range(-20, 20)))));
+            ee.w32(o + 0x6C, fb(16.0f * float(r.range(0, 12))));
+        }
+        ee.w32(kHold + 0x3C, n);
+        ee.w32(kHold + 0x40, kArr);
+        ee.w32(kQ + 0x30, fb(16.0f * float(s32(r.range(-20, 20)))));
+        ee.w32(kQ + 0x38, fb(16.0f * float(s32(r.range(-20, 20)))));
+        ee.w32(kQ + 0x40, fb(16.0f * float(r.range(0, 24))));
+        for (u32 a = kList; a < kList + kListBytes; a += 4) ee.w32(a, u32(r.range(0, 0xFFFFFFFF)));
+        ee.w32(kList + 0x814, 0);  // the broad phase leaves the list empty; this walk appends
+        ee.w32(kList + 0x7F8, kList);
+        std::vector<u8> base(kFull);
+        ee.read_bytes(0, base.data(), kFull);  // snapshot before: the original writes the list
+        const u64 orig = ee.call(0x001951C8, {Arg::ptr(kHold), Arg::ptr(kQ)}).v0.lo;
+        std::vector<u8> port(kFull);
+        std::copy(base.begin(), base.end(), port.begin());
+        const u32 ours = fight::scene_loose_objects(port, kHold, kQ);
+        ctx.sample();
+        ctx.expect_eq(u64(s64(s32(orig))), u64(s64(s32(ours))), [&] { return "v0"; });
+        for (u32 q = 0; q < kFull; q += 4)
+            ctx.expect_eq(ee.r32(q), rd32(ByteSpan(port), q), [&] { return "word @" + hex32(q); });
+    }
+}
+
+DIFF_TEST(scene_holder_object, "fn_00209E58 vs t4r::fight::scene_holder_object") {
+    ctx.iterations = std::min(ctx.iterations, 2000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const u32 s = u32(ctx.rng.range(0, 64));
+        ee.w32(0x2C6E88 + 12 * s, u32(ctx.rng.range(0, 0x7FFFFFFF)) |
+                                  (ctx.rng.chance(0.5) ? 0x80000000u : 0u));
+        // lw sign-extends into the 64-bit register; callers use the low 32 bits.
+        const u64 orig = u32(ee.call(0x00209E58, {Arg::integer(s)}).v0.lo);
+        std::vector<u8> ram(0x2C8000);  // the window reaches the last scene entry
+        ee.read_bytes(0, ram.data(), ram.size());
+        ctx.sample();
+        ctx.expect_eq(orig, fight::scene_holder_object(ByteSpan(ram), s), [&] { return "holder"; });
+    }
+}
+
+DIFF_TEST(scene_root_object, "fn_00209E38 vs t4r::fight::scene_root_object") {
+    ctx.iterations = std::min(ctx.iterations, 2000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const u32 s = u32(ctx.rng.range(0, 64));
+        ee.w32(0x2C6E88 + 12 * s + 8, u32(ctx.rng.range(0, 0x7FFFFFFF)) |
+                                      (ctx.rng.chance(0.5) ? 0x80000000u : 0u));
+        // lw sign-extends into the 64-bit register; callers use the low 32 bits.
+        const u64 orig = u32(ee.call(0x00209E38, {Arg::integer(s)}).v0.lo);
+        std::vector<u8> ram(0x2C8000);  // the window reaches the last scene entry
+        ee.read_bytes(0, ram.data(), ram.size());
+        ctx.sample();
+        ctx.expect_eq(orig, fight::scene_root_object(ByteSpan(ram), s), [&] { return "root"; });
+    }
+}
+
 DIFF_TEST(fight_scene_circle_query_stage, "fn_001952B0 vs t4r::fight::scene_circle_query (the save state's stage)") {
     const char* path = std::getenv("T4R_FIGHT_STATE");
     std::vector<u8> state(Ee::kRamSize);

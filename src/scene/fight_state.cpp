@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "disc/elf.h"
+#include "fight/dispatch.h"
 #include "fight/frame.h"
 #include "fight/input.h"
 #include "fight/round.h"
@@ -41,11 +42,18 @@ u32 frame_trampoline(std::span<u8> ram, u32 from, u32 addr, const u32* args, u32
     return trampoline(ram, addr, args, n);
 }
 
+// T4R_LIVE_DISPATCH=1 (J8.1.3, in progress): the spine's calls go through the port dispatcher
+// (fight/dispatch.h): the ported routines run, everything else falls to the stand-ins above.
+fight::Ret live_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32*, u32, u32) {
+    return fight::Ret{trampoline(ram, addr, a, n), 0, false};
+}
+constexpr u32 kStackTop = 0x01FFFF00; // the EE's, as in the interpreter
+
 } // namespace
 
 bool FightState::init(const ElfImage& elf, const Options& opt, std::string& err) {
     // The image reaches past the memory-card byte at 0x1CD58C1, which round_match_end reads.
-    ram_.assign(0x1CF0000, 0);
+    ram_.assign(0x2000000, 0); // all of EE RAM: the dispatcher's stack sits at its top
     for (const ElfImage::Seg& s : elf.segments()) {
         if (s.vaddr < 0x8000 || u64(s.vaddr) + s.size > ram_.size())
             continue;
@@ -120,8 +128,16 @@ void FightState::tick(uint32_t raw0, uint32_t raw1) {
     fight::round_tick(ram_, fight::RoundHooks{trampoline});
     // Live: the frame spine (fn 0x19AA48, frame_spine.md) drives the fighters' per-frame code —
     // command recognition, moves, hits — through the interpreter, exactly like sub-mode 13.
-    if (state() == 5)
-        fight::fight_frame(ram_, fight::FrameHooks{frame_trampoline});
+    if (state() == 5) {
+        static const bool live = std::getenv("T4R_LIVE_DISPATCH") != nullptr;
+        if (live) {
+            fight::dispatch_set_outside(live_outside);
+            fight::dispatch_set_sp(kStackTop);
+            fight::fight_frame(ram_, fight::FrameHooks{fight::hook_call_from});
+        } else {
+            fight::fight_frame(ram_, fight::FrameHooks{frame_trampoline});
+        }
+    }
     if (getenv("T4R_FIGHT_DEBUG")) {
         float x0, x1; // the fighters' world x (obj+0x30): proof that input moves them
         std::memcpy(&x0, &ram_[kF0 + 0x30], 4);

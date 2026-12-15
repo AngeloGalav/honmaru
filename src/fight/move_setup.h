@@ -33,4 +33,15 @@ const MoveSetupHooks& move_setup_default_hooks();
 void move_setup(std::span<u8> ram, u32 fighter, u32 other, u32 frame,
                 const MoveSetupHooks& hooks = move_setup_default_hooks());
 
+// fn @ 0x1A14F8(v): the speed-scale setter — stores v at 0x35609C, or 1 when v is zero
+// (move_setup_step.md §6 multiplies that word into the clock speed; the game passes the
+// constants 0x1000 and 0x1333). The original leaves v0 undefined on the taken path; no caller
+// reads it.
+// fn @ 0x1A1558(): the same scale as an f32 — float(s32@0x35609C) · 2⁻¹², returned in f0.
+u32 move_speed_scale_f(ByteSpan ram);
+void move_speed_scale_set(std::span<u8> ram, u32 v);
+
+// fn @ 0x1A1530(): the speed-scale reset — calls the setter with 0x1000, so 0x35609C = 0x1000.
+void move_speed_scale_reset(std::span<u8> ram);
+
 } // namespace t4r::fight

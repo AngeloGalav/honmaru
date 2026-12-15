@@ -1,5 +1,8 @@
 #include "scene/fight_char.h"
 
+#include "base/ee_float.h"
+#include "fight/body_pose.h"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -47,15 +50,16 @@ bool SceneCharacter::load(Vfs& vfs, int rec, std::string& err) {
         return false;
     }
     skeleton_bind_world(sk_, bind_);
+    init_pose_ram();
     // Motion bank: the record before the model; costume pairs share one bank, so also try two back.
     mbank_ready_ = false;
     for (int br = rec - 1; br >= rec - 2 && !mbank_ready_; br--) {
         if (br < 0 || br >= vfs.index().count() || vfs.index()[br].empty())
             continue;
-        Bytes bd = vfs.read_record(br);
-        ByteSpan span = bd;
-        if (auto bs = block_dir_parse(bd, vfs.index()[br].size); !bs.empty())
-            span = ByteSpan(bd).subspan(bs[0].offset, bs[0].size);
+        mbank_bytes_ = vfs.read_record(br); // kept: MotionBank only borrows it
+        ByteSpan span = mbank_bytes_;
+        if (auto bs = block_dir_parse(mbank_bytes_, vfs.index()[br].size); !bs.empty())
+            span = ByteSpan(mbank_bytes_).subspan(bs[0].offset, bs[0].size);
         mbank_ready_ = mbank_.parse(span) && mbank_.is_body_bank();
     }
     set_motion(mbank_ready_ ? 0 : -1, 0.f);
@@ -83,6 +87,42 @@ void skin_normal(const float* skin, size_t nbones, const std::array<float, 4>& w
 }
 } // namespace
 
+// Pose image layout (addresses of our choosing, except the two the writer hard-codes: the channel
+// table 0x2DBA00 and, by convention, the record buffer 0x2DBA50).
+namespace {
+constexpr u32 kPoseRamSize = 0x380000;
+constexpr u32 kPoseTable = 0x2DBA00, kPoseRecs = 0x2DBA50;
+constexpr u32 kPoseFighter = 0x300000, kPoseRig = 0x301000, kPoseEuler = 0x302000, kPoseNodes = 0x310000;
+// s16[23] at 0x2DBA00 in the game (verified in every capture): body channel -> node.
+constexpr s16 kChannelNode[23] = {0, 0, 0, 0, 1, 13, 0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 18, 19, 20};
+} // namespace
+
+void SceneCharacter::init_pose_ram() {
+    pose_ram_.clear();
+    const u32 n = u32(sk_.count());
+    if (n < 22 || 12 * n > kPoseNodes - kPoseEuler || kPoseNodes + 0x90 * n > kPoseRamSize)
+        return;
+    pose_ram_.assign(kPoseRamSize, 0);
+    std::span<u8> ram(pose_ram_);
+    for (u32 c = 0; c < 23; c++)
+        wr16(ram, kPoseTable + 2 * c, u16(kChannelNode[c]));
+    wr32(ram, kPoseFighter + 0xF08, kPoseRig);
+    wr32(ram, kPoseRig + 0x18C, kPoseNodes);
+    wr32(ram, kPoseRig + 0x1A0, kPoseEuler);
+    for (u32 i = 0; i < 4; i++) // the fighter matrix and its pending copy: identity (unused here)
+        for (u32 off : {0xDD0u, 0xE10u})
+            wr32(ram, kPoseFighter + off + 0x14 * i, ee::from_host(1.0f));
+    // The rest rotations (rig+0x1A0, 12 bytes per node) are the skeleton's euler angles and the node
+    // translations its bone offsets (verified against stance_a / mid_swing RAM, face bones aside).
+    for (u32 b = 0; b < n; b++) {
+        for (u32 k = 0; k < 3; k++) {
+            wr32(ram, kPoseEuler + 12 * b + 4 * k, ee::from_host(sk_.bones[b].euler[k]));
+            wr32(ram, kPoseNodes + 0x90 * b + 0x30 + 4 * k, ee::from_host(sk_.bones[b].t[k]));
+        }
+        wr32(ram, kPoseNodes + 0x90 * b + 0x3C, ee::from_host(1.0f));
+    }
+}
+
 void SceneCharacter::set_motion(int entry, float t, bool shared) {
     motion_ = entry;
     mtime_ = t;
@@ -93,13 +133,30 @@ void SceneCharacter::set_motion(int entry, float t, bool shared) {
         std::vector<float> chans;
         motion_decode_time(bank, u32(entry), t, chans);
         std::vector<std::pair<int, std::array<float, 9>>> rots;
-        for (int c = 3; c < kMotionChannels; c++) {
-            int bone = motion_channel_bone(c);
-            if (bone < 0)
-                continue;
-            std::array<float, 9> r9;
-            quat_to_rot(chans.data() + 4 * c, r9.data());
-            rots.push_back({bone, r9});
+        if (!pose_ram_.empty()) {
+            // The original's body writer (0x182D28, ported and diff-tested): channel quaternions into
+            // the nodes, the spine solve from channel 6 (nodes 1, 2), the toes at rest (17, 21).
+            std::span<u8> ram(pose_ram_);
+            for (u32 c = 0; c < u32(kMotionChannels); c++)
+                for (u32 l = 0; l < 4; l++)
+                    wr32(ram, kPoseRecs + 0x10 * c + 4 * l, ee::from_host(chans[4 * c + l]));
+            fight::body_write(ram, kPoseFighter, kPoseRecs, kPoseNodes);
+            for (u32 b = 0; b <= 21 && b < sk_.count(); b++) {
+                std::array<float, 9> r9;
+                for (u32 i = 0; i < 3; i++)
+                    for (u32 j = 0; j < 3; j++)
+                        r9[3 * i + j] = ee::to_host(rd32(ram, kPoseNodes + 0x90 * b + 0x10 * i + 4 * j));
+                rots.push_back({int(b), r9});
+            }
+        } else {
+            for (int c = 3; c < kMotionChannels; c++) {
+                int bone = motion_channel_bone(c);
+                if (bone < 0)
+                    continue;
+                std::array<float, 9> r9;
+                quat_to_rot(chans.data() + 4 * c, r9.data());
+                rots.push_back({bone, r9});
+            }
         }
         chr_skin_rot_matrices(sk_, bind_, rots, skin);
     }

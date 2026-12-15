@@ -1,0 +1,42 @@
+# Notes for tools/re/port_queue.py: addr<TAB>status<TAB>reason. status: stub (presentation: the engine stands
+# in, not ported), hard (needs review by a stronger model or a human), ported (a port the header scan misses),
+# note (information only). Facts only; keep sorted by address.
+180470	stub	hardware wait: spins on bit 0x100 of u32@0x1000D400 (a GIF CSR) then returns the register; writes nothing, no fight state read; the engine stands in with its own presentation sync
+181EF0	stub	GS / display (stubbed in the whole-frame test, diff_frame.cpp kStubs)
+182040	stub	GS / display (kStubs)
+1823E0	stub	GS / display (kStubs)
+182818	ported	other-side index (v0 = a0 < 1); inlined in the port of its only caller 0x187808 (skeleton.cpp side == 0 ? 1 : 0), verified by the spine test
+18D968	stub	VU0 macro (sine polynomial + vsqrt): the result lands in vf4/vf2, not v0/f0, so no dispatch shape fits. Modeled in C++ as vu_sincos (body_pose.cpp), which the euler_matrix (0x18D9E0) port calls.
+18D9E0	hard	reads and writes VU0 register vf9 (the y step reads it before writing; it holds the z step's first row on return); callers 18DE68 and 18E1E0 are VU0 macro code that uses vf9, and the dispatcher Ret carries only v0/f0; the ported callers call fight::euler_matrix directly with an explicit vf9 array
+195130	hard	jalr through lw(0x2C5058 + 4·lw(obj+0x40)) into an unported handler cluster: 0x194FA0/0x194FD8/0x195010 (types 2/9/3: circle_list_add(0x2C5600, obj) when obj+0x5C bit 0), 0x1950F8 (type 6: circle_list_add_word with the frame's +0x48 word), 0x195048 (type 4: a member ring that recurses into 0x195130) and 0x1950C0 (type 5: a second jalr through lw(0x2C5040 + 4·lw(lw(frame+0x40)+0x70)) into 0x1966A8/0x195DD8/0x1962A0/0x1958E0, all unported); the frame it builds (matrix copy 0x1D5990 at +0, lw(ctx+0x40) at +0x40, 0 at +0x44, lw(ctx+0x48) at +0x48) is only read by those handlers, so no entry is verifiable before the cluster is ported; body.cpp visit() already models the semantics for the engine
+197BF0	ported	the pad port getter (input.h pad_active)
+197DC8	ported	getter of u32@0x35778C; inlined in the port of its only caller in reach, 0x1A25A8 (move_setup.cpp kMoveSetupFlag), verified by the move_setup diff tests and the spine
+1B73F8	noentry	ported as the project helper in body.cpp (used by body_plane_intersect, whose diff test covers it): no table entry by design, the callers call it directly
+1C2D58	ported	constant -1 leaf (ai.md); inlined in the port of its only caller in reach, 0x1D35C0 (ai.h ai_behavior_1d35c0), verified by the ai diff tests
+1CB648	ported	side-effect-free return-0 stub (ai.md); the ports omit its call sites (ai.h), verified by the ai diff tests of the callers
+1D4C60	hard	result is the VU0 register vf28 (sin, cos, ., 0); the dispatcher Ret carries only v0/f0, and the unported callers (1D5CD0, 1D6918, ...) are VU0 macro code that reads vf28, so a table entry cannot be verified in the spine test; the ported callers call sdk::vu0_sincos directly
+1DD110	stub	GS texture-register packer (TEX6 fields of the TIM2 image, formats/tim2.md): writes only the object/image texture descriptor (obj+0x18/+0x20, image+0x00..0x14); the engine renders natively and stands in with its own texture setup
+24F220	stub	TIM2 texture-table builder (hud.md tables): walks the TIM2 sections of the file whose id is the argument and fills the caller's 0x20-byte records (managed buffers 0xA/0xD, section pointer, the 0x1DD110 GS descriptor); no fight state read or written; the engine loads textures its own way (src/disc/tim2.cpp)
+1DC3A8	stub	text icon-bitmap builder (text.md §6): parses the TIM2 whose source record is the argument (must hold exactly 5 images) and fills the five stride-0x230 sprite-set records at 0x36B550 (the 0x1DCC00 pack, a word of the source list at 0x30CE80, the shared 16-byte buffer at 0x36B760), setting u32@0x356264; clears them and answers 1 when there is no TIM2 or the count differs; presentation only — the engine draws its own icons
+1F7630	stub	wrapper around the stubbed TIM2 texture-table builder 0x24F220: buffer_table_get(0x81), buffer_table_get(0x82), count 0x1C; presentation only
+1F7A70	stub	calls the stubbed texture-table wrapper 0x1F7630, sets the presentation flag u32@0x3568D4 = 1 and returns 1; nothing ported reads that flag
+1FF4C8	ported	returns the rig global address 0x356988; inlined as kRigGlobal in the port of its only caller in reach, 0x1FFD78 (rig.cpp rig_fill), verified by the rig diff tests and the spine
+1FF888	stub	CD streaming (kStubs)
+21B328	hard	the mode 1/2 path stores f0 at rec+0x40 on the flow_f32_by_3c jal's delay slot, and no callee on the path writes f0, so that word is the caller's live f0 — not a function of the arguments, and the dispatch Frame gives ports no f0 (same shape as 0x21D938); the rest of the fill (bank index, bank_entry_u16 result, the +0x44..+0x50 float3/yaw) is a plain function of the arguments
+21CB00	hard	both vector callees are called with a0 = a1 = a2 = sp, so the quad it builds is x−x then (x−x)² over the caller's stale stack (0 for finite x, NaN for inf/NaN); the c.eq.s NaN test on f0 reads the f0 those callees leave, and the only effect is a call to the unported 0x298110 — nothing here is a function of the fight state
+21CF30	noentry	ported as t4r::fight::flow_box_test_xz (diff test flow_box_floor_test): no table entry by design, the callers call it directly
+21D938	hard	its callee 0x21CB00 (hard) never writes f0, so the f0 stored at table+0x40 is the caller's live f0 — not a function of the arguments, and the dispatch Frame gives ports no f0
+220B00	stub	pad rumble (kStubs)
+22B8D0	hard	printer number formatter (text.md §3): when the width byte desc+desc8+6 >= 9 the width comes from the CALLER's v0 via a movz on the hex_digit_count jal's delay slot (delay-before-callee), a register the dispatch Ret/port never receives; the pad/sign/digit bytes are all written as their jal delay-slot values (space / 0x2D / table[nibble]). A faithful port needs the caller's v0 plumbed through the dispatch, or the b6>=9 path proven dead in real data.
+2320E0	stub	writes only the scratchpad block at 0x70000020 (pool splits of the 0x3FB0-byte region at 0x70000050, then the 0x232CE0 presentation-wait stub): the scratchpad is a separate 4 KiB window, not part of the RAM image a port works on; the engine stands in with its own presentation staging
+232A60	stub	host printf (kStubs)
+232CE0	stub	presentation wait: reads u32@0x7000038 (a GIF register) and, when non-zero, calls 0x180470 (the GIF CSR spin, itself a stub); writes nothing, no fight state read
+235850	noentry	ported as t4r::fight::flow_record_block_patch (diff test flow_record_block_patch): no table entry by design, the callers call it directly
+236EE8	noentry	ported as t4r::fight::flow_record_chain_patch (diff test flow_record_chain_patch): no table entry by design, the caller 0x235850 calls it directly
+280620	stub	kernel syscall thunks, five in a row, no memory read or written: 0x280620 v1=0x64 (FlushCache, inferred), 0x280630 v1=0x66, 0x280640 v1=-103, 0x280650 v1=-104, 0x280660 v1=-106 (the v1 values are from the code); the engine stands in — main_loop.md already treats 0x280620(0) as presentation, and the rig port calls it through a hook
+287C00	stub	GS / display (kStubs)
+291ED0	hard	stores the 128-bit $a1 (sq $a1); the hook interface passes u32 args
+291F90	hard	stores the 64-bit $a2 (sd $a2, a GIF tag built with ld/dsll); the hook interface passes u32 args
+29DC18	noentry	ported as sdk::double_compare_regs (diff test sdk_double_compare_regs): the doubles arrive in the 64-bit a0 and a1, which the u32 dispatcher ABI cannot carry; ported callers call the C++ function directly
+29DE90	noentry	ported as sdk::double_recompose_rounded_regs (diff test sdk_double_recompose_rounded_regs): the template a2 and the significand a3 are 64-bit, which the u32 dispatcher ABI cannot carry; ported callers call the C++ function directly
+29DEC0	noentry	ported as sdk::double_to_float (diff test sdk_double_to_float): the double arrives in the 64-bit a0, which the u32 dispatcher ABI cannot carry; ported libm wrappers call the C++ function directly

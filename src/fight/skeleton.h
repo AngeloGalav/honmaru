@@ -22,4 +22,10 @@ struct SkeletonHooks {
 // callees take by address (the original keeps them in its stack frame).
 void body_collision(std::span<u8> ram, u32 f, u32 scratch, const SkeletonHooks& h);
 
+// fn @ 0x18DCC0(dst, f12 = a) with the VU0 macro 0x18D968: rows 0..2 of the rotation by a about
+// z — (c, s, 0, 0), (-s, c, 0, 0), (0, 0, 1, 0) at dst, dst+0x10, dst+0x20; row 3 untouched.
+// c is the Sony VU0 sine polynomial at pi/2 -+ a (pi/2 read from u32@0x355BBC), s =
+// +-sqrt(1 - c*c) with the sign of a. juggle_walls.md §7 helpers.
+void rot_z(std::span<u8> ram, u32 dst, u32 a);
+
 } // namespace t4r::fight

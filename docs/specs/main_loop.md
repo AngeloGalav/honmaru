@@ -19,11 +19,18 @@ Function roles are **inferred** unless marked verified. This is the top-level ma
   global timing word. This paces the loop and records a per-frame timing value.
 - A **global frame counter** is incremented once per iteration — the simulation tick number. J4's
   frame-for-frame replay criterion keys off this.
+- **`fn @ 0x197C90()`** (verified: two-instruction leaf; ported as `frame_counter`, diff test
+  `frame_counter`) returns the global frame counter, the u32 at `0x356018`, in v0. Its callers in
+  reach are `0x1EAF10` and `0x20E090`.
+- A second free-running counter, the u32 at `0x356710`, is incremented by `fn @ 0x1E9E10` and read
+  by `fn @ 0x1E9E20` (ported: `flow_get_356710`, diff test `flow_get_356710`). Callers mask its low
+  bits for a frame phase (inferred from `0x1E9D18`, which tests `& 0x30`).
 - `sceGsSyncPath(0,0)` near the tail waits for the GIF (drawing) to finish before the next frame.
 
 ## Top-level mode dispatch (verified structure)
 
-`fn @ 0x001978A0()` returns the global mode word at `0x00357d38`. The loop `switch`es on it:
+`fn @ 0x001978A0()` returns the global mode word at `0x00357d38` (ported: `flow_mode`, diff test
+`flow_mode`). The loop `switch`es on it:
 
 | Mode | Handler | Role |
 |---|---|---|
@@ -49,12 +56,13 @@ The mode word also gates the bump allocator (`fn @ 0x00213E70` only allocates in
 Three words at `0x357d38/3c/40` and a parallel **sub-mode** triple at `0x357d44/48/4c`:
 
 - `fn @ 0x00197888(mode, sub)` (callers: menu, mode 6/7 handlers, fighter handlers, …) writes
-  pending mode `0x357d3c = mode` and pending sub `0x357d48 = sub`.
+  pending mode `0x357d3c = mode` and pending sub `0x357d48 = sub` (ported: `flow_request_mode_sub`,
+  diff test `flow_request_mode_sub`).
 - `fn @ 0x001978D0` runs in the loop tail: if pending mode ≠ `0xe` (sentinel = no request), it
   swaps: `prev := current; current := pending; pending := 0xe`, then `fn @ 0x00205B48(new, old)`
   (transition notification). Same swap for the sub triple with sentinel `0x1f`.
 - Getters: `fn @ 0x001978A0` current mode, `0x001978B0` pending mode, `0x001978C0` previous mode,
-  `0x00197A28` current sub, `0x00197A38` pending sub.
+  `0x00197A28` current sub (ported: `flow_submode`, diff test `flow_submode`), `0x00197A38` pending sub.
 
 **Mode 4 is the fight itself** (verified from the user's mid-fight save states, see below): the
 screenshot shows live gameplay (throw in progress, round timer) and the state reads current = 4,
@@ -64,7 +72,8 @@ phases that hand over to 4.
 ## Mode 4 = sub-mode dispatch (verified)
 
 `fn @ 0x001DEB40` (mode 4 handler): if the staging gate `fn @ 0x001DE0E8` returns 0 (no resource
-load staging — it polls `fn @ 0x00215E78(1)` and runs load-completion callbacks), it calls
+load staging — it polls `fn @ 0x00215E78(1)` — that routine returns 1 when `u32@0x3579E4 & mask ≠ 0`,
+ported: `flow_test_3579e4`, diff test `flow_test_3579e4` — and runs load-completion callbacks), it calls
 `table[sub](0x2a8bf8)` through the function-pointer table at `0x0030d320`, first for the **current**
 sub-mode (getter `0x197A28`), then, while the handler returns nonzero, for the **pending** one (getter
 `0x197A38`). (Corrected 2026-12-03: the earlier text said "previous".)
@@ -72,7 +81,9 @@ sub-mode (getter `0x197A28`), then, while the handler returns nonzero, for the *
 Table entries read from the save (verified): 0 `0x1DECA0`, 1 `0x1DED90`, 2 `0x1DEFE8`, 3 `0x1DF1E8`,
 4 `0x1DF248`, 5 `0x1DF2B0`, 6 `0x1DF540`, 7 `0x1DF620`, 8 `0x1DF720`, 9 `0x1DF7B8`, 10 `0x1DF830`,
 11 `0x1DF920`, **12 `0x1DF968`**, **13 `0x1DFE80`**, 14 `0x1E00D8`, 15 `0x1E0128`, 16 `0x1E03E8`, 17
-`0x1E0430`, 18 `0x1E0220`, 19 `0x1E02B0`.
+`0x1E0430`, 18 `0x1E0220`, 19 `0x1E02B0`. Handler 0's callee `0x23A2E0` walks a zero-terminated word
+list at `0x645240`, the address returned by `fn 0x205F60` (ported: `block_645240_ptr`, diff test
+`block_645240_ptr`; the list's meaning is unknown).
 
 - **The live-fight sub is 13, handler `fn @ 0x001DFE80`** (corrected 2026-12-03 — the previous entry
   named `0x1DF968`, which is entry **12**). It calls **`fn @ 0x0019AA48`, the per-frame fight update**
@@ -155,6 +166,9 @@ In loop order (abridged to the recurring calls; each is a subsystem tick):
     `fn @ 0x002157D8`, `fn @ 0x0020A1E0`, `fn @ 0x001FFA70`, `fn @ 0x00280620(0)`, `fn @ 0x00228D90`,
     `fn @ 0x00222958`, `fn @ 0x00223EB8`, `fn @ 0x00214CB8`, `fn @ 0x00231730`, `fn @ 0x0022E040`,
     `fn @ 0x00232A60`; `sceGsSyncPath(0,0)`; timing store.
+  `fn @ 0x002157D8` maintains the word `0x356C10` (cleared at `0x21580C`, written at `0x215CCC` /
+  `0x215CEC`), read back by `fn @ 0x00215590` (ported: `flow_get_356c10`, diff test
+  `flow_get_356c10`; meaning unknown).
 
 ## Next (J4)
 
@@ -182,4 +196,6 @@ In loop order (abridged to the recurring calls; each is a subsystem tick):
   test, hit-condition walk `0x1A4298`, damage `0x1A4858`) and the input mapper `0x197590`.
   `fn @ 0x00196940` is **not** input: it is the draw pass (display lists, `0x181EF0`, `0x182040`,
   `0x1823E0`), gated by `0x215E50(8)` (inferred from its callees, which build GS packets in the scratchpad; the
-  whole-frame replay stubs them).
+  whole-frame replay stubs them). `fn @ 0x215E50(mask)` returns 1 when `u32@0x3579E0 & mask ≠ 0`
+  (ported: `flow_test_3579e0`, diff test `flow_test_3579e0`; the sibling bit test `0x215E60` is in
+  frame_data.md).

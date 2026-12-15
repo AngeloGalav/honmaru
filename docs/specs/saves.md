@@ -120,7 +120,7 @@ the blocks back into RAM. The card's file passes both checks.
 |---|---|---|---|
 | +0x0000 | 1 | checksum byte (§5.1) | — |
 | +0x0001 | 4 | u32 0xC400 (unaligned) | — |
-| +0x0005 | 0x88 | options and progress block (menus.md §3.1) | `0x0036C2B8` (`fn 0x001E2050`) |
+| +0x0005 | 0x88 | options and progress block (menus.md §3.1) | `0x0036C2B8` (`fn 0x001E2050`, ported: `options_block_ptr`, diff test `options_block_ptr`) |
 | +0x008D | 0x2820 | rankings (§5.3) | `0x0036C5F8` (`fn 0x001EA970`) |
 | +0x28AD | 0x164 | block C: 7 words + 19 × 16-byte per-character rows (inferred: play counters; reset by `fn 0x001EA980`) | `0x0036EE28` (`fn 0x001EAB50`) |
 | +0x2A11 | 0x3C00 | block D: 20 × 0x300 bytes (reset by `fn 0x001B2280`; it changes during fights in the captures) | `0x0035B240` (`fn 0x001B22D8`) |

@@ -90,3 +90,16 @@ drivers that feed it EE DMA chains are scratch scripts (`build/vp_replay.py`; th
 `build_map.py`, `locate_spec.py`, `version_map.py`, `program_map.py` and `query.py` (address maps across disc
 versions, spec locators) were not copied: there is one Tekken 4 program so far. Copy them when a second
 version (PAL, NTSC-J) is supported.
+
+## The port queue (`tools/re/port_queue.py`)
+
+The queue lists what the live fight still needs, in porting order (J8.1.3). It reads:
+- `build/re` (functions and call graph);
+- the port table `src/fight/dispatch_table.cpp`;
+- the `fn @ 0x…` / "original's 0x…" lines in `src/fight` and `src/sdk` headers;
+- `docs/dev/port_queue_notes.tsv`;
+- the coverage in `build/coverage` (routines the original entered in whole fight frames, written by
+  `fight_frame_spine` with `T4R_FRAME_COVERAGE`).
+
+Commands: `port_queue.py` (report in `build/port_queue.md`), `port_queue.py next`, `port_queue.py show ADDR`.
+The procedure is `docs/dev/PORTING_CHECKLIST.md`.

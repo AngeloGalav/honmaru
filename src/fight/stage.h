@@ -29,9 +29,20 @@ u32 stage_floor_height(ByteSpan ram, u32 point);
 // Returns PS2 float bits.
 u32 stage_layer_min_height(ByteSpan ram, u32 point, u32 layer);
 
+// The original's 0x218670(point): the lower of the layer-5 and layer-6 minimum heights (0x18A750)
+// — layer 6's value wins only when strictly less (c.lt.s: NaN keeps layer 5). When
+// u32@0x356C08 = 1 it returns the +max float at f32@0x356C44 without querying (stage_floor.md).
+// Returns PS2 float bits.
+u32 stage_min_height_56(ByteSpan ram, u32 point);
+
 // The original's 0x18A228(point, layer): the same walk over a layer, keeping the highest height,
 // starting from f32@0x356BEC (-max float); 0.0 while the collision is switched off.
 u32 stage_layer_max_height(ByteSpan ram, u32 point, u32 layer);
+
+// The original's 0x2185D0(point): the highest of the floor height (0x189D18) and the layer-1 and
+// layer-4 maximum heights (0x18A228) — a c.lt.s chain keeps the running maximum (NaN compares as
+// not less). Returns 0.0 without querying when u32@0x356C08 = 1. Returns PS2 float bits.
+u32 stage_max_height_floor_1_4(ByteSpan ram, u32 point);
 
 // The original's 0x18AC68(out, point, mask): over the collision objects of the list at *0x3579D8
 // (+0x30 count, +0x34 first; each object {circle, +0x10 flags, +0x14 polygon count, +0x18 byte

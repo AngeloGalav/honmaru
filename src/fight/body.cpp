@@ -2,6 +2,7 @@
 
 #include "base/ee_float.h"
 #include "fight/demo.h"
+#include "fight/frame.h"
 #include "fight/stage.h"
 #include "fight/vec4.h"
 #include "sdk/atan2.h"
@@ -135,6 +136,27 @@ u32 body_bone_step(std::span<u8> ram, u32 P, u32 A, u32 B, u32 side, u32 bone, u
     return 1;
 }
 
+u64 body_step_history_shift(std::span<u8> ram, u32 F) {
+    const s32 side = s16(rd16(ram, F + 0x3C));
+    const u32 S = u32(0x1CE6630 + 0x310 * side);
+    const u32 m = rd32(ram, rd32(ram, F + 0xF08) + 0x18C);
+    for (u32 k = 0; k < 7; k++) {  // the lq/sq shuffle: step + 0x20 -> step + 0x30
+        const u32 p = S + 0x20 + 0x70 * k;
+        for (u32 i = 0; i < 4; i++)
+            wr32(ram, p + 0x10 + 4 * i, rd32(ram, p + 4 * i));
+    }
+    // the fresh blocks: m -> step + 0x20, in the original's odd source order
+    static const u32 kSrc[7] = {0x970, 0xBB0, 0x4F0, 0x730, 0x220, 0x2B0, 0x70};
+    for (u32 k = 0; k < 7; k++) {
+        const u32 p = S + 0x20 + 0x70 * k;
+        for (u32 i = 0; i < 4; i++)
+            wr32(ram, p + 4 * i, rd32(ram, m + kSrc[k] + 4 * i));
+    }
+    const u32 A = u32(0x1CE6C50 + 0x14 * side);  // the lwc1/swc1 pair
+    wr32(ram, A + 0x10, rd32(ram, A));
+    return rd64(ram, m + 0x70);  // the last lq: v0.lo
+}
+
 void body_two_bone_ik(std::span<u8> ram, u32 X, u32 M, u32 N, u32 T, u32 flag, u32 a, u32 b) {
     // 0x186CB8: the target in X's frame (rows 0..2 as axes, row 3 as origin).
     const Mat x = load_m(ram, X);
@@ -243,25 +265,31 @@ void body_two_bone_ik(std::span<u8> ram, u32 X, u32 M, u32 N, u32 T, u32 flag, u
 
 namespace {
 
-// 0x1B8C18(f): the layer-5 surface over the anchor; when it is below the anchor's y, 0x1AC4F0(f)
-// and f+0x654 = surface - y (otherwise f+0x654 is left as it is).
-void layer5_clamp(std::span<u8> ram, u32 f) {
-    const u32 c = stage_layer_min_height(ram, f + 0xE00, 5);
-    if (!lt(c, rd32(ram, f + 0xE04)))
-        return;
-    // 0x1AC4F0: a fighter with +0x4C == 0 and +0x19D == 1 on stage-mode 7 sets the 120-frame word.
-    if (rd32(ram, f + 0x4C) == 0 && ram[f + 0x19D] == 1 && rd32(ram, 0x2A8BF8) == 7)
+// The inlined 0x1AC4F0, passed to body_layer5_clamp by body_layer_clamp: a fighter with +0x4C == 0
+// and +0x19D == 1 on stage-mode 7 sets the 120-frame word.
+u32 call_1ac4f0_inline(std::span<u8> ram, u32, const u32* a, u32) {
+    if (rd32(ram, a[0] + 0x4C) == 0 && ram[a[0] + 0x19D] == 1 && rd32(ram, 0x2A8BF8) == 7)
         wr32(ram, 0x2AF5A8, 0x78);
-    wr32(ram, f + 0x654, ee::sub(c, rd32(ram, f + 0xE04)));
+    return 0;
 }
 
 } // namespace
 
+void body_layer5_clamp(std::span<u8> ram, u32 f,
+                       u32 (*call)(std::span<u8>, u32, const u32*, u32)) {
+    const u32 c = stage_layer_min_height(ram, f + 0xE00, 5);  // the jal 0x18A750(f+0xE00, 5)
+    if (!lt(c, rd32(ram, f + 0xE04)))
+        return;  // c.lt.s f20, f0 + bc1f
+    const u32 a0[1] = {f};
+    call(ram, 0x1AC4F0, a0, 1);
+    wr32(ram, f + 0x654, ee::sub(c, rd32(ram, f + 0xE04)));  // the height is reloaded after the call
+}
+
 void body_layer_clamp(std::span<u8> ram, u32 p0, u32 p1) {
     const bool linked = (rd16(ram, p0 + 0x14C) != 0 || rd16(ram, p1 + 0x14C) != 0) && ram[p0 + 0x188] != 0 &&
                         ram[p1 + 0x188] != 0;
-    layer5_clamp(ram, p0);
-    layer5_clamp(ram, p1);
+    body_layer5_clamp(ram, p0, call_1ac4f0_inline);
+    body_layer5_clamp(ram, p1, call_1ac4f0_inline);
     if (linked) {
         // Both move by the smaller correction (P1's on a tie).
         const u32 a = rd32(ram, p0 + 0x654), b = rd32(ram, p1 + 0x654);
@@ -482,6 +510,36 @@ u32 wall_segment_push(std::span<u8> ram, u32 f, u32 rec, u32 out, u32 i) {
     return r;
 }
 
+u32 quad_inside(ByteSpan ram, u32 E, u32 n, u32 x) {
+    V4 corners[4];
+    for (u32 k = 0; k < 4; k++)
+        corners[k] = load(ram, (E + 0x10u * k) & ~15u);  // the lqc2 mask
+    // n's two lanes are plain lwc1 reads at +0 and +8; the other two words are never touched.
+    const V4 N = {{rd32(ram, n), rd32(ram, n + 4), rd32(ram, n + 8), rd32(ram, n + 12)}};
+    return inside_quad(corners, N, load(ram, x & ~15u)) ? 1u : 0u;
+}
+
+// fn @ 0x1B7678(out, n, k, q, p in t0): the dispatched form of the intersect helper above. The
+// original's frame: D = q − p through 0x1D4D38 (lqc2/sqc2 mask & ~15), n normalised in place by
+// 0x1D4E90 (also masked), and q copied to the frame by lq/sq before its dot product; the dot
+// products themselves read n and k directly with lwc1. When n·D = 0 (c.eq.s against 0) the
+// fallback projection reads q directly, not the masked copy.
+void body_plane_intersect(std::span<u8> ram, u32 out, u32 n, u32 k, u32 q, u32 p) {
+    V4 D = sub4(load(ByteSpan(ram), q & ~15u), load(ByteSpan(ram), p & ~15u));
+    normalize3_to(ram, n, n);
+    D = normalize3(D);
+    const V4 nv = load(ByteSpan(ram), n), kv = load(ByteSpan(ram), k);
+    const u32 nd = dot3(nv, D);
+    if (ee::compare(nd, 0) == 0) {  // the c.eq.s / bc1f at 0x1B770C
+        store(ram, out, project(nv, kv, load(ByteSpan(ram), q)));
+        return;
+    }
+    const V4 qv = load(ByteSpan(ram), q & ~15u);  // the lq/sq frame copy
+    const u32 t = ee::div(ee::neg(ee::add(dot3(nv, qv), ee::neg(dot3(nv, kv)))), nd);
+    store(ram, out, V4{{ee::add(ee::mul(t, D.v[0]), qv.v[0]), ee::add(ee::mul(t, D.v[1]), qv.v[1]),
+                        ee::add(ee::mul(t, D.v[2]), qv.v[2]), kOne}});
+}
+
 namespace {
 
 u32 point_push(std::span<u8> ram, u32 f, const V4& P, V4& out, u32 i, u32 r, const WallHooks& h) {
@@ -673,13 +731,21 @@ u32 wall_hit_reaction(std::span<u8> ram, u32 f, u32 hook, const WallHooks& h) {
     return 3;
 }
 
-void body_wall_push(std::span<u8> ram, u32 f, const WallHooks& h) {
-    // 0x1B9478: this frame's wall-hit fields start clear.
+void fighter_clear_wall_hits(std::span<u8> ram, u32 f) {
     wr16(ram, f + 0x292, 0);
     wr32(ram, f + 0x208, 0);
     for (u32 k = 0; k < 6; k++)
         ram[f + 0x280 + k] = 0;
     ram[f + 0x277] = 0;
+}
+
+void fighter_fill_29c_neg1(std::span<u8> ram, u32 f) {
+    for (u32 i = 0; i < 8; i++)
+        wr16(ram, f + 0x29C + 2 * i, 0xFFFF);
+}
+
+void body_wall_push(std::span<u8> ram, u32 f, const WallHooks& h) {
+    fighter_clear_wall_hits(ram, f);  // 0x1B9478: this frame's wall-hit fields start clear
     const u32 skel = rd32(ram, rd32(ram, f + 0xF08) + 0x18C);
     V4 pt[6], start[6];
     for (u32 k = 0; k < 6; k++)
@@ -937,6 +1003,32 @@ void scene_circle_query(std::span<u8> ram, u32 scene, const u32 (&t)[4], u32 rho
     loose_objects(ram, rd32(ram, entry), q);
 }
 
+u32 scene_loose_objects(std::span<u8> ram, u32 holder, u32 q) {
+    const u32 first = rd32(ram, holder + 0x40);
+    const u32 count = rd32(ram, holder + 0x3C);
+    const u32 end = first + (count << 7);
+    if (first == end)
+        return count << 7;  // v0 = count << 7 at the beq exit
+    u32 v0 = 0;
+    for (u32 o = first; o != end; o += 0x80) {
+        if (!(rd8(ram, o + 0x5C) & 1)) {
+            v0 = 0;  // the andi; the beql's delay slot is discarded when not taken
+            continue;
+        }
+        const u32 dx = ee::sub(rd32(ram, o + 0x60), rd32(ram, q + 0x30));
+        const u32 dz = ee::sub(rd32(ram, o + 0x68), rd32(ram, q + 0x38));
+        const u32 d = ee::sqrt(ee::madd(ee::mul(dx, dx), dz, dz));
+        v0 = le(ee::sub(ee::sub(d, rd32(ram, o + 0x6C)), rd32(ram, q + 0x40)), 0)
+                 ? circle_list_add(ram, 0x2C5600, o)
+                 : 0;
+    }
+    return v0;  // the bnel's delay slot is discarded on the exit
+}
+
+u32 scene_root_object(ByteSpan ram, u32 s) { return rd32(ram, kScenes + 12 * s + 8); }
+
+u32 scene_holder_object(ByteSpan ram, u32 s) { return rd32(ram, kScenes + 12 * s); }
+
 void rot_y_offset(u32 a, const u32 (&v)[4], u32 (&out)[4]) {
     const V4 x{{v[0], v[1], v[2], v[3]}};
     const V4 r = sub4(vec_mat(rot_y2(a), x), x);
@@ -1041,6 +1133,17 @@ u32 ai_wall_scan(std::span<u8> ram, u32 self, u32 ai) {
         }
     }
     return 0;
+}
+
+void body_target_to_x_frame(std::span<u8> ram, u32 out, u32 x, u32 tp) {
+    const vec::V4 t = vec::sub4(vec::load(ByteSpan(ram), tp & ~15u),
+                                vec::load(ByteSpan(ram), (x + 0x30) & ~15u));  // the jal 0x1D4D38
+    for (u32 k = 0; k < 3; k++) {
+        const vec::V4 r = vec::load(ByteSpan(ram), x + 0x10 * k);
+        wr32(ram, out + 4 * k, ee::add(ee::add(ee::mul(t.v[0], r.v[0]), ee::mul(t.v[1], r.v[1])),
+                                       ee::mul(t.v[2], r.v[2])));
+    }
+    wr32(ram, out + 12, 0x3F800000);  // the mtc1 1.0f
 }
 
 } // namespace t4r::fight

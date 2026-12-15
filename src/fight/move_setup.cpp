@@ -794,4 +794,16 @@ void move_setup(std::span<u8> ram, u32 f, u32 o, u32 frame, const MoveSetupHooks
         wr32(ram, f + 0x100, kOne);
 }
 
+void move_speed_scale_set(std::span<u8> ram, u32 v) {
+    wr32(ram, kSpeedScale, v);  // the original stores v first, then overwrites
+    if (v == 0)
+        wr32(ram, kSpeedScale, 1);  // bgtz on the 64-bit register; callers pass positive constants
+}
+
+void move_speed_scale_reset(std::span<u8> ram) { wr32(ram, kSpeedScale, 0x1000); }
+
+u32 move_speed_scale_f(ByteSpan ram) {
+    return ee::mul(ee::from_int(s32(rd32(ram, kSpeedScale))), kInv4096);
+}
+
 } // namespace t4r::fight

@@ -15,6 +15,36 @@ namespace {
 constexpr u32 kSpan = 0x358000; // reaches the mode globals and the character table
 } // namespace
 
+DIFF_TEST(blend_check, "fn_001B23B0 vs t4r::fight::blend_check") {
+    ctx.iterations = std::min(ctx.iterations, 4000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        const u32 rec = 0x20000, t13c = 0x22000, t15c = 0x23000;
+        ee.w32(rec + 0x13c, t13c);
+        ee.w32(rec + 0x15c, t15c);
+        // tbl13c: a u16 list of ids with a terminator; the id often appears.
+        const u32 id = u32(ctx.rng.range(1, 8));
+        for (u32 o = 0; o < 0x100; o += 2) {
+            u32 v = ctx.rng.chance(0.6) ? u32(ctx.rng.range(1, 8)) : 0u;
+            if (ctx.rng.chance(0.25))
+                v = id;  // ensure the found case fires, also behind the start index
+            ee.w16(t13c + o, u16(v));
+        }
+        const u32 delta = u32(ctx.rng.range(0, 8));
+        ee.w16(t15c + 4 * delta, u16(ctx.rng.range(0, 20)));  // start index
+        ee.w16(t15c + 4 * delta + 2, u16(ctx.rng.range(0, 1)));  // the flag
+        const u64 orig = u32(ee.call(0x001B23B0,
+                                     {Arg::integer(id), Arg::integer(rec), Arg::integer(delta)})
+                                 .v0.lo);
+        std::vector<u8> ram(kSpan);
+        ee.read_bytes(0, ram.data(), ram.size());
+        ctx.sample();
+        const u32 ours = fight::blend_check(ByteSpan(ram), id, rec, s32(delta));
+        ctx.expect_eq(u64(s64(s32(orig))), u64(s64(s32(ours))), [&] { return "result"; });
+    }
+}
+
 DIFF_TEST(pose_slot_apply, "fn_001AAA60 vs t4r::fight::pose_slot_apply") {
     ctx.iterations = std::min(ctx.iterations, 2000);
     for (int it = 0; it < ctx.iterations; ++it) {
@@ -128,6 +158,23 @@ DIFF_TEST(pose_eval, "fn_001B2438 vs t4r::fight::pose_eval") {
                               [&] { return "ram @" + std::to_string(i); });
                 break;
             }
+    }
+}
+
+DIFF_TEST(pose_slot_timers_clear, "fn_001AA9F0 vs t4r::fight::pose_slot_timers_clear") {
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        for (u32 k = 0; k < 0x90; k += 4)
+            ee.w32(0x2AE944u + k, u32(ctx.rng.range(0, 0xFFFFFFFF)));
+        std::vector<u8> ram(0x2AF000);
+        ee.read_bytes(0, ram.data(), ram.size());
+        ee.call(0x001AA9F0, {});
+        fight::pose_slot_timers_clear(ram);
+        ctx.sample();
+        for (u32 k = 0; k < 0x90; k += 4)  // +0x80.. catches writes past the table
+            ctx.expect_eq(ee.r32(0x2AE944u + k), rd32(ByteSpan(ram), 0x2AE944u + k),
+                          [&] { return "word"; });
     }
 }
 

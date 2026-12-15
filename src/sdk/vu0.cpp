@@ -56,8 +56,23 @@ void rot_y_write(std::span<u8> ram, u32 dst, u32 A) {
             wr32(ram, dst + 0x10 * u32(r) + 4 * u32(i), rows[r][i]);
 }
 
-void rot_y_compose(std::span<u8> ram, u32 dst, u32 src, u32 A) {
+void rot_y_transpose_write(std::span<u8> ram, u32 dst, u32 A) {
     const auto [s, c] = vu0_sincos(A);
+    // vf4 = (0+c, 0, 0−s, 0), vf5 = (0, 0+1, 0, 0), vf6 = (0+s, 0, 0+c, 0) and vf0 = (0,0,0,1),
+    // stored by sqc2 at dst+0x00, 0x10, 0x20 and 0x30. Each partial VU0 op zeroes the other
+    // lanes, so only the last write to a lane survives.
+    const u32 rows[4][4] = {
+        {ee::add(kZero, c), kZero, ee::sub(kZero, s), kZero},
+        {kZero, ee::add(kZero, kOne), kZero, kZero},
+        {ee::add(kZero, s), kZero, ee::add(kZero, c), kZero},
+        {kZero, kZero, kZero, kOne},
+    };
+    for (int r = 0; r < 4; ++r)
+        for (int i = 0; i < 4; ++i)
+            wr32(ram, dst + 0x10 * u32(r) + 4 * u32(i), rows[r][i]);
+}
+
+void rot_y_compose(std::span<u8> ram, u32 dst, u32 src, u32 A) {    const auto [s, c] = vu0_sincos(A);
     const u32 cz = ee::add(kZero, c); // vaddy.z vf28.z
     const u32 ns = ee::sub(kZero, s); // vsubx.z vf29.z
     for (u32 row = 0; row < 4; ++row) {
@@ -71,6 +86,46 @@ void rot_y_compose(std::span<u8> ram, u32 dst, u32 src, u32 A) {
         wr32(ram, off + 0x0, nx);
         wr32(ram, off + 0x4, vy);
         wr32(ram, off + 0x8, nz);
+        wr32(ram, off + 0xC, vw);
+    }
+}
+
+void rot_x_compose(std::span<u8> ram, u32 dst, u32 src, u32 A) {
+    const auto [s, c] = vu0_sincos(A);
+    const u32 sz = ee::add(kZero, s); // vaddx.z vf28.z
+    const u32 ns = ee::sub(kZero, s); // vsubx.y vf29.y
+    const u32 cz = ee::add(kZero, c); // vaddy.z vf29.z
+    for (u32 row = 0; row < 4; ++row) {
+        const u32 off = dst + 0x10 * row, soff = src + 0x10 * row;
+        const u32 vx = rd32(ram, soff + 0x0), vy = rd32(ram, soff + 0x4), vz = rd32(ram, soff + 0x8),
+                vw = rd32(ram, soff + 0xC);
+        // vmulay.yz then vmaddz.yz: acc = (c*vy, s*vy); y' = c*y - s*z, z' = s*y + c*z.
+        const u32 ny = ee::madd(ee::mul(c, vy), ns, vz);
+        const u32 nz = ee::madd(ee::mul(sz, vy), cz, vz);
+        // sqc2 stores the whole quad: x and w ride through unchanged.
+        wr32(ram, off + 0x0, vx);
+        wr32(ram, off + 0x4, ny);
+        wr32(ram, off + 0x8, nz);
+        wr32(ram, off + 0xC, vw);
+    }
+}
+
+void rot_z_compose(std::span<u8> ram, u32 dst, u32 src, u32 A) {
+    const auto [s, c] = vu0_sincos(A);
+    const u32 cy = ee::add(kZero, c); // vaddx.y vf29.y
+    const u32 sx = ee::add(kZero, s); // vaddy.x vf29.x
+    const u32 ns = ee::sub(kZero, s); // vsubx.x vf28.x
+    for (u32 row = 0; row < 4; ++row) {
+        const u32 off = dst + 0x10 * row, soff = src + 0x10 * row;
+        const u32 vx = rd32(ram, soff + 0x0), vy = rd32(ram, soff + 0x4), vz = rd32(ram, soff + 0x8),
+                vw = rd32(ram, soff + 0xC);
+        // vmulax.xy then vmaddy.xy: acc = (c*vx, s*vx); x' = c*x - s*y, y' = s*x + c*y.
+        const u32 nx = ee::madd(ee::mul(c, vx), ns, vy);
+        const u32 ny = ee::madd(ee::mul(sx, vx), cy, vy);
+        // sqc2 stores the whole quad: z and w ride through unchanged.
+        wr32(ram, off + 0x0, nx);
+        wr32(ram, off + 0x4, ny);
+        wr32(ram, off + 0x8, vz);
         wr32(ram, off + 0xC, vw);
     }
 }

@@ -221,4 +221,28 @@ DIFF_TEST(fight_bone_group, "fn_001B4C60 vs t4r::fight::bone_group_match (exhaus
     ctx.note("members " + std::to_string(members));
 }
 
+DIFF_TEST(move_group_has, "fn_001B4EC0 vs t4r::fight::move_group_has") {
+    static constexpr u32 kWin = 0x20000;
+    const u32 a = 0x11000, cx = 0x15000, list = 0x16000;
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        ee.w32(a + 0xB8, cx);
+        ee.w32(cx + 0x13C, list);
+        const u32 n = u32(ctx.rng.range(0, 6));
+        for (u32 i = 0; i < 8; i++)
+            ee.w16(list + 2 * i, i < n ? u16(ctx.rng.range(1, 5)) : 0);
+        const u32 id = u32(ctx.rng.range(0, 6));
+        const u32 p = u32(ctx.rng.range(0, 4));
+        const u64 orig =
+            ee.call(0x001B4EC0, {Arg::integer(a), Arg::integer(id), Arg::integer(p)}).v0.lo;
+        std::vector<u8> img(kWin);
+        ee.read_bytes(0, img.data(), kWin);
+        ctx.sample();
+        ctx.expect_eq(orig,
+                      u64(fight::move_group_has(ByteSpan(img), a, u16(id), u16(p)) ? 1 : 0),
+                      [&] { return "member"; });
+    }
+}
+
 } // namespace t4r::diff

@@ -6,9 +6,12 @@
 
 #include "fight/headaim.h"
 
+#include "base/ee_float.h"
+#include "fight/skeleton.h"
 #include "fight/vec4.h"
 #include "fight/yaw.h"
 #include "sdk/atan2.h"
+#include "sdk/vu0.h"
 
 namespace t4r::fight {
 
@@ -456,6 +459,20 @@ void head_aim(std::span<u8> ram, u32 f, u32 S, const HeadAimHooks& h) {
         aim_stage(ram, S, slot, s5, rate2, force, gate2, kHead2, k2Yaw, k2Pitch, k2Code, 0x18B320, fp + 0x240, h);
 
     wr32(ram, kForce, 0); // the exit clears the force (0x18CAE8)
+}
+
+u32 head_aim_set_bone(std::span<u8> ram, u32 bone, u32 slot, u32 yaw, u32 pitch, u32 S) {
+    constexpr u32 kSix = 0x40C00000u, kState = 0x357B28;
+    rot_z(ram, S + 0x20, pitch);                       // the jal 0x18DCC0
+    sdk::rot_x_compose(ram, S + 0x20, S + 0x20, yaw);  // the jal 0x1D5BF0
+    quat_from_matrix(ram, S, S + 0x20);                // the jal 0x252FE0: the new quaternion
+    quat_from_matrix(ram, S + 0x10, bone);             // the jal 0x252FE0: the bone's quaternion
+    const u32 w = ee::div(ee::from_int(s32(rd32(ram, kState + 4 * slot))), kSix);
+    quat_slerp(ram, S, S + 0x10, S, w);                // the jal 0x252D38
+    quat_matrix(ram, bone, S);                         // the jal 0x252C28
+    // v0 is left by the last quad_scale inside quat_matrix (the mfc1 at 0x1D4DBC): the bits of
+    // the slerped quaternion's z, the f12 of its third call (the lwc1 0x8 at 0x252C68).
+    return rd32(ram, S + 8);
 }
 
 } // namespace t4r::fight

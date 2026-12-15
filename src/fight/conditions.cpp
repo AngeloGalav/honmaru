@@ -4,6 +4,7 @@
 #include "fight/demo.h"
 #include "fight/facing.h"
 #include "fight/fighters.h"
+#include "fight/frame.h"
 #include "fight/stage.h"
 #include "sdk/rand.h"
 
@@ -92,18 +93,6 @@ bool faces_back(ByteSpan ram, u32 a, u32 b) {
     return h16(ram, a + 0x82) < 0x2AAA && h16(ram, b + 0x82) >= 0x5556;
 }
 
-// The move-group list of §3.3 (the original's 0x1B4EC0(a, id, p)).
-bool move_group_has(ByteSpan ram, u32 a, u16 id, u16 p) {
-    const u32 list = rd32(ram, rd32(ram, a + 0xB8) + 0x13C);
-    for (u32 i = p;; i = (i + 1) & 0xFFFF) {
-        const u16 v = rd16(ram, list + 2 * i);
-        if (v == 0)
-            return false;
-        if (v == id)
-            return true;
-    }
-}
-
 bool flags_match(u16 flags, int which) {
     switch (which) {
     case 0: return flags == 0x412;
@@ -116,6 +105,17 @@ bool flags_match(u16 flags, int which) {
 u32 brec(ByteSpan ram, u32 b) { return rd32(ram, b + 0xC0); }
 
 } // namespace
+
+bool move_group_has(ByteSpan ram, u32 a, u16 id, u16 p) {
+    const u32 list = rd32(ram, rd32(ram, a + 0xB8) + 0x13C);
+    for (u32 i = p;; i = (i + 1) & 0xFFFF) {
+        const u16 v = rd16(ram, list + 2 * i);
+        if (v == 0)
+            return false;
+        if (v == id)
+            return true;
+    }
+}
 
 u32 height_correction(ByteSpan ram, u32 f) {
     const u32 y = rd32(ram, f + 0x04);
@@ -455,10 +455,7 @@ u32 req_condition(std::span<u8> ram, u32 req, u32 a, u32 b, const ConditionHooks
         const u32 v = (A16(0x90) == -1 && B16(0x90) == -1) ? 2 : A16(0x90) > 0 ? 0 : 1;
         return v == p;
     }
-    case 0xC8: {
-        static constexpr u32 kBits[6] = {1, 2, 0x20, 4, 8, 0x10};
-        return p < 6 ? rd32(ram, 0x357838) & kBits[p] : 0;
-    }
+    case 0xC8: return flow_result_flag_bit(ram, p);
     case 0xC9: return rd32(ram, 0x356078) == p;
     case 0xCA: {
         if (rd32(ram, 0x357D78) <= rd32(ram, 0x356078))

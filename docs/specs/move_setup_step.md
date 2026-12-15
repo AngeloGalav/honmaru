@@ -225,7 +225,13 @@ Each row also sets `F+0xBC = q` (except "other"). "Start `n`" means `F+0xA0 = F+
    - `F+0x19C = (F+0x14C ≠ 0)`. `F+0xAC = s16 F+0x94 << 12`.
    - `F+0xA4 = F+0xA8 = float(F+0xAC) · 2⁻¹²`. `F+0x98 = F+0x94`.
    - `F+0xB0 = s16 F+0x9A << 12`. `F+0xB4 = (F+0x9C << 16) >> 4` (arithmetic). `F+0x9E = F+0x9C`.
-   - `F+0xCC = s16 F+0x14A · s32@0x35609C` (low 32 bits). `F+0x266 = 1`.
+   - `F+0xCC = s16 F+0x14A · s32@0x35609C` (low 32 bits). `F+0x266 = 1`. The setter
+     `fn 0x1A14F8(v)` stores `v` at `0x35609C`, or 1 when `v` is 0 (ported:
+     `move_speed_scale_set`, diff test `move_speed_scale_set`; its return value is undefined
+     and unused; the game passes 0x1000 and 0x1333). `fn 0x1A1530()` resets it to 0x1000
+     (ported: `move_speed_scale_reset`, diff test `move_speed_scale_reset`). `fn 0x1A1558()` returns
+     `float(s32@0x35609C) · 2⁻¹²` in `f0` (ported: `move_speed_scale_f`, diff test
+     `move_speed_scale_f`).
 7. When `u32@0x35778C ≠ 0` (`fn @ 0x197DC8`), mode is 0 and `F+0x14C == 0`, and the game-flow state
    `u32@0x357830` (`fn @ 0x1BB590`) is 4, 5, 6 or 8: `F+0x100 = 1.0`.
 
