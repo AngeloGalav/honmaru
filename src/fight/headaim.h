@@ -32,4 +32,11 @@ void head_aim(std::span<u8> ram, u32 f, u32 S, const HeadAimHooks& h);
 // 0x1D4DBC): the bits of the slerped quaternion's z (S+8); the callers 0x18C4F8/0x18C580 ignore it.
 u32 head_aim_set_bone(std::span<u8> ram, u32 bone, u32 slot, u32 yaw, u32 pitch, u32 S);
 
+// fn @ 0x18B320(bone, slot, yaw, pitch): the stage-2 rig setter (head_aim.md §2, §7; bone
+// fp+0x240). Same as head_aim_set_bone but the matrix at S+0x20 is rot_y_transpose_write(pitch)
+// (the jal 0x1D6918), then rot_z_compose by yaw and by pi/2 (u32@0x355C0C; the two jal 0x1D5CD0)
+// and rot_y_compose by pi/2 (the jal 0x1D5C60). Then the same quaternion blend by the countdown
+// s32@(0x357B28 + 4·slot) / 6.0 into the bone, and the same v0 (the quaternion's z bits, S+8).
+u32 head_aim_set_bone2(std::span<u8> ram, u32 bone, u32 slot, u32 yaw, u32 pitch, u32 S);
+
 } // namespace t4r::fight

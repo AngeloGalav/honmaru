@@ -247,6 +247,8 @@ const Port kTable[] = {
       return F(stage_object_height(c.ram, c.arg(0), c.arg(1), c.arg(2)));),
     P(0x18B260, 0xB0, integer, "head_aim_set_bone",
       return I(s32(head_aim_set_bone(c.ram, c.arg(0), c.arg(1), c.farg(0), c.farg(1), c.sp)));),
+    P(0x18B320, 0xB0, integer, "head_aim_set_bone2",
+      return I(s32(head_aim_set_bone2(c.ram, c.arg(0), c.arg(1), c.farg(0), c.farg(1), c.sp)));),
     // The head aim keeps a track flag in its stack frame between frames: it runs at the original's frame.
     P(0x18B5E8, 0x270, none, "head_aim", head_aim(c.ram, c.arg(0), c.sp, HeadAimHooks{hook_call_f}); return kVoid;),
     P(0x18DB50, 0, none, "euler_matrix_zyx", euler_matrix_zyx(c.ram, c.arg(0), c.arg(1)); return kVoid;),

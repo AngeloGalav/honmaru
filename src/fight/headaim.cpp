@@ -486,4 +486,19 @@ u32 head_aim_set_bone(std::span<u8> ram, u32 bone, u32 slot, u32 yaw, u32 pitch,
     return rd32(ram, S + 8);
 }
 
+u32 head_aim_set_bone2(std::span<u8> ram, u32 bone, u32 slot, u32 yaw, u32 pitch, u32 S) {
+    constexpr u32 kSix = 0x40C00000u, kState = 0x357B28, kHalfPi = 0x355C0C;
+    const u32 half_pi = rd32(ram, kHalfPi);                  // the lwc1 at 0x18B358
+    sdk::rot_y_transpose_write(ram, S + 0x20, pitch);        // the jal 0x1D6918
+    sdk::rot_z_compose(ram, S + 0x20, S + 0x20, yaw);        // the jal 0x1D5CD0
+    sdk::rot_z_compose(ram, S + 0x20, S + 0x20, half_pi);    // the second jal 0x1D5CD0
+    sdk::rot_y_compose(ram, S + 0x20, S + 0x20, half_pi);    // the jal 0x1D5C60
+    quat_from_matrix(ram, S, S + 0x20);                      // the jal 0x252FE0: the new quaternion
+    quat_from_matrix(ram, S + 0x10, bone);                   // the jal 0x252FE0: the bone's quaternion
+    const u32 w = ee::div(ee::from_int(s32(rd32(ram, kState + 4 * slot))), kSix);
+    quat_slerp(ram, S, S + 0x10, S, w);                      // the jal 0x252D38
+    quat_matrix(ram, bone, S);                               // the jal 0x252C28
+    return rd32(ram, S + 8); // v0: quat_matrix's last quad_scale leaves the quaternion's z bits
+}
+
 } // namespace t4r::fight
