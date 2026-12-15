@@ -30,6 +30,7 @@
 #include "fight/move_setup.h"
 #include "fight/moveset.h"
 #include "fight/moveset_setup.h"
+#include "fight/motion.h"
 #include "fight/movement.h"
 #include "fight/opponent.h"
 #include "fight/pickup.h"
@@ -50,6 +51,7 @@
 #include "sdk/acos.h"
 #include "sdk/atan2.h"
 #include "sdk/cvt.h"
+#include "sdk/fmod.h"
 #include "sdk/modf.h"
 #include "sdk/rand.h"
 #include "sdk/sqrt.h"
@@ -216,6 +218,8 @@ const Port kTable[] = {
       keyframe_row_decode(c.ram, c.arg(0), c.arg(1), s32(c.arg(2)), s32(c.arg(3))); return kVoid;),
     P(0x1847D0, 0, none, "keyframe_sample",
       keyframe_sample(c.ram, c.arg(0), c.arg(1), c.arg(2), c.farg(0)); return kVoid;),
+    P(0x185168, 0x150, integer, "motion_relevel",
+      return I(motion_relevel(c.ram, c.arg(0), c.arg(1), c.sp, hook_call_f));),
     P(0x185650, 0, integer, "bank_entry_u16",
       return I(s32(bank_entry_u16(c.ram, c.arg(0), c.arg(1))));),
     P(0x1866B0, 0, integer, "body_state_50_addr",
@@ -1511,6 +1515,10 @@ const Port kTable[] = {
     P(0x2515B8, 0, none, "zero3_set_one_f", zero3_set_one_f(c.ram, c.arg(0)); return kVoid;),
     P(0x2518B0, 0, none, "vec::vec_mat_rigid_inverse_to",
       vec::vec_mat_rigid_inverse_to(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
+    P(0x251940, 0x20, real, "angle_wrap_pi", {
+        const auto r = sdk::angle_wrap_pi(c.ram, c.farg(0));
+        return r ? F(*r) : kDecline;
+    }),
     P(0x2519A0, 0x60, none, "vec_basis_2519a0",
       vec_basis_2519a0(c.ram, c.arg(0), c.arg(1), c.sp); return kVoid;),
     P(0x251D00, 0x50, none, "vec_basis_251d00",
@@ -1722,6 +1730,11 @@ const Port kTable[] = {
     P(0x297B30, 0, real, "sdk::sinf", return F(sdk::sinf(c.farg(0)));),
     P(0x297CA8, 0, real, "sdk::acosf", return F(sdk::acosf(c.farg(0)));),
     P(0x297EA8, 0, real, "sdk::atan2f", return F(sdk::atan2f(c.farg(0), c.farg(1)));),
+    P(0x297FD0, 0x80, real, "fmodf", {
+        const auto r = sdk::fmodf(c.ram, c.farg(0), c.farg(1));
+        return r ? F(*r) : kDecline;
+    }),
+    P(0x298CE0, 0, real, "fmodf_raw", return F(sdk::fmodf_raw(c.ram, c.farg(0), c.farg(1)));),
     P(0x298F30, 0, integer, "sdk::rem_pio2f",
       const sdk::RemPio2 q = sdk::rem_pio2f(c.farg(0));
       wr32(c.ram, c.arg(0), q.r); wr32(c.ram, c.arg(0) + 4, q.c); return I(u32(q.n));),
