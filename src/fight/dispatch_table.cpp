@@ -17,6 +17,7 @@
 #include "fight/effects.h"
 #include "fight/facing.h"
 #include "fight/fighters.h"
+#include "fight/follow.h"
 #include "fight/frame.h"
 #include "fight/fighter_init.h"
 #include "fight/headaim.h"
@@ -395,6 +396,10 @@ const Port kTable[] = {
     P(0x1A0B28, 0, integer, "queued_in_window",
       return I(queued_in_window(c.ram, c.arg(0)) ? 1 : 0);),
     P(0x1A0B68, 0, integer, "reaction_class", return I(reaction_class(c.ram, c.arg(0), u16(c.arg(1))));),
+    P(0x1A0D40, 0x1B0, real, "reaction_yaw",
+      return F(reaction_yaw(c.ram, c.arg(0), c.arg(1), c.farg(0), c.sp));),
+    P(0x1A0DE0, 0xF0, none, "reaction_follow",
+      reaction_follow(c.ram, c.arg(0), c.arg(1), c.arg(2), c.farg(0), c.sp); return kVoid;),
     P(0x1A14F8, 0, none, "move_speed_scale_set", move_speed_scale_set(c.ram, c.arg(0)); return kVoid;),
     P(0x1A1530, 0, none, "move_speed_scale_reset", move_speed_scale_reset(c.ram); return kVoid;),
     P(0x1A1558, 0, real, "move_speed_scale_f", return F(move_speed_scale_f(c.ram));),
@@ -599,6 +604,7 @@ const Port kTable[] = {
       fighter_reset_2d2_rand(c.ram, c.arg(0)); return kVoid;),
     P(0x1B0EC0, 0, integer, "speed_mode_countdown",
       return I(s32(speed_mode_countdown(c.ram, c.arg(0))));),
+    P(0x1B1048, 0x20, none, "speed_mode_schedule", speed_mode_schedule(c.ram, c.arg(0)); return kVoid;),
     P(0x1B1188, 0, integer, "fighter_clear_edc_ee0_ee2",
       return I(s32(fighter_clear_edc_ee0_ee2(c.ram, c.arg(0), c.arg(1))));),
     P(0x1B1AC0, 0, real, "flow_lorenz_step", return F(flow_lorenz_step(c.ram, c.arg(0)));),
@@ -619,6 +625,7 @@ const Port kTable[] = {
     P(0x1B2378, 0, none, "pose_ring_reset", pose_ring_reset(c.ram, c.arg(0)); return kVoid;),
     P(0x1B23B0, 0, integer, "blend_check",
       return I(s32(blend_check(c.ram, c.arg(0), c.arg(1), s32(c.arg(2)))));),
+    P(0x1B2438, 0x100, none, "pose_eval", pose_eval(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x1B2B40, 0, none, "demo_throw_link", demo_throw_link(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x1B3DE0, 0, none, "fighter_copy_140_to_144_if_demo",
       fighter_copy_140_to_144_if_demo(c.ram, c.arg(0), c.arg(1)); return kVoid;),
@@ -650,6 +657,8 @@ const Port kTable[] = {
       return I(move_group_has(c.ram, c.arg(0), u16(c.arg(1)), u16(c.arg(2))) ? 1 : 0);),
     P(0x1B4F38, 0, integer, "req_list_positional", return I(req_list_positional(c.ram, c.arg(2)));),
     P(0x1B4FC8, 0, integer, "req_list_has", return I(req_list_has(c.ram, c.arg(0), u16(c.arg(1))));),
+    P(0x1B5088, 0xA0, integer, "req_condition",
+      return I(req_condition(c.ram, c.arg(0), c.arg(1), c.arg(2)));),
     P(0x1B74F8, 0, integer, "quad_inside",
       return I(s32(quad_inside(c.ram, c.arg(0), c.arg(1), c.arg(2))));),
     P(0x1B7678, 0, none, "body_plane_intersect",
@@ -671,6 +680,8 @@ const Port kTable[] = {
     P(0x1B9DF8, 0, integer, "fighter_count", return I(s32(fighter_count(c.ram)));),
     P(0x1B9E08, 0, integer, "fighter_at", return I(s32(fighter_at(c.ram, c.arg(0))));),
     P(0x1B9E48, 0, none, "flow_set_3560f0", flow_set_3560f0(c.ram, c.arg(0)); return kVoid;),
+    P(0x1B9E50, 0x50, integer, "fighter_view_probe",
+      return I(fighter_view_probe(c.ram, c.arg(0), c.sp));),
     P(0x1BA050, 0, integer, "fighter_count_refresh", return I(s32(fighter_count_refresh(c.ram)));),
     // The frame covers the original's 0x1320, which includes the 0xF20 moveset scratch.
     P(0x1BA088, 0x1320, none, "fighter_objects",
@@ -1279,12 +1290,18 @@ const Port kTable[] = {
     P(0x2240B8, 0, integer, "flow_rand_u16_pick",
       return I(s32(flow_rand_u16_pick(c.ram, c.arg(1), c.arg(2))));),
     P(0x224120, 0, integer, "pass_lt_280", return I(s32(pass_lt_280(c.arg(0))));),
+    P(0x224140, 0xC0, integer, "sound_request_queue",
+      return I(sound_request_queue(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.farg(0), c.farg(1),
+                                   c.targ(0), c.targ(1)));),
     P(0x224508, 0, none, "sound_channels_free",
       sound_channels_free(c.ram, c.arg(0)); return kVoid;),
     P(0x2245F8, 0, none, "sound_channels_queue_id",
       sound_channels_queue_id(c.ram, c.arg(0), c.farg(0), c.farg(1)); return kVoid;),
     P(0x2246E8, 0, none, "sound_channels_queue_scaled",
       sound_channels_queue_scaled(c.ram, c.arg(0), c.farg(0), c.farg(1)); return kVoid;),
+    P(0x224758, 0x80, integer, "sound_request",
+      return I(sound_request(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.farg(0), c.farg(1)));),
+    P(0x2248A0, 0x10, integer, "sound_play", return I(sound_play(c.ram, c.arg(0), c.arg(1), c.arg(2)));),
     P(0x2249E0, 0, integer, "sound_cmd_kind", return I(s32(sound_cmd_kind(c.ram, c.arg(0))));),
     P(0x224A48, 0, integer, "sound_voice_trigger",
       return I(sound_voice_trigger(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3)));),

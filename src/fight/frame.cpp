@@ -225,6 +225,102 @@ s32 sound_voice_trigger(std::span<u8> ram, u32, u32 packed, u32 record, u32 flag
     return 1;
 }
 
+u32 sound_request_queue(std::span<u8> ram, u32 id, u32 a1, u32 mode, u32 mute, u32 f12, u32 f13,
+                        u32 kind, u32 quiet) {
+    constexpr u32 B = 0x1CCA6B8;
+    const u32 n = pass_lt_280(id);
+    if (n == 0)
+        return 1;
+    s32 bank = -1;
+    u32 d = 0;
+    for (u32 i = 0; i < 5 && bank < 0; i++) {
+        const u32 e = 0x1CCA86C + 16 * i;
+        const s32 b = s32(rd32(ram, e));
+        if (b < 0 || rd32(ram, e + 8) != 0)
+            continue;
+        const u32 dd = 0x31B190 + 16 * u32(b);
+        const s32 lo = s32(rd16(ram, dd + 0xA)), last = lo + s32(rd16(ram, dd + 0xC)) - 1;
+        if (s32(n) >= lo && s32(n) <= last) {
+            bank = b;
+            d = dd;
+        }
+    }
+    if (bank < 0)
+        return 0;
+    const u32 smp = rd32(ram, d) + 8 * (n - rd16(ram, d + 0xA));
+    u32 c = rd8(ram, smp + 7);
+    if (c == 6 || c == 8)
+        c += a1;
+    if (mode == 1 && (c == 6 || c == 7))
+        return 1;
+    if (mode == 2 && !(c == 8 || c == 9))
+        c = 10;
+    u32 addr = 1;
+    const u32 t = rd16(ram, d + 8);
+    if (t == 0 || t == 2) {
+        addr = rd32(ram, B + 0x1B8 + 16 * t) + rd32(ram, smp);
+    } else if (t == 3) {
+        u32 k = 3;
+        while (k < 103 && rd32(ram, B + 0x1B4 + 16 * k) != u32(bank))
+            k++;
+        addr = rd32(ram, B + 0x1B8 + 16 * k) + rd32(ram, smp);
+    }
+    const s32 ch = sound_channel_query(ram, c, a1);
+    if (ch < 0)
+        return 0;
+    const u32 v8 = u32(rd8(ram, smp + 6)) << 8;
+    const u32 fv = ee::from_int(s32(v8 ? v8 - 1 : 0));
+    const s32 gain = s32(rd32(ram, 0x2CC790 + 4 * kind));
+    const u32 q = rd32(ram, 0x2CC7A0 + 4 * kind);
+    auto side = [&](u32 scale) {
+        const s32 raw = ee::to_int(ee::mul(fv, scale));
+        const s32 prod = s32(u32(gain) * u32(raw)); // mult: the low word
+        return ee::to_int(ee::mul(ee::from_int(prod / 128), q)); // the sra 7 after +0x7F: toward zero
+    };
+    s32 left = side(f12), right = side(f13);
+    const u32 r = B + 12 * u32(ch);
+    wr16(ram, r + 0xA, 4);
+    wr16(ram, r, u16(c));
+    wr16(ram, r + 4, u16(a1));
+    wr16(ram, r + 2, u16(n));
+    wr16(ram, r + 6, u16(left));
+    wr16(ram, r + 8, u16(right));
+    if (quiet != 0)
+        left = right = 0;
+    if (s32(rd32(ram, B + 0x21C)) < 12) {
+        const u32 p = rd32(ram, B + 0x228);
+        wr32(ram, p, u32(ch));
+        wr32(ram, p + 4, rd16(ram, smp + 4));
+        wr32(ram, p + 8, u32(left));
+        wr32(ram, p + 0xC, u32(right));
+        wr32(ram, p + 0x10, mute != 0 ? 1u : 0u);
+        wr32(ram, p + 0x14, addr);
+        wr32(ram, B + 0x234, 1);
+        wr32(ram, B + 0x228, p + 0x18);
+        wr32(ram, B + 0x21C, rd32(ram, B + 0x21C) + 1);
+    }
+    return 1;
+}
+
+u32 sound_request(std::span<u8> ram, u32 id, u32 a1, u32 flags, u32 a3, u32 f12, u32 f13) {
+    const u32 id16 = id & 0xFFFF, n = id16 & 0xFFF;
+    const u32 kind = (flags & 0x200) ? 3 : 0;
+    if (n == 0)
+        return 1;
+    if (flow_eq_0_1_3(ram, 0) == 0 && (flags & 2))
+        return 1;
+    if (n >= 0x2AB || id16 > 0x8FFF)
+        return 0;
+    if ((flags & 4) && rd32(ram, 0x2DFBBC) == 0x2DFC18)
+        obj_push_record20(ram, 0x2DFD40, id16, a1, flags, f12, f13);
+    const u32 mute = (flags & 1) && rd32(ram, collision_off_addr()) != 1 ? 1 : 0;
+    return sound_request_queue(ram, n, a1, 0, mute, f12, f13, kind, a3);
+}
+
+u32 sound_play(std::span<u8> ram, u32 id, u32 a1, u32 flags) {
+    return sound_request(ram, id & 0xFFFF, a1, flags, 0, 0x3F800000u, 0x3F800000u);
+}
+
 void sound_channels_free(std::span<u8> ram, u32 id) {
     if (id == 0)
         return;  // the beqz after the memset of the two locals

@@ -4,6 +4,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <cstdio>
+#include <map>
+#include <utility>
+#include <vector>
 
 #include "disc/elf.h"
 #include "fight/dispatch.h"
@@ -44,7 +47,27 @@ u32 frame_trampoline(std::span<u8> ram, u32 from, u32 addr, const u32* args, u32
 
 // T4R_LIVE_DISPATCH=1 (J8.1.3, in progress): the spine's calls go through the port dispatcher
 // (fight/dispatch.h): the ported routines run, everything else falls to the stand-ins above.
+// T4R_OUTSIDE_LOG=1 (developer aid): count the live frame's calls that reach no port, printed at exit
+// by address, most called first: the order in which the live fight needs its missing ports.
+struct OutsideLog {
+    std::map<u32, u64> calls;
+    ~OutsideLog() {
+        if (calls.empty())
+            return;
+        std::vector<std::pair<u64, u32>> v;
+        for (const auto& [a, c] : calls)
+            v.push_back({c, a});
+        std::sort(v.rbegin(), v.rend());
+        std::fprintf(stderr, "outside calls (no port): %zu routines\n", v.size());
+        for (const auto& [c, a] : v)
+            std::fprintf(stderr, "  %06X %llu\n", a, (unsigned long long)c);
+    }
+};
+OutsideLog* s_outside_log = nullptr;
+
 fight::Ret live_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32*, u32, u32) {
+    if (s_outside_log)
+        s_outside_log->calls[addr]++;
     return fight::Ret{trampoline(ram, addr, a, n), 0, false};
 }
 constexpr u32 kStackTop = 0x01FFFF00; // the EE's, as in the interpreter
@@ -60,6 +83,26 @@ bool FightState::init(const ElfImage& elf, const Options& opt, std::string& err)
         ByteSpan sp = elf.at(s.vaddr, s.size);
         if (sp.size() == s.size)
             std::memcpy(ram_.data() + s.vaddr, sp.data(), s.size);
+    }
+
+    if (std::getenv("T4R_OUTSIDE_LOG")) {
+        static OutsideLog log;
+        s_outside_log = &log;
+    }
+    // T4R_FIGHT_SEED=<ee.bin> (developer aid until D18's fighter init lands): start from a capture's
+    // whole EE RAM (the user's own save state, read at run time) instead of the synthetic fighters.
+    if (const char* seed = std::getenv("T4R_FIGHT_SEED")) {
+        std::FILE* fp = std::fopen(seed, "rb");
+        const size_t got = fp ? std::fread(ram_.data(), 1, ram_.size(), fp) : 0;
+        if (fp)
+            std::fclose(fp);
+        if (got != ram_.size()) {
+            err = std::string("T4R_FIGHT_SEED: cannot read a 32 MiB EE RAM image from ") + seed;
+            return false;
+        }
+        s_self = this;
+        seeded_ = true;
+        return true;
     }
 
     // The two fighters, contiguous at the 0xF20 stride round_action walks. Fields per round_flow.md §1.
@@ -111,12 +154,13 @@ void FightState::tick(uint32_t raw0, uint32_t raw1) {
     // The engine stands in for the walk-in and victory moves the fight core would play: Start edges
     // carry the entrances (states 1/2) and the between-round wait (0xB) along, and the match-end
     // state (0xA) gets its "victory move finished" (+0x272) once the result text has shown.
+    // Real fighters (seeded) play their own walk-ins and victory moves: no stand-in edges.
     uint32_t force = 0;
-    if ((st == 0 && frame_ == 2) || st == 1 || st == 2 || (st == 0xB && sf >= 0x82))
+    if (!seeded_ && ((st == 0 && frame_ == 2) || st == 1 || st == 2 || (st == 0xB && sf >= 0x82)))
         force = 0x800; // the Start bit in the game's raw layout (input.md)
-    if (st == 0xA && sf >= 0x82 + 30)
+    if (!seeded_ && st == 0xA && sf >= 0x82 + 30)
         for (int i = 0; i < 2; i++)
-            wr8(ram_, kF0 + 0xF20 * u32(i) + 0x272, 1);
+            wr8(ram_, fighter(i) + 0x272, 1);
     // The per-frame pad pump (fn 0x197800): raw/edge/pulse/on/mapped globals from the raw words.
     fight::input_frame(ram_, raw0, raw1);
     if (force) { // the synthetic entrance edges, on top of the real ones (edge semantics as before)
@@ -125,29 +169,36 @@ void FightState::tick(uint32_t raw0, uint32_t raw1) {
     }
 
     s_self = this;
-    fight::round_tick(ram_, fight::RoundHooks{trampoline});
-    // Live: the frame spine (fn 0x19AA48, frame_spine.md) drives the fighters' per-frame code —
-    // command recognition, moves, hits — through the interpreter, exactly like sub-mode 13.
-    if (state() == 5) {
-        static const bool live = std::getenv("T4R_LIVE_DISPATCH") != nullptr;
-        if (live) {
-            fight::dispatch_set_outside(live_outside);
-            fight::dispatch_set_sp(kStackTop);
-            fight::fight_frame(ram_, fight::FrameHooks{fight::hook_call_from});
-        } else {
-            fight::fight_frame(ram_, fight::FrameHooks{frame_trampoline});
+    static const bool live = std::getenv("T4R_LIVE_DISPATCH") != nullptr;
+    if (live && seeded_) {
+        // The whole frame spine (fn 0x19AA48, frame_spine.md) every frame, as sub-mode 13 runs it:
+        // it ticks the round state machine itself (0x19A3E8 -> 0x1BE1D0).
+        fight::dispatch_set_outside(live_outside);
+        fight::dispatch_set_sp(kStackTop);
+        fight::fight_frame(ram_, fight::FrameHooks{fight::hook_call_from});
+    } else {
+        fight::round_tick(ram_, fight::RoundHooks{trampoline});
+        // Stand-in fighters: the spine runs only in the live round, after the round tick above.
+        if (state() == 5) {
+            if (live) {
+                fight::dispatch_set_outside(live_outside);
+                fight::dispatch_set_sp(kStackTop);
+                fight::fight_frame(ram_, fight::FrameHooks{fight::hook_call_from});
+            } else {
+                fight::fight_frame(ram_, fight::FrameHooks{frame_trampoline});
+            }
         }
     }
     if (getenv("T4R_FIGHT_DEBUG")) {
         float x0, x1; // the fighters' world x (obj+0x30): proof that input moves them
-        std::memcpy(&x0, &ram_[kF0 + 0x30], 4);
-        std::memcpy(&x1, &ram_[kF0 + 0xF20 + 0x30], 4);
+        std::memcpy(&x0, &ram_[fighter(0) + 0x30], 4);
+        std::memcpy(&x1, &ram_[fighter(1) + 0x30], 4);
         std::fprintf(stderr,
                      "f%d st=%d sf=%d sub=%d t=%d hp %d/%d pip %d/%d x %.1f/%.1f mp=%x in=%x "
                      "ctl=%d cpu=%d\n",
                      frame_, int(state()), int(state_frames()), int(rd32(ram_, kSubRequest)),
                      int(timer()), hp(0), hp(1), wins(0), wins(1), x0, x1, rd32(ram_, 0x356040),
-                     rd32(ram_, kF0 + 0x6D4), rd32(ram_, kF0 + 0x6D0), ram_[kF0 + 0x19D]);
+                     rd32(ram_, fighter(0) + 0x6D4), rd32(ram_, fighter(0) + 0x6D0), ram_[fighter(0) + 0x19D]);
     }
 
     // The sub-mode handshake (the header comment).

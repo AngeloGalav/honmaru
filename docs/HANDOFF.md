@@ -4564,3 +4564,24 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   deleted (D19 in the plan §7). Nothing else changes: the pre-commit hook still runs the code checker
   and the interpreter self-tests before every commit, and `docs/dev/TESTING.md` lists the disc-free
   commands to run by hand. `AGENTS.md`'s layout table drops the CI row.
+- 2026-12-16: **The live engine from a capture; the live frontier; sound requests ported.**
+  - New developer switches in `FightState` (src/scene/fight_state.cpp):
+    - `T4R_FIGHT_SEED=<ee.bin>` starts the fight from a capture's whole EE RAM (the user's own save
+      state, read at run time), a stand-in for D18's cold fighter init.
+    - `T4R_OUTSIDE_LOG=1` prints, at exit, every routine the live frame called that has no port,
+      with its call count.
+    - Seeded and `T4R_LIVE_DISPATCH=1`, the engine runs the whole spine every frame, which ticks
+      the round itself (0x19A3E8 → 0x1BE1D0). Before, the engine also called `round_tick`, so
+      the round timer fell 2 per frame. The debug line reads the fighters through 0x2A9420.
+  - **Verified:** `T4R_FIGHT_SEED=build/ref/mid_fight/ee.bin`, 300 frames headless: no abort, the
+    timer falls 1 per frame. 29 routines reached no port, 6 of them ported but missing from the
+    table: `reaction_yaw` 0x1A0D40, `reaction_follow` 0x1A0DE0, `speed_mode_schedule` 0x1B1048,
+    `pose_eval` 0x1B2438, `req_condition` 0x1B5088, `fighter_view_probe` 0x1B9E50. They now have
+    table entries (`fight_frame_spine` 600 frames PASS on mid_fight, attract_demo, stance_a).
+  - The 23 left are the frontier, each hiding a todo subtree (sizes from build/subtree.py, a
+    scratch script over port_queue.py). 0x224140 / 0x224758 / 0x2248A0 (sound requests) sit
+    under most of them.
+  - **Ported:** `sound_request_queue` 0x224140, `sound_request` 0x224758, `sound_play` 0x2248A0
+    (sound.md §6.3). Diff tests `sound_request_queue`, `sound_request`, `sound_play`, each
+    checked against deliberately broken ports (the type-3 search start, the divide's rounding).
+    Spine 600 frames PASS on mid_fight, attract_demo, ko_match1, practice_mode.

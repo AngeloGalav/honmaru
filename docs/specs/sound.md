@@ -256,6 +256,48 @@ The 0x20-byte reply: `+0x4`/`+0x8` go to `0x00223EA0`, `+0x10`/`+0x14` are store
 `0x002286E0`, and whose bits 10 and 11 are stored at `0x00356EF4`/`0x00356EF8`. (verified by reading)
 Inferred: music/stream position and status flow back here.
 
+### 6.3 Sound requests: `0x2248A0` → `0x224758` → `0x224140` (verified 2026-12-16, code read; ported, diff tests `sound_request*`)
+
+Base `B = 0x1CCA6B8` (the 36 × 12-byte channel records of §6.2 and the driver block around them).
+
+**`0x2248A0(id, a1, flags)`**: `0x224758(id & 0xFFFF, a1, flags, 0, f12 = 1.0, f13 = 1.0)`. The
+fight code's usual call is `(id, 0, 0x100)`.
+
+**`0x224758(id, a1, flags, a3, f12, f13)`**, with `n = id & 0xFFF`, `kind = (flags & 0x200) ? 3 : 0`:
+1. `n == 0` → return 1.
+2. `0x225108(0) == 0` and `flags & 2` → return 1.
+3. `n ≥ 0x2AB` or `id & 0xFFFF > 0x8FFF` → return 0.
+4. `flags & 4` and `u32@0x2DFBBC == 0x2DFC18`: `0x269998(0x2DFD40, id & 0xFFFF, a1, flags, f12, f13)`.
+5. `mute = (flags & 1) && u32@(0x2155C0()) != 1` (the collision-off flag at 0x356C08).
+6. Return `0x224140(n, a1, 0, mute, f12, f13, t0 = kind, t1 = a3)`.
+
+**`0x224140(id, a1, mode, mute, f12, f13, t0 = kind, t1 = a3)`** (a 0xC0-byte frame; t0/t1 are kept at
+sp+0 / sp+4):
+1. `n = 0x224120(id)` (id when id < 0x280, else 0); `n == 0` → return 1.
+2. Find the bank: for `i` in 0..4, the record `e = 0x1CCA86C + 16·i` with `s32 e+0 = b ≥ 0` and
+   `u32 e+8 == 0` (these five records are entries 0..4 of the 16-byte `{bank, address, busy}` table at
+   `B + 0x1B4` that step 5 searches), whose descriptor `d = 0x31B190 + 16·b` covers `n`: `u16 d+0xA ≤ n ≤ u16 d+0xA +
+   u16 d+0xC − 1`. None → return 0.
+3. The sample entry `s = u32 d+0 + 8·(n − u16 d+0xA)`; `c = u8 s+7` (the channel class). Classes 6
+   and 8 add `a1` (6 → 6/7, 8 → 8/9).
+4. `mode == 1` and `c` in {6, 7} → return 1. `mode == 2` and `c` not in {8, 9} → `c = 10`.
+5. The start address `addr` (initially 1), by the bank type `t = u16 d+8`:
+   - `t == 0` or `t == 2`: `addr = u32@(B + 0x1B8 + 16·t) + u32 s+0`;
+   - `t == 3`: the first `k` in 3..102 with `u32@(B + 0x1B4 + 16·k) == b` (103 when none);
+     `addr = u32@(B + 0x1B8 + 16·k) + u32 s+0`;
+   - other types keep 1.
+6. `ch = 0x223D90(c, a1)` (sound_channel_query); `ch < 0` → return 0.
+7. The volume: `v = u8 s+6 << 8`, minus 1 when non-zero. `L = cvt.w(float(v) · f12)` and
+   `R = cvt.w(float(v) · f13)` (PS2 single rounding, truncating converts).
+   `g = s32@(0x2CC790 + 4·kind)`, `q = f32@(0x2CC7A0 + 4·kind)`. Each side becomes
+   `cvt.w(float((g · side) / 128) · q)` (the `/ 128` truncates toward zero, as the
+   `+0x7F`, `movn`, `sra 7` sequence does).
+8. The channel record `r = B + 12·ch`: `u16 r+0 = c`, `+2 = n`, `+4 = a1`, `+6 = L`, `+8 = R`,
+   `+0xA = 4`.
+9. When the command count `s32@(B + 0x21C) < 12`: the 24-byte command at `p = u32@(B + 0x228)` gets
+   `{ch, u16 s+4, L', R', mute != 0, addr}`, with `L' = R' = 0` when `t1` (a3) is non-zero; then
+   `u32@(B + 0x234) = 1`, `B + 0x228 += 0x18`, `B + 0x21C += 1`. Return 1 either way.
+
 ## 7. Open
 
 - **Music track table:** a sector or byte table of track starts in records 276–278 was searched in the ELF, EE RAM

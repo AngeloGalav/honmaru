@@ -105,6 +105,16 @@ s32 sound_channel_query(std::span<u8> ram, u32 id, u32 flags);
 // flag u32@0x356C08 decides — 1 clears, else sets. u32@0x1CCA8EC becomes 1 and the answer is
 // 1. Meaning of the bit field unknown.
 s32 sound_voice_trigger(std::span<u8> ram, u32 a0, u32 packed, u32 record, u32 flags);
+// fn @ 0x224140(id, a1, mode, mute, f12, f13, t0 = kind, t1 = quiet): queue one sample on a channel
+// (sound.md §6.3): finds the bank holding the sample id, picks a channel (0x223D90), fills its
+// record and, while the command list has room, appends a 24-byte play command. Returns 1, or 0
+// when no bank holds the id or no channel is free.
+u32 sound_request_queue(std::span<u8> ram, u32 id, u32 a1, u32 mode, u32 mute, u32 f12, u32 f13,
+                        u32 kind, u32 quiet);
+// fn @ 0x224758(id, a1, flags, a3, f12, f13): the sound request (sound.md §6.3).
+u32 sound_request(std::span<u8> ram, u32 id, u32 a1, u32 flags, u32 a3, u32 f12, u32 f13);
+// fn @ 0x2248A0(id, a1, flags): sound_request(id, a1, flags, 0, 1.0, 1.0).
+u32 sound_play(std::span<u8> ram, u32 id, u32 a1, u32 flags);
 // fn @ 0x224508(id): frees every record of the 36-entry channel table at 0x1CCA6B8 whose u16@+0
 // equals id, and queues which slots they were (sound.md §6). It walks the table (stride 0xC) and,
 // on a match, clears that record's u16@+0 and sets bit `slot` — slots 0..11 in a high word, slots
