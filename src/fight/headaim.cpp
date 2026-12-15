@@ -91,13 +91,19 @@ s32 dir_code(u32 yaw) {
     return code;
 }
 
-// The stage's stores: the yaw, the pitch and the code. The original's two-store block (0x18C51C..)
-// keeps the "code 3 or 4 only while the stored code is below 3" test, but both branches hold the
-// store in a branch delay slot, so the code is stored either way.
+// A direction-code store (0x18C520.., the arm's 0x18BE34..): a code below 3 is stored (the b's
+// delay slot); a code of 3 or 4 only while the stored code is below 3 - the bnel is a likely
+// branch, so its delay-slot store runs only when taken.
+void store_code(std::span<u8> ram, u32 at, s32 code) {
+    if (code < 3 || s32(rd32(ram, at)) < 3)
+        wr32(ram, at, u32(code));
+}
+
+// The stage's stores: the yaw, the pitch and the code (0x18C51C..).
 void store_dir(std::span<u8> ram, u32 s5, u32 yaw, u32 pitch, s32 code, u32 gy, u32 gp, u32 gc) {
     wr32(ram, gy + s5, yaw);
     wr32(ram, gp + s5, pitch);
-    wr32(ram, gc + s5, u32(code));
+    store_code(ram, gc + s5, code);
 }
 
 // The original's smoothing block: stored + d * r with d = v - stored and r = min(rate, 1) - or
@@ -294,8 +300,13 @@ void head_aim(std::span<u8> ram, u32 f, u32 S, const HeadAimHooks& h) {
     // target is the stage-2 target pulled toward the eye by the spin-rotated offset and the
     // countdown climbs toward 6.
     if (rd32(ram, S + kTrack) == 0) {
+        // Unpaused, the countdown drops by 2 (0x18B9B0..B8); then, paused or not, the bltzl at
+        // 0x18B9C8 clamps a negative value to 0 (a likely branch: its delay-slot store runs only
+        // when taken, so a positive countdown survives).
         if (pause == 0)
-            wr32(ram, kCd + s5, 0); // the original's -2 then the bltzl delay-slot store: always 0
+            wr32(ram, kCd + s5, rd32(ram, kCd + s5) - 2);
+        if (s32(rd32(ram, kCd + s5)) < 0)
+            wr32(ram, kCd + s5, 0);
         store(ram, S + kV80, load(ram, 0x32A1A0)); // (0, 1000, 0, 1)
         store_m(ram, S + kMat, load_m(ram, fp + 0x1F0));
         store(ram, S + kEyeRow, load(ram, S + kEye));
@@ -384,7 +395,7 @@ void head_aim(std::span<u8> ram, u32 f, u32 S, const HeadAimHooks& h) {
             r = kOne;
         f20 = ee::add(f1, ee::mul(ee::sub(f20, f1), r));
         wr32(ram, kArm + s5, wrap_pi(h, ram, ee::add(f20, f21)));
-        wr32(ram, kArmCode + s5, u32(code)); // the same delay-slot store: unconditional
+        store_code(ram, kArmCode + s5, code); // the same likely-branch store (0x18BE58)
     }
 
     // The head quaternion chain (0x18BE60..): the root turned by the arm spin about (0, -1, 0),

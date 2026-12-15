@@ -23,7 +23,9 @@ s32 rand_pick(std::span<u8> ram, s32 n) {
     const u32 state = rd32(ram, 0x3569D8);
     wr32(ram, 0x3569D8, state * 5 + 3);
     const s32 prod = s32(u32(n) * ((r + state) & 0x7FFFu)); // the mult writes rd = low
-    const s32 p = n >= 0 ? prod : n + 0x7FFF; // the movn keys on n, not on the product
+    // The three-operand mult writes the product over n's register ($s0), so the movn's sign
+    // test and the +0x7FFF rounding both act on the product.
+    const s32 p = prod >= 0 ? prod : s32(u32(prod) + 0x7FFFu);
     return p >> 15; // arithmetic
 }
 

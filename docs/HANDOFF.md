@@ -4503,6 +4503,25 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   J8.1 run (from 9f6de79, 2026-12-09, to this port) was squashed into one commit and
   force-pushed at Angelo's request (2026-12-15); its message lists every port and dispatch.
   Counts: 816 dispatched / 127 ported / 5 noentry / 7 stub / 9 hard / 245 todo (85 ready).
+- 2026-12-15: **Review of the J8.1 work; the head-aim spine blocker fixed.** The open item
+  "fight_frame_spine fails on long runs, first word 0x357B2C" (2026-12-09, above) was three
+  misread branch-likely delay slots in `src/fight/headaim.cpp` (bltzl/bnel run their delay slot
+  only when taken; the port treated them as unconditional):
+  - the countdown 0x357B28+slot: unpaused it drops by 2, then the bltzl at 0x18B9C8 clamps only
+    a negative value to 0 (the port always wrote 0);
+  - the stage direction codes 0x357B40/0x357B58 (0x18C544) and the arm code 0x357B80
+    (0x18BE58): a code of 3 or 4 is stored only while the stored code is below 3, as
+    head_aim.md §3 already said (the port stored it always).
+  Also fixed `sdk::rand_pick` (0x20E038): the three-operand mult overwrites $s0 (n) with the
+  product, so the movn sign test and the +0x7FFF rounding act on the product, not on n (only
+  negative n or products >= 2^31 differ). New `tools/diffharness/diff_round_leaves.cpp` gives
+  diff tests to the ten table ports that had none (round_move_done, round_health_percent,
+  round_result_code, round_tie_break, round_state3, round_match_over, round_time_totals,
+  record_block, rig_list_append, sdk::rand_pick); it is what caught rand_pick.
+  **Verified:** `fight_frame_spine` at 300 frames PASSES on all 19 fight captures in build/ref
+  (before: 9 failed with 2–16 mismatched words). The 6 menu/loading captures trap, as expected:
+  they are not fight frames. The branch-likely rule is already item 15 of
+  `docs/dev/PORTING_CHECKLIST.md`; the head-aim port (J5, 2026-12-07) predates it.
 
 ## 2026-12-09 — D19: GitHub Actions CI removed
 
