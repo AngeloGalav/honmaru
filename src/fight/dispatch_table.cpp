@@ -296,6 +296,8 @@ const Port kTable[] = {
       return I(s32(namco_lz_decompress_ram(c.ram, c.arg(0), c.arg(1))));),
     P(0x197DA8, 0, none, "round_set_357780", round_set_357780(c.ram, c.arg(0)); return kVoid;),
     P(0x197DB8, 0, integer, "flow_get_357784", return I(s32(flow_get_357784(c.ram)));),
+    P(0x197DD0, 0x10, none, "input_fighter_tick", input_fighter_tick(c.ram, c.arg(0), hook_call); return kVoid;),
+    P(0x197E18, 0x40, none, "input_fighters_tick", input_fighters_tick(c.ram, hook_call); return kVoid;),
     P(0x197EC0, 0, none, "input_reacquire_thunk",
       input_reacquire(c.ram, c.arg(0)); return kVoid;), // fn @ 0x197EC0: tail thunk to 0x19E700
     P(0x1988C8, 0, none, "round_next_health", round_next_health(c.ram, c.arg(0)); return kVoid;),
@@ -338,9 +340,12 @@ const Port kTable[] = {
     P(0x19D838, 0, none, "input_rings_clear", input_rings_clear(c.ram, c.arg(0)); return kVoid;),
     P(0x19D8D8, 0, integer, "input_history_record",
       return I(s32(input_history_record(c.ram, c.arg(0))));),
+    P(0x19DA48, 0x80, none, "input_command_match",
+      input_command_match(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3)); return kVoid;),
     P(0x19DD08, 0, integer, "command_match", return I(s32(command_match(c.ram, c.arg(0), c.arg(1))));),
     P(0x19E700, 0, none, "input_reacquire", input_reacquire(c.ram, c.arg(0)); return kVoid;),
     // The original's second argument (side) is unused by the routine.
+    P(0x19F200, 0x80, none, "input_live_tick", input_live_tick(c.ram, c.arg(0), c.sp, hook_call); return kVoid;),
     P(0x19FA08, 0, none, "moveset_setup",
       moveset_setup(c.ram, c.arg(0), c.arg(2), c.arg(3), c.arg(4),
                     MovesetSetupHooks{hook_call}); return kVoid;),

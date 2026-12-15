@@ -349,3 +349,292 @@ DIFF_TEST(input_reacquire_thunk, "fn_00197EC0 vs t4r::fight::input_reacquire") {
 }
 
 } // namespace t4r::diff
+
+namespace t4r::diff {
+
+// The command matcher (input.md, "The command matcher"): direction words drawn from the side's own
+// keypad table (so every keypad match is reachable), random buttons and edges, the attack latch
+// bytes often clear, and last frame's +0x6CC / +0x6D4 sometimes neutral or equal to this frame.
+DIFF_TEST(input_command_match, "fn_0019DA48 vs t4r::fight::input_command_match") {
+    ctx.iterations = std::min(ctx.iterations, 3000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        Rng& r = ctx.rng;
+        const u32 obj = 0x5000;
+        for (u32 a = 0; a < 0xE00; a += 2)
+            ee.w16(obj + a, u16(r.range(0, 0xFFFF)));
+        const u32 side = r.chance(0.85) ? u32(r.range(0, 1)) : u32(r.range(2, 5));
+        auto dir = [&] {
+            if (r.chance(0.15))
+                return u32(r.range(0, 0xF)) << 12;
+            return u32(ee.r16(0x30A090 + 0x12 * (side & 1) + 2 * u32(r.range(0, 8))));
+        };
+        const u32 mapped = dir() | (r.u32_() & 0xFFFF0FFFu);
+        const u32 edge = (r.chance(0.5) ? dir() : 0u) | (r.u32_() & 0x0FFFu & (r.chance(0.5) ? 0xFFu : 0u));
+        if (r.chance(0.5))
+            ee.w32(obj + 0x268, ee.r32(obj + 0x268) & 0xFF000000u);
+        ee.w8(obj + 0x179, r.chance(0.5) ? 0 : u8(r.range(1, 0xFF)));
+        if (r.chance(0.3))
+            ee.w16(obj + 0x6CC, u16(r.chance(0.5) ? 0x20 : 0));
+        if (r.chance(0.3))
+            ee.w32(obj + 0x6D4, mapped);
+        std::vector<u8> mem(0x357000);
+        ee.read_bytes(0, mem.data(), mem.size());
+        ee.call(0x0019DA48, {Arg::ptr(obj), Arg::integer(side), Arg::integer(mapped), Arg::integer(edge)});
+        std::vector<u8> port = mem;
+        fight::input_command_match(port, obj, side, mapped, edge);
+        ctx.sample();
+        for (u32 a = obj; a < obj + 0xE00; a += 4)
+            ctx.expect_eq(u64(ee.r32(a)), u64(rd32(ByteSpan(port), a)), [&] { return "word @" + hex32(a); });
+    }
+}
+
+} // namespace t4r::diff
+
+namespace t4r::diff {
+
+namespace {
+
+// The live tick's callees, stubbed on both sides (HLE in the interpreter, the call hook for the
+// port) with the same scripted results: call k returns a value derived from script[k]. The calls
+// are logged with their arguments, so the test also checks which callees run, in what order.
+constexpr u32 kTickF = 0x100000, kTickOther = 0x101000, kTickRec = 0x110000, kTickMove = 0x111000;
+const u32 kTickCallees[] = {0x2164F0, 0x1AA100, 0x19C028, 0x1AA0E0, 0x1AA308, 0x1BB590, 0x197A28,
+                            0x1A90A0, 0x25C028, 0x25C570, 0x25C560, 0x1B2B30, 0x1B2B38, 0x1AC398,
+                            0x1AC3A8, 0x1A0308, 0x19BF80, 0x1AD4B0, 0x1AA150, 0x19E7C8, 0x1AC2E8,
+                            0x1C3A08, 0x253FD0, 0x253FF0, 0x1B3F80, 0x2A2538, 0x19D8D8};
+
+struct TickScript {
+    std::vector<u32> vals;
+    size_t k = 0;
+    std::vector<std::vector<u32>> log;
+};
+TickScript* g_tick = nullptr;
+
+// One stubbed call: the result, and the writes the pointer-taking callees make.
+u32 tick_stub(std::span<u8> ram, u32 addr, const u32* a, u32 n) {
+    TickScript& s = *g_tick;
+    const u32 v = s.vals[s.k++ % s.vals.size()];
+    std::vector<u32> entry{addr};
+    entry.insert(entry.end(), a, a + n);
+    s.log.push_back(entry);
+    switch (addr) {
+    case 0x19C028: return kTickRec;
+    case 0x1AA150: return v % 14;
+    case 0x1AC2E8: return v % 17;
+    case 0x1BB590: return (v & 1) ? 0x15 : v % 0x20;
+    case 0x197A28: { static const u32 k[] = {0x13, 0xE, 0xF, 5}; return k[v % 4]; }
+    case 0x2A2538: case 0x253FD0: return v;
+    case 0x1A0308: return (v & 1) ? rd32(ram, kTickF + 0xC0) : v;
+    case 0x1C3A08:
+        wr16(ram, a[1], u16(v));
+        wr16(ram, a[2], u16(v >> 16));
+        return 0;
+    case 0x19E7C8:
+        wr32(ram, a[2], v * 3);
+        wr32(ram, a[3], v * 5);
+        return 0;
+    case 0x253FF0:
+        wr32(ram, a[1], v * 7);
+        wr32(ram, a[2], v * 9);
+        return 0;
+    default: return v & 1;
+    }
+}
+
+} // namespace
+
+DIFF_TEST(input_live_tick, "fn_0019F200 vs t4r::fight::input_live_tick") {
+    ctx.iterations = std::min(ctx.iterations, 4000);
+    constexpr u32 kSnap = 0x2000000;
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        Rng& r = ctx.rng;
+        TickScript script;
+        for (int i = 0; i < 48; i++)
+            script.vals.push_back(r.chance(0.5) ? u32(r.range(0, 3)) : r.u32_());
+        // The fighters and the replay record.
+        for (u32 a = 0; a < 0xF20; a += 4) {
+            ee.w32(kTickF + a, r.u32_());
+            ee.w32(kTickOther + a, r.u32_());
+        }
+        for (u32 a = 0; a < 0x20; a += 4) {
+            ee.w32(kTickRec + a, r.u32_());
+            ee.w32(kTickMove + a, r.u32_());
+        }
+        ee.w8(kTickF + 0x19D, u8(r.chance(0.95) ? r.range(0, 4) : r.range(5, 7)));
+        ee.w16(kTickF + 0x3C, u16(r.range(0, 1)));
+        ee.w16(kTickF + 0x3E, u16(r.range(0, 1)));
+        ee.w8(kTickF + 0x19E, u8(r.range(0, 3)));
+        ee.w8(kTickF + 0x19B, u8(r.range(0, 1)));
+        ee.w16(kTickF + 0x2E4, u16(r.range(0x50, 0x60)));
+        ee.w32(kTickF + 0x6BC, r.chance(0.2) ? 0u : u32(s32(r.range(-5, 100))));
+        ee.w32(kTickF + 0xC8, r.u32_() & (r.chance(0.5) ? 4u : ~4u));
+        ee.w32(kTickF + 0xC0, kTickMove);
+        if (r.chance(0.5))
+            ee.w16(kTickF + 0x15C, ee.r16(kTickMove + 0x10));
+        ee.w8(kTickF + 0x179, r.chance(0.5) ? 0 : 1);
+        ee.w32(0x2A9420, kTickF);
+        ee.w32(0x2A9424, kTickOther);
+        ee.w32(0x356040, r.u32_());
+        ee.w32(0x356044, r.u32_());
+        static const u32 kG[] = {0, 1, 7, 8, 9};
+        ee.w32(0x2A8BF8, kG[r.range(0, 4)]);
+        ee.w32(0x3577C8, u32(r.range(0, 2)));
+        // The stack under the call: garbage the locals' upper halves may show.
+        for (u32 a = 0x1FFFE00; a < 0x1FFFF00; a += 4)
+            ee.w32(a, r.u32_());
+        std::vector<u8> ours(kSnap);
+        ee.read_bytes(0, ours.data(), ours.size());
+
+        g_tick = &script;
+        for (u32 a : kTickCallees)
+            ee.hle(a, [a](Ee& e) {
+                u32 args[4] = {u32(e.a(0)), u32(e.a(1)), u32(e.a(2)), u32(e.a(3))};
+                const u32 v = [&] {
+                    // Mirror tick_stub on the interpreter: run it over a scratch view.
+                    TickScript& s = *g_tick;
+                    const u32 val = s.vals[s.k++ % s.vals.size()];
+                    std::vector<u32> entry{a};
+                    const u32 n = a == 0x19E7C8 ? 4 : a == 0x1C3A08 || a == 0x253FF0 || a == 0x19BF80 ? 3
+                                : a == 0x2164F0 || a == 0x1A0308 ? 2
+                                : a == 0x19C028 || a == 0x1B2B38 || a == 0x1AC3A8 || a == 0x253FD0 ||
+                                          a == 0x1B3F80 || a == 0x19D8D8 ? 1 : 0;
+                    entry.insert(entry.end(), args, args + n);
+                    s.log.push_back(entry);
+                    switch (a) {
+                    case 0x19C028: return kTickRec;
+                    case 0x1AA150: return val % 14;
+                    case 0x1AC2E8: return val % 17;
+                    case 0x1BB590: return (val & 1) ? 0x15u : val % 0x20;
+                    case 0x197A28: { static const u32 k[] = {0x13, 0xE, 0xF, 5}; return k[val % 4]; }
+                    case 0x2A2538: case 0x253FD0: return val;
+                    case 0x1A0308: return (val & 1) ? e.r32(kTickF + 0xC0) : val;
+                    case 0x1C3A08: e.w16(args[1], u16(val)); e.w16(args[2], u16(val >> 16)); return 0u;
+                    case 0x19E7C8: e.w32(args[2], val * 3); e.w32(args[3], val * 5); return 0u;
+                    case 0x253FF0: e.w32(args[1], val * 7); e.w32(args[2], val * 9); return 0u;
+                    default: return val & 1;
+                    }
+                }();
+                e.set_v0(u64(s64(s32(v))));
+            });
+        ee.call(0x0019F200, {Arg::ptr(kTickF)});
+        std::vector<std::vector<u32>> orig_log = script.log;
+        script.k = 0;
+        script.log.clear();
+        fight::input_live_tick(ours, kTickF, 0x1FFFE80, tick_stub);
+        g_tick = nullptr;
+        ctx.sample();
+        ctx.expect_eq(u64(orig_log.size()), u64(script.log.size()), [&] { return "call count"; });
+        for (size_t i = 0; i < std::min(orig_log.size(), script.log.size()); i++)
+            for (size_t j = 0; j < std::max(orig_log[i].size(), script.log[i].size()); j++) {
+                const u32 o = j < orig_log[i].size() ? orig_log[i][j] : 0xDEADDEAD;
+                const u32 p = j < script.log[i].size() ? script.log[i][j] : 0xDEADDEAD;
+                ctx.expect_eq(u64(o), u64(p), [&] {
+                    return "call " + std::to_string(i) + " (" + hex32(orig_log[i][0]) + ") word " + std::to_string(j);
+                });
+            }
+        for (u32 a = kTickF; a < kTickF + 0xF20; a += 4)
+            ctx.expect_eq(u64(ee.r32(a)), u64(rd32(ByteSpan(ours), a)), [&] { return "fighter @" + hex32(a); });
+        for (u32 a = 0x1FFFE80; a < 0x1FFFE90; a += 4)
+            ctx.expect_eq(u64(ee.r32(a)), u64(rd32(ByteSpan(ours), a)), [&] { return "local @" + hex32(a); });
+    }
+}
+
+} // namespace t4r::diff
+
+namespace t4r::diff {
+
+namespace {
+
+// The input step's callees, logged: 0x1B9DF8 (the extra fighter count), 0x1B9E08 (the first extra
+// fighter), 0x19E700 (reacquire), 0x19F200 (the live tick).
+std::vector<std::vector<u32>>* g_step_log = nullptr;
+u32 g_step_count = 0;
+
+u32 step_stub(std::span<u8>, u32 addr, const u32* a, u32 n) {
+    std::vector<u32> e{addr};
+    e.insert(e.end(), a, a + n);
+    g_step_log->push_back(e);
+    if (addr == 0x1B9DF8) return g_step_count;
+    if (addr == 0x1B9E08) return 0x120000;
+    return 0;
+}
+
+void step_hle(Ee& ee) {
+    const std::pair<u32, u32> stubs[] = {{0x1B9DF8, 0}, {0x1B9E08, 1}, {0x19E700, 1}, {0x19F200, 1}};
+    for (const auto& [addr, n] : stubs)
+        ee.hle(addr, [addr = addr, n = n](Ee& e) {
+            std::vector<u32> entry{addr};
+            for (u32 i = 0; i < n; i++)
+                entry.push_back(u32(e.a(int(i))));
+            g_step_log->push_back(entry);
+            e.set_v0(addr == 0x1B9DF8 ? g_step_count : addr == 0x1B9E08 ? 0x120000u : 0u);
+        });
+}
+
+void step_seed(Ee& ee, Rng& r) {
+    static const u32 kState[] = {0, 1, 2, 3, 7};
+    for (u32 f : {0x100000u, 0x101000u})
+        ee.w32(f + 0x6D0, kState[r.range(0, 4)]);
+    for (u32 i = 0; i < 4; i++)
+        ee.w32(0x120000 + 0xF20 * i + 0x6D0, kState[r.range(0, 4)]);
+    ee.w32(0x2A9420, 0x100000);
+    ee.w32(0x2A9424, 0x101000);
+    static const u32 kMode[] = {0x2DFC44, 0x2DFC84, 0x2DFC18, 0};
+    ee.w32(0x2DFBBC, kMode[r.range(0, 3)]);
+    g_step_count = u32(r.range(0, 3));
+}
+
+void step_compare(DiffContext& ctx, const std::vector<std::vector<u32>>& o,
+                  const std::vector<std::vector<u32>>& p) {
+    ctx.expect_eq(u64(o.size()), u64(p.size()), [&] { return "call count"; });
+    for (size_t i = 0; i < std::min(o.size(), p.size()); i++)
+        for (size_t j = 0; j < std::max(o[i].size(), p[i].size()); j++)
+            ctx.expect_eq(u64(j < o[i].size() ? o[i][j] : 0xDEAD), u64(j < p[i].size() ? p[i][j] : 0xDEAD),
+                          [&] { return "call " + std::to_string(i) + " word " + std::to_string(j); });
+}
+
+} // namespace
+
+DIFF_TEST(input_fighter_tick, "fn_00197DD0 vs t4r::fight::input_fighter_tick") {
+    ctx.iterations = std::min(ctx.iterations, 500);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        step_seed(ee, ctx.rng);
+        std::vector<u8> ours(0x360000);
+        ee.read_bytes(0, ours.data(), ours.size());
+        std::vector<std::vector<u32>> o, p;
+        g_step_log = &o;
+        step_hle(ee);
+        ee.call(0x00197DD0, {Arg::ptr(0x100000)});
+        g_step_log = &p;
+        fight::input_fighter_tick(ours, 0x100000, step_stub);
+        ctx.sample();
+        step_compare(ctx, o, p);
+    }
+}
+
+DIFF_TEST(input_fighters_tick, "fn_00197E18 vs t4r::fight::input_fighters_tick") {
+    ctx.iterations = std::min(ctx.iterations, 500);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        step_seed(ee, ctx.rng);
+        std::vector<u8> ours(0x360000);
+        ee.read_bytes(0, ours.data(), ours.size());
+        std::vector<std::vector<u32>> o, p;
+        g_step_log = &o;
+        step_hle(ee);
+        ee.call(0x00197E18, {});
+        g_step_log = &p;
+        fight::input_fighters_tick(ours, step_stub);
+        ctx.sample();
+        step_compare(ctx, o, p);
+    }
+}
+
+} // namespace t4r::diff

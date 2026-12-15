@@ -49,7 +49,7 @@ int main(int argc, char** argv) {
                 opt.ko_frame = std::stoi(v);
         }
         else if (a == "--pad")
-            opt.pad_script = next("frame:button,...");
+            opt.pad_script = next("frame:button or from-to:button, comma-separated");
         else if (a == "--lose-fight")
             opt.lose_fight = std::stoi(next("a fight number"));
         else if (a == "--import-sys")

@@ -53,6 +53,24 @@ void input_rings_clear(std::span<u8> ram, u32 obj);
 // (input_rings_clear).
 void input_reacquire(std::span<u8> ram, u32 obj);
 
+// fn @ 0x19DA48(obj, side, mapped, edge): the command matcher of the live input tick (input.md,
+// "The command matcher"): the keypad directions held / freshly pressed (+0x6CC / +0x6CE), the
+// button word +0x6CA, the attack latch +0x268..+0x26A, and +0x6D4 = mapped.
+void input_command_match(std::span<u8> ram, u32 obj, u32 side, u32 mapped, u32 edge);
+
+// The original-address call the live tick makes for its callees (dispatch.h's hook_call).
+using InputCall = u32 (*)(std::span<u8> ram, u32 addr, const u32* a, u32 n);
+// fn @ 0x19F200(f): the fighter's live input tick (input.md, "The live tick"): picks this frame's
+// input word and edges by controller type (pad, script, CPU, AI), then runs the command matcher
+// and 0x19D8D8. sp is the original's 0x80-byte frame: the input word and edges are its locals at
+// sp+4 / sp+8, written by the callees through pointers.
+void input_live_tick(std::span<u8> ram, u32 f, u32 sp, InputCall call);
+// fn @ 0x197DD0(f): by u32 f+0x6D0: 0 → reacquire (0x19E700), 1 or 2 → the live tick (0x19F200).
+void input_fighter_tick(std::span<u8> ram, u32 f, InputCall call);
+// fn @ 0x197E18(): input_fighter_tick for both fighters (skipped in two 0x2DFBBC states) and every
+// extra fighter (input.md, "The per-frame input step").
+void input_fighters_tick(std::span<u8> ram, InputCall call);
+
 // fn @ 0x19D8D8(obj): record one frame of the fighter's input history (input.md / requirements.md
 // §4.1). With i25 = s32(u32@+0x6E0) % 25: when the gate u32@+0x6D8 is set, log a change into the
 // 25-entry change log at +0xCEA/+0xD1C/+0xD4E only when the held buttons (+0x6CA & 0xF0 vs the

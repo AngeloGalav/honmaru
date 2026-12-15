@@ -195,7 +195,7 @@ void Engine::render_and_present() {
     SDL_UpdateWindowSurface((SDL_Window*)window_);
 }
 
-// The --pad script: "frame:button,..." edges injected on each frame (headless tests).
+// The --pad script: "frame:button,..." or "from-to:button,..." injected on each frame (headless tests).
 uint32_t Engine::script_bits(int frame) {
     uint32_t bits = 0;
     for (size_t a = 0; a < opt_.pad_script.size();) {
@@ -206,7 +206,12 @@ uint32_t Engine::script_bits(int frame) {
         size_t colon = item.find(':');
         if (colon == std::string::npos)
             continue;
-        if (std::stoi(item.substr(0, colon)) == frame)
+        // "N:button" presses on frame N; "A-B:button" holds from frame A through frame B.
+        const std::string when = item.substr(0, colon);
+        const size_t dash = when.find('-');
+        const int from = std::stoi(when.substr(0, dash));
+        const int to = dash == std::string::npos ? from : std::stoi(when.substr(dash + 1));
+        if (frame >= from && frame <= to)
             bits |= pad_bit(item.substr(colon + 1));
     }
     return bits;

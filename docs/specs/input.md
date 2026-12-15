@@ -107,6 +107,105 @@ word** `0x356040 + 4p` through their per-frame tick, in the frame spine's hit ph
   word from the array at `*(0x3577C0)` (stride 8, `+0x20`/`+0x24`/`+0x30`) into `kMapped[port]`;
   for a human it stashes the current pad word there instead.
 
+## The command matcher `fn @ 0x0019DA48(obj, side, mapped, edge)` — verified 2026-12-16 (code read; ported `input_command_match`, diff test `input_command_match`)
+
+`mapped` is the fighter's input word this frame, `edge` its new presses. The direction nibble
+is bits 12..15. Directions are numbered 1..9 like a keypad (5 = neutral), through the nine
+u16s of the side's table `0x30A090 + 0x12·side` (entry k−1 holds direction k's nibble).
+1. `held = 5`, `fresh = 5`. Only when `side < 2`:
+   - `cur = mapped & 0xF000`;
+   - `new = (edge | mapped) & 0xF000` when `edge & 0xF000`, else `cur` when it differs from
+     `u16 obj+0x6D4 & 0xF000` (last frame's word), else 0;
+   - for k = 1..9, the last table entry equal to `new` gives `fresh = k`, and the last one equal
+     to `cur` gives `held = k`.
+2. When `fresh == 5`, it becomes 0 if last frame's `u16 obj+0x6CC` has bit 0x20 (it was neutral),
+   or if `held != 5`.
+3. The attack latch (bytes `obj+0x268` / `0x269` / `0x26A`) runs when `u8 obj+0x179 == 0` or the
+   three bytes are all 0:
+   - `mapped & 0x90 == 0x90` and `edge & 0x90` → `0x26A = 1`;
+   - else `edge & 0x80` → `0x268 = 1`;
+   - else `edge & 0x10` → `0x269 = 1`;
+   - else all three = 0.
+4. Buttons `u16 obj+0x6CA`:
+   - 0x10 if `mapped & 0x80`, else 0x100;
+   - plus 0x20 or 0x200 for `mapped & 0x10`, 0x40 or 0x400 for `& 0x40`, 0x80 or 0x800 for `& 0x20`;
+   - plus 1, 2, 4, 8 for the edges 0x80, 0x10, 0x40, 0x20.
+5. `u16 obj+0x6CC = 1 << held` and `u16 obj+0x6CE = 1 << fresh`. Both get 0x2000 when
+   `mapped & 4`, 0x4000 when `mapped & 8`, 0x800 when `edge & 4`, and 0x1000 when `edge & 8`.
+6. `u32 obj+0x6D4 = mapped`.
+
+## The live tick `fn @ 0x0019F200(f)` — verified 2026-12-16 (code read; ported `input_live_tick`, diff test `input_live_tick`)
+
+A 0x80-byte frame with three locals: `M` = sp+4 (the input word) and `E` = sp+8 (its edges), plus
+the halfwords at sp+0 and sp+2, which one AI call fills. `side` (passed to the matcher) starts
+at 0. `G = u32@0x2A8BF8` (the game kind), `R = u32@0x3577C8` (replay = 2, record = 1).
+`other(f) = u32@(0x2A9420 + 4·((s16 f+0x3C + 1) & 1))`, and `face = 0x2164F0(f, other(f))`.
+`pad(f)` sets `M = u32@(0x356040 + 4·u16 f+0x3E)` and `E = (M ^ u32 f+0x6D4) & M`.
+
+Switch on the controller type `u8 f+0x19D` (jump table `0x30A000`; ≥ 5 goes straight to the tail
+with M and E unset):
+- **0 (pad).** When `R == 2` and not (`G == 7` and `0x1AA100() != 0`): `s1 = 0x19C028(f)` (a
+  replay record), then `face`.
+  - `0x1AA0E0() != 0` and `0x1AA308() == 0`: `f+0x19E = 0`.
+  - Otherwise: when `u8 s1+3 & 0x80`, `f+0x6D4 = 0x7FFFFFFF`; `side = u8 s1+3 & 0x7F`, stored at
+    `f+0x19E` too.
+  - Then `M = u16 s1+0`, `E = (M ^ f+0x6D4) & M`, and on to the tail.
+
+  Otherwise, when `G == 9`:
+  - `0x1BB590() == 0x15`: `face`, then `0x1C3A08(f, &M, &E)`, then the tail.
+  - `0x197A28()` is 0x13, 0xE or 0xF: `M = E = 0`. When `f+0xC8 & 4` and `u16 f+0x15C ==
+    u16 (f+0xC0)+0x10`, `M = 0x1000`. Then the tail.
+
+  Otherwise (the usual path):
+  1. `0x1A90A0() != 0` → `f+0x6D4 = 0x7FFFFFFF`. Then `face`, `pad(f)`, `side = u8 f+0x19E`.
+  2. `keep = 1`, `hold = 0`. When `0x25C028() != 0`: if `0x25C570() != 0`, `keep = 0`,
+     `hold = (0x1B2B30() == 0)` and `0x1B2B38(1)`; else `0x1B2B38(0)`.
+  3. `G == 7`, `0x1AC398() != 0` and `0x1AC3A8(M) == 0` → `M = E = 0`, skip to 5.
+  4. When `keep == 0`:
+     - if `f+0xC8 & 4` and `u16 f+0x15C == u16 (f+0xC0)+0x10`, `M = 0x1000`;
+     - else if `hold == 0` or `0x1A0308(f, 0x8001) == u32 f+0xC0`, `M = E = 0`;
+     - else `M = 0x8000`.
+  5. When `R == 1`: `0x19BF80(f, u8 f+0x19E | (0x1A90A0() != 0 ? 0x80 : 0), M)` (recording).
+     Then the tail.
+- **1 (scripted).**
+  1. When (`0x1AA0E0() != 0` and `0x1AA100() == 0`) or `0x1AD4B0() != 0`: `M = E = 0` and
+     `k = 0x1AA150()` picks the script: 1→4, 3→5, 7→0x16, 8→0x17, 9→0x18, 10→0x19, 11→0x1A,
+     12→0x16, anything else → 1. Then `0x19E7C8(f, script, &M, &E)` and the tail.
+  2. Otherwise, `G == 8`: `M = E = 0`, `0x19E7C8(f, 4, &M, &E)`, the tail.
+  3. Otherwise, `G == 7` and `0x1AA100() == 0`: `M = E = 0`, `k = 0x1AC2E8()` (table
+     `0x30A050`):
+     - 0→4, 1→5, 2→2, 3→3, 4→6, 5→4, 6→0x13, 7→0x12, 8→0x14, 9→0x15, 12→0xC, 13→8, 14→9,
+       ≥ 15 → 1, each as the script of `0x19E7C8`;
+     - 10 → `face`, `pad(f)`, `side = u8 f+0x19E`;
+     - 11 → `0x1C3A08(f, &M, &E)`.
+  4. Otherwise, `R == 2`: `s1 = 0x19C028(f)`, `0x1C3A08(f, sp+0, sp+2)`.
+     - `0x1AA0E0() != 0` and `G == 7`: `f+0x19E = 0`.
+     - Otherwise `f+0x19E = u8 s1+3`.
+     - `M = u16 s1+0`, `E = (M ^ f+0x6D4) & M`.
+  5. Otherwise: `face`. `ai = 1`, except when `0x25C028() != 0` and (`0x25C560() != 0` or
+     `u8 f+0x19B == 0`). `ai` → `0x1C3A08(f, &M, &E)`, else `M = E = 0`. When `R == 1`:
+     `0x19BF80(f, u8 f+0x19E, M)`.
+- **2 (CPU).** `0x253FF0(0x253FD0(u16 f+0x3E), &M, &E)`.
+- **3.** `M = E = 0`.
+- **4.** `M = E = 0`.
+  - When `0x25C028() != 0` and `0x25C560() == 0`:
+    - if `0x1B3F80(f) == 0` and `u16 f+0x2E4 ≥ 0x5A`, the random step below;
+    - else if `u8 f+0x19B != 0`, `0x1C3A08(f, &M, &E)`;
+    - else the random step.
+  - The random step: when `s32 f+0x6BC > 0` and `0x2A2538() % 6 == 0` (signed remainder),
+    `0x1C3A08(f, &M, &E)`.
+
+**Tail:** when `f+0x6BC == 0`, `M = E = 0`. Then `0x19DA48(f, side, M, E)` (the command matcher)
+and `0x19D8D8(f)`.
+
+## The per-frame input step `fn @ 0x00197E18()` and `fn @ 0x00197DD0(f)` — verified 2026-12-16 (code read; ported `input_fighters_tick` / `input_fighter_tick`, diff tests of the same names)
+
+- `0x197DD0(f)`: on `u32 f+0x6D0`, 0 → `0x19E700(f)` (reacquire); 1 or 2 → `0x19F200(f)` (the
+  live tick); ≥ 3 → nothing.
+- `0x197E18()`: `n = 0x1B9DF8()`, `x = 0x1B9E08(0)`. Unless `u32@0x2DFBBC` is `0x2DFC44` or
+  `0x2DFC84`, runs `0x197DD0` for the two fighters `u32@0x2A9420` and `u32@0x2A9424`. Then, in
+  every case, it runs it for the `n` extra fighters `x + 0xF20·i`.
+
 ## Live wiring (engine) — 2026-12-09
 
 `FightState::tick` now calls `fight::input_frame(ram_, raw0, raw1)` every frame (the ported pump,

@@ -59,7 +59,11 @@ that table leaf twice on the same snapshot: the original with no port below it (
 unhooked for the call), then the port, and prints the differing words (`leafdiff <name> call <n>
 @addr orig= ours=`, stack excluded unless `T4R_LEAF_DIFF_STACK=1`); the run continues with the port's
 result. It finds the first call where a ported subtree leaves the original, even when the culprit
-is a port the subtree calls directly in C++ rather than through the table. `--watch` and
+is a port the subtree calls directly in C++ rather than through the table. `T4R_FRAME_STUB=<hex,...>` turns those
+routines into no-ops returning 0 (the engine's stand-ins), and `T4R_FRAME_OWN=1` starts each frame
+from the port's result instead of the original's. Together they show which missing port a live
+behaviour depends on: with `T4R_FRAME_DUMP`, compare a field of `build/frame_state.bin` with and
+without a stub. `--watch` and
 `Ee::watch` report every access that overlaps the word, 64- and 128-bit ones included. An HLE stub that ports a
 routine can still run originals for its outside calls with `Ee::call_nested(addr, args, sp)`, which
 saves and restores the whole CPU state around the call. `Ee::stack_top` sets `$sp` for `call()`, so a test

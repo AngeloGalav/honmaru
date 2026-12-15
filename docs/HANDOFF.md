@@ -4585,3 +4585,20 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     (sound.md §6.3). Diff tests `sound_request_queue`, `sound_request`, `sound_play`, each
     checked against deliberately broken ports (the type-3 search start, the divide's rounding).
     Spine 600 frames PASS on mid_fight, attract_demo, ko_match1, practice_mode.
+- 2026-12-16: **The live input path is ported; movement waits on the root-motion step.**
+  - **Ported:** the command matcher `input_command_match` 0x19DA48, the live tick
+    `input_live_tick` 0x19F200, `input_fighter_tick` 0x197DD0 and `input_fighters_tick`
+    0x197E18 (input.md, the three new sections). Each has a diff test, checked against
+    deliberately broken ports. The live tick's test stubs its 26 callees on both sides with
+    scripted results and compares the call log as well as RAM. Callees without a port go out
+    through the dispatcher (`hook_call`). Spine 600 frames PASS on six captures.
+  - The engine's `--pad` script takes holds: `A-B:button`.
+  - **Verified:** seeded live run (mid_fight, right held): P1's input word `f+0x6D4` now follows
+    the pad (`in=2000`).
+  - The fighters still do not move. Found with the new spine switches `T4R_FRAME_STUB` /
+    `T4R_FRAME_OWN` (DIFF_HARNESS.md): of the 24 routines the live frame calls without a port,
+    only stubbing `0x197EE0` stops movement, and inside it only `0x1833D0`, the root-motion step
+    (juggle_walls.md §1, the only writer of `f+0xE00`).
+  - **Next:** port `0x1833D0` and its subtree: 18 todo routines, ~17 KB (`183170 183B88 184028
+    1842F8 184D30 185168 1852E0 185320 1856B8 207B80 251940 251E30 253440 2538A0 2586A8 297FD0
+    298CE0`).

@@ -190,14 +190,16 @@ void FightState::tick(uint32_t raw0, uint32_t raw1) {
         }
     }
     if (getenv("T4R_FIGHT_DEBUG")) {
-        float x0, x1; // the fighters' world x (obj+0x30): proof that input moves them
-        std::memcpy(&x0, &ram_[fighter(0) + 0x30], 4);
-        std::memcpy(&x1, &ram_[fighter(1) + 0x30], 4);
+        float x0, x1, z0, z1; // the fighters' world x / z (f+0x14 / +0x1C): proof that input moves them
+        std::memcpy(&x0, &ram_[fighter(0) + 0x14], 4);
+        std::memcpy(&x1, &ram_[fighter(1) + 0x14], 4);
+        std::memcpy(&z0, &ram_[fighter(0) + 0x1C], 4);
+        std::memcpy(&z1, &ram_[fighter(1) + 0x1C], 4);
         std::fprintf(stderr,
-                     "f%d st=%d sf=%d sub=%d t=%d hp %d/%d pip %d/%d x %.1f/%.1f mp=%x in=%x "
+                     "f%d st=%d sf=%d sub=%d t=%d hp %d/%d pip %d/%d x %.1f/%.1f z %.1f/%.1f mp=%x in=%x "
                      "ctl=%d cpu=%d\n",
                      frame_, int(state()), int(state_frames()), int(rd32(ram_, kSubRequest)),
-                     int(timer()), hp(0), hp(1), wins(0), wins(1), x0, x1, rd32(ram_, 0x356040),
+                     int(timer()), hp(0), hp(1), wins(0), wins(1), x0, x1, z0, z1, rd32(ram_, 0x356040),
                      rd32(ram_, fighter(0) + 0x6D4), rd32(ram_, fighter(0) + 0x6D0), ram_[fighter(0) + 0x19D]);
     }
 

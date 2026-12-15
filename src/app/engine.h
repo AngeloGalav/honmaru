@@ -42,7 +42,7 @@ public:
         int ko_frame = -1;      // fight: scripted KO of P1 on this frame (-1 = none)
         std::string ko_list;    // fight: "N,M,..." scripted KOs, one per round (overrides --ko)
         int lose_fight = -1;    // front-end tests: P0 loses ladder fight N (1-based) instead of --ko
-        std::string pad_script; // "frame:button,..." injected pad edges (front-end headless tests)
+        std::string pad_script; // "frame:button" / "from-to:button", comma-separated: injected pad input (front-end headless tests)
         std::string import_sys; // system data file to import the options/progress block from
         std::string export_sys; // write the options/progress block back to this file on exit
         int pose = 0;           // browser: character test pose 0..3 (bind, bend7, bend14, both)

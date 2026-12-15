@@ -427,6 +427,9 @@ std::set<u32> s_leaf_set; // empty: all
 // snapshot, then the port on the same snapshot, and the first calls whose RAM (stack excluded)
 // differs are reported word by word. The port's result is the one the run continues with.
 u32 s_leaf_diff = 0, s_leaf_diff_calls = 0, s_leaf_diff_reports = 0;
+// T4R_FRAME_STUB=<hex,...>: these routines return 0 and do nothing (the engine's stand-ins), to
+// find which missing port a live behaviour depends on.
+std::set<u32> s_stub;
 void install_leaves(Ee& ee);
 void diff_leaf(Ee& e, const fight::Port& p) {
     ++s_leaf_diff_calls;
@@ -484,11 +487,15 @@ void install_leaves(Ee& ee) {
         ee.hle(0x18B5E8, [](Ee& e) { headaim_leaf(e); }, "frame_leaf");
     if (s_ai_diff)
         ee.hle(0x1C3E60, [](Ee& e) { ai_leaf(e); }, "frame_leaf");
+    for (u32 a : s_stub)
+        ee.hle(a, [](Ee& e) { e.set_v0(0); }, "frame_leaf");
 }
 
 u32 call_original(std::span<u8> ram, u32 from, u32 addr, const u32* args, u32 n) {
     u32 v;
     s_depth = depth(from);
+    if (s_stub.count(addr))
+        return 0;
     if (swapped(ram, addr, args, v)) {
         if (s_seen)
             ++(*s_seen)[addr];
@@ -585,6 +592,13 @@ DIFF_TEST(fight_frame_spine, "fn_001DFE80 (whole frame) vs t4r::fight::fight_tic
     if (const char* ld = std::getenv("T4R_LEAF_DIFF"))
         s_leaf_diff = u32(std::strtoul(ld, nullptr, 16));
     s_headaim_diff = std::getenv("T4R_HEADAIM_DIFF") != nullptr;
+    s_stub.clear();
+    if (const char* st = std::getenv("T4R_FRAME_STUB"))
+        for (const char* q = st; *q;) {
+            char* end;
+            s_stub.insert(u32(std::strtoul(q, &end, 16)));
+            q = *end ? end + 1 : end;
+        }
     Ee& ee = ctx.ee;
     s_ee = &ee;
     std::vector<u8> orig(kRam);
@@ -667,7 +681,10 @@ DIFF_TEST(fight_frame_spine, "fn_001DFE80 (whole frame) vs t4r::fight::fight_tic
         });
         const u32 flow = rd32(std::span<const u8>(orig), kCtx);
         flow_min = std::min(flow_min, flow), flow_max = std::max(flow_max, flow);
-        std::memcpy(state.data(), orig.data(), kRam);
+        // T4R_FRAME_OWN=1: the next frame starts from the port's result instead of the original's
+        // (with T4R_FRAME_STUB, how the engine's own state evolves).
+        static const bool own = std::getenv("T4R_FRAME_OWN") != nullptr;
+        std::memcpy(state.data(), own ? ours : orig.data(), kRam);
     }
     ee.clear_hle();
     ee.clear_probes();

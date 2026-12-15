@@ -1,4 +1,6 @@
 #include "fight/input.h"
+
+#include <initializer_list>
 #include "fight/frame.h"
 
 namespace t4r::fight {
@@ -226,6 +228,252 @@ u32 input_sync_round_reset(std::span<u8> ram, u32 f, u32 act) {
         default:
             return 0x310000; // the beqz delay slot's lui $v0, 0x31
     }
+}
+
+void input_command_match(std::span<u8> ram, u32 obj, u32 side, u32 mapped, u32 edge) {
+    u32 held = 5, fresh = 5;
+    if (side < 2) {
+        const u32 cur = mapped & 0xF000;
+        u32 now;
+        if (edge & 0xF000)
+            now = (edge | mapped) & 0xF000;
+        else
+            now = (rd16(ram, obj + 0x6D4) & 0xF000) != cur ? cur : 0;
+        const u32 table = 0x30A090 + 0x12 * side;
+        for (u32 k = 1; k <= 9; k++) {
+            const u32 e = rd16(ram, table + 2 * (k - 1));
+            if (e == now)
+                fresh = k;
+            if (e == cur)
+                held = k;
+        }
+    }
+    if (fresh == 5 && ((rd16(ram, obj + 0x6CC) & 0x20) || held != 5))
+        fresh = 0;
+    if (rd8(ram, obj + 0x179) == 0 || (rd32(ram, obj + 0x268) & 0xFFFFFF) == 0) {
+        if ((mapped & 0x90) == 0x90 && (edge & 0x90)) {
+            wr8(ram, obj + 0x26A, 1);
+        } else if (edge & 0x80) {
+            wr8(ram, obj + 0x268, 1);
+        } else if (edge & 0x10) {
+            wr8(ram, obj + 0x269, 1);
+        } else {
+            wr8(ram, obj + 0x26A, 0);
+            wr8(ram, obj + 0x268, 0);
+            wr8(ram, obj + 0x269, 0);
+        }
+    }
+    u32 buttons = (mapped & 0x80) ? 0x10 : 0x100;
+    buttons |= (mapped & 0x10) ? 0x20 : 0x200;
+    buttons |= (mapped & 0x40) ? 0x40 : 0x400;
+    buttons |= (mapped & 0x20) ? 0x80 : 0x800;
+    if (edge & 0x80) buttons |= 1;
+    if (edge & 0x10) buttons |= 2;
+    if (edge & 0x40) buttons |= 4;
+    if (edge & 0x20) buttons |= 8;
+    u32 h = 1u << (held & 0xF), f = 1u << (fresh & 0xF);
+    if (mapped & 4) { h |= 0x2000; f |= 0x2000; }
+    if (mapped & 8) { h |= 0x4000; f |= 0x4000; }
+    if (edge & 4) { h |= 0x800; f |= 0x800; }
+    if (edge & 8) { h |= 0x1000; f |= 0x1000; }
+    wr16(ram, obj + 0x6CA, u16(buttons));
+    wr16(ram, obj + 0x6CC, u16(h));
+    wr16(ram, obj + 0x6CE, u16(f));
+    wr32(ram, obj + 0x6D4, mapped);
+}
+
+void input_live_tick(std::span<u8> ram, u32 f, u32 sp, InputCall call) {
+    auto c = [&](u32 addr, std::initializer_list<u32> a = {}) {
+        return call(ram, addr, a.begin(), u32(a.size()));
+    };
+    const u32 M = sp + 4, E = sp + 8;
+    auto G = [&] { return rd32(ram, 0x2A8BF8); }; // re-read at each test, as the original does
+    auto other = [&] { return rd32(ram, 0x2A9420 + 4 * ((u32(s32(s16(rd16(ram, f + 0x3C)))) + 1) & 1)); };
+    auto face = [&] { c(0x2164F0, {f, other()}); };
+    auto pad = [&] {
+        const u32 m = rd32(ram, 0x356040 + 4 * rd16(ram, f + 0x3E));
+        wr32(ram, M, m);
+        wr32(ram, E, (m ^ rd32(ram, f + 0x6D4)) & m);
+    };
+    auto zero = [&] {
+        wr32(ram, E, 0);
+        wr32(ram, M, 0);
+    };
+    auto from_record = [&](u32 rec) {
+        const u32 m = rd16(ram, rec);
+        wr32(ram, M, m);
+        wr32(ram, E, (m ^ rd32(ram, f + 0x6D4)) & m);
+    };
+    auto ai = [&] { c(0x1C3A08, {f, M, E}); };
+    auto script = [&](u32 k) { c(0x19E7C8, {f, k, M, E}); };
+    u32 side = 0;
+    switch (rd8(ram, f + 0x19D)) {
+    case 0: { // the pad
+        const u32 R = rd32(ram, 0x3577C8);
+        if (R == 2 && !(G() == 7 && c(0x1AA100) != 0)) {
+            const u32 rec = c(0x19C028, {f});
+            face();
+            if (c(0x1AA0E0) != 0 && c(0x1AA308) == 0) {
+                wr8(ram, f + 0x19E, 0);
+            } else {
+                if (rd8(ram, rec + 3) & 0x80)
+                    wr32(ram, f + 0x6D4, 0x7FFFFFFF);
+                side = rd8(ram, rec + 3) & 0x7F;
+                wr8(ram, f + 0x19E, u8(side));
+            }
+            from_record(rec);
+            break;
+        }
+        if (G() == 9) {
+            if (c(0x1BB590) == 0x15) {
+                face();
+                ai();
+                break;
+            }
+            if (c(0x197A28) == 0x13 || c(0x197A28) == 0xE || c(0x197A28) == 0xF) {
+                zero();
+                if ((rd32(ram, f + 0xC8) & 4) && rd16(ram, f + 0x15C) == rd16(ram, rd32(ram, f + 0xC0) + 0x10))
+                    wr32(ram, M, 0x1000);
+                break;
+            }
+        }
+        if (c(0x1A90A0) != 0)
+            wr32(ram, f + 0x6D4, 0x7FFFFFFF);
+        face();
+        pad();
+        side = rd8(ram, f + 0x19E);
+        bool keep = true, hold = false;
+        if (c(0x25C028) != 0) {
+            if (c(0x25C570) != 0) {
+                keep = false;
+                hold = c(0x1B2B30) == 0;
+                c(0x1B2B38, {1});
+            } else {
+                c(0x1B2B38, {0});
+            }
+        }
+        if (G() == 7 && c(0x1AC398) != 0 && c(0x1AC3A8, {rd32(ram, M)}) == 0) {
+            zero();
+        } else if (!keep) {
+            if ((rd32(ram, f + 0xC8) & 4) && rd16(ram, f + 0x15C) == rd16(ram, rd32(ram, f + 0xC0) + 0x10))
+                wr32(ram, M, 0x1000);
+            else if (!hold || c(0x1A0308, {f, 0x8001}) == rd32(ram, f + 0xC0))
+                zero();
+            else
+                wr32(ram, M, 0x8000);
+        }
+        if (rd32(ram, 0x3577C8) == 1) {
+            const u32 bit = c(0x1A90A0) != 0 ? 0x80u : 0u;
+            c(0x19BF80, {f, rd8(ram, f + 0x19E) | bit, rd32(ram, M)});
+        }
+        break;
+    }
+    case 1: { // scripted
+        bool pick = false;
+        if (c(0x1AA0E0) != 0 && c(0x1AA100) == 0)
+            pick = true;
+        else if (c(0x1AD4B0) != 0)
+            pick = true;
+        if (pick) {
+            wr32(ram, E, 0);
+            wr32(ram, M, 0);
+            static const u8 kScript[12] = {4, 1, 5, 1, 1, 1, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x16};
+            const u32 k = c(0x1AA150) - 1;
+            script(k < 12 ? kScript[k] : 1);
+            break;
+        }
+        if (G() == 8) {
+            zero();
+            script(4);
+            break;
+        }
+        if (G() == 7 && c(0x1AA100) == 0) {
+            zero();
+            static const u8 kDemo[15] = {4, 5, 2, 3, 6, 4, 0x13, 0x12, 0x14, 0x15, 0, 0, 0xC, 8, 9};
+            const u32 k = c(0x1AC2E8);
+            if (k == 10) {
+                face();
+                pad();
+                side = rd8(ram, f + 0x19E);
+            } else if (k == 11) {
+                ai();
+            } else {
+                script(k < 15 ? kDemo[k] : 1);
+            }
+            break;
+        }
+        if (rd32(ram, 0x3577C8) == 2) {
+            const u32 rec = c(0x19C028, {f});
+            c(0x1C3A08, {f, sp, sp + 2});
+            if (c(0x1AA0E0) != 0 && G() == 7)
+                wr8(ram, f + 0x19E, 0);
+            else
+                wr8(ram, f + 0x19E, rd8(ram, rec + 3));
+            from_record(rec);
+            break;
+        }
+        face();
+        bool use_ai = true;
+        if (c(0x25C028) != 0 && (c(0x25C560) != 0 || rd8(ram, f + 0x19B) == 0))
+            use_ai = false;
+        if (use_ai)
+            ai();
+        else
+            zero();
+        if (rd32(ram, 0x3577C8) == 1)
+            c(0x19BF80, {f, rd8(ram, f + 0x19E), rd32(ram, M)});
+        break;
+    }
+    case 2: // the CPU
+        c(0x253FF0, {c(0x253FD0, {rd16(ram, f + 0x3E)}), M, E});
+        break;
+    case 3:
+        zero();
+        break;
+    case 4: {
+        zero();
+        if (c(0x25C028) == 0 || c(0x25C560) != 0)
+            break;
+        bool random = true;
+        if (!(c(0x1B3F80, {f}) == 0 && rd16(ram, f + 0x2E4) >= 0x5A) && rd8(ram, f + 0x19B) != 0)
+            random = false;
+        if (!random) {
+            ai();
+        } else if (s32(rd32(ram, f + 0x6BC)) > 0) {
+            const s32 r = s32(c(0x2A2538));
+            if (r % 6 == 0)
+                ai();
+        }
+        break;
+    }
+    default: // the sltiu guard: straight to the tail, the locals as the stack holds them
+        break;
+    }
+    if (rd32(ram, f + 0x6BC) == 0)
+        zero();
+    input_command_match(ram, f, side, rd32(ram, M), rd32(ram, E));
+    c(0x19D8D8, {f});
+}
+
+void input_fighter_tick(std::span<u8> ram, u32 f, InputCall call) {
+    const u32 st = rd32(ram, f + 0x6D0);
+    if (st == 0)
+        call(ram, 0x19E700, &f, 1);
+    else if (st < 3)
+        call(ram, 0x19F200, &f, 1);
+}
+
+void input_fighters_tick(std::span<u8> ram, InputCall call) {
+    const s32 n = s32(call(ram, 0x1B9DF8, nullptr, 0));
+    const u32 zero = 0;
+    u32 x = call(ram, 0x1B9E08, &zero, 1);
+    const u32 st = rd32(ram, 0x2DFBBC);
+    if (st != 0x2DFC44 && st != 0x2DFC84) {
+        input_fighter_tick(ram, rd32(ram, 0x2A9420), call);
+        input_fighter_tick(ram, rd32(ram, 0x2A9424), call);
+    }
+    for (s32 i = 0; i < n; i++, x += 0xF20)
+        input_fighter_tick(ram, x, call);
 }
 
 } // namespace t4r::fight
