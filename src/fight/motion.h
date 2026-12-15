@@ -16,4 +16,15 @@ using MotionCall = u32 (*)(std::span<u8> ram, u32 addr, const u32* a, u32 n, con
 // frame (scratch matrices at sp+0, +0x40, +0x80, the axis at +0xC0).
 u32 motion_relevel(std::span<u8> ram, u32 obj, u32 mode, u32 sp, MotionCall call);
 
+// fn @ 0x185320(dst, motion, types, frame, n) -> 0 / -1: the n s16 values of one motion frame
+// (root_motion.md §2, the RAM form of skeleton.md §5.7's codec).
+u32 motion_frame_values(std::span<u8> ram, u32 dst, u32 motion, u32 types, s32 frame, s32 n);
+
+// fn @ 0x184D30(bank, out, obj, t): the 23 channel records of a motion at time t (root_motion.md §3).
+// sp is the original's 0x120-byte frame.
+void motion_sample(std::span<u8> ram, u32 bank, u32 out, u32 obj, u32 t, u32 sp, MotionCall call);
+
+// fn @ 0x1852E0(bank, out, obj, mode, t): sample, then re-level out (root_motion.md §4).
+u32 motion_sample_relevel(std::span<u8> ram, u32 bank, u32 out, u32 obj, u32 mode, u32 t, MotionCall call);
+
 } // namespace t4r::fight
