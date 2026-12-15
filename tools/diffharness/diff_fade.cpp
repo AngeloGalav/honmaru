@@ -19,14 +19,16 @@ constexpr u32 kBuf = 0x1B21600;  // the buffer the append writes (8 entries of 0
 // Compare the two windows the routine can touch: the table/queue/counter/pause/records block and
 // the append buffer.
 void compare_windows(DiffContext& ctx, const std::vector<u8>& orig, const std::vector<u8>& port) {
+    // Whole words: a byte compare at a 4-byte stride sees only one byte in four.
+    const auto word = [](const std::vector<u8>& m, u32 a) { return rd32(ByteSpan(m), a); };
     for (u32 a = 0x310200; a < 0x39AEB0; a += 4)
-        if (orig[a] != port[a]) {
-            ctx.expect_eq(u64(orig[a]), u64(port[a]), [&] { return "ram @" + std::to_string(a); });
+        if (word(orig, a) != word(port, a)) {
+            ctx.expect_eq(word(orig, a), word(port, a), [&] { return "ram @" + hex32(a); });
             return;
         }
     for (u32 a = kBuf; a < kBuf + 0x140; a += 4)
-        if (orig[a] != port[a]) {
-            ctx.expect_eq(u64(orig[a]), u64(port[a]), [&] { return "buf @" + std::to_string(a); });
+        if (word(orig, a) != word(port, a)) {
+            ctx.expect_eq(word(orig, a), word(port, a), [&] { return "buf @" + hex32(a); });
             return;
         }
 }

@@ -1274,7 +1274,9 @@ s32 decide_tail(std::span<u8> ram, u32 ai, u32 self, s32 code) {
 s32 ai_frame_decide(std::span<u8> ram, u32 ai, u32 self, u32 core, ReqEval eval) {
     if (rd8(ram, self + 0x261) != 0 || (rd32(ram, ai + 0x320) & 0x404u) == 0 ||
         ai_state_id_in_set(ram, self) != 0) {
-        wr32(ram, ai + 0x318, 0); // the store at 0x1D0E24 is unreachable: AI+0x40 keeps its value
+        // Every gate exit reaches the b at 0x1D0E20, whose delay slot (0x1D0E24) always runs.
+        wr32(ram, ai + 0x318, 0);
+        wr32(ram, ai + 0x40, 0);
         return 0;
     }
     if (s32(rd32(ram, ai + 0x310)) < 0)
@@ -1872,7 +1874,7 @@ static s32 ai_rand_1d1f08(std::span<u8> ram, u32 ai, u32 self, u32 core) {
         (rd32(ram, ai + 0x320) & 0x00400000u) != 0) // the original's lui 0x40: bit 22
         return 0;
     if (s32(rd32(ram, ai + 0x1C)) < 2)
-        return 1;
+        return 0; // the bnez at 0x1D2150 carries v0 = 0 in its (always-run) delay slot
     ai_direction_pick_1d2ae0(ram, ai, self, core, -1);
     wr32(ram, ai + 0x8C, rd32(ram, ai + 0x8C) - 10u);
     return 1; // the branch skips the v0 = 0: v0 keeps the 1 loaded before the decrement

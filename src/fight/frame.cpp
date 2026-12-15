@@ -3232,7 +3232,7 @@ u32 flow_39ae40_fade_tick(std::span<u8> ram) {
         if (v1 <= 0)  // the blez at 0x1FA97C
             continue;
         flow_push_record_3568fc(ram, rd32(ram, rec + 0), 2, rd32(ram, tbl + 4), rd32(ram, tbl + 8),
-                                0x0FFF0FF0, 256, 256, rd32(ram, rec + 0x10));
+                                0x0FFFFFF0, 256, 256, rd32(ram, rec + 0x10));  // lui 0x0FFF + ori 0xFFF0
     }
     return 20;
 }

@@ -423,13 +423,61 @@ void table_leaf(Ee& e, const fight::Port& p) {
 
 std::set<u32> s_leaf_set; // empty: all
 
+// T4R_LEAF_DIFF=<hex> (debugging aid): every call of that table leaf runs the original nested on a
+// snapshot, then the port on the same snapshot, and the first calls whose RAM (stack excluded)
+// differs are reported word by word. The port's result is the one the run continues with.
+u32 s_leaf_diff = 0, s_leaf_diff_calls = 0, s_leaf_diff_reports = 0;
+void install_leaves(Ee& ee);
+void diff_leaf(Ee& e, const fight::Port& p) {
+    ++s_leaf_diff_calls;
+    std::vector<u8> base(kRam), orig(kRam);
+    e.read_bytes(0, base.data(), kRam);
+    std::vector<Arg> args;
+    for (int i = 0; i < 8; i++)
+        args.push_back(Arg::integer(s64(s32(A(e, i)))));
+    for (int i = 0; i < 2; i++)
+        args.push_back(Arg::fbits(e.fpr[12 + i]));
+    const u32 sp = e.g32(29);
+    // The original's whole subtree, with no leaf replaced: otherwise both sides would run the same
+    // ports below this one and only its own body would be compared.
+    for (const fight::Port& q : fight::port_table())
+        e.unhle(q.addr);
+    e.unhle(0x18B5E8);
+    e.unhle(0x1C3E60);
+    const CallResult res = e.call_nested(p.addr, args, sp);
+    install_leaves(e);
+    e.read_bytes(0, orig.data(), kRam);
+    e.write_bytes(0, {base.data(), kRam});
+    table_leaf(e, p);
+    if (s_leaf_diff_reports >= 3)
+        return;
+    u32 n = 0;
+    const auto ram = R(e);
+    const bool stack = std::getenv("T4R_LEAF_DIFF_STACK") != nullptr; // the dead stack below sp too
+    for (u32 i = 0; i < (stack ? kRam : kStackLow); i += 4) {
+        const u32 o = rd32(ByteSpan(orig), i), q = rd32(ram, i);
+        if (o == 0x01FFFFF0u && q == 0) // the nested call's sentinel $ra, saved by the original only
+            continue;
+        if (o != q && n++ < 40)
+            std::fprintf(stderr, "leafdiff %s call %u @%06x orig=%08x ours=%08x\n", p.name, s_leaf_diff_calls, i, o, q);
+    }
+    if (u32(res.v0.lo) != e.g32(2))
+        std::fprintf(stderr, "leafdiff %s call %u v0 orig=%08x ours=%08x\n", p.name, s_leaf_diff_calls,
+                     u32(res.v0.lo), e.g32(2));
+    if (n)
+        ++s_leaf_diff_reports;
+}
+
 void install_leaves(Ee& ee) {
     for (const fight::Port& p : fight::port_table())
         if (s_leaf_set.empty() || s_leaf_set.count(p.addr))
             ee.hle(p.addr, [&p](Ee& e) {
                 if (s_leaf_hits)
                     ++(*s_leaf_hits)[p.addr];
-                table_leaf(e, p);
+                if (p.addr == s_leaf_diff)
+                    diff_leaf(e, p);
+                else
+                    table_leaf(e, p);
             }, "frame_leaf");
     // Debugging aids that replace two entries with a per-call original-vs-port diff.
     if (s_headaim_diff)
@@ -534,6 +582,8 @@ DIFF_TEST(fight_frame_spine, "fn_001DFE80 (whole frame) vs t4r::fight::fight_tic
     const char* nw = std::getenv("T4R_FRAME_WATCH");
     s_watch = nw ? u32(std::strtoul(nw, nullptr, 16)) : 0;
     s_ai_diff = std::getenv("T4R_AI_DIFF") != nullptr;
+    if (const char* ld = std::getenv("T4R_LEAF_DIFF"))
+        s_leaf_diff = u32(std::strtoul(ld, nullptr, 16));
     s_headaim_diff = std::getenv("T4R_HEADAIM_DIFF") != nullptr;
     Ee& ee = ctx.ee;
     s_ee = &ee;

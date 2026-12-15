@@ -54,7 +54,12 @@ test verifies the table the engine uses. `T4R_FRAME_COVERAGE=<file>` writes, per
 `build/re/functions.tsv`, how often the original entered it (input to `tools/re/port_queue.py`).
 Debugging aids: `T4R_FRAME_WATCH=<hex>`
 traces a word in both runs and lists the differing words, and `T4R_FRAME_DUMP=<n>` writes the state before
-frame n to `build/frame_state.bin`, which can be fed back as `T4R_FIGHT_STATE`. `--watch` and
+frame n to `build/frame_state.bin`, which can be fed back as `T4R_FIGHT_STATE`. `T4R_LEAF_DIFF=<hex>` runs every call of
+that table leaf twice on the same snapshot: the original with no port below it (all table leaves
+unhooked for the call), then the port, and prints the differing words (`leafdiff <name> call <n>
+@addr orig= ours=`, stack excluded unless `T4R_LEAF_DIFF_STACK=1`); the run continues with the port's
+result. It finds the first call where a ported subtree leaves the original, even when the culprit
+is a port the subtree calls directly in C++ rather than through the table. `--watch` and
 `Ee::watch` report every access that overlaps the word, 64- and 128-bit ones included. An HLE stub that ports a
 routine can still run originals for its outside calls with `Ee::call_nested(addr, args, sp)`, which
 saves and restores the whole CPU state around the call. `Ee::stack_top` sets `$sp` for `call()`, so a test

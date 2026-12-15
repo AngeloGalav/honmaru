@@ -4522,6 +4522,41 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   (before: 9 failed with 2–16 mismatched words). The 6 menu/loading captures trap, as expected:
   they are not fight frames. The branch-likely rule is already item 15 of
   `docs/dev/PORTING_CHECKLIST.md`; the head-aim port (J5, 2026-12-07) predates it.
+- 2026-12-15: **`head_aim_set_bone2` (0x18B320) ported and dispatched** (the stage-2 setter, bone
+  fp+0x240: rot_y_transpose_write(pitch), rot_z_compose by yaw and by pi/2, rot_y_compose by pi/2,
+  then the same countdown blend as 0x18B260). **Verified:** `head_aim_set_bone2` 9000 samples /
+  0 mismatches on seeds 1-3. Also: `fight_frame_spine` on mid_fight2 at 5000 frames PASSES.
+- 2026-12-15: **Live run, first look (J8.1.3 criterion 3).** Headless command (Docker):
+  `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json SDL_VIDEODRIVER=offscreen
+  SDL_AUDIODRIVER=dummy T4R_LIVE_DISPATCH=1 T4R_FIGHT_DEBUG=1 ./build/dev/t4r <iso> --screen fight
+  --frames 420 --pad "200:right,...,400:right"`. The entrances run (states 0 -> 4); at frame 156
+  (state 5, the spine goes live) the engine aborts with FormatError "read past end of buffer",
+  thrown inside the port `transition_phase` (0x1A67B0) with a0 = 0: `FightState::init` builds
+  stand-in fighters (null move record, no rig, no moveset), so the spine follows null pointers.
+  **Blocker for criterion 3:** D18's real fighter init. The resource-slot handler 0x202D78
+  (3068 bytes) is todo and waits on 22 todo callees; the setup tree holds 56 todo routines
+  (~38 KB) in all (`port_queue.py`, entries 0). After it: `FightState` loads each fighter's
+  records M-3 / M-2 / M (fighter_setup.md §2.5) and runs the setup through the ports.
+- 2026-12-15: **Review, round 2: four more J8.1 port bugs, three weak tests; attract_demo
+  passes 3000 frames.** `attract_demo` failed `fight_frame_spine` at frames 363, 425 and 1570.
+  - 363: `flow_39ae40_fade_tick` (0x1FA858) passed t0 = 0x0FFF0FF0 to 0x1FA710; the original
+    builds 0x0FFFFFF0 (lui 0x0FFF + ori 0xFFF0). Its test `diff_fade.cpp` compared one byte in
+    four (a byte vector read at a 4-byte stride); the same in `diff_b20setup.cpp`. Both now
+    compare words, and the fade test fails on the old constant.
+  - 425: `ai_rand_1d1f08` (the 0x1D20EC tail of 0x1D1F08) returned 1 on AI+0x1C < 2; the bnez at
+    0x1D2150 carries v0 = 0 in its delay slot, so it returns 0. The behaviour test never reached
+    that tail; half its samples now lean to it (fails on the old code).
+  - 1570: `ai_frame_decide` (0x1D0DD0): every gate exit also stores AI+0x40 = 0 (the delay slot
+    of the b at 0x1D0E20, which the port called unreachable; ai.h already said so). The test
+    never seeded AI+0x40; it does now (fails on the old code).
+  - Found with the new `T4R_LEAF_DIFF` (docs/dev/DIFF_HARNESS.md) and a delta-debugging pass over
+    `T4R_FRAME_LEAVES` (scratch script, build/ddmin.sh): the AI culprits sit under the table
+    entry 0x1C3A08 but are called directly in C++, so excluding table entries alone does not
+    isolate them.
+  - **Verified:** all 955 diff tests PASS (parallel run, one process per test). `fight_frame_spine`
+    at 3000 frames PASSES on 19 of the 20 fight captures. `tekken_force` traps at frame 308
+    ("store into .text" at pc 0x1EC710, in fn 0x1EC6A8) **also with `T4R_FRAME_LEAVES=0`**, so
+    it is the original running from that state under the harness stubs, not a port (open).
 
 ## 2026-12-09 — D19: GitHub Actions CI removed
 

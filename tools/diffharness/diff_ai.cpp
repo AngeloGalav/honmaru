@@ -1268,7 +1268,9 @@ DIFF_TEST(fight_ai_frame_decide, "fn_001D0DD0 vs t4r::fight::ai_frame_decide") {
         ee.w8(0x5E30, u8(ctx.rng.chance(0.5) ? 0 : ctx.rng.range(1, 2)));
         ee.w32(0x5E04, ctx.rng.u32_());
         ee.w32(0x5E08, ctx.rng.u32_());
-        // The tail's direct-write words and the RNG block.
+        // The tail's direct-write words and the RNG block. AI+0x40 nonzero, so the gate exits'
+        // store of 0 there (0x1D0E24) shows.
+        ee.w32(kAi + 0x40, ctx.rng.u32_());
         ee.w32(kAi, ctx.rng.u32_());
         ee.w16(kAi + 4, u16(ctx.rng.u32_()));
         ee.w16(kAi + 6, u16(ctx.rng.u32_()));
@@ -2577,6 +2579,17 @@ DIFF_TEST(fight_ai_behavior_1d1f08, "fn_001D1F08 vs t4r::fight::ai_behavior_1d1f
                                                               : u32(ctx.rng.range(0, 0x10000)));
             ee.w8(0x5100 + 0x40 * i + 0x30, u8(ctx.rng.range(0, 1)));
             ee.w16(0x5800 + 8 * i, ctx.rng.chance(0.4) ? 0x8002 : u16(ctx.rng.range(0, 0x100)));
+        }
+        // Half the samples lean toward the 0x1D20EC rand tail (the 0x1C5088 gate false, the 0x35E
+        // draw passing, AI+0x298 in 9..11, self+0x82 < 0x4000, bit 22 clear, AI+0x1C 0..2), which
+        // the uniform draws above almost never reach (its AI+0x1C < 2 exit returns 0).
+        if (ctx.rng.chance(0.5)) {
+            ee.w16(0x4114, ctx.rng.chance(0.7) ? 1 : c5[u32(ctx.rng.range(0, 2))]);
+            ee.w16(kAi + 0x35E, 0x1000);
+            ee.w32(kAi + 0x298, u32(ctx.rng.range(9, 11)));
+            ee.w16(kSelf + 0x82, u16(ctx.rng.range(0, 0x3FFF)));
+            ee.w32(kAi + 0x320, ee.r32(kAi + 0x320) & ~0x00400000u);
+            ee.w32(kAi + 0x1C, u32(ctx.rng.range(0, 2)));
         }
         std::vector<u8> base(kRam);
         ee.read_bytes(0, base.data(), base.size());

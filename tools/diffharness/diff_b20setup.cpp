@@ -30,8 +30,10 @@ void compare_windows(DiffContext& ctx, const std::vector<u8>& orig, const std::v
     };
     for (auto [lo, hi] : ranges)
         for (u32 a = lo; a < hi; a += 4)
-            if (orig[a] != port[a]) {
-                ctx.expect_eq(u64(orig[a]), u64(port[a]), [&] { return "ram @" + std::to_string(a); });
+            // Whole words: a byte compare at a 4-byte stride sees only one byte in four.
+            if (rd32(ByteSpan(orig), a) != rd32(ByteSpan(port), a)) {
+                ctx.expect_eq(rd32(ByteSpan(orig), a), rd32(ByteSpan(port), a),
+                              [&] { return "ram @" + hex32(a); });
                 return;
             }
 }
