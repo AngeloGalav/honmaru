@@ -38,6 +38,7 @@
 #include "fight/chains.h"
 #include "fight/hud_fill.h"
 #include "fight/hud_text.h"
+#include "fight/front_push.h"
 #include "fight/printer.h"
 #include "fight/movement.h"
 #include "fight/opponent.h"
@@ -1008,6 +1009,15 @@ const Port kTable[] = {
     P(0x1F1628, 0x130, none, "hud_fill", hud_fill(c.ram, c.sp, hook_call_f); return kVoid;),
     P(0x1F2100, 0x40, integer, "hud_win_counter",
       return I(s32(hud_win_counter(c.ram, c.arg(0), c.arg(1), c.arg(2), hook_call_f)));),
+    P(0x1F2430, 0x90, none, "front_sprite_push",
+      front_sprite_push(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.arg(4), c.arg(5), c.arg(6), c.farg(0),
+                        hook_call_f); return kVoid;),
+    P(0x1F2500, 0x90, none, "front_quad_push",
+      front_quad_push(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.farg(0), c.farg(1), c.farg(2), c.sp,
+                      hook_call_f); return kVoid;),
+    P(0x1F2B60, 0x90, none, "front_grid_quad_push",
+      front_grid_quad_push(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.farg(0), c.farg(1), c.farg(2), c.sp,
+                           hook_call_f); return kVoid;),
     P(0x1FA710, 0, none, "flow_push_record_3568fc",
       flow_push_record_3568fc(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.arg(4), c.arg(5),
                               c.arg(6), c.farg(0)); return kVoid;),

@@ -280,9 +280,53 @@ Drawing those 40 records with their TIM2 pictures (CLUT in CSM1 order, alpha ×2
 grid: positions, the rows' slight perspective spread, and the red RANDOM cell. (verified: a scratch renderer
 over the dumped RAM, compared with `build/ref/character_select/screenshot.png`)
 
-Not yet known: the other elements (big portrait, CHOOSE YOUR FIGHTER banner, side panels, sky, countdown, 1P
-marker). `fn 0x1F2430` and `fn 0x1F2500` also take a buffer from `buffer_table_get` and are called by
-`0x1F4888`, `0x1F57C8` and `0x1F6800`. Inferred: they are the pushes for the other queues.
+### 9.1 All the front end's lists, as `fn 0x1F76D0` draws them (verified 2026-12-16: listing)
+
+`0x1F76D0` (from `0x250988`) first checks `0x24F0B0()` (u32 `0x357AFC` == 2, the pictures are uploaded);
+otherwise it zeroes the seven counts below and draws nothing. Then it calls `0x1F37A8(0x1400, u32 0x3568D8,
+0x200, 0x2800, 0x400)`, an untextured 640×64 sprite with RGBA 0 under the normal blend (inferred: it only
+writes depth). Then, in this order, each list from `buffer_table_get(list)` with its texture table, every
+record drawn and the count zeroed after:
+
+| Order | List | Records | Count | Textures | Drawn by |
+|---|---|---|---|---|---|
+| 1 | 0x7B | 0x28 sprites | `0x3568B8` | 0x7A | `0x24F450` (hud.md §4) |
+| 2 | 0x83 | 0xA0 quads | `0x3568C4` | 0x82 | `0x250438` |
+| 3 | 0x86 | 0xA0 quads (the grid) | `0x3568C8` | 0x85 | `0x250438` |
+| 4 | 0x7D | 0xA0 quads | `0x3568C0` | 0x7A | `0x250438` |
+| 5 | 0x80 | 0xA0 quads | `0x3568CC` | 0x7F | `0x250438` |
+| 6 | 0x89 | 0xA0 quads | `0x3568D0` | 0x88 | `0x250438` |
+| 7 | 0x7C | 0x28 sprites | `0x3568BC` | 0x7A | `0x24F450` |
+
+The character_select capture holds 1, 3, 40, 9, 1, 0 and 5 records in them (in the table's order).
+
+**The quad drawer `fn 0x250438(ctx, rec)`** (verified: listing): a 4-vertex triangle strip in vertex order
+0, 1, 2, 3, PRIM `0x214` (strip, textured, context 2, STQ), with `0x40` (blending) added when flags bits 0–1
+are non-zero. The blend comes from `0x24F378(flags, f32 +0x94)` as for the HUD (hud.md §4). Per vertex k:
+x = u16 `+0x10 + 0x10k`, y = u16 `+0x14 + 0x10k`, z = u32 `+0x18 + 0x10k`, and w = s32 `+0x1C + 0x10k`
+(converted to float; 0 becomes 1.0). The renderer **divides the record's (u, v) by w and writes them back**
+(`+0x70 + 8k`), then sends RGBAQ = (`+0x90`, `+0x91`, `+0x92`, vertex alpha, Q = 1/w) and ST = the divided pair:
+perspective-correct texturing. Flags bit 5 switches the TEX1 filter to bilinear.
+
+**The pushes** (verified 2026-12-16: listings; ports in `src/fight/front_push.cpp`, diff tests
+`front_grid_quad_push`, `front_quad_push`, `front_sprite_push` on character_select, main_menu and survival):
+
+- `0x1F2B60(tex, flags, corners, grey; f12 u, f13 v, f14 alpha)` → list 0x86 (count ≥ 0x30 or tex ≥ 0x1B:
+  nothing), and `0x1F2500(tex, flags, corners, rgb*; f12, f13, f14)` → list 0x7D (count ≥ 0x40 or tex ≥ 0xF:
+  nothing; textures 0x7A). Both read the texture's TEX0 (u64 at picture header `+0x18`), W = `1 << TW`
+  (bits 26–29), H = `1 << TH` (bits 30–33), as floats. They build four (u, v) pairs at `sp+0..0x1F`:
+  u = 0.5/W for vertices 0 and 2 and f12/W for 1 and 3, swapped when flags & 8; v = 0.5/H for vertices 0 and
+  1 and f13/H for 2 and 3, swapped when flags & 0x10 (PS2 division). The record: +0 tex, +4 flags, +0x10..0x4F
+  the 16 words of the corners, +0x70..0x8F the pairs, +0x90..0x92 the colour (`grey` three times, or the three
+  bytes at `rgb`, read after the rest is written), +0x94 f14; count + 1. Frame 0x90.
+- `0x1F2430(pic, flags, x, y, z, sx, sy; f12 alpha)` → list 0x7C (count ≥ 0x10 or pic ≥ 0xF: nothing): +0x1C
+  alpha, +0 pic, +4 flags, +8 x, +0xC y, +0x10 z, +0x14 sx, +0x18 sy (+0x20/+0x24 are not written); count + 1.
+
+Drawing the character_select capture's seven lists with these rules (`--screen front`,
+`T4R_MENU_SEED=build/ref/character_select/ee.bin`) reproduces the screenshot's banner, big portrait panel,
+grid, 1P marker, name plate and floor. (verified: screenshot comparison, 2026-12-16) Missing from the lists:
+the misty background and the countdown digits. **Inferred**: the countdown is drawn immediately by
+`0x1EFBB0` (the big-glyph drawer, called from `0x1F6800` in the frame trace); the background: unknown.
 
 ## 10. Screens not yet mapped
 
