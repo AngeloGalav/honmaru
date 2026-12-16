@@ -561,6 +561,174 @@ void select_cursors(std::span<u8> ram, u32 p0, u32 p1, u32 sp, StepCall call) {
     }
 }
 
+void select_name_plate(std::span<u8> ram, u32 x, u32 y, s32 pic, s32 colour, u32 alpha, u32 sp, StepCall call) {
+    const Out c{ram, call};
+    constexpr u32 k38 = 0x42180000u;
+    for (u32 k = 0; k < 3; k++)
+        ram[sp + 0x80 + k] = ram[0x3568E0 + k];
+    if (pic < 0 || colour < 0)
+        return;
+    c(0x1D59D8, {sp});
+    c(0x1D5BF0, {sp, sp}, {rd32(ram, x + 0x80)});
+    c(0x1D5C60, {sp, sp}, {rd32(ram, x + 0x84)});
+    c(0x1D5CD0, {x, sp}, {rd32(ram, x + 0x88)});
+    c(0x1D5958, {x, x, x + 0x90});
+    c(0x1D59D8, {sp});
+    c(0x1D5A20, {y, sp, y + 0x80});
+    c(0x1D5958, {y, y, y + 0x90});
+    c(0x1D57C0, {sp, x, y});
+    c(0x1D57C0, {y + 0x40, kViewFrame, sp});
+    // Four corners from the given points, projected to sp+0x40 with the z words set.
+    auto project = [&](auto point_at) {
+        for (u32 t = 0; t < 4; t++)
+            for (u32 w = 0; w < 4; w++)
+                wr32(ram, y + 0xA0 + 0x10 * t + 4 * w, rd32(ram, point_at(t) + 4 * w));
+        c(0x1D5D90, {sp + 0x40, y + 0x40, y + 0xA0, 4, 1});
+        for (u32 v = 0; v < 4; v++)
+            wr32(ram, sp + 0x48 + 0x10 * v, 0xF000);
+    };
+    for (u32 k = 0; k < 6; k++) {
+        project([&](u32 t) { return 0x30FEC0 + 0x10 * rd32(ram, 0x310000 + 0x10 * k + 4 * t); });
+        const u32 tex = (k == 0 || k == 5) ? 10 : 11;
+        c(0x1F2500, {tex, 0x21, sp + 0x40, c(0x24F120, {u32(colour)})}, {rd32(ram, 0x3551CC), k38, alpha});
+    }
+    project([](u32 t) { return 0x30FF40 + 0x10 * t; });
+    c(0x1F2E70, {u32(pic), 0x21, sp + 0x40}, {0x43370000u, 0x41B00000u, alpha});
+    project([](u32 t) { return 0x30FFC0 + 0x10 * t; });
+    c(0x1F2500, {0xC, 0x21, sp + 0x40, c(0x24F120, {u32(colour)})},
+      {rd32(ram, 0x3551D4), k38, ee::mul(alpha, rd32(ram, 0x3551D0))});
+    project([](u32 t) { return 0x30FF80 + 0x10 * t; });
+    c(0x1F2500, {0xD, 0x21, sp + 0x40, sp + 0x80}, {0x43260000u, 0x42300000u, ee::mul(alpha, 0x3F400000u)});
+}
+
+void select_name_plates(std::span<u8> ram, u32 p0, u32 p1, StepCall call) {
+    const Out c{ram, call};
+    constexpr u32 kHalfF = 0x3F000000u, kFlags = 0x3578F4;
+    for (u32 i = 0; i < 2; i++) {
+        const u32 P = i ? p1 : p0, Q = 0x399AB0 + 0x190 * i, X = 0x397260 + 0xF0 * i, W = Q + 0x104;
+        u32 pic = 0, colour = 0;
+        bool go = false, fixed = false;
+        auto from_file = [&](u32 f) {
+            pic = c(0x24F0D8, {f});
+            colour = c(0x24F0F0, {f});
+        };
+        switch (ram[P + 0x20]) {
+        case 2:
+        case 3:
+            if (c(0x197BF0, {i}) == 0)
+                break;
+            [[fallthrough]];
+        case 10:
+            pic = c(0x24F0D8, {c(0x1E2FC0, {rd32(ram, P + 8)})});
+            colour = c(0x24F0F0, {c(0x1E2FC0, {rd32(ram, P + 8)})});
+            go = true;
+            if (pic == 0x14 && c(0x1E2DA0, {c(0x1E2F50, {0xF, 2})}) != 0)
+                pic = 0xF;
+            break;
+        case 4: case 5: case 6: case 7: case 8: case 14: case 15:
+            go = fixed = true;
+            from_file(c(0x1E2FF8, {rd32(ram, P + 0x10)}));
+            break;
+        case 11:
+            if (ram[0x2A8C06] != 1)
+                break;
+            go = true;
+            from_file(c(0x1E2FF8, {rd32(ram, P + 0x10)}));
+            break;
+        case 9:
+            wr32(ram, W + 0, ~0u);
+            wr32(ram, W + 8, ~0u);
+            break;
+        default:
+            break;
+        }
+        if (!(pic < 0x18))
+            pic = 0;
+        if (!(colour < 0x1C))
+            colour = 0;
+        if (!go)
+            continue;
+        const u32 F = rd32(ram, kFlags);
+        auto plate = [&](u32 a, u32 b, u32 t) { c(0x1F4DA8, {X, Q, a, b}, {t}); };
+        auto ease = [&](u32 x) { return ee::mul(ee::add(c(0x297988, {}, {x}), kOne), kHalfF); };
+        auto tick = [&](u32 step_at) {
+            if (c(0x1A8F70, {}) == 0) {
+                wr32(ram, Q + 0xF4, rd32(ram, Q + 0xF4) - 1);
+                wr32(ram, Q + 0xFC, ee::add(rd32(ram, Q + 0xFC), rd32(ram, step_at)));
+            }
+            return s32(rd32(ram, Q + 0xF4)) > 0;
+        };
+        switch (rd32(ram, Q + 0xF0)) {
+        case 0:
+            if (!(F & 0x10))
+                break;
+            wr32(ram, W + 0xC, pic);
+            wr32(ram, W + 0, ~0u);
+            wr32(ram, W + 4, colour);
+            wr32(ram, W + 8, ~0u);
+            wr32(ram, Q + 0xF0, 1);
+            break;
+        case 1:
+            if (F & 0x200) {
+                wr32(ram, W + 0, colour);
+                wr32(ram, W + 8, pic);
+                plate(pic, colour, kOne);
+                wr32(ram, Q + 0xF0, 3);
+            } else if (fixed) {
+                plate(pic, colour, kOne);
+            } else if (!(rd16(ram, c(0x1E30B8, {rd32(ram, P)})) < 0x15)) {
+                wr32(ram, W + 8, ~0u);
+            } else {
+                plate(rd32(ram, W + 8), rd32(ram, W + 0), kOne);
+                if (rd32(ram, W + 8) != pic) {
+                    wr32(ram, W + 4, colour);
+                    wr32(ram, W + 0xC, pic);
+                    wr32(ram, Q + 0xF0, 2);
+                    wr32(ram, Q + 0xF4, 0xC);
+                    wr32(ram, Q + 0xFC, 0);
+                }
+            }
+            break;
+        case 2: {
+            // The old plate turns away while the new one turns in (about y, X+0x84).
+            const u32 k = i ? 0xC : 0, A = rd32(ram, 0x3551D8 + k), B = rd32(ram, 0x3551DC + k);
+            const u32 pi = rd32(ram, 0x3551E0 + k);
+            auto turn = [&](bool minus, u32 e) {
+                const u32 d = ee::mul(e, A), a = minus ? ee::sub(B, d) : ee::add(d, B);
+                wr32(ram, X + 0x84, a);
+                wr32(ram, X + 0x84, c(0x24F148, {}, {a}));
+            };
+            turn(i == 0, ease(rd32(ram, Q + 0xFC)));
+            plate(rd32(ram, W + 0xC), rd32(ram, W + 4), ease(ee::add(rd32(ram, Q + 0xFC), pi)));
+            turn(i != 0, ease(ee::add(rd32(ram, Q + 0xFC), pi)));
+            if (s32(rd32(ram, W + 8)) >= 0)
+                plate(rd32(ram, W + 8), rd32(ram, W + 0), ease(rd32(ram, Q + 0xFC)));
+            if (rd32(ram, kFlags) & 0x200) {
+                wr32(ram, Q + 0xF0, 3);
+            } else if (!tick(0x3551F0)) {
+                wr32(ram, W + 8, rd32(ram, W + 0xC));
+                wr32(ram, W + 0, rd32(ram, W + 4));
+                wr32(ram, X + 0x84, rd32(ram, i ? 0x3551F8 : 0x3551F4));
+                wr32(ram, Q + 0xF0, 1);
+            }
+            break;
+        }
+        case 3:
+            wr32(ram, Q + 0xF4, 0x1E);
+            wr32(ram, Q + 0xF0, 4);
+            wr32(ram, Q + 0xFC, 0);
+            [[fallthrough]];
+        case 4:
+            plate(rd32(ram, W + 8), rd32(ram, W + 0), ease(rd32(ram, Q + 0xFC)));
+            if (!tick(0x3551FC))
+                wr32(ram, Q + 0xF0, 5);
+            break;
+        default:
+            break;
+        }
+    }
+}
+
 void mat_rot_zyx_to(std::span<u8> ram, u32 dst, u32 src, u32 angles) {
     Row m[4];
     for (u32 r = 0; r < 4; r++)

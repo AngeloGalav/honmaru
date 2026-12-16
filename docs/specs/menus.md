@@ -454,6 +454,60 @@ cursor block B = `0x399790 + 0x190·i`, the grid cell positions G(n) = `0x3978E0
    0x6C00, s32 sp+0x64 − 0x7200, 0x0FFFFFF0, 0x100, 0x100; 1.0)`, with rgb = sp+6 and pic = 0xE when s8 P+0x20
    = 10, else rgb = sp + 3i and pic = 8 for player 0, 9 for player 1.
 
+### 9.6 The name plate `0x1F4DA8(X*, Y*, pic, colour; f12 alpha)` (verified 2026-12-16: listing)
+
+Frame 0x160. a2 at sp+0x90, a3 at sp+0x94; the three bytes at `0x3568E0` are copied to sp+0x80..0x82 first.
+Nothing more when a2 < 0 or a3 < 0. X is a frame (angles at +0x80, +0x84, +0x88, position at +0x90), Y a block
+like the cursor's (angles at +0x80, position at +0x90, view matrix at +0x40, corners at +0xA0).
+
+1. Identity at sp; `0x1D5BF0(sp, sp; X+0x80)`, `0x1D5C60(sp, sp; X+0x84)`, `0x1D5CD0(X, sp; X+0x88)`,
+   `0x1D5958(X, X, X+0x90)`; identity at sp, `0x1D5A20(Y, sp, Y+0x80)`, `0x1D5958(Y, Y, Y+0x90)`,
+   `0x1D57C0(sp, X, Y)`, `0x1D57C0(Y+0x40, 0x396F70, sp)`.
+2. Six bands k = 0..5: for corner t = 0..3 the 16 bytes at `0x30FEC0 + 16·u32(0x310000 + 16k + 4t)` go to
+   Y+0xA0+16t; `0x1D5D90(sp+0x40, Y+0x40, Y+0xA0, 4, 1)`, z words at sp+0x48, 0x58, 0x68, 0x78 = 0xF000;
+   `0x1F2500(k = 0 or 5 ? 10 : 11, 0x21, sp+0x40, 0x24F120(colour); f32 0x3551CC, 38.0, alpha)`.
+3. The name: corners from `0x30FF40` (four 16-byte points), project and z as above, `0x1F2E70(pic, 0x21,
+   sp+0x40; 183.0, 22.0, alpha)`.
+4. Corners from `0x30FFC0`, project, z; `0x1F2500(0xC, 0x21, sp+0x40, 0x24F120(colour); f32 0x3551D4, 38.0,
+   alpha·f32 0x3551D0)`.
+5. Corners from `0x30FF80`, project, z; `0x1F2500(0xD, 0x21, sp+0x40, sp+0x80; 166.0, 44.0, alpha·0.75)`.
+
+`0x1F2E70(tex, flags, corners*; f12 u, f13 v, f14 alpha)` is the quad push of §9.1 for list 0x80 (count u32
+`0x3568CC`, at most 4 records, textures from table 0x7F, tex < 0x18), colour bytes 0x80, frame 0x80.
+
+### 9.7 The name plates' driver `0x1F5228(p0*, p1*)` (verified 2026-12-16: listing, jump tables at `0x30FDC0`
+and `0x30FE00` read from the capture)
+
+Frame 0xE0. For each player i = 0, 1 (record P; block Q = `0x399AB0 + 0x190·i`; frame X = `0x397260 +
+0xF0·i`; words W0..W3 at Q+0x104, +0x108, +0x10C, +0x110), with pic = colour = go = fixed = 0:
+
+1. By u8 P+0x20 (nothing else is done for other values):
+   - 2, 3: when `0x197BF0(i)` is 0, nothing; else as 10.
+   - 10: pic = `0x24F0D8(0x1E2FC0(u32 P+8))`, colour = `0x24F0F0(0x1E2FC0(u32 P+8))` (two calls), go = 1; when
+     pic = 0x14 and `0x1E2DA0(0x1E2F50(0xF, 2))` ≠ 0, pic = 0xF.
+   - 4..8, 14, 15: fixed = 1, then as 11 when it passes.
+   - 11: only when u8 `0x2A8C06` = 1: go = 1, f = `0x1E2FF8(u32 P+0x10)`, pic = `0x24F0D8(f)`, colour =
+     `0x24F0F0(f)`.
+   - 9: W0 = W2 = −1.
+   - 12, 13: nothing.
+2. pic = 0 unless pic < 0x18 (unsigned); colour = 0 unless colour < 0x1C. Nothing more when go = 0.
+3. By state u32 Q+0xF0 (nothing for 5 or more). F is u32 `0x3578F4`; plate(a, b; t) is
+   `0x1F4DA8(X, Q, a, b; t)`; ease(x) = (`0x297988`(x) + 1)·0.5.
+   - 0: only when F & 0x10: W3 = pic, W0 = −1, W1 = colour, W2 = −1, state 1.
+   - 1: when F & 0x200: W0 = colour, W2 = pic, plate(pic, colour; 1), state 3. Else when fixed: plate(pic,
+     colour; 1). Else when u16 at `0x1E30B8(u32 P+0)` ≥ 0x15: W2 = −1. Else plate(W2, W0; 1), and when W2 ≠
+     pic: W1 = colour, W3 = pic, state 2, Q+0xF4 = 12, Q+0xFC = 0.
+   - 2 (the swap; φ = f32 Q+0xFC): for player 0 with A = f32 `0x3551D8`, B = f32 `0x3551DC`, π = f32
+     `0x3551E0`: X+0x84 = B − ease(φ)·A, then X+0x84 = `0x24F148`(that); plate(W3, W1; ease(φ + π)); X+0x84 =
+     ease(φ + π)·A + B, then `0x24F148`(that); when s32 W2 ≥ 0, plate(W2, W0; ease(φ)). Player 1 likewise with
+     A = `0x3551E4`, B = `0x3551E8`, π = `0x3551EC`, the signs swapped: first ease(φ)·A + B, then B −
+     ease(φ + π)·A. (Each product is ((cos + 1)·0.5)·A, in that order.) Then when F & 0x200: state 3. Else when
+     `0x1A8F70()` is 0: φ += f32 `0x3551F0`, Q+0xF4 −= 1; when s32 Q+0xF4 ≤ 0: W2 = W3, W0 = W1, X+0x84 = f32
+     `0x3551F4` (player 0) or `0x3551F8` (player 1), state 1.
+   - 3: Q+0xF4 = 0x1E, state 4, Q+0xFC = 0, then as 4.
+   - 4: plate(W2, W0; ease(Q+0xFC)); when `0x1A8F70()` is 0: Q+0xFC += f32 `0x3551FC`, Q+0xF4 −= 1; when s32
+     Q+0xF4 ≤ 0: state 5.
+
 ## 10. Screens not yet mapped
 
 - The old `charsel`/`char2` dumps are attract fights (game kind 10, mode 4); the select screen is §8. The

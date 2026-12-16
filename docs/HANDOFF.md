@@ -4860,6 +4860,14 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
       stack scratch).
     - Several survivors were fixed by randomising the RAM tables the code reads: cell ids, unlock
       routines, picture numbers and colour bytes.
-  - **Next:** 0x1F5228 (with 0x1F4DA8), 0x1F57C8, 0x1F5B30 (with 0x1F3170 and 0x1F3470), 0x1F6800
-    (with 0x1EFBB0, the countdown), 0x1F6A40, 0x1F3970, then the driver 0x1F7288. After that, run
-    the select screen live from its own state.
+  - **Then the name plates (§9.6–9.7):**
+    - 0x1F4DA8: one plate, six frame bands plus the name, the stripe and the shadow.
+    - 0x1F5228: the plate states (shown, swap turn, fade-out).
+    - 0x1F2E70: the list-0x80 quad push.
+    - Diff tests select_name_plate, select_name_plates and front_quad80_push PASS on both captures.
+    - Mutations: plate 16/16, driver 25/25, push 3/3.
+    - Trap (my own mutation runner): `mut.py` replaces the first match. Two lines here also appear in
+      earlier ports, so the first runs mutated the wrong function. Mutate with enough context to be unique.
+  - **Next:** 0x1F57C8, 0x1F5B30 (with 0x1F3170 and 0x1F3470), 0x1F6800 (with 0x1EFBB0, the
+    countdown), 0x1F6A40, 0x1F3970, then the driver 0x1F7288. After that, run the select screen live
+    from its own state.

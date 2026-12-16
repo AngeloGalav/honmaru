@@ -41,6 +41,10 @@ void select_grid(std::span<u8> ram, u32 p0, u32 p1, u32 sp, StepCall call);
 void select_panels(std::span<u8> ram, u32 p0, u32 p1, u32 sp, StepCall call);
 // fn @ 0x1F4888(p0*, p1*): the two cursors and their 1P / 2P markers (frame 0x230).
 void select_cursors(std::span<u8> ram, u32 p0, u32 p1, u32 sp, StepCall call);
+// fn @ 0x1F4DA8(X*, Y*, pic, colour; f12 alpha): a name plate (frame 0x160).
+void select_name_plate(std::span<u8> ram, u32 x, u32 y, s32 pic, s32 colour, u32 alpha, u32 sp, StepCall call);
+// fn @ 0x1F5228(p0*, p1*): the name plates' states: the shown plate, the swap and the fade-out.
+void select_name_plates(std::span<u8> ram, u32 p0, u32 p1, StepCall call);
 // fn @ 0x1D5A20(dst, src, angles*): src rotated about z, then y, then x.
 void mat_rot_zyx_to(std::span<u8> ram, u32 dst, u32 src, u32 angles);
 // fn @ 0x1D5D90(dst, m, v, n, int_zw): n vectors transformed by m, divided by w, to fixed point.

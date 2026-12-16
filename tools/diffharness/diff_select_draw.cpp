@@ -375,4 +375,117 @@ DIFF_TEST(select_cursors, "fn_001F4888 vs t4r::fight::select_cursors (save state
     });
 }
 
+DIFF_TEST(front_quad80_push, "fn_001F2E70 vs t4r::fight::front_quad80_push (save state)") {
+    run_state_f(ctx, 0x1F2E70, 100, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        random_count(ram, r, 0x3568CC, 4);
+        random_corners(ram, r);
+        const u32 tex = tex_ok(ram, 0x7F, 0x18) ? u32(r.range(0, 0x1A)) : u32(0x18 + r.range(0, 3));
+        return {{tex, u32(r.range(0, 0x3F)), kScratch},
+                {fb(float(r.uniform(0, 400))), fb(float(r.uniform(0, 400))), fb(float(r.uniform(0, 1.5)))}};
+    });
+}
+
+DIFF_TEST(select_name_plate, "fn_001F4DA8 vs t4r::fight::select_name_plate (save state)") {
+    run_state_f(ctx, 0x1F4DA8, 100, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        // Where a texture table is not loaded (fight captures) its list stays full or its texture out of range.
+        const bool tex = tex_ok(ram, 0x7F, 0x18);
+        if (!tex_ok(ram, 0x7A, 0xF))
+            wr32(ram, 0x3568C0, 0x40);
+        else
+            random_count(ram, r, 0x3568C0, 0x40);
+        random_count(ram, r, 0x3568CC, 4);
+        const u32 x = kScratch + 0x200, y = kScratch + 0x400;
+        random_matrix(ram, r, x, 2);
+        random_matrix(ram, r, y, 2);
+        for (u32 k = 0; k < 3; k++) {
+            wr32(ram, x + 0x80 + 4 * k, fb(float(r.uniform(-3.2, 3.2))));
+            wr32(ram, y + 0x80 + 4 * k, fb(float(r.uniform(-3.2, 3.2))));
+        }
+        for (u32 k = 0; k < 4; k++) {
+            wr32(ram, x + 0x90 + 4 * k, fb(float(k == 3 ? 1 : r.uniform(-300, 300))));
+            wr32(ram, y + 0x90 + 4 * k, fb(float(k == 3 ? 1 : r.uniform(-300, 300))));
+        }
+        if (r.chance(0.5))
+            for (u32 k = 0; k < 24; k++)
+                wr32(ram, 0x310000 + 4 * k, u32(r.range(0, 7)));
+        if (r.chance(0.5))
+            for (u32 k = 0; k < 0x30; k++)
+                wr32(ram, 0x30FEC0 + 4 * k, fb(float(r.uniform(-100, 100))));
+        if (r.chance(0.3))
+            for (u32 k = 0; k < 3; k++)
+                wr32(ram, 0x3551CC + 4 * k, fb(float(r.uniform(0.1, 400))));
+        for (u32 k = 0; k < 3; k++)
+            ram[0x3568E0 + k] = u8(r.next());
+        static const s32 kPics[] = {-1, 0, 3, 0x10, 0x17};
+        s32 pic = kPics[r.range(0, 4)];
+        if (!tex && pic >= 0)
+            pic = 0x18 + s32(r.range(0, 2));
+        const s32 colour = r.chance(0.1) ? -1 : s32(r.range(0, 3));
+        return {{x, y, u32(pic), u32(colour)}, {fb(float(r.uniform(0, 1.5)))}};
+    });
+}
+
+DIFF_TEST(select_name_plates, "fn_001F5228 vs t4r::fight::select_name_plates (save state)") {
+    run_state(ctx, 0x1F5228, 160, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        // Where a texture table is not loaded (fight captures) its list stays full.
+        if (!tex_ok(ram, 0x7A, 0xF))
+            wr32(ram, 0x3568C0, 0x40);
+        else
+            random_count(ram, r, 0x3568C0, 0x40);
+        if (!tex_ok(ram, 0x7F, 0x18))
+            wr32(ram, 0x3568CC, 4);
+        else
+            random_count(ram, r, 0x3568CC, 4);
+        static const u8 kSt[] = {2, 3, 4, 8, 9, 10, 10, 11, 11, 12, 14, 15, 1, 16};
+        for (u32 i = 0; i < 2; i++) {
+            const u32 P = kPlayers + 0x68 * i, Q = 0x399AB0 + 0x190 * i;
+            if (r.chance(0.8))
+                ram[P + 0x20] = kSt[r.range(0, 13)];
+            if (r.chance(0.5))
+                wr32(ram, P, u32(r.range(0, 19)));
+            if (r.chance(0.4))
+                wr32(ram, P + 8, u32(r.range(0, 0x1C)));
+            if (r.chance(0.4))
+                wr32(ram, P + 0x10, u32(r.range(0, 0x1C)));
+            if (r.chance(0.8))
+                wr32(ram, Q + 0xF0, u32(r.range(0, 6)));
+            if (r.chance(0.6))
+                wr32(ram, Q + 0xF4, u32(r.range(-1, 13)));
+            if (r.chance(0.6))
+                wr32(ram, Q + 0xFC, fb(float(r.uniform(-1, 4))));
+            for (u32 k = 0; k < 4; k++)
+                if (r.chance(0.5))
+                    wr32(ram, Q + 0x104 + 4 * k, r.chance(0.3) ? ~0u : u32(r.range(0, 0x17)));
+            if (r.chance(0.3))
+                wr32(ram, 0x397260 + 0xF0 * i + 0x84, fb(float(r.uniform(-2, 2))));
+        }
+        if (r.chance(0.5))
+            for (u32 n = 0; n < 20; n++)
+                wr16(ram, 0x30F078 + 6 * n, u16(0x12 + r.range(0, 5)));
+        if (r.chance(0.5))
+            wr32(ram, 0x3578F4, rd32(ram, 0x3578F4) ^ (r.chance(0.5) ? 0x10u : 0x200u));
+        if (r.chance(0.5))
+            ram[0x2A8C06] = u8(r.range(0, 2));
+        if (r.chance(0.5)) // the unlock routines behind 0x1E2DA0 (only the two trivial ones)
+            for (u32 k = 0; k < 0x70; k++)
+                wr32(ram, 0x30E118 + 0x1C * k, r.chance(0.5) ? 0x1E2C80u : 0x1E2C88u);
+        if (r.chance(0.6)) { // picture and colour numbers at and past the limits
+            static const u32 kPics[] = {0x14, 0x14, 0x17, 0x18, 0x19, 0x40};
+            static const u32 kCols[] = {0x1B, 0x1C, 0x1D, 0x40};
+            for (u32 k = 0; k < 0x20; k++) {
+                if (r.chance(0.4))
+                    wr32(ram, 0x329F34 + 16 * k, kPics[r.range(0, 5)]);
+                if (r.chance(0.3))
+                    wr32(ram, 0x329F38 + 16 * k, kCols[r.range(0, 3)]);
+            }
+        }
+        if (r.chance(0.3))
+            for (u32 k = 0; k < 10; k++)
+                wr32(ram, 0x3551D8 + 4 * k, fb(float(r.uniform(-2, 4))));
+        if (r.chance(0.3))
+            wr32(ram, 0x3580AC, r.chance(0.5) ? 1u : 0u), wr32(ram, 0x3580A0, 0);
+        return {kPlayers, kPlayers + 0x68};
+    });
+}
+
 } // namespace t4r::diff

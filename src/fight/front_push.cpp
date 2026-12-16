@@ -96,6 +96,11 @@ void front_quad83_push(std::span<u8> ram, u32 tex, u32 flags, u32 corners, u32 r
     quad_push(ram, 0x83, 0x3568C4, 8, 0x82, 0x1C, tex, flags, corners, rgb_at, 0, u, v, alpha, sp, call);
 }
 
+void front_quad80_push(std::span<u8> ram, u32 tex, u32 flags, u32 corners, u32 u, u32 v, u32 alpha, u32 sp,
+                       StepCall call) {
+    quad_push(ram, 0x80, 0x3568CC, 4, 0x7F, 0x18, tex, flags, corners, 0, 0x80, u, v, alpha, sp, call);
+}
+
 void front_sprite7b_push(std::span<u8> ram, u32 pic, u32 flags, u32 x, u32 y, u32 z, u32 sx, u32 sy,
                          u32 alpha, StepCall call) {
     sprite_push(ram, 0x7B, 0x3568B8, pic, flags, x, y, z, sx, sy, alpha, call);
