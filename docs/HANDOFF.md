@@ -4602,3 +4602,27 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   - **Next:** port `0x1833D0` and its subtree: 18 todo routines, ~17 KB (`183170 183B88 184028
     1842F8 184D30 185168 1852E0 185320 1856B8 207B80 251940 251E30 253440 2538A0 2586A8 297FD0
     298CE0`).
+- 2026-12-16: **The fighters move in the live engine.**
+  - **Ported** (root_motion.md §1–7, libm.md), each with a diff test checked against
+    deliberately broken ports:
+    - `fmodf` 0x297FD0 / 0x298CE0 and the ±π wrap 0x251940;
+    - the re-level 0x185168 and the RAM-form frame decoder 0x185320;
+    - the motion sampler 0x184D30 and its wrapper 0x1852E0;
+    - the bank decoder 0x1856B8;
+    - the root-motion step 0x1833D0 and both fighters' motion step 0x197EE0.
+  - The last two are tested on the user's save states (T4R_FIGHT_STATE, skipped without it), with
+    their unported callees run as the originals. All RAM below the stack is compared.
+  - With `T4R_FRAME_STUB`, none of 0x1833D0's other callees (183170, 207B80, 251E30, 253440, …)
+    changes the fighters' position over 60 frames of mid_fight. They write the pose and the
+    skeleton, so they wait.
+  - **Verified:** `build/live.sh mid_fight 120 "5-120:right"`, the seeded live engine with stand-ins
+    for the outside. P1's x goes from −6086 to −6669 and z from −15560 to −16289 between frames 20
+    and 100; P0 moves too. Before this, neither moved. Spine 600 frames PASS on six captures.
+  - **Fixed:** the table read 5th+ arguments with `targ()`, which is 0 when a port calls a port.
+    In the PS2 EABI, a4..a7 are t0..t3, so every entry now reads `arg(4 + i)`.
+  - **Fixed:** the harness clears HLE hooks before each test. `input_live_tick` left hooks
+    capturing its locals, and a later test crashed on them.
+  - The harness filter takes comma-separated substrings.
+  - **Next:** the remaining frontier of the live frame (28 routines). For hits: 1A4DE0, 1A6DC0,
+    1C2B08. The AI decider 253FF0 (2400 calls). The pose/skeleton writers 183170, 182B08, 193800,
+    207B80, so the fighters animate as well as move.

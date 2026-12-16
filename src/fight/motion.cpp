@@ -203,4 +203,238 @@ u32 motion_sample_relevel(std::span<u8> ram, u32 bank, u32 out, u32 obj, u32 mod
     return c(0x185168, {out, mode});
 }
 
+u32 motion_decode(std::span<u8> ram, u32 out, u32 bank, s32 entry, u32 t, u32 sp, MotionCall call) {
+    const Out c{ram, call};
+    constexpr u32 kA = 0x2D96A0, kB = 0x2D96A0 + 0x600;
+    constexpr u32 kTwoM15 = 0x38000000, kOne = 0x3F800000;
+    if ((bank & 1) || rd16(ram, bank + 4) < rd16(ram, bank + 6))
+        return u32(-1);
+    const u32 frac = c(0x297A90, {sp + 0x60}, {t});
+    const s32 ip = ee::to_int(rd32(ram, sp + 0x60));
+    const u32 rest = ee::sub(kOne, frac);
+    const s32 count = s32(rd16(ram, bank + 2));
+    if (!(entry < count) || entry < 0)
+        entry = 0;
+    const u32 ch = rd16(ram, bank + 4);
+    wr32(ram, 0x357BAC, 2);
+    wr32(ram, 0x357BB0, ch * 6 + 2);
+    wr32(ram, 0x357BB4, ch * 12 + 2);
+    const u32 types = bank + 8 + 4 * u32(count);
+    const u32 motion = bank + (rd32(ram, bank + 8 + 4 * u32(entry)) & ~1u);
+    auto angle = [&](u32 src, u32 scale) {
+        return ee::mul(ee::mul(ee::from_int(s32(s16(rd16(ram, src)))), scale), kTwoM15);
+    };
+    auto value = [&](u32 src) { return ee::from_int(s32(s16(rd16(ram, src)))); };
+    auto quat = [&](u32 type) { return type >= 5 && type < 9; };
+    u32 o = out;
+    if (ee::compare(frac, rd32(ram, 0x355C98)) < 0) {
+        if (c(0x185320, {kA, motion, types, u32(ee::to_int(t)), ch * 3}) != 0)
+            return u32(-1);
+        const u32 scale = rd32(ram, 0x355C9C);
+        u32 a = kA;
+        for (u32 i = 0; i < rd16(ram, bank + 4); i++, a += 6, o += 16) {
+            if (quat(rd16(ram, types + 2 * i))) {
+                c(0x1D68C0, {sp + 0x20}, {angle(a, scale)});
+                c(0x1D5C60, {sp + 0x20, sp + 0x20}, {angle(a + 2, scale)});
+                c(0x252B88, {o, sp + 0x40}, {angle(a + 4, scale)});
+            } else {
+                for (u32 k = 0; k < 3; k++)
+                    wr32(ram, o + 4 * k, value(a + 2 * k));
+                wr32(ram, o + 12, kOne);
+            }
+        }
+        return 0;
+    }
+    if (c(0x185320, {kA, motion, types, u32(ip), ch * 3}) != 0)
+        return u32(-1);
+    c(0x185320, {kB, motion, types, u32(ip + 1), ch * 3});
+    const u32 scale = rd32(ram, 0x355CA0);
+    u32 a = kA, b = kB;
+    for (u32 i = 0; i < rd16(ram, bank + 4); i++, a += 6, b += 6, o += 16) {
+        if (quat(rd16(ram, types + 2 * i))) {
+            c(0x1D68C0, {sp + 0x20}, {angle(a, scale)});
+            c(0x1D5C60, {sp + 0x20, sp + 0x20}, {angle(a + 2, scale)});
+            c(0x252B88, {sp, sp + 0x40}, {angle(a + 4, scale)});
+            c(0x1D68C0, {sp + 0x20}, {angle(b, scale)});
+            c(0x1D5C60, {sp + 0x20, sp + 0x20}, {angle(b + 2, scale)});
+            c(0x252B88, {sp + 0x10, sp + 0x40}, {angle(b + 4, scale)});
+            c(0x252D38, {o, sp, sp + 0x10}, {frac});
+        } else {
+            for (u32 k = 0; k < 3; k++)
+                wr32(ram, o + 4 * k, ee::add(ee::mul(value(a + 2 * k), rest), ee::mul(value(b + 2 * k), frac)));
+            wr32(ram, o + 12, kOne);
+        }
+    }
+    return 0;
+}
+
+void root_motion_step(std::span<u8> ram, u32 f, u32 sp, MotionCall call) {
+    using namespace ee;
+    const Out c{ram, call};
+    constexpr u32 K = 0x2DBA30, R = 0x2DBA50, kOne = 0x3F800000;
+    auto F = [&](u32 off) { return rd32(ram, f + off); };
+    auto W = [&](u32 off, u32 v) { wr32(ram, f + off, v); };
+    auto sinf = [&](u32 a) { return c(0x297B30, {}, {a}); };
+    auto cosf = [&](u32 a) { return c(0x297988, {}, {a}); };
+    auto s16f = [&](u32 off) { return from_int(s32(s16(rd16(ram, f + off)))); };
+    auto neg16f = [&](u32 off) { return from_int(s32(s16(u16(0u - rd16(ram, f + off))))); };
+    auto weighted = [&] { return F(0xE74) != 0 && s32(F(0xE90)) > 0; };
+    const u32 c1 = rd32(ram, 0x355DB8);
+
+    const u32 g = F(0xF08);
+    c(0x207B80, {rd32(ram, g + 0x174), rd32(ram, g + 0x188) + 0x70});
+    c(0x182820, {f});
+    if (c(0x1A8F70, {}) == 0 && s32(F(0xDC0)) > 0)
+        W(0xDC0, F(0xDC0) - 1);
+    c(0x1847D0, {rd32(ram, F(0xBC)), K, f}, {sub(F(0xA8), kOne)});
+    c(0x182CC8, {K, f});
+    const u32 k0 = rd32(ram, K), k1 = rd32(ram, K + 4), k2 = rd32(ram, K + 8);
+    const u32 k4 = rd32(ram, K + 0x10), k5 = rd32(ram, K + 0x14), k6 = rd32(ram, K + 0x18);
+    W(0x24, k0);
+    W(0x28, k1);
+    W(0x2C, k2);
+    W(0x30, k4);
+    W(0x34, k5);
+    W(0x6C, add(k0, k4));
+    W(0x70, add(k1, k5));
+    W(0x38, k6);
+    W(0x74, add(k2, k6));
+    const u32 p = F(0xBC);
+    c(0x1852E0, {rd32(ram, p), R, f, rd32(ram, p + 0x28) >> 31}, {sub(F(0xA4), kOne)});
+    const u32 y = c(0x1844D8, {R + 0x20});
+    W(0x20, c(0x251940, {}, {add(mul(s16f(0x7E), c1), y)}));
+
+    if (rd8(ram, f + 0x198) != 0) {
+        u32 t = sub(sub(F(0xA8), mul(from_int(s32(F(0xCC))), 0x39800000u)), kOne);
+        wr8(ram, f + 0x198, 0);
+        if (compare(t, 0) < 0)
+            t = 0;
+        c(0x1847D0, {rd32(ram, F(0xBC)), sp, f}, {t});
+        c(0x182CC8, {sp, f});
+        u32 u = add(rd32(ram, sp), rd32(ram, sp + 0x10));
+        u32 w = add(rd32(ram, sp + 8), rd32(ram, sp + 0x18));
+        const u32 a = mul(neg16f(0xE), c1);
+        if (weighted()) {
+            const u32 q = div(from_int(s32(F(0xE98))), from_int(s32(F(0xE90))));
+            const u32 e84 = mul(F(0xE84), q), e7c = mul(F(0xE7C), q);
+            w = add(w, e84);
+            u = add(u, e7c);
+        }
+        u32 x = mul(u, cosf(a));
+        x = add(x, mul(w, sinf(a)));
+        W(0, sub(F(0xE00), x));
+        u32 z = mul(u, sinf(a));
+        z = sub(z, mul(w, cosf(a)));
+        W(8, sub(F(0xE08), z));
+    }
+    if (rd32(ram, 0x35607C) != 0)
+        c(0x253440, {f});
+
+    const u32 c2 = rd32(ram, 0x355DBC);
+    wr32(ram, sp + 0x20, mul(s16f(0xC), c2));
+    wr32(ram, sp + 0x24, mul(s16f(0x7E), c2));
+    wr32(ram, sp + 0x28, mul(s16f(0x10), c2));
+    c(0x18DB50, {f + 0xDD0, sp + 0x20});
+    u32 d[3] = {F(0x30), F(0x34), F(0x38)};
+    if (weighted()) {
+        W(0xE88, div(from_int(s32(F(0xE98))), from_int(s32(F(0xE90)))));
+        if ((rd32(ram, F(0xC0) + 0x28) & 0x08000000u) != 0) {
+            W(0xE80, 0);
+        } else if (rd16(ram, f + 0x31C) != 0) {
+            W(0xE7C, 0);
+            W(0xE80, 0);
+            W(0xE84, 0);
+        }
+        const u32 q = F(0xE88);
+        for (u32 k = 0; k < 3; k++)
+            d[k] = add(mul(F(0xE7C + 4 * k), q), d[k]);
+    } else {
+        W(0xE88, kOne);
+    }
+    for (u32 k = 0; k < 3; k++) {
+        wr32(ram, sp + 0x20 + 4 * k, d[k]);
+        W(0xE60 + 4 * k, d[k]);
+    }
+    if ((rd32(ram, F(0xC0) + 0x28) & 0x08000000u) != 0) {
+        for (u32 k = 0; k < 3; k++)
+            wr32(ram, sp + 0x40 + 4 * k, F(4 * k));
+        wr32(ram, sp + 0x4C, 0);
+        for (u32 k = 0; k < 16; k += 4)
+            wr32(ram, sp + 0x30 + k, rd32(ram, sp + 0x40 + k));
+        const u32 h = c(0x189D18, {sp + 0x30});
+        W(0xE64, sub(F(4), h));
+    }
+    W(0xE00, F(0));
+    W(0xE04, F(4));
+    W(0xE08, F(8));
+    const u32 c3 = rd32(ram, 0x355DC0);
+    const u32 a = mul(neg16f(0xE), c3), b = mul(neg16f(0x7E), c3);
+    W(0x14, F(0));
+    W(0x18, F(4));
+    W(0x1C, F(8));
+    const u8 mode = rd8(ram, f + 0x181);
+    if (mode == 0) {
+        u32 s = mul(d[0], cosf(b));
+        s = add(s, mul(F(0x24), cosf(a)));
+        s = add(s, mul(d[2], sinf(b)));
+        s = add(s, mul(F(0x2C), sinf(a)));
+        W(0xE00, add(F(0xE00), s));
+        W(0xE04, add(F(0xE04), add(d[1], F(0x28))));
+        s = mul(d[0], sinf(b));
+        s = add(s, mul(F(0x24), sinf(a)));
+        s = sub(s, mul(d[2], cosf(b)));
+        s = sub(s, mul(F(0x2C), cosf(a)));
+        W(0xE08, add(F(0xE08), s));
+        s = mul(F(0x24), cosf(a));
+        s = add(s, mul(F(0x2C), sinf(a)));
+        W(0x18, add(F(0x18), F(0x28)));
+        W(0x14, add(F(0x14), s));
+        s = mul(F(0x24), sinf(a));
+        s = sub(s, mul(F(0x2C), cosf(a)));
+        W(0x1C, add(F(0x1C), s));
+    } else if (mode == 2) {
+        W(0xE04, add(F(0xE04), d[1]));
+    }
+    c(0x183170, {f});
+}
+
+void fighters_motion_tick(std::span<u8> ram, u32 all, MotionCall call) {
+    const Out c{ram, call};
+    const u32 p[2] = {rd32(ram, 0x2A9420), rd32(ram, 0x2A9424)};
+    auto active = [&](u32 i) { return all != 0 || c(0x215E60, {0x40, i}) != 0; };
+    auto hooked = [&] { return rd32(ram, 0x2DFBBC) == 0x2DFC18u; };
+    auto vcall = [&](u32 arg) {
+        const u32 o = rd32(ram, 0x2DFBB8);
+        const u32 self = o + u32(s32(s16(rd16(ram, o + 0x18))));
+        const u32 v = c(0x267730, {o});
+        c(rd32(ram, o + 0x1C), {self, v, arg});
+    };
+    c(0x2075F8, {});
+    for (u32 i = 0; i < 2; i++)
+        if (active(i))
+            c(0x1833D0, {p[i]});
+    if (hooked())
+        vcall(0x2DFEE8);
+    if (c(0x1A8F70, {}) == 0)
+        c(0x1A6270, {});
+    if (c(0x1A8F70, {}) == 0)
+        c(0x1B8C88, {p[0], p[1]});
+    c(0x1B9398, {p[0], p[1]});
+    if (hooked()) {
+        c(0x26A1C8, {0x2E0050, p[0]});
+        c(0x26A1C8, {0x2E0050, p[1]});
+        vcall(0x2E0050);
+        c(0x269760, {0x2DFE78, p[0], p[1]});
+        vcall(0x2DFE78);
+    }
+    for (u32 i = 0; i < 2; i++) {
+        if (!active(i))
+            continue;
+        c(0x182B08, {p[i]});
+        c(0x193800, {rd32(ram, p[i] + 0xF08), p[i] + 0x660});
+        if (hooked())
+            c(0x26AA50, {p[i]});
+    }
+}
+
 } // namespace t4r::fight

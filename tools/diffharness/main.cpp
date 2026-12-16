@@ -270,7 +270,16 @@ int main(int argc, char** argv) {
     int failed = 0, passed = 0;
     for (const DiffTest& t : registry()) {
         if (selftest == t.needs_disc) continue; // --selftest runs only self tests, a disc run only diff tests
-        if (!filter.empty() && std::string(t.name).find(filter) == std::string::npos) continue;
+        if (!filter.empty()) { // substrings, comma-separated: any one selects the test
+            bool hit = false;
+            for (size_t at = 0; at <= filter.size() && !hit;) {
+                const size_t end = std::min(filter.find(',', at), filter.size());
+                hit = std::string(t.name).find(filter.substr(at, end - at)) != std::string::npos;
+                at = end + 1;
+            }
+            if (!hit) continue;
+        }
+        ee->clear_hle(); // hooks a previous test installed may capture its locals
         DiffContext ctx(*ee, seed);
         ctx.iterations = std::max(1, int(1000 * iter_scale));
         ctx.verbose = verbose;
