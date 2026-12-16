@@ -49,6 +49,10 @@ private:
         bool captured = false; // posed from a --from-state capture (skinned straight to world)
     };
     void rebuild_vertices();
+    // Skin a fighter from a fight RAM image: S_k = B_k^-1 * W_k over its rig's bones
+    // (character_render.md §2.1). False when the rig is not plausible.
+    static bool skin_from_ram(const std::vector<std::uint8_t>& ram, std::uint32_t fighter, Fighter& out);
+    bool seeded_ = false; // T4R_FIGHT_SEED: the live fight RAM poses the fighters every frame
     std::vector<FightVertex> stage_opaque_, stage_trans_;
     std::vector<Fighter> fighters_;
     SceneCamera cam_;

@@ -46,6 +46,7 @@ public:
 
     // The fighter of a side: the game's own pointers (0x2A9420), which init points at kF0.
     u32 fighter(int side) const { return rd32(ram_, 0x2A9420 + 4 * u32(side & 1)); }
+    const Bytes& ram() const { return ram_; } // the fight's EE RAM image (read-only, for presentation)
     // Whether the fighters are real (T4R_FIGHT_SEED: a capture's whole RAM) rather than stand-ins.
     bool seeded() const { return seeded_; }
     s32 state() const { return s32(rd32(ram_, kState)); }

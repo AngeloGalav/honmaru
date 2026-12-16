@@ -67,6 +67,19 @@ bool FightScreen::init(Engine& eng, std::string& err) {
         auto files = state_floats(cap, "files");
         o.file0 = int(files.at(0));
         o.file1 = int(files.at(1));
+    } else if (const char* seed = std::getenv("T4R_FIGHT_SEED"); seed && std::getenv("T4R_LIVE_DISPATCH")) {
+        // The live engine on a capture's EE RAM (fight_state.cpp): the capture's stage, fighters and
+        // camera slot 0 (the refframes fields: resource slot 0 +0x14, the player files at 0x3578A0,
+        // camera slots at 0x1CC96B0, camera.md §1); the fighters are skinned from the live RAM.
+        std::ifstream f(seed, std::ios::binary);
+        cap_ram.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+        if (cap_ram.size() >= (32u << 20)) {
+            seeded_ = true;
+            Engine::Options& o = eng.options_mut();
+            o.stage = s32(rd32(cap_ram, 0x2C1148 + 0x14));
+            o.file0 = s32(rd32(cap_ram, 0x3578A0));
+            o.file1 = s32(rd32(cap_ram, 0x3578A4));
+        }
     }
     const int rec = eng.options().stage >= 0 ? 991 + 4 * eng.options().stage + 3
                                              : eng.options().stage_rec;
@@ -158,6 +171,21 @@ bool FightScreen::init(Engine& eng, std::string& err) {
     } else {
         eye[0] = center[0] + radius; eye[1] = center[1] - radius; eye[2] = center[2] + radius;
         target[0] = center[0]; target[1] = center[1]; target[2] = center[2];
+    }
+    if (seeded_) { // camera slot 0 of the seed: C at +0xD0, T at +0xE0, focal lengths at +0x40 / +0x54
+        float v[8];
+        std::memcpy(v, cap_ram.data() + 0x1CC96B0 + 0xD0, 12);
+        std::memcpy(v + 3, cap_ram.data() + 0x1CC96B0 + 0xE0, 12);
+        std::memcpy(v + 6, cap_ram.data() + 0x1CC96B0 + 0x40, 4);
+        std::memcpy(v + 7, cap_ram.data() + 0x1CC96B0 + 0x54, 4);
+        if (v[6] > 100.f && v[6] < 5000.f) {
+            for (int i = 0; i < 3; i++) {
+                eye[i] = v[i];
+                target[i] = v[3 + i];
+            }
+            cam.fx = v[6];
+            cam.fy = v[7];
+        }
     }
     if (from_state_) { // the capture's live camera slot: C/T through the game's view builder
         int slot = int(state_floats(cap, "cam_slot").at(0));
@@ -282,6 +310,8 @@ bool FightScreen::init(Engine& eng, std::string& err) {
                     std::memcpy(f.xform, kIdentity, sizeof f.xform);
                 }
             }
+            if (seeded_)
+                skin_from_ram(cap_ram, rd32(cap_ram, 0x2A9420 + 4 * u32(p)), f);
             fighters_.push_back(std::move(f));
         }
     }
@@ -382,6 +412,31 @@ bool FightScreen::init(Engine& eng, std::string& err) {
     return true;
 }
 
+bool FightScreen::skin_from_ram(const std::vector<std::uint8_t>& ram, u32 fighter, Fighter& out) {
+    if (fighter == 0 || size_t(fighter) + 0xF0C > ram.size())
+        return false;
+    const u32 rig = rd32(ram, fighter + 0xF08);
+    if (rig == 0 || size_t(rig) + 0x198 > ram.size())
+        return false;
+    const u32 nb = rd32(ram, rig + 0x178), bones = rd32(ram, rig + 0x18C), bind = rd32(ram, rig + 0x194);
+    if (nb == 0 || nb >= 512 || size_t(bones) + size_t(nb) * 0x90 > ram.size() ||
+        size_t(bind) + size_t(nb) * 0x40 > ram.size())
+        return false;
+    std::vector<float> skin(size_t(nb) * 16);
+    for (u32 k = 0; k < nb; k++) {
+        float b[16], bi[16], w[16];
+        std::memcpy(b, ram.data() + bind + 0x40 * k, sizeof b);
+        std::memcpy(w, ram.data() + bones + 0x90 * k + 0x40, sizeof w);
+        mat4_inv_rigid(b, bi);
+        mat4_mul(bi, w, skin.data() + 16 * size_t(k));
+    }
+    out.chr.set_skin(skin, nb);
+    out.captured = true;
+    static const float kIdentity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    std::memcpy(out.xform, kIdentity, sizeof out.xform);
+    return true;
+}
+
 void FightScreen::rebuild_vertices() {
     verts_ = stage_opaque_;
     fighter_ranges_.clear();
@@ -428,6 +483,9 @@ void FightScreen::draw(Engine& eng, Framebuffer& fb) {
         // The live pad drives the fighters: the held bits (plus the --pad script) become the
         // game raw word and go through the ported pump in FightState::tick (input.md).
         fight_.tick(pad_game_raw(eng.pad_held(), eng.pad_state().lx, eng.pad_state().ly));
+        if (seeded_ && fight_.seeded()) // the fight core's bones pose the fighters (shown next frame)
+            for (size_t i = 0; i < fighters_.size() && i < 2; i++)
+                skin_from_ram(fight_.ram(), fight_.fighter(int(i)), fighters_[i]);
         hud_state_.timer = std::max(0, fight_.timer() / 60);
         for (int i = 0; i < 2; i++) {
             hud_state_.hp[i] = fight_.hp(i);
