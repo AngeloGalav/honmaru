@@ -90,7 +90,7 @@ NaN results) goes through the PS2 FPU model, so the port and the interpreter agr
 | cosf wrapper | `fn @ 0x297988` | `f12` = x -> `f0`; direct kernel or reduce + quadrant |
 | sinf wrapper | `fn @ 0x297B30` | same shape, sin/cos swapped per quadrant |
 | range reducer | `fn @ 0x298F30` | `__ieee754_rem_pio2f`: `f12` = x, `a0` = out ptr; returns n, stores r at `[a0]`, c at `[a0+4]` |
-| Payne-Hanek | `fn @ 0x2995A0` | used only for finite `|x| > 0x43490F80` (201.060546875) - **not ported** |
+| Payne-Hanek | `fn @ 0x2995A0` | `__kernel_rem_pio2f`, for finite `|x| > 0x43490F80` (201.060546875); helpers scalbnf `0x29A3C8`, floorf `0x29A2B8`, copysignf `0x29A528` |
 | cos kernel | `fn @ 0x299448` | `__kernel_cosf(x, y)`; its 3rd arg is ignored (re-derived from `|x|`) |
 | sin kernel | `fn @ 0x299EF0` | `__kernel_sinf(x, y, flag)`; flag = 1 after reduction, 0 for the direct call |
 | fabsf | `fn @ 0x297A70` | integer AND of the sign bit |
@@ -116,9 +116,9 @@ Reducer bands (`0x298F60..0x2992F4`), all thresholds integer `slt` on the `|x|` 
    (level 3, `0x2991A4..0x2991DC`); each level recomputes `c = (f4 - r) - f3` from the updated
    f4/f3. Negative x: negate r and c and return -n.
 4. `ax > 0x7F7FFFFF` (inf/NaN): r = c = `x - x`, n = 0.
-5. finite `ax > 0x43490F80`: Payne-Hanek (`0x2995A0`, table `dp32` at `0x353898`, ipio2-style
-   word at `0x353C88`) - unported; the port runs band 3's chain there instead. No fight-core
-   caller reaches it (angles stay within +-pi).
+5. finite `ax > 0x43490F80`: Payne-Hanek, see "Large arguments" below. The fight core does
+   reach it: the limb solve (skeleton_steps.md §5) can hand quat_axis (0x252B88) an angle of
+   0x7FFFFFFF, whose half goes to sinf/cosf.
 
 The table at `0x353BB0` (31 words) is `float(n * pi/2)` with the low byte cleared, n = 1..31
 (verified word by word against the ROM); the port computes it from pi. Constants (inline
@@ -138,8 +138,64 @@ Sin kernel (`0x299EF0`): `|x| <= 0x31FFFFFF` with `(int)x == 0` returns x. Else
 3C088889`; direct (flag 0): `x + x^3*(z*P - 1/6)`; reduced (flag 1):
 `x - (z*(y/2 - x^3*P) - y - x^3*(-1/6))`.
 
+### Large arguments (verified)
+
+The reducer's band 5 (`0x299220..0x2992F4`): `e0 = (ax >> 23) - 134`, `z` = the bits
+`ax - (e0 << 23)` (|x| scaled into [128, 256)); twice `tx[i] = (float)(int)z`,
+`z = (z - tx[i]) * 256`; `tx[2] = z`; `nx = 3`, decremented while `tx[nx-1] == 0`. Then
+`n = kernel(tx, y, e0, nx, prec = 2, ipio2)`; for negative x, `y[0]`, `y[1]` are negated and
+`-n` returned. n is the kernel's `n & 7`, not the full quadrant.
+
+The kernel `0x2995A0` is the fdlibm float `__kernel_rem_pio2f` (frame 0x210: `iq` at sp+0,
+`f` at +0x50, `fq` at +0xA0, `q` at +0xF0, 20 words each). With prec 2: `jk = jp =
+init_jk[2] = 9` (`init_jk` = {4, 7, 9} at `0x353C80`), `jx = nx - 1`,
+`jv = ((e0 - 3 > -1) ? e0 - 3 : e0 + 4) >> 3`, clamped at 0, `q0 = e0 - 8(jv + 1)`.
+1. `f[i] = (float)ipio2[jv - jx + i]` (0 when the index is negative), `i = 0..jx + jk`;
+   `q[i] = sum_{j=0..jx} x[j] * f[jx + i - j]`, summed from 0 upward, `i = 0..jk`. `jz = jk`.
+2. Recompute: `z = q[jz]`; for `j = jz` down to 1, `fw = (float)(int)(z * 2^-8)`,
+   `iq[jz - j] = (int)(z - fw * 256)`, `z = q[j - 1] + fw`. `z = scalbnf(z, q0)`;
+   `z -= floorf(z * 0.125) * 8`; `n = (int)z`; `z -= (float)n`. `ih`: for `q0 > 0`,
+   `i = iq[jz-1] >> (8 - q0)`, `n += i`, `iq[jz-1] -= i << (8 - q0)`, `ih = iq[jz-1] >> (7 - q0)`;
+   for `q0 == 0`, `ih = iq[jz-1] >> 8`; otherwise `ih = 2` when `0.5 <= z`.
+3. If `ih > 0`: `n += 1`; complement `iq[0..jz-1]` (the first non-zero becomes `0x100 - j`,
+   all later ones `0xFF - j`, with a carry flag); for `q0` = 1 / 2 mask `iq[jz-1]` with
+   0x7F / 0x3F; if `ih == 2`: `z = 1 - z`, minus `scalbnf(1, q0)` if there was a carry.
+4. If `z == 0` and `iq[jk..jz-1]` are all 0: `k` = 1 + the number of zero words going down
+   from `iq[jk-1]`; for `i = jz+1 .. jz+k`, `f[jx+i] = (float)ipio2[jv+i]` and `q[i]` as in 1;
+   `jz += k`; recompute (2).
+5. Chop: if `z == 0`, `jz -= 1`, `q0 -= 8`, and again while `iq[jz] == 0`. Else
+   `z = scalbnf(z, -q0)`; if `256 <= z`: `fw = (float)(int)(z * 2^-8)`,
+   `iq[jz] = (int)(z - fw * 256)`, `jz += 1`, `q0 += 8`, `iq[jz] = (int)fw`; else
+   `iq[jz] = (int)z`.
+6. `fw = scalbnf(1, q0)`; for `i = jz` down to 0: `q[i] = fw * (float)iq[i]`, `fw *= 2^-8`.
+   For `i = jz` down to 0: `fq[jz - i] = sum_{k=0..min(jp, jz-i)} PIo2[k] * q[i + k]`
+   (k upward).
+7. `fw` = the sum of `fq[jz]` down to `fq[0]`; `y[0] = ih ? -fw : fw`; `fw = fq[0] - fw`
+   (the unnegated sum), plus `fq[1..jz]` upward; `y[1] = ih ? -fw : fw`. Return `n & 7`.
+
+All int conversions are `cvt.w.s` (truncating) and `cvt.s.w`. Tables: `ipio2` at `0x353898`,
+198 words, byte i = `floor(2/pi * 2^(8(i+1))) mod 256`; `PIo2` at `0x353C90`, 11 floats, pi/2
+in pieces (piece 0 = pi/2 chopped to 7 fraction bits, piece k the next 8 bits). The port
+holds both computed from pi; `sdk_payne_hanek_tables` checks every word against the ROM.
+
+scalbnf `0x29A3C8` (`f12` = x, `a0` = n): `k` = the exponent field; for `k == 0`, return x
+if `|x|` bits are 0, else `x *= 2^25` (0x4C000000), `k` = its exponent − 25, and for
+`n < -50000` return `x * 1e-30`. `k == 0xFF`: `x + x`. `k += n`; `k > 0xFE`:
+`copysignf(1e30, x) * 1e30`; `k > 0`: replace the exponent field; `k < -24`:
+`copysignf(h, x) * h` with `h = 1e30` when `n > 50000`, else 1e-30; otherwise the exponent
+`k + 25` and `* 2^-25` (0x33000000). `1e30` = 0x7149F2CA, `1e-30` = 0x0DA24260.
+
+floorf `0x29A2B8`: `j0` = exponent − 127. For `j0 < 0`, when `0 < x + 1e30`: +0 for
+non-negative bits, −1 (0xBF800000) for negative non-zero bits (−0 stays). For `0 <= j0 < 23`
+with mask `m = 0x7FFFFF >> j0`: x if `bits & m == 0`; else, when `0 < x + 1e30`, add
+`0x800000 >> j0` to negative bits, then clear `m`. For `j0 >= 23`: `x + x` when
+`j0 == 0x80`, else x.
+
+copysignf `0x29A528` (`f12` = x, `f13` = y): `(x & 0x7FFFFFFF) | (y & 0x80000000)`.
+
 Ported as `t4r::sdk::cosf/sinf/kernel_cosf/kernel_sinf/rem_pio2f` (`src/sdk/trig.cpp`); diff
-tests `sdk_cosf`, `sdk_sinf`, `sdk_kernel_cos`, `sdk_kernel_sin`, `sdk_rem_pio2f` (random
+tests `sdk_cosf`, `sdk_sinf`, `sdk_kernel_cos`, `sdk_kernel_sin`, `sdk_rem_pio2f`,
+`sdk_scalbnf`, `sdk_floorf`, `sdk_payne_hanek_tables` (random
 inputs per band, table-match and near-pi/2 cases, thresholds and their neighbours, inf/NaN).
 
 ## acosf (`0x297CA8`) and its kernel (`0x298228`), sqrtf (`0x299310`)
@@ -147,11 +203,18 @@ inputs per band, table-match and near-pi/2 cases, thresholds and their neighbour
 Verified 2026-12-04 from the raw disassembly, probed in the interpreter. Needed by the
 quaternion slerp `0x252D38` (docs/specs/yaw_chain.md).
 
-Wrapper `0x297CA8`: `r = __ieee754_acosf(x)`; with the library version word `[0x353D2C] = 1`
-it returns `r` unchanged for every finite `|x| <= 1` (and for NaN/Inf). Finite `|x| > 1` goes
-through the POSIX error handler (errno = 33 = EDOM; the handler returns +0.0f for both signs,
-verified via `--call`) - not ported, unreachable from the fight core (slerp clamps first). The
-port is the kernel.
+Wrapper `0x297CA8`: `r = __ieee754_acosf(x)`. It returns `r` unchanged when the library version
+word `[0x353D2C]` is -1, when `x` is a NaN bit pattern (`0x29A3A0`: `|x| bits > 0x7F800000`), or when
+not `1.0 < fabsf(x)` (the FPU compare, so an Inf bit pattern takes the error path). Otherwise
+(verified 2026-12-16, code read and `--call 297CA8 f:1.5`/`f:-1.5`/`f:1.0000001`):
+- the POSIX error record is built (`0x29F210` widens x to double; the return value is double 0);
+- unless the version word is 2, `matherr` (`0x29A290`) runs and returns 0;
+- `*(u32@0x304B94) = 33` (EDOM; `0x2A1868` returns the errno pointer), and the record's own error
+  field (0) is not stored;
+- the result is the double 0 narrowed: **+0.0f** for both signs.
+The limb solve `0x251E30` reaches it: its dot products of normalised vectors can round past 1.
+Ported as `sdk::acosf_errno` (the table entry); `sdk::acosf` stays the pure kernel path for the
+callers that clamp first (slerp).
 
 Kernel `0x298228` (new FreeBSD-style two-polynomial form; all constants inline `lui/ori`):
 `ix = |x|` as bits. `ix == 0x3F800000`: +1 -> 0, -1 -> `0x40490FDB` (pi). `ix > 0x3F800000`

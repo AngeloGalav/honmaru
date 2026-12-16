@@ -4,9 +4,8 @@
 // range reducer 0x298F30 and the two polynomial kernels 0x299EF0 / 0x299448. Facts in
 // docs/specs/sdk_libm.md. Raw IEEE-754 single-precision bits in and out, every arithmetic step
 // through the shared PS2 float model (t4r::ee), so the port and the interpreter agree bit for
-// bit. Bit-exact for |x| <= 201.060546875; beyond that the original switches to a Payne-Hanek
-// routine (0x2995A0) that is not ported — no fight-core caller gets there (angles stay within
-// +-pi), but the port diverges there.
+// bit over the whole float range: finite |x| > 201.060546875 goes through the Payne-Hanek
+// kernel 0x2995A0, which the fight core does reach (the limb solve's angles can saturate).
 
 #include "base/bytes.h"
 
@@ -36,13 +35,23 @@ u32 kernel_cosf(u32 x, u32 y);
 u32 kernel_sinf(u32 x, u32 y, bool reduced);
 
 // __ieee754_rem_pio2f (the original's 0x298F30): reduces x into r + c (r + c ~= x - n*pi/2,
-// |r + c| <= pi/4) and returns the quadrant n (negative when x is). The Payne-Hanek band
-// (finite |x| > 201.060546875) falls through the small-n path here instead.
+// |r + c| <= pi/4) and returns the quadrant n (negative when x is). For finite
+// |x| > 201.060546875 n is the Payne-Hanek kernel's n & 7, with x's sign.
 struct RemPio2 {
     s32 n;
     u32 r, c;
 };
 RemPio2 rem_pio2f(u32 x);
+
+// scalbnf (the original's 0x29A3C8) and floorf (0x29A2B8), the Payne-Hanek kernel's helpers.
+u32 scalbnf(u32 x, s32 n);
+u32 floorf(u32 x);
+
+// The Payne-Hanek tables, for the ROM check: 2/pi byte i (0x353898, 198 words) and pi/2
+// piece k (0x353C90, 11 words).
+inline constexpr u32 kTwoOverPiCount = 198, kPiO2PieceCount = 11;
+u32 two_over_pi(u32 i);
+u32 pio2_piece(u32 k);
 
 // The game's own sine polynomial (the original's 0x1D4450), the FPU form of the VU0 one at
 // 0x1D4C60: same table at 0x2B6330, same sum, evaluated in the FPU accumulator as

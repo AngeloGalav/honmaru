@@ -30,6 +30,240 @@ u32 ipio2_top(int n) {
 
 } // namespace
 
+namespace {
+
+// The Payne-Hanek tables (sdk_libm.md "Large arguments"), computed from pi offline and
+// checked word by word against the ROM by the diff test sdk_payne_hanek_tables.
+// 2/pi in 8-bit chunks: byte i = floor(2/pi * 2^(8(i+1))) mod 256 (the ROM's 0x353898).
+constexpr char kTwoOverPiHex[] =
+    "a2f9836e4e441529fc2757d1f534ddc0db6295993c439041fe5163abdebbc561b7246e3a424dd2e006492eea09d1"
+    "921cfe1deb1cb129a73ee88235f52ebb4484e99c7026b45f7e413991d639835339f49c845f8bbdf9283b1ff897ff"
+    "de05980fef2f118b5a0a6d1f6d367ecf27cb09b74f463f669e5fea2d7527bac7ebe5f17b3d0739f78a5292ea6bfb"
+    "5fb11f8d5d0856033046fc7b6babf0cfbc209af4361da9e391615ee61b086599855f14a068408dffd8804d732731"
+    "06061556ca73a8c960e27bc08c6b";
+// pi/2 in pieces: piece 0 = pi/2 chopped to 7 fraction bits, piece k the next 8 bits (0x353C90).
+constexpr u32 kPiO2Pieces[kPiO2PieceCount] = {0x3FC90000u, 0x39F00000u, 0x37DA0000u, 0x33A20000u,
+                                              0x2E840000u, 0x2B500000u, 0x27C20000u, 0x22D00000u,
+                                              0x1FC40000u, 0x1BC60000u, 0x17440000u};
+
+constexpr u32 kHuge = 0x7149F2CAu;  // 1e30
+constexpr u32 kTiny = 0x0DA24260u;  // 1e-30
+constexpr u32 kTwo25 = 0x4C000000u; // 2^25
+constexpr u32 kTwoM25 = 0x33000000u;
+constexpr u32 kTwo8 = 0x43800000u;  // 256
+constexpr u32 kTwoM8 = 0x3B800000u; // 1/256
+constexpr u32 kOneF = 0x3F800000u;
+constexpr u32 kZeroF = 0u;
+
+u32 hexnib(char c) { return u32(c <= '9' ? c - '0' : c - 'a' + 10); }
+
+// copysignf (the original's 0x29A528): |x| with y's sign, integer bit operations.
+u32 copysignf(u32 x, u32 y) { return (x & 0x7FFFFFFFu) | (y & 0x80000000u); }
+
+} // namespace
+
+u32 two_over_pi(u32 i) {
+    return hexnib(kTwoOverPiHex[2 * i]) << 4 | hexnib(kTwoOverPiHex[2 * i + 1]);
+}
+
+u32 pio2_piece(u32 k) { return kPiO2Pieces[k]; }
+
+// scalbnf (the original's 0x29A3C8).
+u32 scalbnf(u32 x, s32 n) {
+    u32 ix = x;
+    s32 k = s32((ix & 0x7F800000u) >> 23);
+    if (k == 0) {
+        if ((ix & 0x7FFFFFFFu) == 0)
+            return x;
+        x = ee::mul(x, kTwo25);
+        ix = x;
+        k = s32((ix & 0x7F800000u) >> 23) - 25;
+        if (n < -50000)
+            return ee::mul(x, kTiny);
+    }
+    if (k == 0xFF)
+        return ee::add(x, x);
+    k += n;
+    if (!(k < 0xFF))
+        return ee::mul(copysignf(kHuge, x), kHuge);
+    if (k > 0)
+        return (ix & 0x807FFFFFu) | (u32(k) << 23);
+    if (k < -24) {
+        const u32 h = 50000 < n ? kHuge : kTiny;
+        return ee::mul(copysignf(h, x), h);
+    }
+    return ee::mul((ix & 0x807FFFFFu) | (u32(k + 25) << 23), kTwoM25);
+}
+
+// floorf (the original's 0x29A2B8).
+u32 floorf(u32 x) {
+    u32 i0 = x;
+    const s32 j0 = s32((i0 >> 23) & 0xFFu) - 0x7F;
+    if (j0 < 23) {
+        if (j0 < 0) {
+            if (ee::compare(kZeroF, ee::add(x, kHuge)) < 0) {
+                if (s32(i0) >= 0)
+                    i0 = 0;
+                else if ((i0 & 0x7FFFFFFFu) != 0)
+                    i0 = 0xBF800000u;
+            }
+            return i0;
+        }
+        const u32 i = 0x007FFFFFu >> j0;
+        if ((i0 & i) == 0)
+            return x;
+        if (ee::compare(kZeroF, ee::add(x, kHuge)) < 0) {
+            if (s32(i0) < 0)
+                i0 += 0x00800000u >> j0;
+            i0 &= ~i;
+        }
+        return i0;
+    }
+    if (j0 == 0x80)
+        return ee::add(x, x);
+    return x;
+}
+
+namespace {
+
+// __kernel_rem_pio2f (the original's 0x2995A0) for prec = 2 (jk = jp = 9, the ROM's
+// init_jk[2]): x[0..nx-1] are 8-bit chunks of |x| scaled by 2^-e0. Writes y[0] + y[1] and
+// returns n & 7. Order of operations as sdk_libm.md describes.
+s32 kernel_rem_pio2f(const u32* x, u32* y, s32 e0, s32 nx) {
+    constexpr s32 jk = 9, jp = 9;
+    s32 iq[20] = {};
+    u32 f[20] = {}, q[20] = {}, fq[20] = {};
+    const s32 jx = nx - 1;
+    s32 jv = (e0 - 3 > -1 ? e0 - 3 : e0 + 4) >> 3;
+    if (jv < 0)
+        jv = 0;
+    s32 q0 = e0 - 8 * (jv + 1);
+
+    for (s32 i = 0, j = jv - jx; i <= jx + jk; ++i, ++j)
+        f[i] = j < 0 ? kZeroF : ee::from_int(s32(two_over_pi(u32(j))));
+    for (s32 i = 0; i <= jk; ++i) {
+        u32 fw = kZeroF;
+        for (s32 j = 0; j <= jx; ++j)
+            fw = ee::add(fw, ee::mul(x[j], f[jx + i - j]));
+        q[i] = fw;
+    }
+
+    s32 jz = jk, n = 0, ih = 0;
+    u32 z = 0;
+    for (;;) { // recompute
+        z = q[jz];
+        for (s32 i = 0, j = jz; j > 0; ++i, --j) {
+            const u32 fw = ee::from_int(ee::to_int(ee::mul(z, kTwoM8)));
+            iq[i] = ee::to_int(ee::sub(z, ee::mul(fw, kTwo8)));
+            z = ee::add(q[j - 1], fw);
+        }
+        z = scalbnf(z, q0);
+        z = ee::sub(z, ee::mul(floorf(ee::mul(z, 0x3E000000u)), 0x41000000u)); // 0.125, 8
+        n = ee::to_int(z);
+        z = ee::sub(z, ee::from_int(n));
+        ih = 0;
+        if (q0 > 0) {
+            const s32 i = iq[jz - 1] >> (8 - q0);
+            n += i;
+            iq[jz - 1] -= i << (8 - q0);
+            ih = iq[jz - 1] >> (7 - q0);
+        } else if (q0 == 0) {
+            ih = iq[jz - 1] >> 8;
+        } else if (ee::compare(0x3F000000u, z) <= 0) {
+            ih = 2;
+        }
+        if (ih > 0) {
+            n += 1;
+            s32 carry = 0;
+            for (s32 i = 0; i < jz; ++i) {
+                const s32 j = iq[i];
+                if (carry == 0) {
+                    if (j != 0) {
+                        carry = 1;
+                        iq[i] = 0x100 - j;
+                    }
+                } else {
+                    iq[i] = 0xFF - j;
+                }
+            }
+            if (q0 == 1)
+                iq[jz - 1] &= 0x7F;
+            else if (q0 == 2)
+                iq[jz - 1] &= 0x3F;
+            if (ih == 2) {
+                z = ee::sub(kOneF, z);
+                if (carry != 0)
+                    z = ee::sub(z, scalbnf(kOneF, q0));
+            }
+        }
+        if (ee::compare(z, kZeroF) == 0) {
+            s32 j = 0;
+            for (s32 i = jz - 1; i >= jk; --i)
+                j |= iq[i];
+            if (j == 0) { // more terms needed
+                s32 k = 1;
+                while (iq[jk - k] == 0)
+                    ++k;
+                for (s32 i = jz + 1; i <= jz + k; ++i) {
+                    f[jx + i] = ee::from_int(s32(two_over_pi(u32(jv + i))));
+                    u32 fw = kZeroF;
+                    for (s32 jj = 0; jj <= jx; ++jj)
+                        fw = ee::add(fw, ee::mul(x[jj], f[jx + i - jj]));
+                    q[i] = fw;
+                }
+                jz += k;
+                continue;
+            }
+        }
+        break;
+    }
+
+    // Chop off zero terms.
+    if (ee::compare(z, kZeroF) == 0) {
+        jz -= 1;
+        q0 -= 8;
+        while (iq[jz] == 0) {
+            jz--;
+            q0 -= 8;
+        }
+    } else {
+        z = scalbnf(z, -q0);
+        if (ee::compare(kTwo8, z) <= 0) {
+            const u32 fw = ee::from_int(ee::to_int(ee::mul(z, kTwoM8)));
+            iq[jz] = ee::to_int(ee::sub(z, ee::mul(fw, kTwo8)));
+            jz += 1;
+            q0 += 8;
+            iq[jz] = ee::to_int(fw);
+        } else {
+            iq[jz] = ee::to_int(z);
+        }
+    }
+
+    u32 fw = scalbnf(kOneF, q0);
+    for (s32 i = jz; i >= 0; --i) {
+        q[i] = ee::mul(fw, ee::from_int(iq[i]));
+        fw = ee::mul(fw, kTwoM8);
+    }
+    for (s32 i = jz; i >= 0; --i) {
+        u32 acc = kZeroF;
+        for (s32 k = 0; k <= jp && k <= jz - i; ++k)
+            acc = ee::add(acc, ee::mul(kPiO2Pieces[k], q[i + k]));
+        fq[jz - i] = acc;
+    }
+
+    u32 acc = kZeroF;
+    for (s32 i = jz; i >= 0; --i)
+        acc = ee::add(acc, fq[i]);
+    y[0] = ih == 0 ? acc : ee::neg(acc);
+    acc = ee::sub(fq[0], acc);
+    for (s32 i = 1; i <= jz; ++i)
+        acc = ee::add(acc, fq[i]);
+    y[1] = ih == 0 ? acc : ee::neg(acc);
+    return n & 7;
+}
+
+} // namespace
+
 u32 kernel_cosf(u32 x, u32 y) {
     const u32 ax = x & 0x7FFFFFFFu;
     // |x| <= 0x31FFFFFF (~2.35e-9): (int)x == 0 (cvt.w.s truncates) -> exactly 1.0f.
@@ -120,9 +354,28 @@ RemPio2 rem_pio2f(u32 x) {
         return {0, nan, nan};
     }
 
-    // |x| > 3pi/4 (finite): n = trunc(|x| * 2/pi + 0.5), then the correction chain.
-    // (For finite |x| > 201.060546875 the original takes a Payne-Hanek path instead; here
-    // this chain runs for every n — see the header.)
+    // Finite |x| > 201.060546875: Payne-Hanek. |x| is split into three 8-bit chunks scaled by
+    // 2^-e0, trailing zero chunks dropped, and handed to the kernel.
+    if (0x43490F80u < s0) {
+        const s32 e0 = s32(s0 >> 23) - 134;
+        u32 z = s0 - (u32(e0) << 23);
+        u32 tx[3];
+        for (int i = 0; i < 2; ++i) {
+            tx[i] = ee::from_int(ee::to_int(z));
+            z = ee::mul(ee::sub(z, tx[i]), kTwo8);
+        }
+        tx[2] = z;
+        s32 nx = 3;
+        while (ee::compare(tx[nx - 1], kZeroF) == 0)
+            --nx;
+        u32 y[2];
+        const s32 n = kernel_rem_pio2f(tx, y, e0, nx);
+        if (pos)
+            return {n, y[0], y[1]};
+        return {-n, ee::neg(y[0]), ee::neg(y[1])};
+    }
+
+    // 3pi/4 < |x| <= 201.060546875: n = trunc(|x| * 2/pi + 0.5), then the correction chain.
     const u32 fn = ee::from_int(ee::to_int(ee::add(ee::mul(s0, 0x3F22F984u), 0x3F000000u)));
     u32 f3 = ee::mul(fn, kPiO2_1t);
     u32 f4 = ee::sub(s0, ee::mul(fn, kPiO2_1));

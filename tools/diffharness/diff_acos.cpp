@@ -72,4 +72,31 @@ DIFF_TEST(sdk_acosf, "fn_00297CA8 vs t4r::sdk::acosf") {
     }
 }
 
+// The wrapper with its error path (acosf_errno): every bit pattern class, |x| > 1, Inf and NaN
+// patterns included, comparing f0 and the errno word.
+DIFF_TEST(sdk_acosf_errno, "fn_00297CA8 vs t4r::sdk::acosf_errno (error path)") {
+    ctx.iterations = std::min(ctx.iterations, 3000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        Rng& r = ctx.rng;
+        u32 x;
+        switch (r.range(0, 4)) {
+        case 0: x = acos_arg(r); break;
+        case 1: x = u32(0x3F800000 + r.range(1, 0x7FFFFF)); break;                 // just above 1
+        case 2: x = u32(r.range(0x3F800001, 0x7FFFFFFF)); break;                     // above 1 up to the max pattern
+        case 3: x = r.chance(0.5) ? 0x7F800000u : u32(0x7F800001 + r.range(0, 0x7FFFFE)); break; // Inf / NaN
+        default: x = u32(r.next()); break;
+        }
+        if (r.chance(0.5)) x ^= 0x80000000u;
+        ctx.ee.reset();
+        std::span<u8> ram(ctx.ee.host_ptr(0, Ee::kRamSize), Ee::kRamSize);
+        const u32 errno_at = rd32(ram, 0x304B94);
+        wr32(ram, errno_at, 0);
+        std::vector<u8> mine(ram.begin(), ram.begin() + 0x400000);
+        ctx.ee.call(0x00297CA8, {Arg::fbits(x)});
+        const u32 ours = sdk::acosf_errno(std::span<u8>(mine), x);
+        ctx.expect_eq(u64(ctx.ee.fpr[0]), u64(ours), [&] { return "acosf(" + hexf(x) + ")"; });
+        ctx.expect_eq(u64(rd32(ram, errno_at)), u64(rd32(std::span<u8>(mine), errno_at)), [&] { return "errno, acosf(" + hexf(x) + ")"; });
+    }
+}
+
 } // namespace t4r::diff

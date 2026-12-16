@@ -92,4 +92,16 @@ u32 ieee754_acosf(u32 x) {
 
 u32 acosf(u32 x) { return ieee754_acosf(x); }
 
+u32 acosf_errno(std::span<u8> ram, u32 x) {
+    const u32 r = ieee754_acosf(x);
+    if (rd32(ram, 0x353D2C) == 0xFFFFFFFFu)
+        return r;
+    if ((x & 0x7FFFFFFFu) > 0x7F800000u) // 0x29A3A0: a NaN bit pattern
+        return r;
+    if (!(ee::compare(kOne, ee::abs(x)) < 0))
+        return r;
+    wr32(ram, rd32(ram, 0x304B94), 33); // errno = EDOM (0x2A1868 returns the pointer)
+    return 0;
+}
+
 } // namespace t4r::sdk

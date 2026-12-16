@@ -17,7 +17,15 @@ namespace {
 // A float bit pattern in one of the bands the reducer dispatches on, random sign.
 u32 trig_arg(Rng& rng) {
     u32 mag;
-    switch (rng.range(0, 9)) {
+    switch (rng.range(0, 11)) {
+    case 10: // beyond the Payne-Hanek boundary: any finite magnitude, the top ones included
+        mag = rng.chance(0.2) ? u32(0x7F7FFFFF - rng.range(0, 3)) : u32(rng.range(0x43490F81, 0x7F7FFFFF));
+        if (rng.chance(0.3)) // low 8 or 16 mantissa bits clear: trailing zero chunks
+            mag &= rng.chance(0.5) ? 0xFFFFFF00u : 0xFFFF0000u;
+        break;
+    case 11: // just beyond the boundary, where the kernel's extra-terms path is likelier
+        mag = u32(rng.range(0x43490F81, 0x4D000000));
+        break;
     case 0: // tiny: at/below the kernel's 2^-28 cutoff and just above
         mag = u32(rng.range(0, 0x65)) << 23 | u32(rng.range(0, 0x7fffff));
         break;
@@ -217,6 +225,58 @@ DIFF_TEST(sdk_sin_poly_fold, "fn_001D4498 vs t4r::sdk::sin_poly_fold") {
         ctx.ee.call(0x001D4498, {Arg::fbits(x)});
         const u32 ours = sdk::sin_poly_fold(x);
         ctx.expect_eq(u64(ctx.ee.fpr[0]), u64(ours), [&] { return "S(" + hexf(x) + ")"; });
+    }
+}
+
+// The Payne-Hanek tables: the port's computed words against the ROM's, word by word.
+DIFF_TEST(sdk_payne_hanek_tables, "ROM 0x353898 / 0x353C80 / 0x353C90 vs t4r::sdk tables") {
+    ctx.ee.reset();
+    for (u32 i = 0; i < sdk::kTwoOverPiCount; ++i)
+        ctx.expect_eq(u64(ctx.ee.r32(0x353898 + 4 * i)), u64(sdk::two_over_pi(i)),
+                      [&] { return "2/pi byte " + std::to_string(i); });
+    ctx.expect_eq(u64(ctx.ee.r32(0x353C88)), 9u, [] { return std::string("init_jk[2]"); });
+    for (u32 k = 0; k < sdk::kPiO2PieceCount; ++k)
+        ctx.expect_eq(u64(ctx.ee.r32(0x353C90 + 4 * k)), u64(sdk::pio2_piece(k)),
+                      [&] { return "pi/2 piece " + std::to_string(k); });
+}
+
+DIFF_TEST(sdk_scalbnf, "fn_0029A3C8 vs t4r::sdk::scalbnf") {
+    ctx.iterations = std::min(ctx.iterations, 3000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        Rng& r = ctx.rng;
+        const u32 x = r.chance(0.15) ? u32(r.range(0, 0x7FFFFF)) | (r.chance(0.5) ? 0x80000000u : 0u)
+                                     : u32(r.next());
+        s32 n;
+        switch (r.range(0, 3)) {
+        case 0: n = s32(r.range(-40, 40)); break;
+        case 1: n = s32(r.range(-300, 300)); break;
+        case 2: n = r.chance(0.5) ? s32(r.range(-60000, -49990)) : s32(r.range(49990, 60000)); break;
+        default: n = s32(u32(r.next())); break;
+        }
+        ctx.ee.reset();
+        ctx.ee.call(0x0029A3C8, {Arg::integer(n), Arg::fbits(x)});
+        const u32 ours = sdk::scalbnf(x, n);
+        ctx.expect_eq(u64(ctx.ee.fpr[0]), u64(ours),
+                      [&] { return "scalbnf(" + hexf(x) + ", " + std::to_string(n) + ")"; });
+    }
+}
+
+DIFF_TEST(sdk_floorf, "fn_0029A2B8 vs t4r::sdk::floorf") {
+    ctx.iterations = std::min(ctx.iterations, 3000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        Rng& r = ctx.rng;
+        u32 x;
+        switch (r.range(0, 3)) {
+        case 0: x = std::bit_cast<u32>(float(r.range(-2000000, 2000000)) / 1000.0f); break;
+        case 1: x = u32(r.range(0x3E000000, 0x4C000000)); break;
+        case 2: x = u32(r.range(0, 0x7FFFFF)); break;
+        default: x = u32(r.next()); break;
+        }
+        if (r.chance(0.5)) x ^= 0x80000000u;
+        ctx.ee.reset();
+        ctx.ee.call(0x0029A2B8, {Arg::fbits(x)});
+        const u32 ours = sdk::floorf(x);
+        ctx.expect_eq(u64(ctx.ee.fpr[0]), u64(ours), [&] { return "floorf(" + hexf(x) + ")"; });
     }
 }
 
