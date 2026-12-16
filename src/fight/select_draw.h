@@ -47,6 +47,8 @@ void select_name_plate(std::span<u8> ram, u32 x, u32 y, s32 pic, s32 colour, u32
 void select_name_plates(std::span<u8> ram, u32 p0, u32 p1, StepCall call);
 // fn @ 0x1F57C8(): the three header sprites (fade in on flag 1, out on 0x200).
 void select_headers(std::span<u8> ram, StepCall call);
+// fn @ 0x1F5B30(p0*, p1*): the stage panel (frame 0x180): picture, name, variant, arrows and the wipe.
+void select_stage_panel(std::span<u8> ram, u32 p0, u32 p1, u32 sp, StepCall call);
 // fn @ 0x1D5A20(dst, src, angles*): src rotated about z, then y, then x.
 void mat_rot_zyx_to(std::span<u8> ram, u32 dst, u32 src, u32 angles);
 // fn @ 0x1D5D90(dst, m, v, n, int_zw): n vectors transformed by m, divided by w, to fixed point.

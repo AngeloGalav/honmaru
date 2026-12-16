@@ -55,6 +55,41 @@ void quad_push(std::span<u8> ram, u32 list, u32 count_at, s32 max, u32 tex_table
     wr32(ram, count_at, rd32(ram, count_at) + 1);
 }
 
+// 0x1F3470's body: like quad_push, but the four (u, v) numerators are given (0 means 0.5) and grey 0x80.
+void quad_push_uv(std::span<u8> ram, u32 list, u32 count_at, s32 max, u32 tex_table, u32 max_tex, u32 tex,
+                  u32 flags, u32 corners, u32 a, u32 b, u32 cv, u32 d, u32 alpha, u32 sp, StepCall call) {
+    const Out c{ram, call};
+    if (!(s32(rd32(ram, count_at)) < max) || !(tex < max_tex))
+        return;
+    const u32 hdr = rd32(ram, c(0x205CE8, {tex_table}) + 32 * tex + 0x18);
+    const u64 tex0 = (u64(rd32(ram, hdr + 0x1C)) << 32) | rd32(ram, hdr + 0x18);
+    const u32 H = ee::from_int(s32(1u << ((tex0 >> 30) & 0xF)));
+    const u32 W = ee::from_int(s32(1u << ((tex0 >> 26) & 0xF)));
+    for (u32* x : {&a, &b, &cv, &d})
+        if (ee::compare(*x, 0) == 0)
+            *x = kHalf;
+    // u: a for vertices 0 and 2, b for 1 and 3 (swapped by flags bit 3). v: c for 0 and 1, d for 2 and 3;
+    // with bit 4, d for 0 and 1 and a (not c) for 2 and 3.
+    const u32 ua = ee::div(a, W), ub = ee::div(b, W);
+    const bool mu = flags & 8, mv = flags & 0x10;
+    const u32 v01 = mv ? ee::div(d, H) : ee::div(cv, H), v23 = mv ? ee::div(a, H) : ee::div(d, H);
+    for (u32 k = 0; k < 4; k++) {
+        wr32(ram, sp + 8 * k, ((k & 1) != 0) != mu ? ub : ua);
+        wr32(ram, sp + 8 * k + 4, (k & 2) ? v23 : v01);
+    }
+    const u32 r = c(0x205CE8, {list}) + 0xA0 * rd32(ram, count_at);
+    wr32(ram, r + 0, tex);
+    wr32(ram, r + 4, flags);
+    for (u32 k = 0; k < 16; k++)
+        wr32(ram, r + 0x10 + 4 * k, rd32(ram, corners + 4 * k));
+    for (u32 k = 0; k < 8; k++)
+        wr32(ram, r + 0x70 + 4 * k, rd32(ram, sp + 4 * k));
+    for (u32 k = 0; k < 3; k++)
+        ram[r + 0x90 + k] = 0x80;
+    wr32(ram, r + 0x94, alpha);
+    wr32(ram, count_at, rd32(ram, count_at) + 1);
+}
+
 // The shared body of 0x1F2430 / 0x1F2360: one 0x28-byte sprite record on `list`.
 void sprite_push(std::span<u8> ram, u32 list, u32 count_at, u32 pic, u32 flags, u32 x, u32 y, u32 z, u32 sx, u32 sy,
                  u32 alpha, StepCall call) {
@@ -99,6 +134,16 @@ void front_quad83_push(std::span<u8> ram, u32 tex, u32 flags, u32 corners, u32 r
 void front_quad80_push(std::span<u8> ram, u32 tex, u32 flags, u32 corners, u32 u, u32 v, u32 alpha, u32 sp,
                        StepCall call) {
     quad_push(ram, 0x80, 0x3568CC, 4, 0x7F, 0x18, tex, flags, corners, 0, 0x80, u, v, alpha, sp, call);
+}
+
+void front_quad89_push(std::span<u8> ram, u32 tex, u32 flags, u32 corners, u32 u, u32 v, u32 alpha, u32 sp,
+                       StepCall call) {
+    quad_push(ram, 0x89, 0x3568D0, 0x10, 0x88, 0x28, tex, flags, corners, 0, 0x80, u, v, alpha, sp, call);
+}
+
+void front_quad89_uv_push(std::span<u8> ram, u32 tex, u32 flags, u32 corners, u32 a, u32 b, u32 cv, u32 d,
+                          u32 alpha, u32 sp, StepCall call) {
+    quad_push_uv(ram, 0x89, 0x3568D0, 0x10, 0x88, 0x28, tex, flags, corners, a, b, cv, d, alpha, sp, call);
 }
 
 void front_sprite7b_push(std::span<u8> ram, u32 pic, u32 flags, u32 x, u32 y, u32 z, u32 sx, u32 sy,

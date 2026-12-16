@@ -27,6 +27,14 @@ void front_quad83_push(std::span<u8> ram, u32 tex, u32 flags, u32 corners, u32 r
 // records), textures from table 0x7F (tex < 0x18), grey 0x80.
 void front_quad80_push(std::span<u8> ram, u32 tex, u32 flags, u32 corners, u32 u, u32 v, u32 alpha, u32 sp,
                        StepCall call);
+// fn @ 0x1F3170(tex, flags, corners*; f12 u, f13 v, f14 alpha): the quad push for list 0x89 (at most 0x10
+// records), textures from table 0x88 (tex < 0x28), grey 0x80.
+void front_quad89_push(std::span<u8> ram, u32 tex, u32 flags, u32 corners, u32 u, u32 v, u32 alpha, u32 sp,
+                       StepCall call);
+// fn @ 0x1F3470(tex, flags, corners*; f12 a, f13 b, f14 c, f15 d, f16 alpha): list 0x89 with all four (u, v)
+// numerators given (docs/specs/menus.md §9.9).
+void front_quad89_uv_push(std::span<u8> ram, u32 tex, u32 flags, u32 corners, u32 a, u32 b, u32 cv, u32 d,
+                          u32 alpha, u32 sp, StepCall call);
 void front_sprite7b_push(std::span<u8> ram, u32 pic, u32 flags, u32 x, u32 y, u32 z, u32 sx, u32 sy,
                          u32 alpha, StepCall call);
 

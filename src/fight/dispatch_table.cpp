@@ -1049,6 +1049,13 @@ const Port kTable[] = {
     P(0x1F2E70, 0x80, none, "front_quad80_push",
       front_quad80_push(c.ram, c.arg(0), c.arg(1), c.arg(2), c.farg(0), c.farg(1), c.farg(2), c.sp, hook_call_f);
       return kVoid;),
+    P(0x1F3170, 0x80, none, "front_quad89_push",
+      front_quad89_push(c.ram, c.arg(0), c.arg(1), c.arg(2), c.farg(0), c.farg(1), c.farg(2), c.sp, hook_call_f);
+      return kVoid;),
+    P(0x1F3470, 0x90, none, "front_quad89_uv_push",
+      front_quad89_uv_push(c.ram, c.arg(0), c.arg(1), c.arg(2), c.farg(0), c.farg(1), c.farg(2), c.farg(3),
+                           c.farg(4), c.sp, hook_call_f);
+      return kVoid;),
     P(0x1F3AF0, 0x20, none, "select_portrait_quad",
       select_portrait_quad(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.farg(0), c.sp, hook_call_f);
       return kVoid;),
@@ -1062,6 +1069,7 @@ const Port kTable[] = {
       return kVoid;),
     P(0x1F5228, 0xE0, none, "select_name_plates", select_name_plates(c.ram, c.arg(0), c.arg(1), hook_call_f); return kVoid;),
     P(0x1F57C8, 0x40, none, "select_headers", select_headers(c.ram, hook_call_f); return kVoid;),
+    P(0x1F5B30, 0x180, none, "select_stage_panel", select_stage_panel(c.ram, c.arg(0), c.arg(1), c.sp, hook_call_f); return kVoid;),
     P(0x1F7A50, 0x10, integer, "select_flag_52", return I(s32(select_flag_52(c.ram, hook_call_f)));),
     P(0x1FA710, 0, none, "flow_push_record_3568fc",
       flow_push_record_3568fc(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.arg(4), c.arg(5),

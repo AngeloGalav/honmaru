@@ -800,6 +800,244 @@ void select_headers(std::span<u8> ram, StepCall call) {
     }
 }
 
+void select_stage_panel(std::span<u8> ram, u32 p0, u32 p1, u32 sp, StepCall call) {
+    const Out c{ram, call};
+    constexpr u32 kHalfF = 0x3F000000u, kFlags = 0x3578F4, T = 0x39A8C0, kFrame = 0x397440, kZ = 0x0FFFFFF0;
+    constexpr u32 k125 = 0x42FA0000u, k249 = 0x43790000u, k143 = 0x430F0000u, kPulse = 0x3578F0;
+    wr32(ram, sp + 0xC8, 0);
+    const u32 mode = c(0x1E5220, {});
+    if (mode == 0)
+        return;
+    const u32 side = c(0x1E5200, {});
+    wr32(ram, sp + 0xC0, side);
+    const u32 P = side ? p1 : p0;
+    wr32(ram, sp + 0xC4, P);
+    bool flag = false;
+    s32 id, pos = 0, n = 0;
+    if (mode == 2) {
+        id = s32(c(0x197A98, {}));
+    } else {
+        const u32 list = c(0x1E51C0, {});
+        n = s32(c(0x1E51A0, {}));
+        const s32 v = s32(c(0x1E50D0, {}));
+        pos = v > -1 ? v : 0;
+        if (!(pos < n))
+            pos = n - 1;
+        s32 k = pos;
+        if (!(pos < n - 1)) {
+            k = s32(c(0x1E51E0, {}));
+            flag = true;
+            wr32(ram, sp + 0xC8, 1);
+        }
+        id = s32(rd32(ram, list + 4 * u32(k)));
+    }
+    if (!(id > -1))
+        id = 0;
+    if (!(id < 0x11))
+        id = 0x10;
+    const s32 var = s32(c(0x1E50F0, {}));
+    const u32 group = rd32(ram, 0x310064 + 0x14 * u32(id));
+    const u32 pic = rd32(ram, 0x310068 + 0x14 * u32(id) + 4 * u32(var));
+    // The panel's frame.
+    wr32(ram, kFrame + 0x80, rd32(ram, 0x355214));
+    wr32(ram, kFrame + 0x84, rd32(ram, side ? 0x35521C : 0x355218));
+    wr32(ram, kFrame + 0x88, rd32(ram, side ? 0x355224 : 0x355220));
+    wr32(ram, kFrame + 0x90, side ? 0x43680000u : 0xC3680000u);
+    wr32(ram, kFrame + 0x94, 0x431B0000u);
+    wr32(ram, kFrame + 0x98, rd32(ram, 0x355228));
+    c(0x1D59D8, {sp});
+    c(0x1D5BF0, {sp, sp}, {rd32(ram, kFrame + 0x80)});
+    c(0x1D5C60, {sp, sp}, {rd32(ram, kFrame + 0x84)});
+    c(0x1D5CD0, {kFrame, sp}, {rd32(ram, kFrame + 0x88)});
+    c(0x1D5958, {kFrame, kFrame, kFrame + 0x90});
+    // The state machine (shown choice at T+0x14, next at T+0x24).
+    const u32 now[4] = {u32(id), pic, group, u32(var)};
+    auto set = [&](u32 at) {
+        for (u32 w = 0; w < 4; w++)
+            wr32(ram, at + 4 * w, now[w]);
+    };
+    auto cosf = [&](u32 x) { return c(0x297988, {}, {x}); };
+    auto ease = [&](u32 x, u32 m) { return ee::mul(ee::mul(ee::add(cosf(x), kOne), kHalfF), m); };
+    auto tick = [&](u32 step_at) {
+        if (c(0x1A8F70, {}) == 0) {
+            wr32(ram, T + 4, rd32(ram, T + 4) - 1);
+            wr32(ram, T + 8, ee::add(rd32(ram, T + 8), rd32(ram, step_at)));
+        }
+        return s32(rd32(ram, T + 4)) > 0;
+    };
+    if ((rd32(ram, kFlags) & 0x200) && s32(rd32(ram, T)) < 3) {
+        set(T + 0x14);
+        wr32(ram, T, 3);
+    }
+    switch (rd32(ram, T)) {
+    case 0:
+        wr32(ram, T, 1);
+        wr32(ram, T + 0xC, kOne);
+        set(T + 0x14);
+        set(T + 0x24);
+        [[fallthrough]];
+    case 1:
+        if (s8(ram[P + 0x22]) != 0) {
+            set(T + 0x14);
+        } else if (rd32(ram, T + 0x18) == pic) {
+        } else if (flag || !(s32(rd32(ram, T + 0x10)) < n - 1)) {
+            set(T + 0x14);
+        } else {
+            const u32 old_group = rd32(ram, T + 0x1C);
+            set(T + 0x24);
+            u32 dir;
+            if (group == old_group)
+                dir = s32(rd32(ram, T + 0x20)) < var ? 3 : 2;
+            else
+                dir = s32(old_group) < s32(group) ? 1 : 0;
+            wr32(ram, T + 0x34, dir);
+            wr32(ram, T + 0x3C, k125 | 0x80000000u);
+            wr32(ram, T + 0x38, k125);
+            wr32(ram, T + 0x40, rd32(ram, 0x35522C));
+            wr32(ram, T + 0x44, rd32(ram, 0x355230));
+            wr32(ram, T + 0x50, kHalfF);
+            wr32(ram, T + 0x4C, k249);
+            wr32(ram, T + 0x54, k143);
+            wr32(ram, T + 4, 0xC);
+            wr32(ram, T, 2);
+            wr32(ram, T + 0x48, kHalfF);
+            wr32(ram, T + 8, 0);
+        }
+        break;
+    case 2: {
+        const u32 ph = rd32(ram, T + 8);
+        switch (rd32(ram, T + 0x34)) {
+        case 0:
+            wr32(ram, T + 0x48, ease(ee::add(ph, rd32(ram, 0x355234)), k249));
+            wr32(ram, T + 0x38, ee::mul(cosf(rd32(ram, T + 8)), k125));
+            break;
+        case 1:
+            wr32(ram, T + 0x4C, ease(ph, k249));
+            wr32(ram, T + 0x3C, ee::mul(cosf(ee::add(rd32(ram, T + 8), rd32(ram, 0x355238))), k125));
+            break;
+        case 2:
+            wr32(ram, T + 0x50, ease(ee::add(ph, rd32(ram, 0x35523C)), k143));
+            wr32(ram, T + 0x44, ee::mul(cosf(rd32(ram, T + 8)), rd32(ram, 0x355240)));
+            break;
+        case 3:
+            wr32(ram, T + 0x54, ease(ph, k143));
+            wr32(ram, T + 0x40, ee::mul(cosf(ee::add(rd32(ram, T + 8), rd32(ram, 0x355244))), rd32(ram, 0x355248)));
+            break;
+        default:
+            break;
+        }
+        if (!tick(0x35524C)) {
+            for (u32 w = 0; w < 4; w++)
+                wr32(ram, T + 0x14 + 4 * w, rd32(ram, T + 0x24 + 4 * w));
+            wr32(ram, T, 1);
+        }
+        break;
+    }
+    case 3:
+        wr32(ram, T + 4, 0x1E);
+        wr32(ram, T, 4);
+        wr32(ram, T + 8, 0);
+        [[fallthrough]];
+    case 4:
+        wr32(ram, T + 0xC, ee::mul(ee::add(cosf(rd32(ram, T + 8)), kOne), kHalfF));
+        if (!tick(0x355250)) {
+            wr32(ram, T + 0xC, 0);
+            wr32(ram, T, 5);
+        }
+        break;
+    default:
+        break;
+    }
+    wr32(ram, T + 0x10, u32(pos));
+    // The seven parts.
+    const u32 pts = sp + 0x80, out = sp + 0x40;
+    auto alpha = [&] { return rd32(ram, T + 0xC); };
+    auto pulse_tick = [&](u32 step_at) {
+        if (s8(ram[P + 0x20]) == 7 && c(0x1A8F70, {}) == 0)
+            wr32(ram, kPulse, ee::add(rd32(ram, kPulse), rd32(ram, step_at)));
+    };
+    auto variants_shown = [&] { return !flag && s32(c(0x1E9EE8, {rd32(ram, T + 0x14)})) >= 2; };
+    for (u32 j = 0; j < 7; j++) {
+        const u32 B = 0x399DD0 + 0x190 * j, view = B + 0x40;
+        if (j == 2)
+            wr32(ram, B + 0x90, rd32(ram, 0x310060 + 0x14 * rd32(ram, T + 0x14)));
+        c(0x1D59D8, {sp});
+        c(0x1D5A20, {B, sp, B + 0x80});
+        c(0x1D5958, {B, B, B + 0x90});
+        c(0x1D57C0, {sp, kFrame, B});
+        c(0x1D57C0, {view, kViewFrame, sp});
+        auto proj = [&](u32 corners) {
+            c(0x1D5D90, {out, view, corners, 4, 1});
+            for (u32 v = 0; v < 4; v++)
+                wr32(ram, out + 8 + 0x10 * v, kZ);
+        };
+        auto push = [&](u32 tex, u32 flags, u32 u, u32 v, u32 a) { c(0x1F3170, {tex, flags, out}, {u, v, a}); };
+        switch (j) {
+        case 0: {
+            const u32 h = rd32(ram, 0x355254), x0 = side ? 0xC3000000u : 0xC3020000u,
+                      x1 = side ? 0x43020000u : 0x43000000u;
+            const u32 xy[4][2] = {{x0, h ^ 0x80000000u}, {x1, h ^ 0x80000000u}, {x0, h}, {x1, h}};
+            for (u32 k = 0; k < 4; k++) {
+                wr32(ram, pts + 0x10 * k, xy[k][0]);
+                wr32(ram, pts + 0x10 * k + 4, xy[k][1]);
+                wr32(ram, pts + 0x10 * k + 8, kOne);
+                wr32(ram, pts + 0x10 * k + 0xC, kOne);
+            }
+            proj(pts);
+            push(0, 0x22, 0x437F0000u, 0x43150000u, alpha());
+            proj(B + 0xA0);
+            if (rd32(ram, T) != 2) {
+                push(rd32(ram, T + 0x18), 0x21, k249, k143, alpha());
+                break;
+            }
+            push(rd32(ram, T + 0x28), 0x21, k249, k143, alpha());
+            for (u32 w = 0; w < 16; w++)
+                wr32(ram, pts + 4 * w, rd32(ram, B + 0xA0 + 4 * w));
+            const u32 xs[4] = {0x3C, 0x38, 0x3C, 0x38}, ys[4] = {0x40, 0x40, 0x44, 0x44};
+            for (u32 k = 0; k < 4; k++) {
+                wr32(ram, pts + 0x10 * k, rd32(ram, T + xs[k]));
+                wr32(ram, pts + 0x10 * k + 4, rd32(ram, T + ys[k]));
+            }
+            proj(pts);
+            c(0x1F3470, {rd32(ram, T + 0x18), 0x21, out},
+              {rd32(ram, T + 0x48), rd32(ram, T + 0x4C), rd32(ram, T + 0x50), rd32(ram, T + 0x54), alpha()});
+            break;
+        }
+        case 1:
+            proj(B + 0xA0);
+            push(rd32(ram, T + 0x1C), 0x21, 0x431C0000u, 0x41A80000u, alpha());
+            break;
+        case 2:
+            if (!variants_shown())
+                break;
+            proj(B + 0xA0);
+            push(rd32(ram, T + 0x20) + 0x23, 0x21, 0x41E00000u, 0x41D80000u, alpha());
+            break;
+        case 3:
+        case 4: {
+            proj(B + 0xA0);
+            const u32 s = ee::add(c(0x297B30, {}, {rd32(ram, kPulse)}), kOne);
+            pulse_tick(0x355258);
+            push(0x26, j == 3 ? 0x22 : 0x2A, 0x42240000u, 0x42700000u, ee::mul(alpha(), s));
+            break;
+        }
+        default: // 5 and 6
+            if (variants_shown()) {
+                proj(B + 0xA0);
+                const u32 s = ee::add(c(0x297B30, {}, {ee::add(rd32(ram, kPulse), rd32(ram, 0x35525C))}), kOne);
+                if (j == 5) {
+                    if (var > 0)
+                        push(0x27, 0x32, 0x41F00000u, 0x41880000u, ee::mul(alpha(), s));
+                } else if (var < s32(c(0x1E9EE8, {rd32(ram, T + 0x14)})) - 1) {
+                    push(0x27, 0x22, 0x41F00000u, 0x41880000u, ee::mul(alpha(), s));
+                }
+            }
+            pulse_tick(0x355260);
+            break;
+        }
+    }
+}
+
 void mat_rot_zyx_to(std::span<u8> ram, u32 dst, u32 src, u32 angles) {
     Row m[4];
     for (u32 r = 0; r < 4; r++)

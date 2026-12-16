@@ -4871,6 +4871,12 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   - **Then 0x1F57C8 (§9.8):** the three header sprites, which fade in on flag 1 and out on 0x200. The diff
     test select_headers PASSes on both captures; mutations 17/18 (the miss is equivalent: it multiplies
     by a `full` that is exactly 1.0 for k ≠ 0).
-  - **Next:** 0x1F5B30 (with 0x1F3170 and 0x1F3470), 0x1F6800 (with 0x1EFBB0, the
+  - **Then the stage panel 0x1F5B30 (§9.10)** and its list-0x89 pushes 0x1F3170 / 0x1F3470 (§9.9):
+    - Diff tests select_stage_panel (with a focused run on the wipe's start) and front_quad89_push PASS
+      on both captures.
+    - Mutations: panel 40/42 (both misses equivalent: `v > −1` against `v > 0`, and the `id < 0x11`
+      clamp to 0x10); pushes 8/8.
+    - Odd fact, kept as found: 0x1F3470 with flags & 0x10 divides `a`, not `c`, for the lower v.
+  - **Next:** 0x1F6800 (with 0x1EFBB0, the
     countdown), 0x1F6A40, 0x1F3970, then the driver 0x1F7288. After that, run the select screen live
     from its own state.

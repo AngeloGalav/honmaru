@@ -528,6 +528,71 @@ S+0x1C, state u32 S+0x28, timer s32 S+0x2C, phase f32 S+0x30. full = f32 `0x3552
 
 Then always `0x1F2430(S+0, S+4, S+8, S+0xC, S+0x10, S+0x14, S+0x18; S+0x1C)`.
 
+### 9.9 The list-0x89 pushes `0x1F3170` and `0x1F3470` (verified 2026-12-16: listings compared with §9.1's)
+
+Both write the 0xA0-byte quad record of §9.1 to list 0x89 (count u32 `0x3568D0`, at most 0x10 records), with
+textures from table 0x88 (tex < 0x28) and colour bytes 0x80.
+
+- `0x1F3170(tex, flags, corners*; f12 u, f13 v, f14 alpha)`, frame 0x80: the (u, v) of §9.1 (0.5 and u, 0.5
+  and v).
+- `0x1F3470(tex, flags, corners*; f12 a, f13 b, f14 c, f15 d, f16 alpha)`, frame 0x90: each of a, b, c, d that
+  compares equal to 0 becomes 0.5. With W and H from TEX0 as in §9.1: u = a/W for vertices 0 and 2, b/W for 1
+  and 3 (swapped when flags & 8); v = c/H for vertices 0 and 1, d/H for 2 and 3. When flags & 0x10, v is d/H
+  for 0 and 1 and **a**/H (not c) for 2 and 3. The original does this: it divides f21 (a) there.
+
+### 9.10 The stage panel `0x1F5B30(p0*, p1*)` (verified 2026-12-16: listing; jump tables `0x30FE40` (states) and
+`0x30FE60` (parts) read from the capture)
+
+Frame 0x180. R is the select record `0x36C410` (§9.2 helpers). Panel block T = `0x39A8C0`: state +0, timer +4,
+phase f32 +8, alpha f32 +0xC, last position +0x10, the shown choice (id, picture, group, variant) at +0x14..+0x20,
+the next one at +0x24..+0x30, the wipe direction +0x34, wipe edges f32 +0x38..+0x44, wipe (u, v) f32 +0x48..+0x54.
+
+1. mode = `0x1E5220()` (R+0x94); nothing at all when 0. side = `0x1E5200()` (R+0x98); P = side ? p1 : p0; flag = 0.
+2. The id: mode 2: id = `0x197A98()`, pos = n = 0. Else list = `0x1E51C0()`, n = `0x1E51A0()`, v = `0x1E50D0()`;
+   pos = v when v > −1, else 0; pos = n − 1 unless pos < n; k = pos, and unless pos < n − 1, k = `0x1E51E0()` and
+   flag = 1; id = u32 list[k]. Then id = 0 unless id > −1, and id = 0x10 unless id < 0x11.
+3. var = `0x1E50F0()`; group = u32 `0x310064 + 0x14·id`; pic = u32 `0x310068 + 0x14·id + 4·var`.
+4. The frame `0x397440`: +0x80 = f32 `0x355214`; +0x84 = f32 side ? `0x35521C` : `0x355218`; +0x88 = f32 side ?
+   `0x355224` : `0x355220`; +0x90 = side ? 232.0 : −232.0; +0x94 = 155.0; +0x98 = f32 `0x355228`. Identity at sp,
+   `0x1D5BF0(sp, sp; +0x80)`, `0x1D5C60(sp, sp; +0x84)`, `0x1D5CD0(0x397440, sp; +0x88)`, `0x1D5958(0x397440,
+   0x397440, 0x3974D0)`.
+5. When F (u32 `0x3578F4`) & 0x200 and s32 state < 3: shown = (id, pic, group, var), state 3.
+6. By state (6 or more: nothing):
+   - 0: state 1, alpha 1.0, shown = next = (id, pic, group, var); then as 1.
+   - 1: when s8 P+0x22 ≠ 0: shown = (id, pic, group, var). Else when shown picture = pic: nothing. Else when flag
+     or not s32 T+0x10 < n − 1: shown = (id, pic, group, var). Else the wipe starts: next = (id, pic, group,
+     var); direction = old group = group ? (old var < var ? 3 : 2) : (old group < group ? 1 : 0); +0x3C = −125.0,
+     +0x38 = 125.0, +0x40 = f32 `0x35522C`, +0x44 = f32 `0x355230`, +0x50 = 0.5, +0x4C = 249.0, +0x54 = 143.0,
+     timer 12, state 2, +0x48 = 0.5, phase 0.
+   - 2: with φ the phase and e(x) = ((`0x297988`(x) + 1)·0.5)·m: direction 0: +0x48 = e(φ + f32 `0x355234`) with
+     m = 249, then +0x38 = cos(φ)·125. 1: +0x4C = e(φ) (m 249), then +0x3C = cos(φ + f32 `0x355238`)·125. 2: +0x50
+     = e(φ + f32 `0x35523C`) (m 143), then +0x44 = cos(φ)·f32 `0x355240`. 3: +0x54 = e(φ) (m 143), then +0x40 =
+     cos(φ + f32 `0x355244`)·f32 `0x355248`. Other directions: nothing. Then when `0x1A8F70()` is 0: φ += f32
+     `0x35524C`, timer −= 1. When s32 timer ≤ 0: shown = next, state 1.
+   - 3: timer 0x1E, state 4, phase 0, then as 4.
+   - 4: alpha = (`0x297988`(φ) + 1)·0.5; the tick with f32 `0x355250`; when timer ≤ 0: alpha 0, state 5.
+7. T+0x10 = pos.
+8. Seven parts j = 0..6, B = `0x399DD0 + 0x190·j` (view matrix B+0x40, angles B+0x80, position B+0x90, corners
+   B+0xA0..0xDF). For j = 2 first B+0x90 = f32 `0x310060 + 0x14·(T+0x14)`. Identity at sp, `0x1D5A20(B, sp,
+   B+0x80)`, `0x1D5958(B, B, B+0x90)`, `0x1D57C0(sp, 0x397440, B)`, `0x1D57C0(B+0x40, 0x396F70, sp)`. proj(c) is
+   `0x1D5D90(sp+0x40, B+0x40, c, 4, 1)` followed by the z words sp+0x48, 0x58, 0x68, 0x78 = 0x0FFFFFF0; push(tex,
+   flags; u, v, a) is `0x1F3170(tex, flags, sp+0x40; u, v, a)`.
+   - 0, the back and the picture: the four points at sp+0x80 (x0, −h), (x1, −h), (x0, h), (x1, h), z = w = 1.0,
+     with h = f32 `0x355254`, x0 = side ? −128 : −130, x1 = side ? 130 : 128; proj(sp+0x80), push(0, 0x22; 255,
+     149, alpha); proj(B+0xA0). When state ≠ 2: push(T+0x18, 0x21; 249, 143, alpha). In state 2: push(T+0x28,
+     0x21; 249, 143, alpha), then B+0xA0..0xDF copied to sp+0x80 with x = +0x3C, +0x38, +0x3C, +0x38 and y = +0x40,
+     +0x40, +0x44, +0x44 for the four points, proj(sp+0x80), `0x1F3470(T+0x18, 0x21, sp+0x40; +0x48, +0x4C,
+     +0x50, +0x54, alpha)`.
+   - 1, the name: proj(B+0xA0), push(T+0x1C, 0x21; 156, 21, alpha).
+   - 2, the variant label: only when flag = 0 and `0x1E9EE8(T+0x14)` ≥ 2: proj(B+0xA0), push(T+0x20 + 0x23,
+     0x21; 28, 27, alpha).
+   - 3 and 4, the arrows: proj(B+0xA0); s = `0x297B30`(f32 `0x3578F0`) + 1; when s8 P+0x20 = 7 and
+     `0x1A8F70()` is 0, f32 `0x3578F0` += f32 `0x355258`; push(0x26, j = 3 ? 0x22 : 0x2A; 41, 60, alpha·s).
+   - 5 and 6, the variant arrows: when flag = 0 and `0x1E9EE8(T+0x14)` ≥ 2: proj(B+0xA0), s =
+     `0x297B30`(f32 `0x3578F0` + f32 `0x35525C`) + 1; j = 5: when var > 0, push(0x27, 0x32; 30, 17, alpha·s); j =
+     6: when var < `0x1E9EE8(T+0x14)` − 1, push(0x27, 0x22; same). Then (always) when s8 P+0x20 = 7 and
+     `0x1A8F70()` is 0, f32 `0x3578F0` += f32 `0x355260`.
+
 ## 10. Screens not yet mapped
 
 - The old `charsel`/`char2` dumps are attract fights (game kind 10, mode 4); the select screen is §8. The

@@ -520,4 +520,122 @@ DIFF_TEST(select_headers, "fn_001F57C8 vs t4r::fight::select_headers (save state
     });
 }
 
+DIFF_TEST(front_quad89_push, "fn_001F3170 / 1F3470 vs t4r::fight::front_quad89_push / _uv_push (save state)") {
+    run_state_f(ctx, 0x1F3170, 100, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        random_count(ram, r, 0x3568D0, 0x10);
+        random_corners(ram, r);
+        const u32 tex = tex_ok(ram, 0x88, 0x28) ? u32(r.range(0, 0x2A)) : u32(0x28 + r.range(0, 3));
+        return {{tex, u32(r.range(0, 0x3F)), kScratch},
+                {fb(float(r.uniform(0, 400))), fb(float(r.uniform(0, 400))), fb(float(r.uniform(0, 1.5)))}};
+    });
+    run_state_f(ctx, 0x1F3470, 160, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        random_count(ram, r, 0x3568D0, 0x10);
+        random_corners(ram, r);
+        const u32 tex = tex_ok(ram, 0x88, 0x28) ? u32(r.range(0, 0x2A)) : u32(0x28 + r.range(0, 3));
+        auto uv = [&] { // zero (either sign) reads as 0.5
+            const double p = r.uniform(0, 1);
+            return p < 0.15 ? 0u : p < 0.2 ? 0x80000000u : fb(float(r.uniform(0, 400)));
+        };
+        return {{tex, u32(r.range(0, 0x3F)), kScratch}, {uv(), uv(), uv(), uv(), fb(float(r.uniform(0, 1.5)))}};
+    });
+}
+
+DIFF_TEST(select_stage_panel, "fn_001F5B30 vs t4r::fight::select_stage_panel (save state)") {
+    run_state(ctx, 0x1F5B30, 200, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        if (!tex_ok(ram, 0x88, 0x28)) // a fight capture: the list stays full, no texture lookups
+            wr32(ram, 0x3568D0, 0x10);
+        else
+            random_count(ram, r, 0x3568D0, 0x10);
+        const u32 R = kSelectRec, T = 0x39A8C0;
+        wr32(ram, R + 0x94, r.chance(0.08) ? 0u : r.chance(0.3) ? 2u : 1u); // the mode
+        wr32(ram, R + 0x98, r.chance(0.5) ? 1u : 0u);                      // the side
+        wr32(ram, R + 0x88, u32(r.range(0, 5)));
+        wr32(ram, R + 0x80, u32(r.range(-2, 6)));
+        wr32(ram, R + 0x10, u32(r.range(-1, 18)));
+        for (u32 k = 0; k < 6; k++)
+            wr32(ram, R + 0x14 + 4 * k, u32(r.range(-2, 18)));
+        wr32(ram, 0x357D5C, u32(r.range(-2, 18)));
+        if (r.chance(0.8)) { // the variant from R+0x84
+            wr32(ram, 0x2A8BF8, 7);
+            wr32(ram, R + 0x84, u32(r.range(-1, 3)));
+        }
+        if (r.chance(0.6)) {
+            static const u32 kSt[] = {0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 4, 4, 5, 6};
+            wr32(ram, T, kSt[r.range(0, 13)]);
+        }
+        if (r.chance(0.6))
+            wr32(ram, T + 4, u32(r.range(-1, 13)));
+        if (r.chance(0.6))
+            wr32(ram, T + 8, fb(float(r.uniform(-1, 4))));
+        if (r.chance(0.5))
+            wr32(ram, T + 0xC, fb(float(r.uniform(0, 1.2))));
+        if (r.chance(0.6))
+            wr32(ram, T + 0x10, u32(r.range(-1, 5)));
+        if (r.chance(0.6)) {
+            wr32(ram, T + 0x14, u32(r.range(0, 16)));
+            wr32(ram, T + 0x18, u32(r.range(0, 0x2A)));
+            wr32(ram, T + 0x1C, u32(r.range(0, 1))); // groups often equal: the wipe's direction 2 / 3
+            wr32(ram, T + 0x20, r.chance(0.4) ? rd32(ram, R + 0x84) : u32(r.range(-1, 3)));
+            wr32(ram, T + 0x28, u32(r.range(0, 0x2A)));
+        }
+        if (r.chance(0.5))
+            wr32(ram, T + 0x34, u32(r.range(0, 4)));
+        if (r.chance(0.4))
+            for (u32 k = 0; k < 8; k++)
+                wr32(ram, T + 0x38 + 4 * k, fb(float(r.uniform(-200, 300))));
+        for (u32 i = 0; i < 2; i++) {
+            const u32 P = kPlayers + 0x68 * i;
+            if (r.chance(0.5))
+                ram[P + 0x22] = r.chance(0.6) ? 0 : u8(r.range(1, 0xFF));
+            if (r.chance(0.5))
+                ram[P + 0x20] = r.chance(0.5) ? 7 : u8(r.range(2, 11));
+        }
+        if (r.chance(0.5))
+            wr32(ram, 0x3578F0, fb(float(r.uniform(-4, 8))));
+        if (r.chance(0.4))
+            wr32(ram, 0x3578F4, rd32(ram, 0x3578F4) ^ 0x200);
+        if (r.chance(0.5)) // groups, pictures and variant counts
+            for (u32 id = 0; id < 0x11; id++) {
+                wr32(ram, 0x310064 + 0x14 * id, u32(r.range(0, 1)));
+                for (u32 v = 0; v < 3; v++)
+                    wr32(ram, 0x310068 + 0x14 * id + 4 * v, u32(r.range(0, 0x29)));
+                wr32(ram, 0x2BC390 + 12 * id, u32(r.range(0, 3)));
+            }
+        if (r.chance(0.5))
+            for (u32 k = 0; k < 0x15; k++)
+                wr32(ram, 0x355214 + 4 * k, fb(float(r.uniform(-3, 3))));
+        if (r.chance(0.3))
+            wr32(ram, 0x3580AC, r.chance(0.5) ? 1u : 0u), wr32(ram, 0x3580A0, 0);
+        return {kPlayers, kPlayers + 0x68};
+    });
+    // The wipe's start on its own: state 1, a list choice with room to move, the groups and variants close.
+    run_state(ctx, 0x1F5B30, 80, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        wr32(ram, 0x3568D0, 0x10); // no pushes: only the state is under test here
+        const u32 R = kSelectRec, T = 0x39A8C0;
+        wr32(ram, R + 0x94, 1);
+        wr32(ram, R + 0x98, r.chance(0.5) ? 1u : 0u);
+        wr32(ram, R + 0x88, 5);
+        wr32(ram, R + 0x80, u32(r.range(0, 2)));
+        for (u32 k = 0; k < 5; k++)
+            wr32(ram, R + 0x14 + 4 * k, u32(r.range(0, 16)));
+        wr32(ram, 0x2A8BF8, 7);
+        const s32 var = s32(r.range(0, 2));
+        wr32(ram, R + 0x84, u32(var));
+        for (u32 id = 0; id < 0x11; id++) {
+            wr32(ram, 0x310064 + 0x14 * id, u32(r.range(0, 1)));
+            for (u32 v = 0; v < 3; v++)
+                wr32(ram, 0x310068 + 0x14 * id + 4 * v, u32(r.range(0, 0x29)));
+        }
+        wr32(ram, T, 1);
+        wr32(ram, T + 0x10, u32(r.range(-1, 2)));
+        wr32(ram, T + 0x18, 0x2A); // never a picture: the choice always differs
+        wr32(ram, T + 0x1C, u32(r.range(0, 1)));
+        wr32(ram, T + 0x20, u32(var + s32(r.range(-1, 1))));
+        for (u32 i = 0; i < 2; i++)
+            ram[kPlayers + 0x68 * i + 0x22] = 0;
+        wr32(ram, 0x3578F4, rd32(ram, 0x3578F4) & ~0x200u);
+        return {kPlayers, kPlayers + 0x68};
+    });
+}
+
 } // namespace t4r::diff
