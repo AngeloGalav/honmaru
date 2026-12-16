@@ -140,13 +140,18 @@ void euler_matrix_zyx(std::span<u8> ram, u32 dst, u32 e) {
     store(ram, dst + 0x20, mul_row_x(y2, x1, x2));  // vf8: the y step's third row, unmultiplied
 }
 
+u32* vu0_vf9() {
+    static u32 vf9[4] = {0, 0, 0, 0};
+    return vf9;
+}
+
 void body_write(std::span<u8> ram, u32 f, u32 recs, u32 nodes) {
     const u32 euler = rd32(ram, rd32(ram, f + 0xF08) + 0x1A0); // rest rotations, 12 bytes per node
     store_m(ram, f + 0xE10, load_m(ram, f + 0xDD0)); // the fighter matrix from its pending copy
     for (u32 c = 22; c >= 3; c--)
         quat_matrix(ram, nodes + u32(s32(s16(rd16(ram, kChannelBone + 2 * c)))) * 0x90, recs + 0x10 * c);
     const Mat n1 = load_m(ram, nodes + 0x90); // channel 4's rotation, before the solve
-    u32 vf9[4] = {0, 0, 0, 0};
+    u32* vf9 = vu0_vf9();
     euler_matrix(ram, nodes + 0x120, euler + 0x18, vf9);
     const Mat n13 = load_m(ram, nodes + 0x750);
     // Four points: two in node 13's frame (A, and B whose x is channel 6's x), two in node 1's.

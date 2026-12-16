@@ -1,9 +1,11 @@
 #include "state_run.h"
 
+#include <array>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
 
+#include "fight/body_pose.h"
 #include "fight/dispatch.h"
 
 namespace t4r::diff {
@@ -76,10 +78,13 @@ void run_state(DiffContext& ctx, u32 addr, int iters, const StateSetup& setup) {
         std::vector<Arg> args;
         for (u32 v : a)
             args.push_back(Arg::integer(s64(s32(v))));
+        const std::array<u32, 4> vf9 = ee.vf[9]; // the stale VU0 register euler_matrix reads
         ee.call(addr, args, 2'000'000'000);
         std::memcpy(orig.data(), ram.data(), kCompareEnd);
         std::memcpy(ram.data(), base.data(), base.size());
         use_nested_outside(ee);
+        for (u32 l = 0; l < 4; l++)
+            fight::vu0_vf9()[l] = vf9[l];
         fight::dispatch(ram, addr, a.data(), u32(a.size()));
         ctx.sample();
         u32 bad = 0;

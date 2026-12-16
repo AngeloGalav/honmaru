@@ -273,6 +273,18 @@ DIFF_TEST(skeleton_eval, "fn_00183170 vs t4r::fight::skeleton_eval (save state)"
     });
 }
 
+// The blend on with weights in [0, 1]: on tekken_force (P1 = character 0x12) this drives the
+// limb solve's dot products past 1, acosf's error path, a saturated angle and sinf/cosf's
+// Payne-Hanek band (sdk_libm.md, skeleton_steps.md §5).
+DIFF_TEST(skeleton_eval_blend, "fn_00183170 vs t4r::fight::skeleton_eval (blend on, save state)") {
+    run(ctx, 0x183170, 30, [](std::span<u8> ram, Rng& r) {
+        const u32 f = rd32(ram, kP0 + 4 * u32(r.range(0, 1)));
+        wr32(ram, f + 0xE74, 1u);
+        wr32(ram, f + 0xE88, fb(r.uniform(0.0f, 1.0f)));
+        return std::vector<u32>{f};
+    });
+}
+
 DIFF_TEST(world_matrices, "fn_00182B08 vs t4r::fight::world_matrices (save state)") {
     run(ctx, 0x182B08, 30, [](std::span<u8> ram, Rng& r) {
         const u32 f = rd32(ram, kP0 + 4 * u32(r.range(0, 1)));

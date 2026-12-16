@@ -287,6 +287,11 @@ CallResult Ee::call(u32 address, const std::vector<Arg>& args, u64 max_instructi
         if (h != hle_.end()) {
             cur_pc = pc;
             h->second.fn(*this);
+            if (hle_fall_through) { // the stub declined: the original runs from its entry
+                hle_fall_through = false;
+                step();
+                continue;
+            }
             pc = u32(gpr[31].lo);
             npc = pc + 4;
             continue;

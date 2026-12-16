@@ -67,7 +67,9 @@ without a stub. `T4R_FRAME_PAD=<raw0>[,<raw1>]` (hex, the game's raw pad layout 
 `80`, right `2000`) runs the ported pad pump on the state before every frame, for both runs, so a capture can be
 replayed with a button held. `T4R_FRAME_TRACE=1` prints, per frame and run, each fighter's current record
 (`+0xC0`), move frame, move id (`+0x15C`), queue (`+0x328`/`+0x334`), input word (`+0x6D4`) and x. `--watch` and
-`Ee::watch` report every access that overlaps the word, 64- and 128-bit ones included. An HLE stub that ports a
+`Ee::watch` report every access that overlaps the word, 64- and 128-bit ones included. A table entry
+that declines its input (`kDecline`) sets `Ee::hle_fall_through`, and the original's code runs from
+its entry in place of the port. An HLE stub that ports a
 routine can still run originals for its outside calls with `Ee::call_nested(addr, args, sp)`, which
 saves and restores the whole CPU state around the call. `Ee::stack_top` sets `$sp` for `call()`, so a test
 can run a callee at the original's stack depth (some subsystems store stack addresses). A

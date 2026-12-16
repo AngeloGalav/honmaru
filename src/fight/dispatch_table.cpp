@@ -34,6 +34,7 @@
 #include "fight/motion.h"
 #include "fight/pose_drivers.h"
 #include "fight/push.h"
+#include "fight/skeleton_steps.h"
 #include "fight/movement.h"
 #include "fight/opponent.h"
 #include "fight/pickup.h"
@@ -217,8 +218,11 @@ const Port kTable[] = {
     P(0x1833D0, 0xC0, none, "root_motion_step", root_motion_step(c.ram, c.arg(0), c.sp, hook_call_f); return kVoid;),
     P(0x183AD0, 0, integer, "fighter_reset_1b0_quats",
       return I(s32(fighter_reset_1b0_quats(c.ram, c.arg(0))));),
+    P(0x183B88, 0xB0, none, "extra_nodes", extra_nodes(c.ram, c.arg(0), hook_call_f); return kVoid;),
     P(0x183F18, 0, integer, "flow_clear_30_records",
       return I(s32(flow_clear_30_records(c.ram, c.arg(0))));),
+    P(0x184028, 0xE0, none, "hand_quats", hand_quats(c.ram, c.arg(0), c.arg(1), hook_call_f); return kVoid;),
+    P(0x1842F8, 0xE0, none, "hands", hands(c.ram, c.arg(0), c.sp, hook_call_f); return kVoid;),
     P(0x1844D8, 0, real, "quat_yaw", return F(quat_yaw(c.ram, c.arg(0)));),
     P(0x184508, 0, none, "keyframe_row_decode",
       keyframe_row_decode(c.ram, c.arg(0), c.arg(1), s32(c.arg(2)), s32(c.arg(3))); return kVoid;),
@@ -270,6 +274,14 @@ const Port kTable[] = {
       return I(s32(head_aim_set_bone2(c.ram, c.arg(0), c.arg(1), c.farg(0), c.farg(1), c.sp)));),
     // The head aim keeps a track flag in its stack frame between frames: it runs at the original's frame.
     P(0x18B5E8, 0x270, none, "head_aim", head_aim(c.ram, c.arg(0), c.sp, HeadAimHooks{hook_call_f}); return kVoid;),
+    // 0x18E1E0 (unported) calls it on its scratchpad block (0x70000000): those calls run as the
+    // original.
+    P(0x18D9E0, 0, none, "euler_matrix", {
+        if (c.arg(0) >= c.ram.size() || c.arg(1) >= c.ram.size())
+            return kDecline;
+        euler_matrix(c.ram, c.arg(0), c.arg(1), vu0_vf9());
+        return kVoid;
+    }),
     P(0x18DB50, 0, none, "euler_matrix_zyx", euler_matrix_zyx(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x18DCC0, 0, none, "rot_z", rot_z(c.ram, c.arg(0), c.farg(0)); return kVoid;),
     P(0x18DD88, 0, none, "vec::mat_mul_row3_to",
@@ -816,8 +828,14 @@ const Port kTable[] = {
       return F(vec::dot3(vec::load(c.ram, c.arg(0)), vec::load(c.ram, c.arg(1))));),
     P(0x1D5750, 0, none, "vec::vec_mat_to",
       vec::vec_mat_to(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
-    P(0x1D57C0, 0, none, "vec::mat_mul_to",
-      vec::mat_mul_to(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
+    // vf9 keeps row 1 of the first matrix (lqc2 $vf9, 0x10($a1)), read before the product is stored.
+    P(0x1D57C0, 0, none, "vec::mat_mul_to", {
+        const vec::V4 r1 = vec::load(c.ram, (c.arg(1) + 0x10) & ~15u);
+        vec::mat_mul_to(c.ram, c.arg(0), c.arg(1), c.arg(2));
+        for (u32 l = 0; l < 4; l++)
+            vu0_vf9()[l] = r1.v[l];
+        return kVoid;
+    }),
     P(0x1D58A8, 0, none, "vec::transpose_to", vec::transpose_to(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x1D58F0, 0, none, "vec::rigid_inverse_to",
       vec::rigid_inverse_to(c.ram, c.arg(0), c.arg(1)); return kVoid;),
@@ -1549,6 +1567,7 @@ const Port kTable[] = {
       vec_basis_251d00(c.ram, c.arg(0), c.arg(1), c.arg(2), c.sp); return kVoid;),
     P(0x251DA0, 0x50, none, "vec_basis_251da0",
       vec_basis_251da0(c.ram, c.arg(0), c.arg(1), c.arg(2), c.sp); return kVoid;),
+    P(0x251E30, 0x230, none, "limb_solve", limb_solve(c.ram, c.arg(1), c.sp, hook_call_f); return kVoid;),
     P(0x252B88, 0, none, "quat_axis", quat_axis(c.ram, c.arg(0), c.arg(1), c.farg(0)); return kVoid;),
     P(0x252C28, 0, none, "quat_matrix", quat_matrix(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x252D38, 0, none, "quat_slerp",
@@ -1601,6 +1620,7 @@ const Port kTable[] = {
       return I(s32(record_block_checked(c.ram, c.arg(0), c.arg(1))));),
     P(0x257D70, 0, integer, "deref_u32", return I(s32(deref_u32(c.ram, c.arg(0))));),
     P(0x257D78, 0, integer, "record_block_size", return I(s32(record_block_size(c.ram, c.arg(0), c.arg(1))));),
+    P(0x2586A8, 0x110, none, "costume_nodes", costume_nodes(c.ram, c.arg(0), c.sp, hook_call_f); return kVoid;),
     P(0x258D50, 0, none, "rig_compose_extras_tail",
       rig_compose_extras_tail(c.ram, c.arg(0)); return kVoid;),
     P(0x2598E8, 0, none, "flow_clear_357460_pair", flow_clear_357460_pair(c.ram); return kVoid;),
@@ -1752,7 +1772,7 @@ const Port kTable[] = {
     P(0x297A90, 0, real, "sdk::modff",
       const auto m = sdk::modff(c.farg(0)); wr32(c.ram, c.arg(0), m.second); return F(m.first);),
     P(0x297B30, 0, real, "sdk::sinf", return F(sdk::sinf(c.farg(0)));),
-    P(0x297CA8, 0, real, "sdk::acosf", return F(sdk::acosf(c.farg(0)));),
+    P(0x297CA8, 0, real, "sdk::acosf_errno", return F(sdk::acosf_errno(c.ram, c.farg(0)));),
     P(0x297EA8, 0, real, "sdk::atan2f", return F(sdk::atan2f(c.farg(0), c.farg(1)));),
     P(0x297FD0, 0x80, real, "fmodf", {
         const auto r = sdk::fmodf(c.ram, c.farg(0), c.farg(1));

@@ -16,6 +16,12 @@ namespace t4r::fight {
 // the sign of a zero lane depends on it); it holds the z step's first row on return.
 void euler_matrix(std::span<u8> ram, u32 dst, u32 e, u32 vf9[4]);
 
+// The VU0 register vf9 as the ported routines leave it, for euler_matrix's stale read (above). Only
+// 0x18D9E0 (the z step's first row) and 0x1D57C0 (row 1 of its first matrix) write vf9 among the
+// routines the pose step runs (docs/specs/skeleton_steps.md §1); their table entries and body_write
+// keep this copy up to date.
+u32* vu0_vf9();
+
 // fn @ 0x18DB50(dst, e): rows 0..2 of Rz(e[2]) Ry(e[1]) Rx(e[0]) (row vectors), the same VU0
 // sincos as euler_matrix. Row 2 is never built from the z step — the y step's third row carries
 // it through — and the x step's first row is the implicit (1,0,0,0) that the vmaddaw.x adds to

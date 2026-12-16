@@ -412,8 +412,10 @@ void table_leaf(Ee& e, const fight::Port& p) {
     }
     fight::dispatch_set_outside(nested_outside);
     const fight::Ret r = fight::run_port(p, R(e), a, f, t, e.g32(29) - p.frame);
-    if (r.declined)
-        throw std::runtime_error(std::string(p.name) + ": the port declined this input");
+    if (r.declined) { // the original runs instead (as the engine's dispatcher falls back to the outside)
+        e.hle_fall_through = true;
+        return;
+    }
     if (p.result == fight::Result::integer)
         ret(e, s32(u32(r.v0)));
     else if (p.result == fight::Result::wide)

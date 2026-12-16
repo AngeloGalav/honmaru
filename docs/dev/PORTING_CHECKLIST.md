@@ -69,7 +69,10 @@ The queue says `next task: table ADDR`. A port of ADDR exists: its header says `
        that call `dispatch(c.ram, ORIGINAL_ADDR, args, n)`. Take the original address of each pointer
        from the header comment.
    - **A port that only handles some inputs:** return `kDecline` for the others. Make the check match the
-     header comment exactly.
+     header comment exactly. Decline before writing anything: the original then runs instead, in the
+     engine through the outside and in the frame test from the original's entry
+     (`Ee::hle_fall_through`). Pointers outside main RAM are one such input: unported callers can pass
+     scratchpad addresses (0x70000000), which the ports' RAM span does not hold (0x18D9E0 declines them).
 3. Build and test (§4). Then commit: `J8.1: dispatch <port_name> (0xADDR)`.
 
 ## 2. Task "port": write a new port

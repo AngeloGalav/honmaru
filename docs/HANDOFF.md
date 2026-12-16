@@ -4693,3 +4693,39 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     (0x1C3940, ai.md). **Verified** live: `build/live.sh survival 300 "1-2:right"`, no input after
     frame 2: P1 walks in and hits P0 at frame 41 (12111052 → 11652300).
   - The save-state runner of the diff tests moved to tools/diffharness/state_run.{h,cpp}.
+- 2026-12-16: **The skeleton's node writers are ported; sinf/cosf now cover the whole float range.**
+  - **Ported** (skeleton_steps.md):
+    - the extra nodes 0x183B88;
+    - the hands 0x1842F8 and their quaternion cache 0x184028;
+    - the costume nodes 0x2586A8 (character 0x12's switch, the fade of character 4);
+    - the limb solve 0x251E30;
+    - euler_matrix 0x18D9E0, now in the table.
+  - **New global: `fight::vu0_vf9()`.** It models the one VU0 register that euler_matrix reads before
+    writing (§1). Only 0x18D9E0 and 0x1D57C0 write it among the pose routines. The diff tests seed it
+    from the interpreter.
+  - **acosf's error path** (0x297CA8, `sdk::acosf_errno`): for 1 < |x| it sets errno = 33 and returns
+    +0. The limb solve's dot products do round past 1.
+  - **Payne-Hanek** (0x2995A0, with scalbnf 0x29A3C8, floorf 0x29A2B8 and copysignf 0x29A528) is
+    ported (sdk_libm.md "Large arguments"). The fight core does reach it:
+    - on tekken_force with the blend on, the limb solve's acos sum saturates to 0x7FFFFFFF;
+    - quat_axis halves that and calls sinf/cosf with 0x7F7FFFFF.
+    Found by comparing a limb solve run step by step against the original (scratch probe). Its two
+    tables are computed from pi and checked against the ROM.
+  - **Harness:** a declining table entry now runs the original in the frame test
+    (`Ee::hle_fall_through`). Before, it was a fatal trap. 0x18D9E0 declines scratchpad pointers:
+    the unported 0x18E1E0 keeps its work block at 0x70000000.
+  - **Verified:**
+    - Diff tests extra_nodes, hand_quats, hands, costume_nodes, limb_solve, skeleton_eval and the new
+      skeleton_eval_blend PASS on practice_mode, mid_fight2 and tekken_force.
+    - sdk_rem_pio2f, sdk_sinf, sdk_cosf (with the new large-argument band), sdk_scalbnf, sdk_floorf,
+      sdk_payne_hanek_tables and sdk_acosf_errno PASS.
+    - Mutation checks:
+      - 9 of the skeleton steps' mutants are caught (three only after the randomisers gained the
+        59/60, epsilon and 0x44C boundaries);
+      - 6 of the kernel's 10 are caught; the other 4 are equivalent on the EE (they round to 0 or
+        cannot be reached).
+    - Spine: 600 frames PASS on the eight captures, and 300 frames on the practice_mode punch.
+    - Live (`build/live.sh survival 300 "1-2:right"`): 28 stand-ins remain, down from 33.
+  - **Next:** 0x18E1E0 (7 KB, called from world_matrices; it works in a scratchpad block of 0x150 bytes from
+    0x2320E0), 0x193800, 0x1B11E0, 0x1C2B08, the extras' controller 0x253FF0 / 0x255B38 / 0x253440,
+    and the camera (0x2259D0, 0x226370, 0x207B80).

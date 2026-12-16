@@ -95,6 +95,9 @@ public:
 
     // HLE: when execution reaches `address`, `fn` runs instead and returns to $ra.
     void hle(u32 address, std::function<void(Ee&)> fn, std::string name = {});
+    // Set by an HLE stub that does not handle its input (a declining port): the original's code
+    // then runs from the entry instead of returning to $ra. The stub must not have changed state.
+    bool hle_fall_through = false;
     // Installs memcpy/memset/memmove/strlen HLE stubs at the addresses in the
     // known runtime library (see DIFF_HARNESS.md).
     // HLE for the C runtime's memcpy/memmove/memset/strlen at the program's own addresses (0 = not bound). Tekken 4's
