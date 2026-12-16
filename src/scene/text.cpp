@@ -122,8 +122,8 @@ bool TextPrinter::load_record1(ByteSpan record1, std::string& err) {
     }
     aw1_ = imgs1[0].width;
     ah1_ = imgs1[0].height;
-    for (size_t i = 3; i < rgba.size(); i += 4)
-        rgba[i] = rgba[i] ? 255 : 0; // CLUT alpha is 0 or full
+    // The CLUT's alpha is a ramp (0x0E .. 0xFF, GS scale: 0x80 = 1.0) that anti-aliases the glyphs;
+    // it is kept raw for the queue's additive draw (draw()); the other paths test it as on/off.
     px1_ = std::move(rgba);
     // The 25 CLUTs of fonts 2-5: blocks 2-26, first 16 RGBA32 entries of each section's CLUT.
     pals_.clear();
@@ -272,12 +272,15 @@ void TextPrinter::draw(u32* px, int w, int h, int x, int y, int font, int colour
                 const u8* p = g.px.data() + (gy * g.w + gx) * 4;
                 if (!p[3])
                     continue;
-                int a = std::min(alpha, 128); // alpha 0x80 = opaque (text.md §3)
+                // The queue's text adds onto the frame (text.md §5.1): Cd + Cs·As, As = texel alpha ×
+                // vertex alpha (alpha/128 · 64) >> 7, so a full texel (0xFF) at alpha 0x80 adds ~1.0.
+                const int va = std::max(alpha, 0) * 64 / 128;
+                const int as = p[3] * va >> 7;
                 u32* d = px + size_t(py) * w + pxx;
                 u32 dv = *d;
-                int dr = dv & 0xFF, dg = (dv >> 8) & 0xFF, db = (dv >> 16) & 0xFF;
-                u32 r = dr + (p[0] - dr) * a / 128, gg = dg + (p[1] - dg) * a / 128,
-                    bb = db + (p[2] - db) * a / 128;
+                auto add = [&](int dc, int sc) { return u32(std::min(255, dc + (sc * as >> 7))); };
+                const u32 r = add(int(dv & 0xFF), p[0]), gg = add(int((dv >> 8) & 0xFF), p[1]),
+                          bb = add(int((dv >> 16) & 0xFF), p[2]);
                 *d = r | (gg << 8) | (bb << 16) | (255u << 24);
             }
         }

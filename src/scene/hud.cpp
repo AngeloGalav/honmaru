@@ -30,8 +30,8 @@ bool decode_pics(ByteSpan rec, u64 rec_size, std::vector<HudSprites::Pic>& out, 
             err = "a HUD picture failed to decode";
             return false;
         }
-        for (size_t i = 3; i < rgba.size(); i += 4)
-            rgba[i] = rgba[i] ? 255 : 0;
+        // The alpha stays the GS texel alpha (0x80 = opaque): the frames and plates are partly
+        // translucent (hud.md §4, blend 1).
         HudSprites::Pic p;
         p.w = imgs[0].width;
         p.h = imgs[0].height;
@@ -72,13 +72,15 @@ void HudSprites::blit(u32* px, int fw, int fh, const Pic& p, int sx, int sy, int
             if (sxx < 0 || sxx >= p.w)
                 continue;
             const u8* s = p.rgba.data() + (size_t(syy) * p.w + sxx) * 4;
-            if (!s[3])
+            // GS ALPHA (Cs - Cd) * As >> 7 + Cd with As = texel alpha * vertex alpha >> 7.
+            const int as = s[3] * a >> 7;
+            if (!as)
                 continue;
             u32* d = px + size_t(py) * fw + pxx;
             u32 dv = *d;
             int dr = dv & 0xFF, dg = (dv >> 8) & 0xFF, db = (dv >> 16) & 0xFF;
-            u32 r = dr + (s[0] - dr) * a / 128, g = dg + (s[1] - dg) * a / 128,
-                b = db + (s[2] - db) * a / 128;
+            auto mix = [&](int c, int dc) { return u32(std::clamp(dc + ((c - dc) * as >> 7), 0, 255)); };
+            u32 r = mix(s[0], dr), g = mix(s[1], dg), b = mix(s[2], db);
             *d = r | (g << 8) | (b << 16) | (255u << 24);
         }
     }
@@ -111,12 +113,11 @@ void draw_fight_hud(const HudSprites& hud, const HudState& st, u32* px, int w, i
     if (l1 > 0)
         hud.blit(px, w, h, hud.pic(4), 0, 0, l1, 21, 354 + l1 / 2, 36, A);
 
-    // Timer digits (hud.md §3.5): picture 0, cells 30x32, two digits step 29 px from x 304.
+    // Timer digits (hud.md §3.6): picture 0, cells 30x32, always two digits (5 s shows 05), step 29 px
+    // from x 304.
     int t = std::clamp(st.timer, 0, 99);
-    int hi = t / 10, lo = t % 10;
-    if (hi)
-        hud.blit(px, w, h, hud.pic(0), hi * 30, 0, 30, 32, 304, 34, A);
-    hud.blit(px, w, h, hud.pic(0), lo * 30, 0, 30, 32, hi ? 333 : 304, 34, A);
+    hud.blit(px, w, h, hud.pic(0), t / 10 * 30, 0, 30, 32, 304, 34, A);
+    hud.blit(px, w, h, hud.pic(0), t % 10 * 30, 0, 30, 32, 333, 34, A);
 
     // Round-win pips (hud.md §3.3): N = rounds to win, lit = wins. P0 x 255-23i, P1 x 382+23i.
     for (int i = 0; i < st.rounds_to_win; i++) {

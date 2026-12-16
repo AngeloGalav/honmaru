@@ -4784,3 +4784,41 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     len2 dropping a lane, the tail loop shortened, both tail-half swaps). `fight_frame_spine` 600
     frames on every capture; the full suite 1016/1016.
   - **Next:** port `0x18FD30` (the rig builder) with its own spec and diff test.
+- 2026-12-16: **J8.5: the fight HUD and the select screen are drawn from the game's own lists.**
+  - **Ported** (each with a save-state diff test):
+    - The HUD fill 0x1F1628 and its children (hud.md §3.6).
+    - The HUD driver 0x1EB758 and its whole text side (hud.md §5.1): the top line 0x1EB5A8, 0x1EB188,
+      the kind selectors, the label, stage/time, credit, rank, WINS and score drawers, the time-out
+      percentages 0x1EADD8, and the WINS counter sprites 0x1F2100 / 0x1F0940.
+    - The formatted printer 0x22BAF8 and its number helpers (text.md §3).
+    - The front end's pushes 0x1F2B60, 0x1F2500 and 0x1F2430 (menus.md §9.1).
+  - **The harness:** `run_state` now also compares the return value (v0, or f0) of ports that
+    return one. Before, it compared RAM only, so selectors that only return a code were untested.
+    `run_state_f` passes float arguments.
+  - **The app:**
+    - In the live fight (`T4R_FIGHT_SEED` + `T4R_LIVE_DISPATCH`), `src/scene/hud_lists.cpp` draws the
+      HUD lists 0x49 / 0x4B / 0x4A with the GS rules of hud.md §4.
+    - The printer's text records are collected at 0x22B6A0 and drawn additively (text.md §5.1,
+      **inferred** from the capture's pixels).
+    - `--screen front` with `T4R_MENU_SEED=<ee.bin>` draws a capture's seven front-end lists.
+    - The hand-built HUD (unseeded runs) shows the timer with two digits and draws the top line at
+      x 21 as minutes:seconds:hundredths.
+  - **Verified:**
+    - Screenshots against survival and ko_match1: the HUD strip (WINS:0 / SURVIVAL, bars, timer box,
+      plates, pips, `STAGE  1  00:27:38`) matches the original.
+    - The character_select capture's lists reproduce the screenshot's banner, big portrait, grid, 1P
+      marker, plate and floor.
+    - Diff tests PASS on practice_mode, survival, ko_match1 and tekken_force (HUD); on
+      character_select, main_menu and survival (pushes).
+    - Mutation runs, against the port table actually in use: every printer, fill, HUD-text and
+      front-push mutant is caught (35 on the text and front side), except the equivalent ones
+      (`s < 0x21` against `0x20`, `pw < 9` against `8`, `w != 0 &&`, `rank < 0x15` against `0x14`).
+      Three text mutants survived until the randomiser drove the gates they hide behind: u32 0x2AC868
+      (read by 0x19AAA8) and bit 0 of u32 0x357838 (read by 0x1BE4B0(0)).
+    - The full suite: 1016/1016 PASS (`build/suite_par.sh 10`, practice_mode).
+  - **Still missing:** the practice `DAMAGE` line (not in the text queue: another draw path), the
+    select screen's background and countdown (0x1EFBB0, drawn immediately), the attract pieces
+    0x1FA858 / 0x1FA9E0, and the select driver 0x1F7288's tree. That tree is about 16 KB, so the
+    lists are shown from a capture only for now.
+  - **Next:** port 0x1F7288's children one by one, with diff tests on character_select (start with the
+    grid 0x1F42C8 and its helpers 0x1E30B8 / 0x1F22B0), then run the select screen live in the app.

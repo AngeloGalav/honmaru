@@ -1,0 +1,334 @@
+#include "scene/hud_lists.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <functional>
+
+#include "base/ee_float.h"
+
+namespace t4r {
+
+namespace {
+
+constexpr u32 kTable = 0x1B213C0; // the buffer-pointer table (hud.md §2)
+constexpr u32 kSpriteCount = 0x3568A4, kPlateCount = 0x3568A8, kQuadCount = 0x3568AC,
+              kFillGuard = 0x3568B0;
+constexpr int kOffX = 0x6C00, kOffY = 0x7200; // the GS drawing offset, 1/16 px (text.md §5)
+
+u32 table(std::span<const u8> ram, u32 i) { return rd32(ram, kTable + 4 * i); }
+
+int clamp8(int v) { return std::clamp(v, 0, 255); }
+
+const u8* texel(const RamPicture& p, int u16, int v16) {
+    const int x = std::clamp(u16 >> 4, 0, p.w - 1), y = std::clamp(v16 >> 4, 0, p.h - 1);
+    return p.rgba.data() + (size_t(y) * size_t(p.w) + size_t(x)) * 4;
+}
+
+// An axis-aligned GS sprite from (x0, y0, u0, v0) to (x1, y1, u1, v1), all in 1/16 units, screen
+// coordinates without the drawing offset. Pixels whose integer position lies in [x0, x1) are drawn.
+void sprite(u32* px, int w, int h, const RamPicture& p, int x0, int y0, int x1, int y1, int u0, int v0,
+            int u1, int v1, const HudBlend& bl) {
+    if (p.w == 0 || x1 == x0 || y1 == y0)
+        return;
+    const int ax = std::max(0, (std::min(x0, x1) + 15) >> 4), bx = std::min(w, (std::max(x0, x1) + 15) >> 4);
+    const int ay = std::max(0, (std::min(y0, y1) + 15) >> 4), by = std::min(h, (std::max(y0, y1) + 15) >> 4);
+    for (int y = ay; y < by; y++) {
+        const int v = v0 + int((long long)(v1 - v0) * (y * 16 - y0) / (y1 - y0));
+        for (int x = ax; x < bx; x++) {
+            const int u = u0 + int((long long)(u1 - u0) * (x * 16 - x0) / (x1 - x0));
+            bl.apply(px[size_t(y) * size_t(w) + size_t(x)], texel(p, u, v));
+        }
+    }
+}
+
+// One triangle with affine UVs, vertices in 1/16 units (screen, no offset).
+void triangle(u32* px, int w, int h, const RamPicture& p, const int* X, const int* Y, const int* U,
+              const int* V, const HudBlend& bl) {
+    const double area = double(X[1] - X[0]) * (Y[2] - Y[0]) - double(X[2] - X[0]) * (Y[1] - Y[0]);
+    if (area == 0 || p.w == 0)
+        return;
+    const int ax = std::max(0, (*std::min_element(X, X + 3) + 15) >> 4);
+    const int bx = std::min(w - 1, *std::max_element(X, X + 3) >> 4);
+    const int ay = std::max(0, (*std::min_element(Y, Y + 3) + 15) >> 4);
+    const int by = std::min(h - 1, *std::max_element(Y, Y + 3) >> 4);
+    for (int y = ay; y <= by; y++)
+        for (int x = ax; x <= bx; x++) {
+            const double sx = x * 16.0, sy = y * 16.0;
+            const double w0 = (double(X[1] - sx) * (Y[2] - sy) - double(X[2] - sx) * (Y[1] - sy)) / area;
+            const double w1 = (double(X[2] - sx) * (Y[0] - sy) - double(X[0] - sx) * (Y[2] - sy)) / area;
+            const double w2 = 1.0 - w0 - w1;
+            if (w0 < 0 || w1 < 0 || w2 < 0)
+                continue;
+            const int u = int(w0 * U[0] + w1 * U[1] + w2 * U[2]);
+            const int v = int(w0 * V[0] + w1 * V[1] + w2 * V[2]);
+            bl.apply(px[size_t(y) * size_t(w) + size_t(x)], texel(p, u, v));
+        }
+}
+
+// Bilinear sample at (u, v) in texels (GS: the texel centre at +0.5), clamped to the picture.
+void bilinear(const RamPicture& p, double u, double v, u8* out) {
+    u -= 0.5, v -= 0.5;
+    const int x0 = int(std::floor(u)), y0 = int(std::floor(v));
+    const double fx = u - x0, fy = v - y0;
+    auto at = [&](int x, int y) {
+        x = std::clamp(x, 0, p.w - 1), y = std::clamp(y, 0, p.h - 1);
+        return p.rgba.data() + (size_t(y) * size_t(p.w) + size_t(x)) * 4;
+    };
+    const u8 *a = at(x0, y0), *b = at(x0 + 1, y0), *c = at(x0, y0 + 1), *d = at(x0 + 1, y0 + 1);
+    for (int k = 0; k < 4; k++)
+        out[k] = u8(std::lround((a[k] * (1 - fx) + b[k] * fx) * (1 - fy) + (c[k] * (1 - fx) + d[k] * fx) * fy));
+}
+
+// One triangle of a front-end quad: screen positions in pixels, (s, t, q) per vertex with s/q and t/q in
+// texels (perspective-correct, as the GS interpolates STQ).
+void triangle_stq(u32* px, int w, int h, const RamPicture& p, const double* X, const double* Y,
+                  const double* S, const double* T, const double* Q, bool smooth, const HudBlend& bl) {
+    const double area = (X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0]);
+    if (area == 0 || p.w == 0)
+        return;
+    const int ax = std::max(0, int(std::ceil(*std::min_element(X, X + 3))));
+    const int bx = std::min(w - 1, int(std::floor(*std::max_element(X, X + 3))));
+    const int ay = std::max(0, int(std::ceil(*std::min_element(Y, Y + 3))));
+    const int by = std::min(h - 1, int(std::floor(*std::max_element(Y, Y + 3))));
+    for (int y = ay; y <= by; y++)
+        for (int x = ax; x <= bx; x++) {
+            const double w0 = ((X[1] - x) * (Y[2] - y) - (X[2] - x) * (Y[1] - y)) / area;
+            const double w1 = ((X[2] - x) * (Y[0] - y) - (X[0] - x) * (Y[2] - y)) / area;
+            const double w2 = 1.0 - w0 - w1;
+            if (w0 < 0 || w1 < 0 || w2 < 0)
+                continue;
+            const double q = w0 * Q[0] + w1 * Q[1] + w2 * Q[2];
+            if (q == 0)
+                continue;
+            const double u = (w0 * S[0] + w1 * S[1] + w2 * S[2]) / q;
+            const double v = (w0 * T[0] + w1 * T[1] + w2 * T[2]) / q;
+            u8 t[4];
+            if (smooth)
+                bilinear(p, u, v, t);
+            else
+                std::memcpy(t, texel(p, int(u * 16), int(v * 16)), 4);
+            bl.apply(px[size_t(y) * size_t(w) + size_t(x)], t);
+        }
+}
+
+float f32(std::span<const u8> ram, u32 a) {
+    float f;
+    const u32 b = rd32(ram, a);
+    std::memcpy(&f, &b, 4);
+    return f;
+}
+
+// The whole-picture sprites of 0x24F450 (hud.md §4).
+void sprites28(std::span<const u8> ram, u32 base, s32 n, u32 tab, u32* px, int w, int h,
+               const std::function<const RamPicture&(u32)>& pic_of, bool cells) {
+    for (s32 i = 0; i < n; i++) {
+        const u32 r = base + 0x28 * u32(i);
+        const u32 pic = rd32(ram, r);
+        const RamPicture& p = pic_of(rd32(ram, tab + 0x20 * pic + 0x18));
+        const u32 flags = rd32(ram, r + 4);
+        const HudBlend bl(flags, rd32(ram, r + 0x1C));
+        const int x = s32(rd32(ram, r + 8)), y = s32(rd32(ram, r + 0xC));
+        if (cells && (pic == 0 || pic == 12)) { // 0x24FA88: one cell, unscaled
+            const u32 cs = rd32(ram, r + 0x24);
+            const int cw = int(cs & 0xFFFF), ch = int(s32(cs) >> 16);
+            const int u0 = int(rd32(ram, r + 0x20)) * cw * 16;
+            const int hx = (cw * 16) >> 1, hy = (ch * 16) >> 1;
+            sprite(px, w, h, p, x - hx, y - hy, x + hx, y + hy, u0, 0, u0 + cw * 16, ch * 16, bl);
+            continue;
+        }
+        // 0x24F450: the whole picture, half extents (size * 16 * scale) >> 9.
+        const int W16 = p.w * 16, H16 = p.h * 16;
+        const int hx = int(u32(W16) * rd32(ram, r + 0x14) >> 9);
+        const int hy = int(u32(H16) * rd32(ram, r + 0x18) >> 9);
+        int u0 = 0, u1 = W16 - 8, v0 = 0, v1 = H16 - 8;
+        if (flags & 8)
+            std::swap(u0, u1);
+        if (flags & 0x10)
+            std::swap(v0, v1);
+        sprite(px, w, h, p, x - hx, y - hy, x + hx, y + hy, u0, v0, u1, v1, bl);
+    }
+}
+
+} // namespace
+
+bool decode_ram_picture(std::span<const u8> ram, u32 hdr, RamPicture& out) {
+    if (hdr == 0 || u64(hdr) + 0x30 > ram.size())
+        return false;
+    const u32 isz = rd32(ram, hdr + 8);
+    const u32 hs = rd16(ram, hdr + 0xC), colours = rd16(ram, hdr + 0xE);
+    const u8 clut_type = ram[hdr + 0x12], type = ram[hdr + 0x13];
+    const int w = rd16(ram, hdr + 0x14), h = rd16(ram, hdr + 0x16);
+    const u32 pix = hdr + hs, clut = pix + isz;
+    if (w <= 0 || h <= 0 || u64(clut) + 4ull * colours > ram.size())
+        return false;
+    out.w = w, out.h = h;
+    out.rgba.assign(size_t(w) * size_t(h) * 4, 0);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            const size_t i = size_t(y) * size_t(w) + size_t(x);
+            u8* d = out.rgba.data() + i * 4;
+            if (type == 3) { // 32-bit direct
+                for (int k = 0; k < 4; k++)
+                    d[k] = ram[pix + i * 4 + k];
+                continue;
+            }
+            u32 idx = type == 5 ? ram[pix + i] : (ram[pix + i / 2] >> ((i & 1) * 4)) & 0xF;
+            if (colours == 256 && !(clut_type & 0x80)) // CSM1 order (tim2.md)
+                idx = (idx & ~0x18u) | ((idx & 0x08u) << 1) | ((idx & 0x10u) >> 1);
+            if (idx < colours)
+                for (int k = 0; k < 4; k++)
+                    d[k] = ram[clut + idx * 4 + k];
+        }
+    return true;
+}
+
+HudBlend::HudBlend(u32 flags, u32 alpha_bits, int vr, int vg, int vb) : r(vr), g(vg), b(vb) {
+    mode = int(flags & 3);
+    fixed = (flags & 4) != 0;
+    if (mode == 0)
+        av = 0x40;
+    else // cvt.w.s(alpha * 128.0 or 64.0), as 0x24F378
+        av = ee::to_int(ee::mul(alpha_bits, fixed ? 0x43000000u : 0x42800000u));
+}
+
+void HudBlend::apply(u32& dst, const u8* t) const {
+    const int cs[3] = {clamp8(t[0] * r >> 7), clamp8(t[1] * g >> 7), clamp8(t[2] * b >> 7)};
+    int cd[3] = {int(dst & 0xFF), int((dst >> 8) & 0xFF), int((dst >> 16) & 0xFF)};
+    const int as = std::clamp(t[3] * av >> 7, 0, 255);
+    const int c = fixed ? av : as;
+    for (int k = 0; k < 3; k++) {
+        int o;
+        switch (mode) {
+        case 0: o = cs[k]; break;
+        case 1: o = ((cs[k] - cd[k]) * c >> 7) + cd[k]; break;
+        case 2: o = (cs[k] * c >> 7) + cd[k]; break;
+        default: o = ((0 - cs[k]) * c >> 7) + cd[k]; break;
+        }
+        cd[k] = clamp8(o);
+    }
+    dst = 0xFF000000u | u32(cd[0]) | (u32(cd[1]) << 8) | (u32(cd[2]) << 16);
+}
+
+const RamPicture& HudLists::picture(std::span<const u8> ram, u32 hdr) {
+    auto it = cache_.find(hdr);
+    if (it == cache_.end()) {
+        RamPicture p;
+        decode_ram_picture(ram, hdr, p);
+        it = cache_.emplace(hdr, std::move(p)).first;
+    }
+    return it->second;
+}
+
+void HudLists::draw_and_reset(std::span<u8> ram, u32* px, int w, int h) {
+    wr32(ram, kFillGuard, 0);
+    // 0x24F0B0: the pictures are uploaded (u32 0x357AFC == 2); otherwise the lists are dropped.
+    if (rd32(ram, 0x357AFC) == 2) {
+        const u32 pics = table(ram, 0x47), plates = table(ram, 0x48);
+        auto pic_of = [&](u32 hdr) -> const RamPicture& { return picture(ram, hdr); };
+        auto draw28 = [&](u32 list, u32 count_at, u32 tab, bool cells) {
+            sprites28(ram, table(ram, list), s32(rd32(ram, count_at)), tab, px, w, h, pic_of, cells);
+        };
+        draw28(0x49, kSpriteCount, pics, true);
+        wr32(ram, kSpriteCount, 0);
+        // 0x250048: the quads, a 4-vertex strip with their own corners, UVs and colour.
+        const u32 qb = table(ram, 0x4B);
+        const s32 nq = s32(rd32(ram, kQuadCount));
+        for (s32 i = 0; i < nq; i++) {
+            const u32 q = qb + 0xA0 * u32(i);
+            const RamPicture& p = picture(ram, rd32(ram, pics + 0x20 * rd32(ram, q) + 0x18));
+            const HudBlend bl(rd32(ram, q + 4), rd32(ram, q + 0x94), ram[q + 0x90], ram[q + 0x91], ram[q + 0x92]);
+            const u32 flags = rd32(ram, q + 4);
+            int X[4], Y[4], U[4], V[4];
+            for (int k = 0; k < 4; k++) {
+                X[k] = s32(rd32(ram, q + 0x10 + 0x10 * u32(k)));
+                Y[k] = s32(rd32(ram, q + 0x14 + 0x10 * u32(k)));
+                // Mirror U takes the u of the vertex beside (0<->1, 2<->3), mirror V the one
+                // above (0<->2, 1<->3), as 0x250048 loads them.
+                const u32 ku = (flags & 8) ? u32(k ^ 1) : u32(k), kv = (flags & 0x10) ? u32(k ^ 2) : u32(k);
+                U[k] = s32(rd32(ram, q + 0x50 + 8 * ku));
+                V[k] = s32(rd32(ram, q + 0x54 + 8 * kv));
+            }
+            triangle(px, w, h, p, X, Y, U, V, bl);
+            triangle(px, w, h, p, X + 1, Y + 1, U + 1, V + 1, bl);
+        }
+        wr32(ram, kQuadCount, 0);
+        draw28(0x4A, kPlateCount, plates, false);
+    } else {
+        wr32(ram, kSpriteCount, 0);
+        wr32(ram, kQuadCount, 0);
+    }
+    wr32(ram, kPlateCount, 0);
+    (void)kOffX, (void)kOffY;
+}
+
+} // namespace t4r
+
+namespace t4r {
+
+const RamPicture& FrontLists::picture(std::span<const u8> ram, u32 hdr) {
+    auto it = cache_.find(hdr);
+    if (it == cache_.end()) {
+        RamPicture p;
+        decode_ram_picture(ram, hdr, p);
+        it = cache_.emplace(hdr, std::move(p)).first;
+    }
+    return it->second;
+}
+
+void FrontLists::draw_and_reset(std::span<u8> ram, u32* px, int w, int h) {
+    static constexpr u32 kCounts[7] = {0x3568B8, 0x3568C4, 0x3568C8, 0x3568C0, 0x3568CC, 0x3568D0, 0x3568BC};
+    if (rd32(ram, 0x357AFC) != 2) { // 0x24F0B0: not uploaded, the lists are dropped
+        for (u32 a : kCounts)
+            wr32(ram, a, 0);
+        return;
+    }
+    auto pic_of = [&](u32 hdr) -> const RamPicture& { return picture(ram, hdr); };
+    // 0x250438: a 4-vertex strip; corner k at +0x10 + 0x10k (x, y u16 in 1/16 px with the 2048
+    // offset, z, w as an integer, 0 meaning 1); (u, v) floats at +0x70 + 8k in texture units of the
+    // TEX0 size; colour +0x90..0x92; alpha scale +0x94; flags +4 (blend bits 0-1, bit 5 bilinear).
+    auto quads = [&](u32 list, u32 count_at, u32 tab) {
+        const u32 base = table(ram, list);
+        const s32 n = s32(rd32(ram, count_at));
+        for (s32 i = 0; i < n; i++) {
+            const u32 q = base + 0xA0 * u32(i);
+            const u32 hdr = rd32(ram, tab + 0x20 * rd32(ram, q) + 0x18);
+            const RamPicture& p = picture(ram, hdr);
+            if (p.w == 0)
+                continue;
+            const u64 tex0 = u64(rd32(ram, hdr + 0x18)) | (u64(rd32(ram, hdr + 0x1C)) << 32);
+            const double TW = double(1u << ((tex0 >> 26) & 15)), TH = double(1u << ((tex0 >> 30) & 15));
+            const u32 flags = rd32(ram, q + 4);
+            const HudBlend bl(flags, rd32(ram, q + 0x94), ram[q + 0x90], ram[q + 0x91], ram[q + 0x92]);
+            double X[4], Y[4], S[4], T[4], Q[4];
+            for (u32 k = 0; k < 4; k++) {
+                const u32 c = q + 0x10 + 0x10 * k;
+                X[k] = rd16(ram, c) / 16.0 - 1728.0;
+                Y[k] = rd16(ram, c + 4) / 16.0 - 1824.0;
+                double wk = double(s32(rd32(ram, c + 0xC)));
+                if (wk == 0)
+                    wk = 1;
+                Q[k] = 1.0 / wk;
+                S[k] = f32(ram, q + 0x70 + 8 * k) * TW / wk;
+                T[k] = f32(ram, q + 0x74 + 8 * k) * TH / wk;
+            }
+            const bool smooth = (flags & 0x20) != 0;
+            triangle_stq(px, w, h, p, X, Y, S, T, Q, smooth, bl);
+            triangle_stq(px, w, h, p, X + 1, Y + 1, S + 1, T + 1, Q + 1, smooth, bl);
+        }
+        wr32(ram, count_at, 0);
+    };
+    auto sprites = [&](u32 list, u32 count_at, u32 tab) {
+        sprites28(ram, table(ram, list), s32(rd32(ram, count_at)), table(ram, tab), px, w, h, pic_of, false);
+        wr32(ram, count_at, 0);
+    };
+    sprites(0x7B, 0x3568B8, 0x7A);
+    quads(0x83, 0x3568C4, table(ram, 0x82));
+    quads(0x86, 0x3568C8, table(ram, 0x85));
+    quads(0x7D, 0x3568C0, table(ram, 0x7A));
+    quads(0x80, 0x3568CC, table(ram, 0x7F));
+    quads(0x89, 0x3568D0, table(ram, 0x88));
+    sprites(0x7C, 0x3568BC, 0x7A);
+}
+
+} // namespace t4r

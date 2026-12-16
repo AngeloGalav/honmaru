@@ -175,6 +175,11 @@ The screen is 640×448. A queued (x, y) is converted to GS primitive coordinates
   25-entry table at `0x00392600` (in RAM). In both saves it reads `TBP0 0x3B60 … CBP 0x2342 + 2·i`. The CLUTs are
   record 1 blocks 2–26 (§5.2). Vertex colour is (0x80,0x80,0x80) with alpha `alpha/128 · 64`. Exception: colour
   23 (0x17) takes its vertex RGB from the `0x30FCC8` table, indexed by a second gp word. (verified, Ghidra + save)
+- **Blend of the queue (inferred, 2026-12-16):** queued text is added to the frame: Cd + Cs·As, with As =
+  texel alpha × vertex alpha >> 7. The survival capture's `SURVIVAL` (font 1, colour 7; font-1 texels reach
+  only 194 grey, the CLUT alpha ramps 0x0E..0xFF) is saturated white over a (70, 70, 148) sky, and `WINS:0`
+  (colour 2, green vertex) is mint over pale cloud: a normal blend gives neither. The ALPHA register for the
+  queue is not set in the draw pass (`0x22C670`, `0x1EF530`): where it is set is unknown.
 - **Fonts 6–8:** one fixed grey-ramp CLUT per font (`set+0x28`). The vertex colour is taken from a colour table
   through `fn 0x001EC738` (`0x0030FA50` + 8·colour, u64), with the alpha byte in bits 24–31. (verified, Ghidra)
 

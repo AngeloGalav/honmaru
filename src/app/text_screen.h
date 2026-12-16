@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "app/screen.h"
+#include "scene/hud_lists.h"
 #include "scene/text.h"
 
 namespace t4r {
@@ -22,6 +23,19 @@ private:
     TextPrinter text_;
     std::vector<std::string> names_;
     bool ready_ = false;
+};
+
+// Verification screen for the front end's list renderer (menus.md §9): draws the lists of a capture's
+// RAM (T4R_MENU_SEED=<ee.bin>, the user's own save state) onto a black 640x448 frame, for --shot
+// comparison with the capture's screenshot. Each frame starts from the capture's RAM again.
+class FrontScreen : public Screen {
+public:
+    bool init(Engine&, std::string& err);
+    void draw(Engine&, Framebuffer&) override;
+
+private:
+    Bytes seed_;
+    FrontLists lists_;
 };
 
 } // namespace t4r

@@ -170,6 +170,8 @@ void FightState::tick(uint32_t raw0, uint32_t raw1) {
 
     s_self = this;
     static const bool live = std::getenv("T4R_LIVE_DISPATCH") != nullptr;
+    text_runs_.clear();
+    live_ = live && seeded_;
     if (live && seeded_) {
         // The whole frame spine (fn 0x19AA48, frame_spine.md) every frame, as sub-mode 13 runs it:
         // it ticks the round state machine itself (0x19A3E8 -> 0x1BE1D0).
@@ -304,6 +306,26 @@ u32 FightState::hook(u32 addr, const u32* args, u32 n) {
     case 0x2A2A00: // sprintf(dst, fmt, ...) into RAM or the intro's stack buffer
         mini_printf(arg(0), arg(1), args + 2, n >= 2 ? n - 2 : 0);
         return 0;
+    case 0x22B6A0: { // the printer's tail: terminate, draw and rewind the text queue (text.md §3.1)
+        constexpr u32 kQueue = 0x1CD07A0;
+        const u32 end = rd32(ram_, kQueue);
+        u32 r = kQueue + 8;
+        while (r < end && r + 12 <= ram_.size()) {
+            const u32 size = rd16(ram_, r);
+            if (size == 0)
+                break;
+            TextRun t;
+            t.x = s16(rd16(ram_, r + 2)), t.y = s16(rd16(ram_, r + 4));
+            t.font = ram_[r + 8], t.colour = ram_[r + 9], t.alpha = ram_[r + 10];
+            t.text = cstr(r + 11);
+            text_runs_.push_back(std::move(t));
+            r += 2 * size;
+        }
+        if (end + 2 <= ram_.size())
+            wr16(ram_, end, 0);
+        wr32(ram_, kQueue, kQueue + 8);
+        return kQueue + 8;
+    }
     case 0x1EFD20: { // the announcement queue: (x, y, colour, font, string, hold, scale)
         float scale;
         const u32 bits = arg(6);

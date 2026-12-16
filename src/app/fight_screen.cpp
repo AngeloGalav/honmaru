@@ -501,14 +501,29 @@ void FightScreen::draw(Engine& eng, Framebuffer& fb) {
             quit_requested = true;
         }
     }
-    if (hud_ok_)
+    // The live fight (seeded, T4R_LIVE_DISPATCH) fills the game's own HUD lists and prints the game's
+    // own top line: draw those (hud.md §4, text.md §3.1). Otherwise the hand-built HUD stands in.
+    const bool live_hud = fight_ok_ && !from_state_ && fight_.live();
+    if (live_hud) {
+        u32* px = reinterpret_cast<u32*>(rgba_.data());
+        hud_lists_.draw_and_reset(fight_.ram_mut(), px, rw_, rh_);
+        if (text_ok_)
+            for (const FightState::TextRun& t : fight_.text_runs())
+                text_.draw(px, rw_, rh_, t.x, t.y, t.font, t.colour, t.alpha, t.text);
+    } else if (hud_ok_) {
         draw_fight_hud(hud_, hud_state_, reinterpret_cast<u32*>(rgba_.data()), rw_, rh_);
-    if (text_ok_) {
-        const int sec = fight_ok_ ? fight_.elapsed() / 60 : 0;
+    }
+    if (text_ok_ && !live_hud) {
+        // The arcade top line as 0x1EAF10 prints it (hud.md §5): `STAGE %2d` then the elapsed
+        // time as minutes, seconds and hundredths, from x 0x8C - 0x77, font 1, colour 4.
+        const int n = fight_ok_ ? fight_.elapsed() : 0;
+        const bool cap = n >= 100 * 60 * 60; // clamped to 99:59:99
         char top[64];
-        std::snprintf(top, sizeof(top), "STAGE %d  %02d:%02d:%02d", stage_no_, sec / 3600,
-                      (sec / 60) % 60, sec % 60);
-        text_.draw(reinterpret_cast<u32*>(rgba_.data()), rw_, rh_, 133, 4, 1, 4, 128, top);
+        std::snprintf(top, sizeof(top), "STAGE %2d  %02d:%02d:%02d", stage_no_, cap ? 99 : n / 60 / 60,
+                      cap ? 59 : (n / 60) % 60, cap ? 99 : (n % 60) * 100 / 60);
+        text_.draw(reinterpret_cast<u32*>(rgba_.data()), rw_, rh_, 0x8C - 0x77, 4, 1, 4, 128, top);
+    }
+    if (text_ok_) {
         // Announcement slots: the caller queued a left/top corner; draw_centred wants the centre.
         for (const FightState::Slot& s : from_state_ ? std::vector<FightState::Slot>() : fight_.slots()) {
             float scale;

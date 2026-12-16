@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 
 #include "app/engine.h"
 #include "app/framebuffer.h"
@@ -52,6 +54,31 @@ void TextScreen::draw(Engine&, Framebuffer& fb) {
     if (names_.size() == 25)
         text_.draw(fb.pixels(), fb.width(), fb.height(), 8, 424, 1, 7, 128,
                    names_[8] + " vs " + names_[9]);
+}
+
+bool FrontScreen::init(Engine&, std::string& err) {
+    const char* path = std::getenv("T4R_MENU_SEED");
+    if (!path) {
+        err = "--screen front needs T4R_MENU_SEED=<ee.bin> (a capture's EE RAM)";
+        return false;
+    }
+    std::ifstream f(path, std::ios::binary);
+    seed_.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    if (seed_.size() < 0x2000000) {
+        err = std::string("T4R_MENU_SEED: ") + path + " is not a 32 MiB EE RAM image";
+        return false;
+    }
+    return true;
+}
+
+void FrontScreen::draw(Engine&, Framebuffer& fb) {
+    fb.clear(rgba(0, 0, 0));
+    Bytes ram = seed_;
+    std::vector<u32> px(640 * 448, rgba(0, 0, 0));
+    lists_.draw_and_reset(ram, px.data(), 640, 448);
+    for (int y = 0; y < fb.height(); y++)
+        for (int x = 0; x < fb.width(); x++)
+            fb.pixels()[size_t(y) * fb.width() + x] = px[size_t(y * 448 / fb.height()) * 640 + x * 640 / fb.width()];
 }
 
 } // namespace t4r

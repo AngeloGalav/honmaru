@@ -30,6 +30,13 @@ public:
         int frame = 0;
     };
 
+    // One text-queue record the printer flushed this frame (text.md §3.1): the live engine collects
+    // them where the original's draw pass would draw them (the printer's tail 0x22B6A0).
+    struct TextRun {
+        int x = 0, y = 0, font = 0, colour = 0, alpha = 0;
+        std::string text;
+    };
+
     struct Options {
         u32 file[2] = {56, 13}; // character files (modes.md §4.2): KAZUYA, KING
         int timer_config = 2;   // 0x357D70: 0 = 30 s, 1 = 40 s, 2 = 60 s, 3 = 80 s, 4 = 99 s
@@ -47,6 +54,12 @@ public:
     // The fighter of a side: the game's own pointers (0x2A9420), which init points at kF0.
     u32 fighter(int side) const { return rd32(ram_, 0x2A9420 + 4 * u32(side & 1)); }
     const Bytes& ram() const { return ram_; } // the fight's EE RAM image (read-only, for presentation)
+    // The RAM for the HUD list drawer, which resets the lists as the original's 0x1F1EF0 does.
+    std::span<u8> ram_mut() { return ram_; }
+    // Whether the last tick ran the real frame (seeded, T4R_LIVE_DISPATCH): the HUD lists and the
+    // text runs are then the game's own.
+    bool live() const { return live_; }
+    const std::vector<TextRun>& text_runs() const { return text_runs_; }
     // Whether the fighters are real (T4R_FIGHT_SEED: a capture's whole RAM) rather than stand-ins.
     bool seeded() const { return seeded_; }
     s32 state() const { return s32(rd32(ram_, kState)); }
@@ -83,6 +96,8 @@ private:
     bool match_over_ = false;
     int frame_ = 0;
     bool seeded_ = false;
+    bool live_ = false;
+    std::vector<TextRun> text_runs_;
 
     static constexpr u32 kG = 0x2A8BF8, kState = 0x357830, kPending = 0x357834, kTimer = 0x356064;
 };

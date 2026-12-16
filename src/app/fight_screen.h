@@ -17,6 +17,7 @@
 #include "scene/fight_scene.h"
 #include "scene/fight_state.h"
 #include "scene/hud.h"
+#include "scene/hud_lists.h"
 #include "scene/text.h"
 
 struct SDL_GPUDevice;
@@ -66,6 +67,7 @@ private:
     HudSprites hud_;                 // the fight HUD sprites (records 1096/1097)
     HudState hud_state_;             // refreshed from fight_ every frame
     bool hud_ok_ = false;
+    HudLists hud_lists_;             // the game's own HUD lists, drawn when the fight is live
     FightState fight_;               // the live round state machine on an engine-owned RAM image
     bool fight_ok_ = false;
     std::vector<std::pair<int, int>> ko_frames_; // --ko: {frame, side} scripted KOs (1 = P1)

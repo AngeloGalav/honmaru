@@ -94,6 +94,12 @@ bool Engine::init(const Options& opt, std::string& err) {
             return false;
         push_screen(std::move(s));
     }
+    else if (opt.screen == "front") {
+        auto s = std::make_unique<FrontScreen>();
+        if (!s->init(*this, err))
+            return false;
+        push_screen(std::move(s));
+    }
     else if (opt.screen == "text") {
         auto s = std::make_unique<TextScreen>();
         if (!s->init(*this, err))
