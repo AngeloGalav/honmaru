@@ -56,6 +56,10 @@ void glyph_packet(std::span<u8> ram, u32 x, u32 y, u32 w, u32 h, u32 ch, u32 fla
 void select_timer_digits(std::span<u8> ram, u32 x, u32 y, s32 frames, u32 s, u32 alpha, StepCall call);
 // fn @ 0x1F6800(frames): the select timer's states and its frame sprite.
 void select_timer(std::span<u8> ram, s32 frames, StepCall call);
+// fn @ 0x1F6A40(): the level fade in and the zoom out (§9.12).
+void select_level_fade(std::span<u8> ram, StepCall call);
+// fn @ 0x1F3970(): the bar that slides out on flag 0x400 (§9.12).
+void select_bar(std::span<u8> ram, StepCall call);
 // fn @ 0x1D5A20(dst, src, angles*): src rotated about z, then y, then x.
 void mat_rot_zyx_to(std::span<u8> ram, u32 dst, u32 src, u32 angles);
 // fn @ 0x1D5D90(dst, m, v, n, int_zw): n vectors transformed by m, divided by w, to fixed point.

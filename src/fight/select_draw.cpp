@@ -1164,6 +1164,82 @@ void select_timer(std::span<u8> ram, s32 frames, StepCall call) {
     c(0x1F2430, {0xD, 1, 0x1400, 0x1A00, 0x0FFFFFF0, size, size}, {a});
 }
 
+void select_level_fade(std::span<u8> ram, StepCall call) {
+    const Out c{ram, call};
+    constexpr u32 S = 0x397158, G = 0x357910, L = 0x357914;
+    switch (rd32(ram, S)) {
+    case 0:
+        wr32(ram, S, 1);
+        wr32(ram, G, 0x2AA);
+        wr32(ram, S + 8, rd32(ram, 0x355270));
+        wr32(ram, S + 4, 0x1E);
+        wr32(ram, L, 0);
+        break;
+    case 1:
+        wr32(ram, L, ee::mul(ee::add(c(0x297988, {}, {rd32(ram, S + 8)}), kOne), 0x3F000000u));
+        if (c(0x1A8F70, {}) == 0) {
+            wr32(ram, S + 4, rd32(ram, S + 4) - 1);
+            wr32(ram, S + 8, ee::add(rd32(ram, S + 8), rd32(ram, 0x355274)));
+        }
+        if (!(s32(rd32(ram, S + 4)) > 0)) {
+            wr32(ram, L, kOne);
+            wr32(ram, S, rd32(ram, S) + 1);
+        }
+        break;
+    case 2:
+        if (rd32(ram, 0x3578F4) & 0x400)
+            wr32(ram, S, 3);
+        break;
+    case 3:
+        if (c(0x1A8F70, {}) == 0)
+            wr32(ram, G, rd32(ram, G) + 0x20);
+        break;
+    default:
+        break;
+    }
+    c(0x1FEA00, {rd32(ram, G)});
+    c(0x1FEA10, {rd32(ram, G)});
+    c(0x1FEA20, {}, {rd32(ram, L)});
+}
+
+void select_bar(std::span<u8> ram, StepCall call) {
+    const Out c{ram, call};
+    constexpr u32 S = 0x3970C0;
+    switch (rd32(ram, S + 0x28)) {
+    case 0:
+        wr32(ram, S + 0xC, 0x1730);
+        wr32(ram, S + 0x1C, kOne);
+        wr32(ram, S + 0x28, 1);
+        break;
+    case 1:
+        if (rd32(ram, 0x3578F4) & 0x400) {
+            wr32(ram, S + 0x2C, 0x1E);
+            wr32(ram, S + 0x30, rd32(ram, 0x35517C));
+            wr32(ram, S + 0x28, 2);
+        }
+        break;
+    case 2: {
+        auto slide = [&] {
+            const u32 e = ee::mul(ee::mul(ee::add(c(0x297988, {}, {rd32(ram, S + 0x30)}), kOne), 0x3F000000u),
+                                  0x43200000u);
+            return c(0x29F110, {}, {ee::mul(e, 0x41800000u)});
+        };
+        wr32(ram, S + 0xC, slide() + 0x1730);
+        wr32(ram, 0x3568D8, slide() + 0x1270);
+        if (c(0x1A8F70, {}) == 0) {
+            wr32(ram, S + 0x2C, rd32(ram, S + 0x2C) - 1);
+            wr32(ram, S + 0x30, ee::add(rd32(ram, S + 0x30), rd32(ram, 0x355180)));
+        }
+        if (!(s32(rd32(ram, S + 0x2C)) > 0))
+            wr32(ram, S + 0x28, 6);
+        break;
+    }
+    default:
+        break;
+    }
+    c(0x1F2360, {5, 0, 0x1400, rd32(ram, S + 0xC), 0x200, 0x100, 0x100}, {rd32(ram, S + 0x1C)});
+}
+
 void mat_rot_zyx_to(std::span<u8> ram, u32 dst, u32 src, u32 angles) {
     Row m[4];
     for (u32 r = 0; r < 4; r++)

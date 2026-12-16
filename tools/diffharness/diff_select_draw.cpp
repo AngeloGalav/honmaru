@@ -687,4 +687,42 @@ DIFF_TEST(select_timer, "fn_001EF7F0 / 1EFBB0 / 1F6800 vs the select timer ports
     });
 }
 
+DIFF_TEST(select_fades, "fn_001F6A40 / 1F3970 vs t4r::fight::select_level_fade / select_bar (save state)") {
+    auto common = [](std::span<u8> ram, Rng& r) {
+        if (r.chance(0.4))
+            wr32(ram, 0x3578F4, rd32(ram, 0x3578F4) ^ 0x400);
+        if (r.chance(0.3))
+            wr32(ram, 0x3580AC, r.chance(0.5) ? 1u : 0u), wr32(ram, 0x3580A0, 0);
+    };
+    run_state(ctx, 0x1F6A40, 100, [&](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        common(ram, r);
+        wr32(ram, 0x397158, u32(r.range(0, 4)));
+        if (r.chance(0.6))
+            wr32(ram, 0x39715C, u32(r.range(-1, 3)));
+        if (r.chance(0.6))
+            wr32(ram, 0x397160, fb(float(r.uniform(-1, 4))));
+        if (r.chance(0.5))
+            wr32(ram, 0x357910, u32(r.range(0, 0x400)));
+        if (r.chance(0.3))
+            for (u32 k = 0; k < 2; k++)
+                wr32(ram, 0x355270 + 4 * k, fb(float(r.uniform(-1, 4))));
+        return {};
+    });
+    run_state(ctx, 0x1F3970, 100, [&](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        common(ram, r);
+        random_count(ram, r, 0x3568B8, 0x10);
+        wr32(ram, 0x3970E8, u32(r.range(0, 3)));
+        if (r.chance(0.6))
+            wr32(ram, 0x3970EC, u32(r.range(-1, 3)));
+        if (r.chance(0.6))
+            wr32(ram, 0x3970F0, fb(float(r.uniform(-1, 4))));
+        if (r.chance(0.4))
+            wr32(ram, 0x3970DC, fb(float(r.uniform(0, 1.2))));
+        if (r.chance(0.3))
+            for (u32 k = 0; k < 2; k++)
+                wr32(ram, 0x35517C + 4 * k, fb(float(r.uniform(-1, 4))));
+        return {};
+    });
+}
+
 } // namespace t4r::diff

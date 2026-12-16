@@ -639,6 +639,30 @@ alpha, s)`, then the reflection `0x1EF7F0(x, y + 0x3C0, 0x3C0, 0x28A, ch, 0x10; 
 
 Then `0x1F2430(0xD, 1, 0x1400, 0x1A00, 0x0FFFFFF0, size, size; a)` (cos is `0x297988`).
 
+### 9.12 The level fade `0x1F6A40()` and the slide-out bar `0x1F3970()` (verified 2026-12-16: listings)
+
+`0x1F6A40`, frame 0x40, block at `0x397158` (state, timer, phase f32 at +8); G = s32 `0x357910`, L = f32
+`0x357914`:
+
+- 0: state 1, G = 0x2AA, phase f32 `0x355270`, timer 0x1E, L = 0.
+- 1: L = (`0x297988`(phase) + 1)·0.5; when `0x1A8F70()` is 0: phase += f32 `0x355274`, timer −= 1; when timer ≤
+  0: L = 1.0, state 2.
+- 2: when F (u32 `0x3578F4`) & 0x400: state 3.
+- 3: when `0x1A8F70()` is 0: G += 0x20.
+
+Then `0x1FEA00(G)`, `0x1FEA10(G)`, `0x1FEA20(L)`.
+
+`0x1F3970`, frame 0x40, block S = `0x3970C0` (state +0x28, timer +0x2C, phase f32 +0x30, y +0xC, alpha f32
++0x1C):
+
+- 0: S+0xC = 0x1730, alpha 1.0, state 1.
+- 1: when F & 0x400: timer 0x1E, phase f32 `0x35517C`, state 2.
+- 2: e = ((cos + 1)·0.5)·160·16 (each a product in that order, cos `0x297988`(phase)); S+0xC = `0x29F110`(e) +
+  0x1730; again with a fresh cos: u32 `0x3568D8` = `0x29F110`(e) + 0x1270; when `0x1A8F70()` is 0: phase += f32
+  `0x355180`, timer −= 1; when timer ≤ 0: state 6.
+
+Then `0x1F2360(5, 0, 0x1400, S+0xC, 0x200, 0x100, 0x100; alpha)`.
+
 ## 10. Screens not yet mapped
 
 - The old `charsel`/`char2` dumps are attract fights (game kind 10, mode 4); the select screen is §8. The
