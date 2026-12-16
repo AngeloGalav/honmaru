@@ -4729,3 +4729,19 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   - **Next:** 0x18E1E0 (7 KB, called from world_matrices; it works in a scratchpad block of 0x150 bytes from
     0x2320E0), 0x193800, 0x1B11E0, 0x1C2B08, the extras' controller 0x253FF0 / 0x255B38 / 0x253440,
     and the camera (0x2259D0, 0x226370, 0x207B80).
+- 2026-12-16: **The secondary chains are ported** (chains.md).
+  - **Ported:** 0x18E1E0, the step that world_matrices runs for each fighter's free-hanging nodes
+    (swing with gravity, damping, stiffness and wind; the floor; sphere, segment and cylinder
+    collision shapes; angle limits), and its helper 0x18DE68. Hair and cloth are **inferred**.
+  - **Work block:** the original keeps it in the scratchpad (0x70000050, from the allocator 0x2320E0).
+    Nothing outside the call reads it, so the port keeps it in its own frame. It still calls the
+    allocator for the scratchpad header writes, which makes 0x2320E0 a live stand-in in place of
+    0x18E1E0 (28 stand-ins either way).
+  - **Verified:**
+    - Diff tests `chain_limits` and `chains` PASS on practice_mode, mid_fight2 and tekken_force.
+    - Mutations: 13 caught; 3 not distinguished, inferred equivalent (chains.md §7).
+    - Spine PASS: 600 frames on the eight captures; 300 on the punch and on tekken_force.
+    - Full suite: all 993 disc diff tests PASS (practice_mode state, one process per test; the
+      runner is the scratch script build/suite_par.sh). The 34 interpreter self-tests PASS.
+  - **Next:** 0x193800 (15.7 KB with 0x18FD30), 0x1B11E0, 0x1C2B08 and the effects chain, the extras'
+    controller 0x253FF0 / 0x255B38 / 0x253440, and the camera (0x2259D0, 0x226370, 0x207B80).

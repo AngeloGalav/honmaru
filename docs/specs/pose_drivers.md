@@ -42,7 +42,7 @@ Called per fighter from `fighters_motion_tick` (`root_motion.md` §7) and from f
 2. For the 111 nodes `N = bones + 0x90·i`, `i = 0 .. 110`, in order:
    `mat_mul_to(N+0x40, (u32 N+0x80)+0x40, N)` (`0x1D57C0`), each node's world matrix from its parent's.
 3. `rig_compose_extras_tail(F)` (`0x258D50`), `rig_block9_update(skel)` (`0x243728`).
-4. `fn @ 0x18E1E0(u32 skel+0x198, skel, u32 skel+0x180, F+0x660)`.
+4. `chains(u32 skel+0x198, skel, u32 skel+0x180, F+0x660)` (`0x18E1E0`, chains.md).
 5. `body_step_history_shift(F)` (`0x1896E0`).
 
 ## 3. Verification

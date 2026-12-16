@@ -35,6 +35,7 @@
 #include "fight/pose_drivers.h"
 #include "fight/push.h"
 #include "fight/skeleton_steps.h"
+#include "fight/chains.h"
 #include "fight/movement.h"
 #include "fight/opponent.h"
 #include "fight/pickup.h"
@@ -274,8 +275,8 @@ const Port kTable[] = {
       return I(s32(head_aim_set_bone2(c.ram, c.arg(0), c.arg(1), c.farg(0), c.farg(1), c.sp)));),
     // The head aim keeps a track flag in its stack frame between frames: it runs at the original's frame.
     P(0x18B5E8, 0x270, none, "head_aim", head_aim(c.ram, c.arg(0), c.sp, HeadAimHooks{hook_call_f}); return kVoid;),
-    // 0x18E1E0 (unported) calls it on its scratchpad block (0x70000000): those calls run as the
-    // original.
+    // Pointers outside main RAM (the original 0x18E1E0 works in the scratchpad, 0x70000000) run as
+    // the original.
     P(0x18D9E0, 0, none, "euler_matrix", {
         if (c.arg(0) >= c.ram.size() || c.arg(1) >= c.ram.size())
             return kDecline;
@@ -290,6 +291,15 @@ const Port kTable[] = {
       vec::vec_mat3_to(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
     P(0x18DE48, 0, none, "flow_clear_357ac8_set_357ad0",
       flow_clear_357ac8_set_357ad0(c.ram, c.arg(0), c.arg(1)); return kVoid;),
+    // W outside main RAM (the original 0x18E1E0's scratchpad block) runs as the original.
+    P(0x18DE68, 0x70, none, "chain_limits", {
+        if (c.arg(1) >= c.ram.size())
+            return kDecline;
+        chain_limits(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), hook_call_f);
+        return kVoid;
+    }),
+    P(0x18E1E0, kChainFrame, none, "chains",
+      chains(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.sp, hook_call_f); return kVoid;),
     P(0x18FD20, 0, integer, "scene_node_mark", return I(s32(scene_node_mark(c.ram, c.arg(0), c.arg(1))));),
     P(0x193A90, 0, integer, "scene_mark_via_1bc",
       return I(s32(scene_mark_via_1bc(c.ram, c.arg(0), c.arg(1))));),
