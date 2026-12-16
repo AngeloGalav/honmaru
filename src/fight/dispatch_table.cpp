@@ -1061,6 +1061,7 @@ const Port kTable[] = {
       select_name_plate(c.ram, c.arg(0), c.arg(1), s32(c.arg(2)), s32(c.arg(3)), c.farg(0), c.sp, hook_call_f);
       return kVoid;),
     P(0x1F5228, 0xE0, none, "select_name_plates", select_name_plates(c.ram, c.arg(0), c.arg(1), hook_call_f); return kVoid;),
+    P(0x1F57C8, 0x40, none, "select_headers", select_headers(c.ram, hook_call_f); return kVoid;),
     P(0x1F7A50, 0x10, integer, "select_flag_52", return I(s32(select_flag_52(c.ram, hook_call_f)));),
     P(0x1FA710, 0, none, "flow_push_record_3568fc",
       flow_push_record_3568fc(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.arg(4), c.arg(5),

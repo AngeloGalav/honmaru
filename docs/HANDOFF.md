@@ -4868,6 +4868,9 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     - Mutations: plate 16/16, driver 25/25, push 3/3.
     - Trap (my own mutation runner): `mut.py` replaces the first match. Two lines here also appear in
       earlier ports, so the first runs mutated the wrong function. Mutate with enough context to be unique.
-  - **Next:** 0x1F57C8, 0x1F5B30 (with 0x1F3170 and 0x1F3470), 0x1F6800 (with 0x1EFBB0, the
+  - **Then 0x1F57C8 (§9.8):** the three header sprites, which fade in on flag 1 and out on 0x200. The diff
+    test select_headers PASSes on both captures; mutations 17/18 (the miss is equivalent: it multiplies
+    by a `full` that is exactly 1.0 for k ≠ 0).
+  - **Next:** 0x1F5B30 (with 0x1F3170 and 0x1F3470), 0x1F6800 (with 0x1EFBB0, the
     countdown), 0x1F6A40, 0x1F3970, then the driver 0x1F7288. After that, run the select screen live
     from its own state.

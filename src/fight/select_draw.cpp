@@ -729,6 +729,77 @@ void select_name_plates(std::span<u8> ram, u32 p0, u32 p1, StepCall call) {
     }
 }
 
+void select_headers(std::span<u8> ram, StepCall call) {
+    const Out c{ram, call};
+    constexpr u32 kHalfF = 0x3F000000u, kFlags = 0x3578F4;
+    for (u32 k = 0; k < 3; k++) {
+        const u32 S = 0x397020 + 0x34 * k;
+        u32 full = k == 0 ? rd32(ram, 0x355200) : kOne;
+        auto ease = [&] {
+            const u32 e = ee::mul(ee::add(c(0x297988, {}, {rd32(ram, S + 0x30)}), kOne), kHalfF);
+            return k == 0 ? ee::mul(e, full) : e;
+        };
+        // The fade: false once the timer has run out.
+        auto fade = [&](u32 step_at) {
+            wr32(ram, S + 0x1C, ease());
+            if (c(0x1A8F70, {}) == 0) {
+                wr32(ram, S + 0x2C, rd32(ram, S + 0x2C) - 1);
+                wr32(ram, S + 0x30, ee::add(rd32(ram, S + 0x30), rd32(ram, step_at)));
+            }
+            return s32(rd32(ram, S + 0x2C)) > 0;
+        };
+        switch (rd32(ram, S + 0x28)) {
+        case 0: {
+            static const u32 kInit[3][5] = {{4, 6, 0x1400, 0x4B0, 0x0FFFFFF0},
+                                            {7, 6, 0x1400, 0x1C0, 0x0FFFFFF0},
+                                            {6, 6, 0x1400, 0x1C0, 0x0FFFFFF0}};
+            for (u32 w = 0; w < 5; w++)
+                wr32(ram, S + 4 * w, kInit[k][w]);
+            if (k == 2)
+                wr32(ram, S + 0x14, 0x2800);
+            full = k == 0 ? rd32(ram, 0x355204) : kOne;
+            wr32(ram, S + 0x1C, 0);
+            wr32(ram, S + 0x28, 1);
+        }
+            [[fallthrough]];
+        case 1:
+            if (!(rd32(ram, kFlags) & 1))
+                break;
+            wr32(ram, S + 0x2C, 0x1E);
+            wr32(ram, S + 0x30, rd32(ram, 0x355208));
+            wr32(ram, S + 0x28, 2);
+            [[fallthrough]];
+        case 2:
+            if (!fade(0x35520C)) {
+                wr32(ram, S + 0x1C, full);
+                wr32(ram, S + 0x28, 3);
+                wr32(ram, kFlags, rd32(ram, kFlags) | 0x10000);
+            }
+            break;
+        case 3:
+            if (rd32(ram, kFlags) & 0x200)
+                wr32(ram, S + 0x28, 4);
+            break;
+        case 4:
+            wr32(ram, S + 0x2C, 0x1E);
+            wr32(ram, S + 0x28, 5);
+            wr32(ram, S + 0x30, 0);
+            [[fallthrough]];
+        case 5:
+            if (!fade(0x355210)) {
+                wr32(ram, S + 0x1C, 0);
+                wr32(ram, S + 0x28, 6);
+            }
+            break;
+        default:
+            break;
+        }
+        c(0x1F2430, {rd32(ram, S), rd32(ram, S + 4), rd32(ram, S + 8), rd32(ram, S + 0xC), rd32(ram, S + 0x10),
+                     rd32(ram, S + 0x14), rd32(ram, S + 0x18)},
+          {rd32(ram, S + 0x1C)});
+    }
+}
+
 void mat_rot_zyx_to(std::span<u8> ram, u32 dst, u32 src, u32 angles) {
     Row m[4];
     for (u32 r = 0; r < 4; r++)

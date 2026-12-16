@@ -488,4 +488,36 @@ DIFF_TEST(select_name_plates, "fn_001F5228 vs t4r::fight::select_name_plates (sa
     });
 }
 
+DIFF_TEST(select_headers, "fn_001F57C8 vs t4r::fight::select_headers (save state)") {
+    run_state(ctx, 0x1F57C8, 150, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        random_count(ram, r, 0x3568BC, 0x10);
+        for (u32 k = 0; k < 3; k++) {
+            const u32 S = 0x397020 + 0x34 * k;
+            if (r.chance(0.8))
+                wr32(ram, S + 0x28, u32(r.range(0, 7)));
+            if (r.chance(0.6))
+                wr32(ram, S + 0x2C, u32(r.range(-1, 4)));
+            if (r.chance(0.6))
+                wr32(ram, S + 0x30, fb(float(r.uniform(-1, 4))));
+            if (r.chance(0.4))
+                wr32(ram, S + 0x1C, fb(float(r.uniform(0, 1.5))));
+            if (r.chance(0.3))
+                wr32(ram, S, u32(r.range(0, 0x10)));
+            if (r.chance(0.3))
+                for (u32 w = 1; w < 7; w++)
+                    wr32(ram, S + 4 * w, u32(r.next()));
+        }
+        const u32 flip[] = {1, 0x200, 0x10000};
+        for (u32 f : flip)
+            if (r.chance(0.4))
+                wr32(ram, 0x3578F4, rd32(ram, 0x3578F4) ^ f);
+        if (r.chance(0.3))
+            for (u32 k = 0; k < 5; k++)
+                wr32(ram, 0x355200 + 4 * k, fb(float(r.uniform(-1, 4))));
+        if (r.chance(0.3))
+            wr32(ram, 0x3580AC, r.chance(0.5) ? 1u : 0u), wr32(ram, 0x3580A0, 0);
+        return {};
+    });
+}
+
 } // namespace t4r::diff

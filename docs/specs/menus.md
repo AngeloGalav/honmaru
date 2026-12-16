@@ -508,6 +508,26 @@ Frame 0xE0. For each player i = 0, 1 (record P; block Q = `0x399AB0 + 0x190·i`;
    - 4: plate(W2, W0; ease(Q+0xFC)); when `0x1A8F70()` is 0: Q+0xFC += f32 `0x3551FC`, Q+0xF4 −= 1; when s32
      Q+0xF4 ≤ 0: state 5.
 
+### 9.8 The three header sprites `0x1F57C8()` (verified 2026-12-16: listing, jump table `0x30FE20` read from
+the capture)
+
+Frame 0x40. Three blocks S = `0x397020 + 0x34·k` (k = 0, 1, 2): the seven sprite words at S+0..0x18, alpha f32
+S+0x1C, state u32 S+0x28, timer s32 S+0x2C, phase f32 S+0x30. full = f32 `0x355200` for k = 0, else 1.0; ease =
+(`0x297988`(S+0x30) + 1)·0.5, times full for k = 0 only. By state (7 or more: only the draw):
+
+- 0: k = 0: S+0 = 4, S+4 = 6, S+8 = 0x1400, S+0xC = 0x4B0, S+0x10 = 0x0FFFFFF0, full = f32 `0x355204`. k = 1:
+  7, 6, 0x1400, 0x1C0, 0x0FFFFFF0 and full = 1.0. k = 2: 6, 6, 0x1400, 0x1C0, 0x0FFFFFF0, S+0x14 = 0x2800 and
+  full = 1.0. Then S+0x1C = 0, state 1, and on as 1.
+- 1: only when F (u32 `0x3578F4`) & 1: S+0x2C = 0x1E, S+0x30 = f32 `0x355208`, state 2, and on as 2.
+- 2: S+0x1C = ease; when `0x1A8F70()` is 0: S+0x30 += f32 `0x35520C`, S+0x2C −= 1. When S+0x2C ≤ 0: S+0x1C =
+  full, state 3, F |= 0x10000.
+- 3: when F & 0x200: state 4 (it is not run on this frame).
+- 4: S+0x2C = 0x1E, state 5, S+0x30 = 0, and on as 5.
+- 5: as 2 with step f32 `0x355210`; when S+0x2C ≤ 0: S+0x1C = 0, state 6.
+- 6: nothing.
+
+Then always `0x1F2430(S+0, S+4, S+8, S+0xC, S+0x10, S+0x14, S+0x18; S+0x1C)`.
+
 ## 10. Screens not yet mapped
 
 - The old `charsel`/`char2` dumps are attract fights (game kind 10, mode 4); the select screen is §8. The
