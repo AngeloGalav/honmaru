@@ -44,8 +44,12 @@ bool load_fight_state(DiffContext& ctx, std::vector<u8>& state) {
     return true;
 }
 
-// Runs `addr` as the original and as its port from the same randomised state, `iters` times.
 void run_state(DiffContext& ctx, u32 addr, int iters, const StateSetup& setup) {
+    run_state_f(ctx, addr, iters, [&](std::span<u8> ram, Rng& r) { return StateArgs{setup(ram, r), {}}; });
+}
+
+// Runs `addr` as the original and as its port from the same randomised state, `iters` times.
+void run_state_f(DiffContext& ctx, u32 addr, int iters, const StateSetupF& setup) {
     std::vector<u8> state;
     if (!load_fight_state(ctx, state))
         return;
@@ -73,19 +77,33 @@ void run_state(DiffContext& ctx, u32 addr, int iters, const StateSetup& setup) {
             }
             ee.probe(at, [frame](Ee& e) { std::memset(e.host_ptr(e.g32(29) - frame, frame), 0, frame); });
         }
-        const std::vector<u32> a = setup(ram, ctx.rng);
+        const StateArgs sa = setup(ram, ctx.rng);
+        const std::vector<u32>& a = sa.ints;
         const std::vector<u8> base(ram.begin(), ram.end());
         std::vector<Arg> args;
         for (u32 v : a)
             args.push_back(Arg::integer(s64(s32(v))));
+        for (u32 v : sa.floats)
+            args.push_back(Arg::fbits(v));
         const std::array<u32, 4> vf9 = ee.vf[9]; // the stale VU0 register euler_matrix reads
-        ee.call(addr, args, 2'000'000'000);
+        const CallResult oc = ee.call(addr, args, 2'000'000'000);
+        const u32 orig_f0 = ee.fpr[0];
         std::memcpy(orig.data(), ram.data(), kCompareEnd);
         std::memcpy(ram.data(), base.data(), base.size());
         use_nested_outside(ee);
         for (u32 l = 0; l < 4; l++)
             fight::vu0_vf9()[l] = vf9[l];
-        fight::dispatch(ram, addr, a.data(), u32(a.size()));
+        const fight::Ret pr = fight::dispatch(ram, addr, a.data(), u32(a.size()), sa.floats.data(),
+                                              u32(sa.floats.size()));
+        // The result, for ports that return one: v0 (low 32 bits, or all 64 for `wide`) or f0.
+        if (const fight::Port* port = fight::find_port(addr)) {
+            if (port->result == fight::Result::integer)
+                ctx.expect_eq(u64(u32(oc.v0.lo)), u64(u32(pr.v0)), [&] { return "v0 iter " + std::to_string(it); });
+            else if (port->result == fight::Result::wide)
+                ctx.expect_eq(oc.v0.lo, pr.v0, [&] { return "v0 iter " + std::to_string(it); });
+            else if (port->result == fight::Result::real)
+                ctx.expect_eq(u64(orig_f0), u64(pr.f0), [&] { return "f0 iter " + std::to_string(it); });
+        }
         ctx.sample();
         u32 bad = 0;
         for (u32 x = 0; x < kCompareEnd && bad < 8; x += 4) {

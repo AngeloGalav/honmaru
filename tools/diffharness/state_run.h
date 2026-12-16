@@ -17,6 +17,14 @@ using StateSetup = std::function<std::vector<u32>(std::span<u8> ram, Rng& r)>;
 // Runs `addr` as the original and as its port from the same randomised state, up to `iters` times.
 void run_state(DiffContext& ctx, u32 addr, int iters, const StateSetup& setup);
 
+// The same, for routines that also take float arguments: the setup returns the integer arguments
+// (a0..) and the float ones (f12.., as bits).
+struct StateArgs {
+    std::vector<u32> ints, floats;
+};
+using StateSetupF = std::function<StateArgs(std::span<u8> ram, Rng& r)>;
+void run_state_f(DiffContext& ctx, u32 addr, int iters, const StateSetupF& setup);
+
 // Loads T4R_FIGHT_STATE into `state`; notes the skip and returns false without one.
 bool load_fight_state(DiffContext& ctx, std::vector<u8>& state);
 
