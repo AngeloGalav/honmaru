@@ -4886,6 +4886,12 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     - The diff test select_timer PASSes on both captures; mutations 25/25.
   - **Then 0x1F6A40 and 0x1F3970 (§9.12):** the level fade and the bar that slides out. The diff test
     select_fades PASSes on both captures; mutations 16/16.
-  - **Next (before this update):** 0x1F6800 (with 0x1EFBB0, the
+  - **Then the driver 0x1F7288 (§9.13).** The select screen's whole draw is now ported.
+    - The diff test select_draw runs every child through the ports, on both captures: PASS.
+    - Mutations 11/12. The miss is equivalent: it ORs 0x600 into F before or after `0x250C78`, and that
+      call never touches F.
+    - **Next:** run the select screen live in the app from its own state, then the select screen's
+      input/logic side (the driver's caller) if it is not ported yet.
+  - **Superseded list (kept):** 0x1F6800 (with 0x1EFBB0, the
     countdown), 0x1F6A40, 0x1F3970, then the driver 0x1F7288. After that, run the select screen live
     from its own state.

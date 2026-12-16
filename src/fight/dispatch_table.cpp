@@ -1079,6 +1079,7 @@ const Port kTable[] = {
     P(0x1F5B30, 0x180, none, "select_stage_panel", select_stage_panel(c.ram, c.arg(0), c.arg(1), c.sp, hook_call_f); return kVoid;),
     P(0x1F6800, 0x50, none, "select_timer", select_timer(c.ram, s32(c.arg(0)), hook_call_f); return kVoid;),
     P(0x1F6A40, 0x40, none, "select_level_fade", select_level_fade(c.ram, hook_call_f); return kVoid;),
+    P(0x1F7288, 0x40, none, "select_draw", select_draw(c.ram, c.arg(0), c.arg(1), c.arg(2), hook_call_f); return kVoid;),
     P(0x1F7A50, 0x10, integer, "select_flag_52", return I(s32(select_flag_52(c.ram, hook_call_f)));),
     P(0x1FA710, 0, none, "flow_push_record_3568fc",
       flow_push_record_3568fc(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.arg(4), c.arg(5),

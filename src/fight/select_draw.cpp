@@ -1240,6 +1240,44 @@ void select_bar(std::span<u8> ram, StepCall call) {
     c(0x1F2360, {5, 0, 0x1400, rd32(ram, S + 0xC), 0x200, 0x100, 0x100}, {rd32(ram, S + 0x1C)});
 }
 
+void select_draw(std::span<u8> ram, u32 p0, u32 p1, u32 frames, StepCall call) {
+    const Out c{ram, call};
+    constexpr u32 kFlags = 0x3578F4, kT = 0x3578F8;
+    if (c(0x197A28, {}) == 3 && !(rd32(ram, kFlags) & 0x100)) {
+        wr32(ram, kT, 0);
+        wr32(ram, kFlags, rd32(ram, kFlags) | 0x100);
+    }
+    const u32 F = rd32(ram, kFlags);
+    if (F & 0x100) {
+        if (rd32(ram, kT) == 0) {
+            c(0x250C78, {0x2F, 0, 0, 0});
+            wr32(ram, kFlags, rd32(ram, kFlags) | 0x600);
+        }
+    } else {
+        switch (rd32(ram, kT)) {
+        case 0: wr32(ram, kFlags, F | 6); break;
+        case 0xE: wr32(ram, kFlags, F | 1); break;
+        case 0x14: wr32(ram, kFlags, F | 8); break;
+        case 0x18: wr32(ram, kFlags, F | 0x10); break;
+        default: break;
+        }
+    }
+    if (c(0x1A8F70, {}) == 0)
+        wr32(ram, kT, rd32(ram, kT) + 1);
+    c(0x1D5DF0, {0x396FB0, 0x396FF0, 0x397000, 0x397010});
+    c(0x1F3970, {});
+    c(0x1F3C28, {p0, p1});
+    c(0x1F21B8, {});
+    c(0x1F42C8, {p0, p1});
+    c(0x1F4888, {p0, p1});
+    c(0x1F5228, {p0, p1});
+    c(0x1F57C8, {});
+    c(0x1F5B30, {p0, p1});
+    c(0x1F6800, {frames});
+    c(0x1F6A40, {});
+    c(0x1F22A8, {});
+}
+
 void mat_rot_zyx_to(std::span<u8> ram, u32 dst, u32 src, u32 angles) {
     Row m[4];
     for (u32 r = 0; r < 4; r++)

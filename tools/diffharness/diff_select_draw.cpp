@@ -725,4 +725,37 @@ DIFF_TEST(select_fades, "fn_001F6A40 / 1F3970 vs t4r::fight::select_level_fade /
     });
 }
 
+DIFF_TEST(select_draw, "fn_001F7288 vs t4r::fight::select_draw: the whole select screen (save state)") {
+    run_state(ctx, 0x1F7288, 120, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        // Where a texture table is not loaded (fight captures) its list stays full: no texture lookups.
+        static const u32 kLists[][3] = {{0x85, 0x1B, 0x3568C8}, {0x7A, 0xF, 0x3568C0}, {0x82, 0x1C, 0x3568C4},
+                                        {0x7F, 0x18, 0x3568CC}, {0x88, 0x28, 0x3568D0}};
+        static const u32 kMax[] = {0x30, 0x40, 8, 4, 0x10};
+        for (u32 k = 0; k < 5; k++)
+            if (!tex_ok(ram, kLists[k][0], s32(kLists[k][1])))
+                wr32(ram, kLists[k][2], kMax[k]);
+        // The capture as it is, at a random point of the entrance or the exit.
+        static const u32 kT[] = {0, 1, 0xE, 0x14, 0x18, 0x19, 0x40};
+        if (r.chance(0.7))
+            wr32(ram, 0x3578F8, kT[r.range(0, 6)]);
+        if (r.chance(0.4))
+            wr32(ram, 0x3578F4, rd32(ram, 0x3578F4) ^ 0x100);
+        if (r.chance(0.6)) // the entrance bits, so the timed ones have something to set
+            wr32(ram, 0x3578F4, rd32(ram, 0x3578F4) & ~u32(r.range(0, 0x1F)));
+        if (r.chance(0.5)) // the seen mask and its events (0x1F21B8 sets, 0x1F22A8 clears)
+            wr32(ram, 0x3578FC, u32(r.next()) & 0xFFFFF);
+        for (u32 k = 0; k < 2; k++) {
+            if (r.chance(0.5))
+                wr32(ram, 0x357908 + 4 * k, r.chance(0.6) ? 3u : u32(r.range(0, 15)));
+            if (r.chance(0.5))
+                ram[kPlayers + 0x68 * k + 0x20] = u8(r.range(2, 15));
+        }
+        if (r.chance(0.3))
+            wr32(ram, 0x357D44, u32(r.range(0, 4))); // the submode read by 0x197A28
+        if (r.chance(0.3))
+            wr32(ram, 0x3580AC, r.chance(0.5) ? 1u : 0u), wr32(ram, 0x3580A0, 0);
+        return {kPlayers, kPlayers + 0x68, u32(r.range(0, 6000))};
+    });
+}
+
 } // namespace t4r::diff

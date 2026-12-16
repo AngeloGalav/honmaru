@@ -663,6 +663,21 @@ Then `0x1FEA00(G)`, `0x1FEA10(G)`, `0x1FEA20(L)`.
 
 Then `0x1F2360(5, 0, 0x1400, S+0xC, 0x200, 0x100, 0x100; alpha)`.
 
+### 9.13 The select screen's draw driver `0x1F7288(p0*, p1*, frames)` (verified 2026-12-16: listing)
+
+Frame 0x40. F is u32 `0x3578F4`, T the frame counter s32 `0x3578F8`.
+
+1. When `0x197A28()` = 3 (the leaving submode) and F & 0x100 is clear: F |= 0x100 and T = 0.
+2. When F & 0x100: only when T = 0, `0x250C78(0x2F, 0, 0, 0)` then F |= 0x600 (F read again after the call).
+   Otherwise by T: 0 → F |= 6; 0xE → F |= 1; 0x14 → F |= 8; 0x18 → F |= 0x10.
+3. When `0x1A8F70()` is 0: T += 1.
+4. `0x1D5DF0(0x396FB0, 0x396FF0, 0x397000, 0x397010)`, then in order `0x1F3970()`, `0x1F3C28(p0, p1)`,
+   `0x1F21B8()`, `0x1F42C8(p0, p1)`, `0x1F4888(p0, p1)`, `0x1F5228(p0, p1)`, `0x1F57C8()`, `0x1F5B30(p0, p1)`,
+   `0x1F6800(frames)`, `0x1F6A40()`, `0x1F22A8()`.
+
+So the screen's entrance is timed by T: bits 2 and 1 at once (timer, panels), bit 0 at 14 frames (headers), bit
+3 at 20, bit 4 at 24 (name plates); on leaving, bits 0x200 and 0x400 start every fade-out.
+
 ## 10. Screens not yet mapped
 
 - The old `charsel`/`char2` dumps are attract fights (game kind 10, mode 4); the select screen is §8. The
