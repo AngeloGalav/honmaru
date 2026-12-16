@@ -28,6 +28,9 @@ private:
 // Verification screen for the front end's list renderer (menus.md §9): draws the lists of a capture's
 // RAM (T4R_MENU_SEED=<ee.bin>, the user's own save state) onto a black 640x448 frame, for --shot
 // comparison with the capture's screenshot. Each frame starts from the capture's RAM again.
+// With T4R_MENU_RUN=1 the RAM persists instead: the screen is reset to its entrance and the ported
+// select draw driver (0x1F7288, menus.md §9.13) runs every frame. T4R_FRAME_DIR=<dir> writes each
+// frame as <dir>/fNNNN.png.
 class FrontScreen : public Screen {
 public:
     bool init(Engine&, std::string& err);
@@ -35,6 +38,9 @@ public:
 
 private:
     Bytes seed_;
+    Bytes ram_;          // T4R_MENU_RUN: the persistent RAM the ported driver runs on
+    bool run_ = false;
+    int frame_ = 0;
     FrontLists lists_;
 };
 

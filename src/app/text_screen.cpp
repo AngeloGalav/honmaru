@@ -1,6 +1,7 @@
 #include "app/text_screen.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
@@ -9,8 +10,40 @@
 #include "app/framebuffer.h"
 #include "app/png.h"
 #include "disc/elf.h"
+#include "fight/dispatch.h"
 
 namespace t4r {
+
+namespace {
+
+// Routines the ported select draw reaches without a port: none are expected; count them if any.
+fight::Ret menu_outside(std::span<u8>, u32 addr, const u32*, u32, const u32*, u32, u32) {
+    static std::vector<u32> seen;
+    if (std::find(seen.begin(), seen.end(), addr) == seen.end()) {
+        seen.push_back(addr);
+        std::fprintf(stderr, "front: no port for 0x%06X (returns 0)\n", addr);
+    }
+    return fight::Ret{};
+}
+
+// Puts the select screen back to its entrance: the flags, the frame counter and each part's state.
+void reset_select_entrance(std::span<u8> ram) {
+    wr32(ram, 0x3578F4, 0); // flags
+    wr32(ram, 0x3578F8, 0); // the driver's frame counter
+    for (u32 k = 0; k < 20; k++)
+        wr32(ram, 0x397850 + 0x190 * k + 0xF0, 0); // grid cells
+    for (u32 i = 0; i < 2; i++) {
+        wr32(ram, 0x397530 + 0x190 * i + 0xF0, 0); // portrait panels
+        wr32(ram, 0x399790 + 0x190 * i + 0xF0, 0); // cursors
+        wr32(ram, 0x399AB0 + 0x190 * i + 0xF0, 0); // name plates
+    }
+    for (u32 k = 0; k < 3; k++)
+        wr32(ram, 0x397020 + 0x34 * k + 0x28, 0); // header sprites
+    for (u32 at : {0x39A8C0u, 0x397120u, 0x397158u, 0x3970E8u}) // stage panel, timer, level fade, bar
+        wr32(ram, at, 0);
+}
+
+} // namespace
 
 bool TextScreen::init(Engine& eng, std::string& err) {
     Bytes raw = eng.vfs().disc().boot_elf(); // must outlive the ElfImage (it borrows these bytes)
@@ -68,17 +101,40 @@ bool FrontScreen::init(Engine&, std::string& err) {
         err = std::string("T4R_MENU_SEED: ") + path + " is not a 32 MiB EE RAM image";
         return false;
     }
+    if (std::getenv("T4R_MENU_RUN")) {
+        run_ = true;
+        ram_ = seed_;
+        reset_select_entrance(ram_);
+    }
     return true;
 }
 
 void FrontScreen::draw(Engine&, Framebuffer& fb) {
     fb.clear(rgba(0, 0, 0));
-    Bytes ram = seed_;
+    Bytes once;
+    std::span<u8> ram;
+    if (run_) {
+        fight::dispatch_set_outside(menu_outside);
+        fight::dispatch_set_sp(0x01FFFF00);
+        const u32 frames = u32(std::max(0, 60 * 45 - frame_)); // a 45 s select countdown
+        const u32 a[3] = {0x36C340, 0x36C3A8, frames};      // the two player records
+        fight::dispatch(ram_, 0x1F7288, a, 3);
+        ram = ram_;
+    } else {
+        once = seed_;
+        ram = once;
+    }
     std::vector<u32> px(640 * 448, rgba(0, 0, 0));
     lists_.draw_and_reset(ram, px.data(), 640, 448);
     for (int y = 0; y < fb.height(); y++)
         for (int x = 0; x < fb.width(); x++)
             fb.pixels()[size_t(y) * fb.width() + x] = px[size_t(y * 448 / fb.height()) * 640 + x * 640 / fb.width()];
+    if (const char* dir = std::getenv("T4R_FRAME_DIR")) {
+        char name[32];
+        std::snprintf(name, sizeof name, "/f%04d.png", frame_);
+        write_png(std::string(dir) + name, fb.width(), fb.height(), fb.pixels());
+    }
+    ++frame_;
 }
 
 } // namespace t4r
