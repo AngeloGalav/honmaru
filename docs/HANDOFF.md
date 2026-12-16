@@ -4644,3 +4644,38 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     `"5-60:square"`, P0 lunges to 5626 and settles. With no input, P0 stays at 6075.
   - **Next:** a hit that connects: a capture with the fighters in range, then the hit frontier
     (1A4DE0, 1A6DC0, 1C2B08).
+- 2026-12-16: **A hit connects in the live engine, and the fighters on screen follow the fight core.**
+  - **Ported:**
+    - the contact phase's hit-test driver 0x1A6DC0 and damage driver 0x1A6CA0, the per-fighter damage
+      step 0x1A5DA8 and its hit effects 0x1A4510 (contact.md);
+    - the movement phase's fighter step 0x1B0C00 and the attachment triggers 0x1B94E8 (attachments.md);
+    - the pose drivers 0x183170 (skeleton evaluation) and 0x182B08 (node world matrices)
+      (pose_drivers.md).
+  - Each has a diff test on the user's save states (diff_contact.cpp), checked against deliberately
+    broken ports. `contact_hit_pairs` compares the driver's `hit_confirm` call log, because at a frame
+    boundary there are no live hit/hurt boxes for a RAM comparison to see.
+  - **Found** by bisecting the live stand-ins with `T4R_FRAME_OWN` + `T4R_FRAME_STUB` on the walk-in
+    punch (`build/hitcheck.sh`, scratch):
+    - the stand-in for 0x1B0C00 also skipped its ported child 0x1AF168 (the hitbox count and guard
+      mask);
+    - with the pose drivers stubbed, the bones never move, so the fist's hitbox never reaches P1.
+  - **Fixed:** 0x24E268 (the move request record) hands on 0x2C stack bytes it never writes. It joins
+    the frame test's stale-padding list (frame_spine.md §4.1).
+  - **New spine switches:** `T4R_FRAME_PAD` (pad schedule `raw0[,raw1]@a-b;...`) and `T4R_FRAME_TRACE`
+    (DIFF_HARNESS.md).
+  - **Verified:**
+    - Spine: 600 frames PASS on mid_fight, attract_demo, ko_match1, practice_mode, survival, stance_a,
+      mid_fight2, mid_swing, and 300 frames of practice_mode with `T4R_FRAME_PAD="2000@0-35;80@36-39"`
+      (the hit at frame 46).
+    - Live: `build/live.sh practice_mode 80 '1-36:right,37-40:square'`. P1's health drops 10813440 →
+      10485760 at frame 48, the original's damage, and P1 is knocked back.
+  - **Renderer:** with `T4R_FIGHT_SEED` + `T4R_LIVE_DISPATCH`, the fight screen takes the seed's stage,
+    character files and camera slot 0. It skins both fighters every frame from the live RAM's bones
+    (`S_k = B_k^-1 · W_k`, character_render.md §2.1). **Verified** by screenshots of that run
+    (`--shot`, frames 2 / 44 / 52): Kazuya walks in, punches, and Law reels back.
+  - Still stand-ins (36 routines): the AI decider 253FF0, the camera, sound and effects (0x23C178
+    family), the skeleton's 183B88 / 1842F8 / 2586A8 / 251E30 / 18D9E0 / 18E1E0, 1A57E0 (stubbing it
+    alone changes the fighters' positions; **inferred** to be the body push between them), 1A4DE0, 1C2B08 and
+    others.
+  - **Next:** 1A57E0 (body push), then the skeleton callees, so poses match the original exactly; then the
+    AI (253FF0) so the CPU fights back.

@@ -89,6 +89,11 @@ routine's prologue. The routines:
     `0x1C1240`, `0x1C27E8`, `0x20CEA8`, `0x238AA0`, `0x240650`, `0x240F30`, `0x241278`, `0x241448`,
     `0x241640`, `0x241938`, `0x241AD8`, `0x241CA8`, `0x242040`, `0x25BD38`, `0x261460`, `0x269CE8`,
     `0x23BFF8`, `0x23F100`.
+- **The move requests** `0x24E268(idx, src0, src1, val)` (frame.h `flow_request_24de80`): it builds a
+  0xA0-byte request record on its stack, fills +0..+0x73 and copies all 0xA0 bytes into a node taken off the
+  free list, so +0x74..+0x9F are unwritten. Seen at hit contact: `practice_mode` with right held for frames
+  0–35 and square for 36–39 (`T4R_FRAME_PAD="2000@0-35;80@36-39"`), frame 46, `0x10FDD88` (original
+  `0xC3AB0000`), through `0x1A6CA0` → `0x1A5DA8` → `0x1A4510` → `0x1AC100` → `0x24E268`.
 - **`0x269180` itself:** when the round object's state record is `R+0x60`, it also logs a message of its own
   (u16 6, u16 4, u32 0xFC, u32 0), whose bytes +0xC..0xF are unwritten.
 

@@ -30,7 +30,9 @@
 #include "fight/move_setup.h"
 #include "fight/moveset.h"
 #include "fight/moveset_setup.h"
+#include "fight/contact.h"
 #include "fight/motion.h"
+#include "fight/pose_drivers.h"
 #include "fight/movement.h"
 #include "fight/opponent.h"
 #include "fight/pickup.h"
@@ -205,10 +207,12 @@ const Port kTable[] = {
     P(0x182820, 0, none, "speed_smooth", speed_smooth(c.ram, c.arg(0)); return kVoid;),
     P(0x182A28, 0, none, "rig_compose_world_22",
       rig_compose_world_22(c.ram, c.arg(1)); return kVoid;),
+    P(0x182B08, 0x60, none, "world_matrices", world_matrices(c.ram, c.arg(0), hook_call_f); return kVoid;),
     P(0x182CC8, 0, none, "keyframe_scale", keyframe_scale(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     // The first argument (character id) is unused; the port inlines the euler matrices.
     P(0x182D28, 0, none, "body_write",
       body_write(c.ram, c.arg(1), c.arg(2), c.arg(3)); return kVoid;),
+    P(0x183170, 0x110, none, "skeleton_eval", skeleton_eval(c.ram, c.arg(0), c.sp, hook_call_f); return kVoid;),
     P(0x1833D0, 0xC0, none, "root_motion_step", root_motion_step(c.ram, c.arg(0), c.sp, hook_call_f); return kVoid;),
     P(0x183AD0, 0, integer, "fighter_reset_1b0_quats",
       return I(s32(fighter_reset_1b0_quats(c.ram, c.arg(0))));),
@@ -471,6 +475,8 @@ const Port kTable[] = {
                                 return dispatch(ram, 0x1B5088, args, 3).v0 != 0;
                             }));),
     P(0x1A4500, 0, integer, "sext16", return I(sext16(c.arg(0)));),
+    P(0x1A4510, 0xC0, none, "hit_effects",
+      hit_effects(c.ram, c.arg(0), c.arg(1), c.arg(2), c.sp, hook_call_f); return kVoid;),
     P(0x1A46C0, 0, integer, "damage_health_adjust",
       return I(damage_health_adjust(c.ram, c.arg(0)));),
     P(0x1A4738, 0, integer, "flow_classify_hit_slot",
@@ -494,6 +500,7 @@ const Port kTable[] = {
     P(0x1A59E0, 0, none, "fighter_reset_hit_slots",
       fighter_reset_hit_slots(c.ram, c.arg(0)); return kVoid;),
     P(0x1A5A48, 0, none, "hit_confirm", hit_confirm(c.ram, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x1A5DA8, 0xD0, none, "fighter_damage", fighter_damage(c.ram, c.arg(0), c.sp, hook_call_f); return kVoid;),
     P(0x1A61D8, 0, none, "fighter_clear_hit_bytes",
       fighter_clear_hit_bytes(c.ram, c.arg(0)); return kVoid;),
     // The positional queue phase (frame_spine.md §5 step 5); same inline hooks as 0x1A0448.
@@ -544,6 +551,8 @@ const Port kTable[] = {
       flow_reset_hit_slots_all(c.ram); return kVoid;),
     P(0x1A6C18, 0, none, "flow_clear_hit_bytes_all",
       flow_clear_hit_bytes_all(c.ram); return kVoid;),
+    P(0x1A6CA0, 0x50, none, "contact_damage", contact_damage(c.ram, hook_call_f); return kVoid;),
+    P(0x1A6DC0, 0xA0, none, "contact_hit_tests", contact_hit_tests(c.ram, hook_call_f); return kVoid;),
     P(0x1A7060, 0, integer, "fighter_ec4_timer_tick",
       return I(s32(fighter_ec4_timer_tick(c.ram, c.arg(0))));),
     P(0x1A7180, 0, none, "fighter_set_ec4_ed2_if_not_state3",
@@ -610,6 +619,7 @@ const Port kTable[] = {
     P(0x1AF0F8, 0, real, "height_correction", return F(height_correction(c.ram, c.arg(0)));),
     P(0x1AF168, 0xF0, none, "fighter_movement",
       fighter_movement(c.ram, c.arg(0), MovementHooks{hook_call_f}); return kVoid;),
+    P(0x1B0C00, 0x50, none, "fighter_step", fighter_step(c.ram, hook_call_f); return kVoid;),
     P(0x1B0CB0, 0, none, "fighter_copy_e00_630_pos_674",
       fighter_copy_e00_630_pos_674(c.ram, c.arg(0)); return kVoid;),
     P(0x1B0CD8, 0, none, "fighter_pos_delta_640",
@@ -696,6 +706,7 @@ const Port kTable[] = {
     P(0x1B9398, 0, none, "body_layer_clamp", body_layer_clamp(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x1B9478, 0, none, "fighter_clear_wall_hits",
       fighter_clear_wall_hits(c.ram, c.arg(0)); return kVoid;),
+    P(0x1B94E8, 0xB0, none, "attachment_triggers", attachment_triggers(c.ram, c.sp, hook_call_f); return kVoid;),
     P(0x1B9DF8, 0, integer, "fighter_count", return I(s32(fighter_count(c.ram)));),
     P(0x1B9E08, 0, integer, "fighter_at", return I(s32(fighter_at(c.ram, c.arg(0))));),
     P(0x1B9E48, 0, none, "flow_set_3560f0", flow_set_3560f0(c.ram, c.arg(0)); return kVoid;),

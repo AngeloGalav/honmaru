@@ -64,7 +64,7 @@ constexpr u32 kStubs[] = {0x181EF0, 0x182040, 0x1823E0, 0x220B00, 0x232A60, 0x28
 // event log (the callers of those two), and 0x269180 itself, whose log message leaves +0xC unwritten.
 constexpr u32 kStalePadding[] = {0x269248, 0x1C27E8, 0x1A4510, 0x1A5DA8, 0x1C1240, 0x20CEA8, 0x238AA0, 0x240650,
                                  0x240F30, 0x241278, 0x241448, 0x241640, 0x241938, 0x241AD8, 0x241CA8, 0x242040,
-                                 0x25BD38, 0x261460, 0x269CE8, 0x23BFF8, 0x23F100, 0x269180};
+                                 0x25BD38, 0x261460, 0x269CE8, 0x23BFF8, 0x23F100, 0x269180, 0x24E268};
 
 Ee* s_ee = nullptr;
 u32 s_calls = 0;
@@ -633,13 +633,25 @@ DIFF_TEST(fight_frame_spine, "fn_001DFE80 (whole frame) vs t4r::fight::fight_tic
     // T4R_FRAME_PAD=<raw0>[,<raw1>] (hex, the game's raw pad layout, input.md): before every frame the
     // ported pad pump (input_frame, 0x197800) runs on the state with these words held, for both runs.
     // T4R_FRAME_TRACE=1: per frame, each fighter's current record, move frame, queue and x, both runs.
+    // A schedule takes ';'-separated holds "<raw0>[,<raw1>]@<from>-<to>" (frames inclusive); frames no
+    // hold covers get zero words.
     const char* np = std::getenv("T4R_FRAME_PAD");
-    u32 pad0 = 0, pad1 = 0;
-    if (np) {
+    struct Hold {
+        u32 raw0, raw1;
+        int from, to;
+    };
+    std::vector<Hold> holds;
+    for (const char* q = np; q && *q;) {
         char* end;
-        pad0 = u32(std::strtoul(np, &end, 16));
+        Hold h{u32(std::strtoul(q, &end, 16)), 0, 0, 1 << 30};
         if (*end == ',')
-            pad1 = u32(std::strtoul(end + 1, nullptr, 16));
+            h.raw1 = u32(std::strtoul(end + 1, &end, 16));
+        if (*end == '@') {
+            h.from = int(std::strtol(end + 1, &end, 10));
+            h.to = *end == '-' ? int(std::strtol(end + 1, &end, 10)) : h.from;
+        }
+        holds.push_back(h);
+        q = *end ? end + 1 : end;
     }
     const bool trace = std::getenv("T4R_FRAME_TRACE") != nullptr;
     auto trace_line = [](const char* tag, int fr, const u8* m) {
@@ -649,15 +661,20 @@ DIFF_TEST(fight_frame_spine, "fn_001DFE80 (whole frame) vs t4r::fight::fight_tic
             const u32 f = rd32(r, slot);
             float x;
             std::memcpy(&x, m + f + 0x14, 4);
-            std::fprintf(stderr, " | rec %06X fr %d id %X q %X/%06X in %X x %.1f", rd32(r, f + 0xC0),
+            std::fprintf(stderr, " | rec %06X fr %d id %X q %X/%06X in %X hp %d x %.1f", rd32(r, f + 0xC0),
                          int(s16(rd16(r, f + 0x94))), rd16(r, f + 0x15C), rd16(r, f + 0x328),
-                         rd32(r, f + 0x334), rd32(r, f + 0x6D4), x);
+                         rd32(r, f + 0x334), rd32(r, f + 0x6D4), int(s32(rd32(r, f + 0x6BC))), x);
         }
         std::fprintf(stderr, "\n");
     };
     for (int fr = 0; fr < frames; ++fr) {
-        if (np)
+        if (np) {
+            u32 pad0 = 0, pad1 = 0;
+            for (const Hold& h : holds)
+                if (fr >= h.from && fr <= h.to)
+                    pad0 |= h.raw0, pad1 |= h.raw1;
             fight::input_frame(std::span<u8>(state.data(), kRam), pad0, pad1);
+        }
         if (fr == dump_at)
             if (FILE* f = std::fopen("build/frame_state.bin", "wb")) {
                 std::fwrite(state.data(), 1, kRam, f);
