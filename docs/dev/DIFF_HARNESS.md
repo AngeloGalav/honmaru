@@ -63,7 +63,10 @@ is a port the subtree calls directly in C++ rather than through the table. `T4R_
 routines into no-ops returning 0 (the engine's stand-ins), and `T4R_FRAME_OWN=1` starts each frame
 from the port's result instead of the original's. Together they show which missing port a live
 behaviour depends on: with `T4R_FRAME_DUMP`, compare a field of `build/frame_state.bin` with and
-without a stub. `--watch` and
+without a stub. `T4R_FRAME_PAD=<raw0>[,<raw1>]` (hex, the game's raw pad layout of `input.md`: square
+`80`, right `2000`) runs the ported pad pump on the state before every frame, for both runs, so a capture can be
+replayed with a button held. `T4R_FRAME_TRACE=1` prints, per frame and run, each fighter's current record
+(`+0xC0`), move frame, move id (`+0x15C`), queue (`+0x328`/`+0x334`), input word (`+0x6D4`) and x. `--watch` and
 `Ee::watch` report every access that overlaps the word, 64- and 128-bit ones included. An HLE stub that ports a
 routine can still run originals for its outside calls with `Ee::call_nested(addr, args, sp)`, which
 saves and restores the whole CPU state around the call. `Ee::stack_top` sets `$sp` for `call()`, so a test

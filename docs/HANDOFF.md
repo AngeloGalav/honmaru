@@ -4631,3 +4631,16 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   - **Next:** the remaining frontier of the live frame (28 routines). For hits: 1A4DE0, 1A6DC0,
     1C2B08. The AI decider 253FF0 (2400 calls). The pose/skeleton writers 183170, 182B08, 193800,
     207B80, so the fighters animate as well as move.
+- 2026-12-16: **The pad drives the fighter: walk and attack from input in the live engine.**
+  - The previous entry's "no new move is chosen" was the capture, not the port. In mid_fight both fighters
+    sit in a long shared move (ids 0x419/0x418, frame 140+), which the original also does not leave on
+    input. **Verified** with the new spine switches `T4R_FRAME_PAD` / `T4R_FRAME_TRACE`
+    (DIFF_HARNESS.md): on mid_fight, square held for 30 frames changes nothing in the original either.
+  - **Verified** on practice_mode (P0 standing, move 0x8001): in the original, square held queues move
+    0x102 at frame 0 and plays it from frame 1, and right held queues 0x7E (walk forward). The port
+    matches the original exactly (`T4R_FRAME_PAD=80` / `2000`, 20 frames, 0 mismatches).
+  - **Verified** in the live engine with stand-ins for the remaining frontier:
+    `build/live.sh practice_mode 60 "5-60:right"`: P0's x goes 6075 -> 4912 (walk). With
+    `"5-60:square"`, P0 lunges to 5626 and settles. With no input, P0 stays at 6075.
+  - **Next:** a hit that connects: a capture with the fighters in range, then the hit frontier
+    (1A4DE0, 1A6DC0, 1C2B08).

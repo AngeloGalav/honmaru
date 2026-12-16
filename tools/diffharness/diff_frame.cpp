@@ -33,6 +33,7 @@
 #include "sdk/rand.h"
 #include "fight/vec4.h"
 #include "fight/headaim.h"
+#include "fight/input.h"
 #include "fight/hitbox.h"
 #include "fight/keyframe.h"
 #include "fight/moveset.h"
@@ -629,7 +630,34 @@ DIFF_TEST(fight_frame_spine, "fn_001DFE80 (whole frame) vs t4r::fight::fight_tic
         for (u32 a : starts)
             ee.add_probe(a, [a](Ee&) { if (cov_on) ++cov[a]; });
     }
+    // T4R_FRAME_PAD=<raw0>[,<raw1>] (hex, the game's raw pad layout, input.md): before every frame the
+    // ported pad pump (input_frame, 0x197800) runs on the state with these words held, for both runs.
+    // T4R_FRAME_TRACE=1: per frame, each fighter's current record, move frame, queue and x, both runs.
+    const char* np = std::getenv("T4R_FRAME_PAD");
+    u32 pad0 = 0, pad1 = 0;
+    if (np) {
+        char* end;
+        pad0 = u32(std::strtoul(np, &end, 16));
+        if (*end == ',')
+            pad1 = u32(std::strtoul(end + 1, nullptr, 16));
+    }
+    const bool trace = std::getenv("T4R_FRAME_TRACE") != nullptr;
+    auto trace_line = [](const char* tag, int fr, const u8* m) {
+        const std::span<const u8> r(m, kRam);
+        std::fprintf(stderr, "trace %d %s", fr, tag);
+        for (u32 slot : {0x2A9420u, 0x2A9424u}) {
+            const u32 f = rd32(r, slot);
+            float x;
+            std::memcpy(&x, m + f + 0x14, 4);
+            std::fprintf(stderr, " | rec %06X fr %d id %X q %X/%06X in %X x %.1f", rd32(r, f + 0xC0),
+                         int(s16(rd16(r, f + 0x94))), rd16(r, f + 0x15C), rd16(r, f + 0x328),
+                         rd32(r, f + 0x334), rd32(r, f + 0x6D4), x);
+        }
+        std::fprintf(stderr, "\n");
+    };
     for (int fr = 0; fr < frames; ++fr) {
+        if (np)
+            fight::input_frame(std::span<u8>(state.data(), kRam), pad0, pad1);
         if (fr == dump_at)
             if (FILE* f = std::fopen("build/frame_state.bin", "wb")) {
                 std::fwrite(state.data(), 1, kRam, f);
@@ -659,6 +687,10 @@ DIFF_TEST(fight_frame_spine, "fn_001DFE80 (whole frame) vs t4r::fight::fight_tic
         fight::fight_tick(std::span<u8>(ee.host_ptr(0, kRam), kRam), kCtx, h);
         ee.watch = 0;
         const u8* ours = ee.host_ptr(0, kRam);
+        if (trace) {
+            trace_line("orig", fr, orig.data());
+            trace_line("ours", fr, ours);
+        }
         u32 diffs = 0, first = 0;
         for (u32 a = 0; a < kStackLow; a += 4)
             if (std::memcmp(orig.data() + a, ours + a, 4) != 0) {
