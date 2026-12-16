@@ -4745,3 +4745,22 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
       runner is the scratch script build/suite_par.sh). The 34 interpreter self-tests PASS.
   - **Next:** 0x193800 (15.7 KB with 0x18FD30), 0x1B11E0, 0x1C2B08 and the effects chain, the extras'
     controller 0x253FF0 / 0x255B38 / 0x253440, and the camera (0x2259D0, 0x226370, 0x207B80).
+- 2026-12-16: **J8.5 started: how the select screen draws is now known** (menus.md §9).
+  - **Screenshots:** new shots of the live engine are in `build/shots/1216/` (fight, and the
+    title, menu and select screens). Compared with the captures, the front end still uses our own
+    layouts: no 3D panels, banner, countdown or MODE SELECT list.
+  - **Menu frames run in the interpreter:** a whole select-screen frame runs from the
+    `character_select` capture. It needs the DIFF_HARNESS.md whole-frame stubs plus `227568=0` (a wait
+    on the CD/IOP reply word) and `28A910=0` (`sceGsSyncPath`).
+  - **Verified:**
+    - The screen code fills queues of finished screen-space quads; the `2DL` blocks are not read per
+      frame.
+    - The grid comes from the quad push 0x1F2B60: queue `buffer_table_get(0x86)`, count at 0x3568C8,
+      at most 48 records; each texture entry points at a TIM2 picture header.
+    - Drawing the capture's 40 queued quads from their TIM2 pictures reproduces the original's grid.
+  - **Next:**
+    - Map the other pushes (0x1F2430 and 0x1F2500, and their queues) and the renderer 0x250438.
+    - Port the select driver 0x1F7288's tree with diff tests (the queue contents are the output to
+      compare).
+    - Give the engine a renderer for the queues.
+    - Then do the same for the main menu (0x1E0AA0), the title (0x1E1208), options and VS/loading.

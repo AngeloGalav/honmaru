@@ -237,10 +237,57 @@ neighbouring cells, wrapping at the edges. Slot 21 is **RANDOM**.
   0x001E9438`, and others (`fn 0x001E8E10`, `0x001E98E8`, `0x001E9728`). The countdown (27 in the screenshot) is
   drawn with the digit strip of record 1096 (inferred from the strip's glyphs).
 
-## 9. Screens not yet mapped
+## 9. How the select screen draws: the quad queue (verified 2026-12-16)
+
+The front end does not walk the `2DL` blocks every frame. A whole select-screen frame (the `character_select`
+capture, one main-loop pass, 192,666 instructions) never reads the one relocated `2DL` header in its RAM
+(`0x6F9510`). The screen code fills queues of finished screen-space quads, and a renderer turns them into GS
+packets. (verified: `build/menu_frame.sh character_select --watch …`, a local script running the
+DIFF_HARNESS.md whole-frame recipe with two more stubs, below)
+
+**Running a menu frame in the interpreter.** Use the whole-frame recipe of DIFF_HARNESS.md plus two stubs:
+`--stub 227568=0` (a wait on the CD/IOP reply word `u32 0x1CCAA0C`, reached from `fn 0x1FE668`; inferred: the
+portrait streaming) and `--stub 28A910=0` (`sceGsSyncPath`, which spins on the GS). (verified: the frame
+reaches the back-edge `0x196EEC`)
+
+**The select screen's draw driver** is `fn 0x1F7288`, under the mode-6 handler `fn 0x1E4A68`. Its children:
+`0x1F21B8`, `0x1F22A8`, `0x1F3970`, `0x1F3C28`, `0x1F42C8`, `0x1F4888`, `0x1F5228`, `0x1F57C8`, `0x1F5B30`,
+`0x1F6800`, `0x1F6A40`. `fn 0x1F42C8` draws the 4×5 grid: per cell it calls `0x1E30B8`, `0x1F22B0` and pushes
+two quads. (verified: call tree of the frame trace)
+
+**The quad push `fn 0x1F2B60(tex, flags, corners, grey, f12 u, f13 v, f14 w)`** (verified: listing and the
+dumped queue):
+
+| Item | Fact |
+|---|---|
+| queue | `buffer_table_get(0x86)` (`0xF754C0` in the capture), records of 0xA0 bytes |
+| count | `u32 0x3568C8`; the push does nothing when the count is ≥ 0x30 (48) or `tex` ≥ 0x1B (27) |
+| texture table | `buffer_table_get(0x85)` (`0xF717C0`), 27 entries of 0x20 bytes; entry +0x18 points at a **TIM2 picture header** in RAM (total, clut and image sizes, header size, colours, type, width, height, then the GS `TEX0` word at +0x18) |
+| texture size | `W = 1 << TEX0.TW` (bits 26–29), `H = 1 << TEX0.TH` (bits 30–33) |
+| record +0x00 | `tex`; +0x04 `flags` |
+| record +0x10, +0x20, +0x30, +0x40 | the four corners, 4 words each copied from `corners` (stride 0x10): GS XYZ integers, x and y in 12.4 fixed point with the 2048 offset (screen x = x/16 − 1728, y = y/16 − 1824), z = 0xF000 in the grid |
+| record +0x70..+0x8F | four (u, v) float pairs. u runs from 0.5/W to `f12`/W, reversed when `flags & 8`; v from 0.5/H to `f13`/H, reversed when `flags & 0x10` |
+| record +0x90..+0x92 | r = g = b = `grey` (0x80 = unchanged; the selected cell uses 0xA8) |
+| record +0x94 | `f14` (1.0 in the grid; inferred: alpha) |
+| after | count + 1 |
+
+In the capture the queue holds 40 quads, two per cell: texture 26 (the 56×57 4-bit `?`/frame tile, flags 0x22)
+and a portrait (textures 0–25, 56×51 8-bit, flags 0x21). The queue is read by `fn 0x250438` (from
+`0x1F76D0` ← `0x250988`) early in the next frame, before the select code rebuilds it, which is why the count
+stays 40. (verified: `--watch` on a corner word and `--hits 1F2B60`)
+
+Drawing those 40 records with their TIM2 pictures (CLUT in CSM1 order, alpha ×2) reproduces the original's
+grid: positions, the rows' slight perspective spread, and the red RANDOM cell. (verified: a scratch renderer
+over the dumped RAM, compared with `build/ref/character_select/screenshot.png`)
+
+Not yet known: the other elements (big portrait, CHOOSE YOUR FIGHTER banner, side panels, sky, countdown, 1P
+marker). `fn 0x1F2430` and `fn 0x1F2500` also take a buffer from `buffer_table_get` and are called by
+`0x1F4888`, `0x1F57C8` and `0x1F6800`. Inferred: they are the pushes for the other queues.
+
+## 10. Screens not yet mapped
 
 - The old `charsel`/`char2` dumps are attract fights (game kind 10, mode 4); the select screen is §8. The
   `main_menu` save is the attract **VS screen** (STEVE vs PAUL, `Get Ready for the Next
   Battle`), mode 4 with kind 1, not the main menu. Which records draw the select screen's portraits and cells, and where they are placed, is still unknown.
 - Records 105/106, 103/238 and 1120: formats unknown.
-- How the `2DL` sprites are drawn (which routine consumes them): unknown.
+- How the `2DL` blocks become queue entries (the load-time conversion): unknown. The per-frame draw is §9.
