@@ -4602,7 +4602,7 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   - **Next:** port `0x1833D0` and its subtree: 18 todo routines, ~17 KB (`183170 183B88 184028
     1842F8 184D30 185168 1852E0 185320 1856B8 207B80 251940 251E30 253440 2538A0 2586A8 297FD0
     298CE0`).
-- 2026-12-16: **The fighters move in the live engine.**
+- 2026-12-16: **The fighters move in the live engine (captured motion; input not yet wired to moves).**
   - **Ported** (root_motion.md §1–7, libm.md), each with a diff test checked against
     deliberately broken ports:
     - `fmodf` 0x297FD0 / 0x298CE0 and the ±π wrap 0x251940;
@@ -4618,6 +4618,11 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   - **Verified:** `build/live.sh mid_fight 120 "5-120:right"`, the seeded live engine with stand-ins
     for the outside. P1's x goes from −6086 to −6669 and z from −15560 to −16289 between frames 20
     and 100; P0 moves too. Before this, neither moved. Spine 600 frames PASS on six captures.
+  - **But the pad is not driving it yet.** The same run with no input gives identical positions
+    (`build/live.sh mid_fight 120 ""`). The fighters play out their captured moves; P1's input
+    word follows the pad (`in=2000`), yet no new move is chosen from it. The move selection
+    and transition path is among the remaining frontier routines. Find it with `T4R_FRAME_STUB`
+    on a capture where P1 starts a move from input.
   - **Fixed:** the table read 5th+ arguments with `targ()`, which is 0 when a port calls a port.
     In the PS2 EABI, a4..a7 are t0..t3, so every entry now reads `arg(4 + i)`.
   - **Fixed:** the harness clears HLE hooks before each test. `input_live_tick` left hooks
