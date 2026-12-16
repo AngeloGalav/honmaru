@@ -260,7 +260,7 @@ void hud_pips(std::span<u8> ram, StepCall call) {
 
 void hud_pip_flag(std::span<u8> ram, u32 side) { wr32(ram, kPips + 0x1C * (side & 1) + 0xC, 1); }
 
-u32 file_char_id(std::span<u8> ram, u32 file) { return rd32(ram, 0x30E100 + 0x1C * (file < 0x70 ? file : 0) + 4); }
+u32 file_entry_word4(std::span<u8> ram, u32 file) { return rd32(ram, 0x30E100 + 0x1C * (file < 0x70 ? file : 0) + 4); }
 
 u32 plate_index(std::span<u8> ram, u32 ch) { return rd32(ram, 0x329F30 + (ch << 4)); }
 

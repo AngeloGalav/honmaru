@@ -758,4 +758,30 @@ DIFF_TEST(select_draw, "fn_001F7288 vs t4r::fight::select_draw: the whole select
     });
 }
 
+DIFF_TEST(select_unlock_checks, "fn_001EC350 / 1EC0A0 / 1E2F80 / 1E2C80 / 1E2C88 vs the unlock-check ports (save state)") {
+    run_state(ctx, 0x1EC350, 150, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        const u32 k = u32(r.range(0, 0x6F)), e = 0x30E100 + 0x1C * k;
+        if (r.chance(0.5)) {
+            wr16(ram, e, u16(r.range(0, 0x20)));
+            wr16(ram, e + 2, u16(r.range(0, 7)));
+        }
+        if (r.chance(0.6))
+            for (u32 b = 0; b < 0x40; b++)
+                ram[0x36C2B8 + 0x60 + b] = u8(r.next());
+        return {k};
+    });
+    run_state(ctx, 0x1EC0A0, 60, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        for (u32 b = 0; b < 0x40; b++)
+            ram[kScratch + 0x60 + b] = u8(r.next());
+        return {kScratch, u32(r.range(0, 0x3F)), 1u << r.range(0, 8)};
+    });
+    for (u32 addr : {0x1E2F80u, 0x1E2C80u, 0x1E2C88u})
+        run_state(ctx, addr, 20, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+            const u32 k = u32(r.range(0, 0x6F));
+            if (r.chance(0.5))
+                wr16(ram, 0x30E100 + 0x1C * k + 2, u16(r.next()));
+            return {k};
+        });
+}
+
 } // namespace t4r::diff

@@ -32,7 +32,7 @@ void hud_pips(std::span<u8> ram, StepCall call);
 // fn @ 0x1F0F50(side): flags a side's pip animation.
 void hud_pip_flag(std::span<u8> ram, u32 side);
 // fn @ 0x1E2FF8(file): the character file's u32 +4 (the char id), file 0 past the table.
-u32 file_char_id(std::span<u8> ram, u32 file);
+u32 file_entry_word4(std::span<u8> ram, u32 file);
 // fn @ 0x24F0C0(char): the name-plate index of a char id.
 u32 plate_index(std::span<u8> ram, u32 ch);
 // fn @ 0x1F1628(): the whole sprite/quad fill. sp is the original's 0x130-byte frame.

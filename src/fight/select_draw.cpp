@@ -1278,6 +1278,14 @@ void select_draw(std::span<u8> ram, u32 p0, u32 p1, u32 frames, StepCall call) {
     c(0x1F22A8, {});
 }
 
+u32 unlock_bit(std::span<u8> ram, u32 base, u32 id, u32 mask) { return (ram[base + id + 0x60] & mask) != 0; }
+
+u32 select_entry_unlocked(std::span<u8> ram, u32 k, StepCall call) {
+    const Out c{ram, call};
+    const u32 base = c(0x1E2050, {}), id = c(0x1E2FA0, {k});
+    return c(0x1EC0A0, {base, id, 1u << (c(0x1E2F80, {k}) & 31)});
+}
+
 void mat_rot_zyx_to(std::span<u8> ram, u32 dst, u32 src, u32 angles) {
     Row m[4];
     for (u32 r = 0; r < 4; r++)

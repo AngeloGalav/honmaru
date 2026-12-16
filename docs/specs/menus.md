@@ -678,6 +678,16 @@ Frame 0x40. F is u32 `0x3578F4`, T the frame counter s32 `0x3578F8`.
 So the screen's entrance is timed by T: bits 2 and 1 at once (timer, panels), bit 0 at 14 frames (headers), bit
 3 at 20, bit 4 at 24 (name plates); on leaving, bits 0x200 and 0x400 start every fade-out.
 
+### 9.14 The unlock checks behind `0x1E2DA0` (verified 2026-12-16: listings)
+
+The entry table `0x30E100` (0x1C bytes per entry) holds s16 id at +0, s16 bit at +2 and a check routine at
++0x18, which `0x1E2DA0(k)` calls with k. The routines seen there:
+
+- `0x1E2C80`: returns 0. `0x1E2C88`: returns 1.
+- `0x1EC350(k)`, frame 0x40: `0x1EC0A0(0x1E2050(), 0x1E2FA0(k), 1 << 0x1E2F80(k))`, where `0x1E2050()` is
+  `0x36C2B8` (the progress block), `0x1E2FA0(k)` the entry's s16 +0 and `0x1E2F80(k)` its s16 +2.
+- `0x1EC0A0(base, id, mask)`: 1 when u8 (base + id + 0x60) & mask ≠ 0, else 0.
+
 ## 10. Screens not yet mapped
 
 - The old `charsel`/`char2` dumps are attract fights (game kind 10, mode 4); the select screen is §8. The

@@ -62,6 +62,10 @@ void select_level_fade(std::span<u8> ram, StepCall call);
 void select_bar(std::span<u8> ram, StepCall call);
 // fn @ 0x1F7288(p0*, p1*, frames): the select screen's draw driver (§9.13).
 void select_draw(std::span<u8> ram, u32 p0, u32 p1, u32 frames, StepCall call);
+// fn @ 0x1EC0A0(base, id, mask): the unlock bit test (§9.14).
+u32 unlock_bit(std::span<u8> ram, u32 base, u32 id, u32 mask);
+// fn @ 0x1EC350(k): entry k's unlock bit in the progress block (§9.14).
+u32 select_entry_unlocked(std::span<u8> ram, u32 k, StepCall call);
 // fn @ 0x1D5A20(dst, src, angles*): src rotated about z, then y, then x.
 void mat_rot_zyx_to(std::span<u8> ram, u32 dst, u32 src, u32 angles);
 // fn @ 0x1D5D90(dst, m, v, n, int_zw): n vectors transformed by m, divided by w, to fixed point.
