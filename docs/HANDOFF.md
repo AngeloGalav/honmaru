@@ -4954,3 +4954,37 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   - **Superseded list (kept):** 0x1F6800 (with 0x1EFBB0, the
     countdown), 0x1F6A40, 0x1F3970, then the driver 0x1F7288. After that, run the select screen live
     from its own state.
+- 2026-12-16: **J8.1: the rig builder 0x18FD30 is ported** (branch `qwen/rig-camera`).
+  - **Ported:** `0x18FD30` (src/fight/rig_builder.cpp, docs/specs/rig_builder.md): the 15.7 KB
+    bone builder rig_frame 0x193800 calls through the dispatch table, now registered at
+    `P(0x18FD30)`. Stage 1 loads the block's lists and the frame matrices into VU0 (vf4..15);
+    the kind handlers kind0..3 (0x18FEFC/0x190380/0x1909EC/0x1910F8) pull each bone onto the
+    segment between it and its offset (short/long plane-sphere cases, the `100·|d|²/|p|²` blend,
+    the signed-zero blend start); stage 4 (0x1915EC) is the camera stage — the list-2 pull-out,
+    the two pair lists, the clone handlers clone0..3 (0x191CB8/0x192144/0x1927B0/0x192EBC,
+    instruction-for-instruction copies of kind0..3 with the renames of spec §6b), the pair loop
+    0x193408 and the settle loop 0x193540; the tail (0x1935A4) runs the director chain and
+    normalises the `+0x10` quads.
+  - **The harness:** new diff test `rig_builder` (tools/diffharness/diff_rig_builder.cpp): it
+    synthesises a frame matrix and its rigid inverse at RAM 0x1F00000, points the fighter rig
+    blocks at them, randomises the skip flag, the fb floats, the global 0x3557F4 and the camera
+    quad, and compares all RAM the builder writes.
+  - **Bug the spine caught — worth remembering:** the kind0 short case's blend complement
+    `f0 = f13 − sqrt(t)` (`sub.s` 0x1900F4 + `qmtc2` 0x1900FC) was missing from the port, so the
+    blend reused the stale `vf1` broadcast (±0) and the bone landed at the segment end instead of
+    the blended point. The capture diff tests never fire that branch (`100·|p·t|² < |closest|²`
+    is false in the initial states); `fight_frame_spine` survival frame 14 caught it once the
+    state had evolved. The spec now records the rule: every `vaddax`/`vmaddx` blend pair has its
+    own `mfc1`+`qmtc2` immediately before it; `vf1` carries nothing across a blend pair.
+  - **Verified:** the `rig_builder` diff test PASSes on practice_mode, survival and mid_fight2
+    (30 samples, seeds 1/2/3/7) and on a mid-fight state dumped from survival frame 14 (the
+    repro above, 5461 mismatching words before the fix). Mutation runs: 15/15 mutants killed
+    (settle flag/offset/stores, clone0 threshold and sphere discriminant, the 0x191E9C `vmulx`,
+    the dot operand pairing, the loop count, the moved-flag OR, the tail rsqrt and stride, the
+    pair delay slot, and the blend-complement drop — the last one only on the frame-14 state).
+    `fight_frame_spine` 600 frames PASS on all nine captures with the builder ported; the full
+    suite 1017/1017 (`build/suite_par.sh 10`).
+  - **Tooling note:** `docker/common.sh` now appends `$EXTRA_MOUNTS` to the container's arguments
+    (empty by default). In a linked worktree, run the hook and the tree checks with
+    `EXTRA_MOUNTS="-v <main-repo>/.git:<same path>:ro"` so `check_tree.py` sees the gitdir.
+  - **Next:** the camera routines (0x2259D0, 0x226370, 0x207B80, the directors 0x21D770/0x21D938).
