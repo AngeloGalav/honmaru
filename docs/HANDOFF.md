@@ -4898,6 +4898,17 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
       - camera and model routines (0x221DD0, 0x224B58, 0x224C60, 0x225348..0x225418, 0x26BD18) that
         overlap Qwen's camera work (branch `qwen/rig-camera`); check that branch before porting them.
       Only after those can the select screen run live from its own state.
+  - **Then (same day):**
+    - 0x1E2FA0's table entry resolved to the wrong `file_char_id` overload: it returned 0x1E2FF8's +4
+      word instead of the s16 at +0. Fixed by renaming the other overload `file_entry_word4`.
+      round.cpp's dispatched calls were affected too.
+    - The unlock checks are ported (§9.14).
+    - `--screen front` with `T4R_MENU_RUN=1` runs the ported select draw from a capture; frames go to
+      `T4R_FRAME_DIR`. Output: build/shots/select_entrance.gif. Its last frame matches the capture's
+      layout.
+    - Missing against the original: the countdown (GS packets the renderer does not draw yet), the
+      smoky backdrop and the glow.
+    - Full suite after the fix: 1037/1037 PASS.
   - **Superseded list (kept):** 0x1F6800 (with 0x1EFBB0, the
     countdown), 0x1F6A40, 0x1F3970, then the driver 0x1F7288. After that, run the select screen live
     from its own state.
