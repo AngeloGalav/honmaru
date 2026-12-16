@@ -53,9 +53,10 @@ void run_state_f(DiffContext& ctx, u32 addr, int iters, const StateSetupF& setup
     std::vector<u8> state;
     if (!load_fight_state(ctx, state))
         return;
-    ctx.iterations = std::min(ctx.iterations, iters);
+    // A local count: several run_state calls in one test each get their own cap.
+    const int n = std::min(ctx.iterations, iters);
     std::vector<u8> orig(kCompareEnd);
-    for (int it = 0; it < ctx.iterations; ++it) {
+    for (int it = 0; it < n; ++it) {
         Ee& ee = ctx.ee;
         ee.reset();
         ee.clear_hle();
