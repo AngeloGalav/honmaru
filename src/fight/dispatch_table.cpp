@@ -42,6 +42,7 @@
 #include "fight/pose.h"
 #include "fight/reaction.h"
 #include "fight/rig.h"
+#include "fight/rig_frame.h"
 #include "fight/requirements.h"
 #include "fight/round.h"
 #include "fight/vec4.h"
@@ -301,6 +302,11 @@ const Port kTable[] = {
     P(0x18E1E0, kChainFrame, none, "chains",
       chains(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.sp, hook_call_f); return kVoid;),
     P(0x18FD20, 0, integer, "scene_node_mark", return I(s32(scene_node_mark(c.ram, c.arg(0), c.arg(1))));),
+    P(0x193800, 0xD0, none, "rig_frame", {
+        if (!rig_frame_step(c.ram, c.arg(0), c.arg(1), c.sp, hook_call_f))
+            return kDecline;
+        return kVoid;
+    }),
     P(0x193A90, 0, integer, "scene_mark_via_1bc",
       return I(s32(scene_mark_via_1bc(c.ram, c.arg(0), c.arg(1))));),
     P(0x193F50, 0, integer, "grid_cell_test",

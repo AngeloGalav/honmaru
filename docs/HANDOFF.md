@@ -4764,3 +4764,23 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
       compare).
     - Give the engine a renderer for the queues.
     - Then do the same for the main menu (0x1E0AA0), the title (0x1E1208), options and VS/loading.
+- 2026-12-16: **J8.1: the rig floor frame 0x193800 is ported.**
+  - **Ported:** `0x193800` (src/fight/rig_frame.cpp, docs/specs/rig_frame.md): it stands an
+    orthonormal frame on the stage floor from the three global points at 0x2D1A80/90/A0, hands the
+    frame and its rigid inverse to the rig builder `0x18FD30` through its stack frame, and runs the
+    bone copy table at `u32 s1+0x14`. The builder (15 KB, a leaf) stays an outside call through the
+    hook — its own port is the follow-up (its listing is decoded in build/fn_18fd30.txt).
+  - **Facts worth keeping:** the demo gate is bit 21+s0 of `u32@0x3579E0` (`lui $a0, 0x20` — not
+    0x20000000); the MAC guard tests bit 6 of the VU0 MAC flags (the y lane's underflow flag of the
+    last `vopmsub`, the cross product's y) and flips the frame with `vsub.xyz $vf0, $v` — that is
+    0 − v, not a sign flip, so zero lanes keep their sign (the frame's −0 vs +0 is what proved it);
+    `cfc2 $vi17` is the MAC register, not clip.
+  - **Verified:** the diff tests `rig_frame` / `rig_frame_tail` compare the RAM below the stack and
+    the 0x80-byte frame region — the builder feeds on the frame only through VU0 flags, so a
+    RAM-only comparison is blind to the frame math (three mutants slipped through until the frame
+    was compared). PASS on practice_mode, mid_fight2, survival, tekken_force, team_battle and
+    ko_final_round_match2. Mutation runs: eleven mutants caught (neg3 sign flip, wrong demo mask,
+    cross operand order, MAC guard removed and inverted, frame row swapped, a floor store dropped,
+    len2 dropping a lane, the tail loop shortened, both tail-half swaps). `fight_frame_spine` 600
+    frames on every capture; the full suite 1016/1016.
+  - **Next:** port `0x18FD30` (the rig builder) with its own spec and diff test.

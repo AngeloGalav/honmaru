@@ -1,0 +1,129 @@
+// The rig floor frame, ported from docs/specs/rig_frame.md (0x193800). Every float step goes
+// through the PS2 float model; the VU0 products are vec4.h's helpers.
+
+#include "fight/rig_frame.h"
+
+#include <initializer_list>
+
+#include "base/ee_float.h"
+#include "fight/vec4.h"
+
+namespace t4r::fight {
+
+namespace {
+
+using vec::V4;
+
+constexpr u32 kOne = 0x3F800000u;
+constexpr u32 kDemoMask = 0x00200000u; // lui $a0, 0x20: bit 21+s0 of the gate word
+constexpr u32 kDemoGate = 0x215E60, kFlowAddr = 0x186C68, kBuilder = 0x18FD30, kPadActiveP2 = 0x197A48;
+constexpr u32 kPointB = 0x2D1A80, kPointC = 0x2D1A90, kPointA = 0x2D1AA0;
+
+struct Out {
+    std::span<u8> ram;
+    StepCall call;
+    u32 operator()(u32 addr, std::initializer_list<u32> a) const {
+        return call(ram, addr, a.begin(), u32(a.size()), nullptr, 0);
+    }
+};
+
+// The VU0 sum of squares of rig_frame.md §2 step 2: vmul.xyz, then vmulax.w/vmadday.w/vmaddz.w
+// with $vf0 (w = 1) as the first operand; the sum lands in the w lane.
+u32 len2(const V4& v) {
+    const u32 x = ee::mul(v.v[0], v.v[0]), y = ee::mul(v.v[1], v.v[1]), z = ee::mul(v.v[2], v.v[2]);
+    return ee::madd(ee::madd(ee::mul(kOne, x), kOne, y), kOne, z);
+}
+
+// vsub.xyz $fd, $vf0, $v: 0 − v per lane, keep w. Not a sign flip: 0 − 0 is +0, so a zero lane
+// keeps its sign here where negating would set it.
+V4 neg3(const V4& v) {
+    return {{ee::sub(0, v.v[0]), ee::sub(0, v.v[1]), ee::sub(0, v.v[2]), v.v[3]}};
+}
+
+// vsub.w $fd, $fs, $fs: zero the w lane the way the original does — x − x, so a NaN w stays NaN.
+u32 zero_w(u32 w) { return ee::sub(w, w); }
+
+} // namespace
+
+bool rig_frame_step(std::span<u8> ram, u32 rig, u32 a1, u32 sp, StepCall call) {
+    const u32 s1 = rd32(ram, rig + 0x1BC);
+    const u32 s0 = rd32(ram, rig + 0x174); // the side index
+    if (s1 == 0)
+        return true;
+    if (s1 + 0x20 > ram.size())
+        return false; // the original would trap on this pointer; decline instead
+    const u32 s2 = rd32(ram, s1 + 0x1C);
+    u32 a2 = rd32(ram, s1 + 0x14);
+    if (s2 + 0x40 > ram.size() || a2 + 8 > ram.size())
+        return false;
+    Out out{ram, call};
+    if (out(kDemoGate, {kDemoMask, s0}) == 0 && ram[s2 + 1] == 0)
+        return true;
+
+    // The floor height into the +4 word of the three points, then the frame (spec §2).
+    const u32 fl = out(kFlowAddr, {s0});
+    const u32 floor = rd32(ram, fl + 0x4C);
+    wr32(ram, kPointB + 4, floor);
+    wr32(ram, kPointA + 4, floor);
+    wr32(ram, kPointC + 4, floor);
+    const V4 A = vec::load(ByteSpan(ram), kPointA & ~15u);
+    const V4 B = vec::load(ByteSpan(ram), kPointB & ~15u);
+    const V4 C = vec::load(ByteSpan(ram), kPointC & ~15u);
+    V4 u = vec::sub4(A, B);
+    V4 v = vec::sub4(C, B);
+    const u32 qu = ee::rsqrt(kOne, len2(u));
+    u.v[3] = zero_w(u.v[3]); // vsub.w
+    V4 c = vec::cross_vu(v, u);
+    // The MAC guard: bit 6 of the VU0 MAC flags is the y lane's underflow flag, and the last
+    // arithmetic was the vopmsub — so the tested flag is the underflow of the cross product's y.
+    ee::Flags mac;
+    ee::msub(ee::mul(v.v[2], u.v[0]), u.v[2], v.v[0], &mac);
+    if (mac.underflow)
+        c = neg3(c);
+    v = c;
+    const V4 e0 = vec::scale3(u, qu);
+    const u32 qv = ee::rsqrt(kOne, len2(v));
+    v.v[3] = zero_w(v.v[3]); // vsub.w
+    const V4 e1 = vec::scale3(v, qv);
+    const V4 e2 = vec::cross_vu(e1, neg3(e0));
+
+    // The frame M at sp (masked quad stores, row 3's w set by an unmasked swc1), then its rigid
+    // inverse at sp+0x40, built from the rows read back — the original's exact order.
+    vec::store(ram, (sp + 0x30) & ~15u, B);
+    vec::store(ram, (sp + 0x00) & ~15u, e0);
+    wr32(ram, sp + 0x3C, kOne);
+    vec::store(ram, (sp + 0x10) & ~15u, e1);
+    vec::store(ram, (sp + 0x20) & ~15u, e2);
+    vec::store_m(ram, (sp + 0x40) & ~15u, vec::rigid_inverse(vec::load_m(ByteSpan(ram), sp & ~15u)));
+
+    // Hand the frame over and run the builder (spec §3).
+    if (out(kPadActiveP2, {}) != 0 || ram[s2 + 1] != 0) {
+        wr32(ram, s2 + 0x34, sp);
+        out(kBuilder, {s2, a1, kPointB});
+        ram[s2 + 1] = 0;
+    }
+
+    // The bone copy table (spec §4), a2 = u32 s1+0x14 on every path.
+    for (;;) {
+        const s32 i0 = s16(rd16(ByteSpan(ram), a2));
+        if (i0 < 0)
+            break;
+        const s32 i1 = s16(rd16(ByteSpan(ram), a2 + 2));
+        if (i1 < 0)
+            break;
+        const s32 off = s32(rd32(ram, a2 + 4));
+        if (off < 0)
+            break;
+        const u32 p = rd32(ram, s1 + 0x1C + 4 * u32(i0));
+        const u32 src = rd32(ram, p + 0x18) + 0x60 * u32(i1);
+        const u32 dst = s1 + u32(off);
+        for (u32 k = 0; k < 3; k++)
+            wr32(ram, dst + 4 * k, rd32(ram, src + 0x10 + 4 * k));
+        for (u32 k = 0; k < 3; k++)
+            wr32(ram, dst + 12 + 4 * k, rd32(ram, src + 4 * k));
+        a2 += 8;
+    }
+    return true;
+}
+
+} // namespace t4r::fight
