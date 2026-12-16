@@ -593,6 +593,52 @@ the next one at +0x24..+0x30, the wipe direction +0x34, wipe edges f32 +0x38..+0
      6: when var < `0x1E9EE8(T+0x14)` − 1, push(0x27, 0x22; same). Then (always) when s8 P+0x20 = 7 and
      `0x1A8F70()` is 0, f32 `0x3578F0` += f32 `0x355260`.
 
+### 9.11 The select timer `0x1F6800(frames)`, its digits `0x1EFBB0` and the glyph packet `0x1EF7F0`
+(verified 2026-12-16: listings; jump table `0x30FE80` read from the capture)
+
+`0x1EF7F0(x, y, w, h, ch, flags; f12 alpha, f13 s)`, frame 0xD0, writes one textured sprite straight to the GS
+packet buffer. When ch − 0x61 ≤ 0x19 (unsigned), ch −= 0x20. X0 = x + 0x6C00 (sp+0), X1 = x + w + 0x6C00 (sp+4).
+Without flags & 0x10: Yb = y + h + 0x7200, Yt = Yb − int(float(h)·s); with it: Yt = y + 0x7200, Yb = Yt +
+int(float(h)·s) (int is cvt.w.s: truncation). Then Yb −= 8. g = ch − 0x20, row = g / 6, col = g % 6 (signed); U0
+= col·0x3C0 (sp+0x10), U1 = U0 + 0x3C0 (sp+0x20); Vt = row·0x3D0, Vb = Vt + int(s·976.0), swapped when flags &
+0x10. a = int(alpha·64.0). q = `0x251088(1)`, then 22 u64 words at q:
+
+| # | value |
+|---|---|
+| 0, 1 | 0xA1AB400000008001, 0xEEEEEEEEEE |
+| 2 | u64 at `0x392600 + 8·t` with t = u32 `0x35688C`, first set to 0 unless t < 0x19 |
+| 3, 4, 5 | 7, 0x61, 0x15 |
+| 6 | (col·0x3C) << 4 \| (row·0x3D + 0x3D) << 34 \| (col·0x3C + 0x3C) << 14 \| 10 \| (row·0x3D) << 24 |
+| 7 | 9 |
+| 8 | by u32 `0x356894`: 2 → 0x48, 3 → 0x42, otherwise 0x44 |
+| 9, 10, 11 | 0x43, 0x5000D, 0x48 |
+| 12 | when u32 `0x35688C` = 0x17: the three bytes at `0x30FCC8 + 3·u32 0x356898` (bits 0, 8, 16) \| a << 24; else a << 24 \| 0x808080 |
+| 13, 14 | 1, U0 \| Vt << 16 |
+| 15, 16 | 3, X0 \| Yt << 16 \| u32 `0x356890` << 32 |
+| 17, 18 | 5, U1 \| Vb << 16 |
+| 19, 20 | 3, X1 \| Yb << 16 \| u32 `0x356890` << 32 |
+| 21 | 5 |
+
+(Shifts are of the sign-extended 32-bit values; `0x356890` is zero-extended.) Then `0x2510A8(q + 0xB0, 1)`.
+
+`0x1EFBB0(x, y, frames; f12 s, f13 alpha)`, frame 0xC0: n = (frames / 60) % 100; `0x1EF420(0x18)`; for the two
+digits with d = 10, then 1 (d = 1 unless d > 0): ch = n / d + 0x30, n %= d; `0x1EF7F0(x, y, 0x3C0, 0x3D0, ch, 0;
+alpha, s)`, then the reflection `0x1EF7F0(x, y + 0x3C0, 0x3C0, 0x28A, ch, 0x10; alpha·f32 0x355160, s)`; x +=
+0x340.
+
+`0x1F6800(frames)`, frame 0x50, block at `0x397120` (state, timer, phase f32 at +8); a = 0, size = 0:
+
+- 0: when F (u32 `0x3578F4`) & 2: state 1, phase f32 `0x355264`, timer 0x1E.
+- 1: a = 1.0; `0x1EFBB0(0x10C0, 0x1640, frames; (cos φ + 1)·0.5, 1.0)`; size = int(((cos φ + 1)·0.5)·256)
+  (cos again); when `0x1A8F70()` is 0: φ += f32 `0x355268`, timer −= 1; when timer ≤ 0: F |= 0x20000, state 2.
+- 2: a = 1.0; `0x1EFBB0(0x10C0, 0x1640, frames; 1.0, 1.0)`; size = 0x100; when F & 0x200: timer 0x1E, phase 0,
+  state 3.
+- 3: size = 0x100; a = (cos φ + 1)·0.5; `0x1EFBB0(0x10C0, 0x1640, frames; 1.0, a)`; the tick with f32
+  `0x35526C`; when timer ≤ 0: state 4.
+- 4 or more: nothing.
+
+Then `0x1F2430(0xD, 1, 0x1400, 0x1A00, 0x0FFFFFF0, size, size; a)` (cos is `0x297988`).
+
 ## 10. Screens not yet mapped
 
 - The old `charsel`/`char2` dumps are attract fights (game kind 10, mode 4); the select screen is §8. The

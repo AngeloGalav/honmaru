@@ -1038,6 +1038,132 @@ void select_stage_panel(std::span<u8> ram, u32 p0, u32 p1, u32 sp, StepCall call
     }
 }
 
+void glyph_packet(std::span<u8> ram, u32 x, u32 y, u32 w, u32 h, u32 ch, u32 flags, u32 alpha, u32 s, u32 sp,
+                  StepCall call) {
+    const Out c{ram, call};
+    if (ch - 0x61 <= 0x19)
+        ch -= 0x20;
+    const s32 x0 = s32(x + 0x6C00), x1 = s32(x + w + 0x6C00);
+    wr32(ram, sp + 0, u32(x0));
+    wr32(ram, sp + 4, u32(x1));
+    const bool flip = flags & 0x10;
+    const s32 hs = ee::to_int(ee::mul(ee::from_int(s32(h)), s));
+    s32 yt, yb;
+    if (!flip) {
+        yb = s32(y + h + 0x7200);
+        yt = yb - hs;
+    } else {
+        yt = s32(y + 0x7200);
+        yb = yt + hs;
+    }
+    yb -= 8;
+    const s32 g = s32(ch) - 0x20, row = g / 6, col = g % 6;
+    const s32 cu = col * 0x3C, rv = row * 0x3D;
+    const s32 u0 = cu << 4, u1 = u0 + 0x3C0;
+    wr32(ram, sp + 0x10, u32(u0));
+    wr32(ram, sp + 0x20, u32(u1));
+    s32 vt = rv << 4, vb = vt + ee::to_int(ee::mul(s, 0x44740000u));
+    if (flip)
+        std::swap(vt, vb);
+    const s32 a = ee::to_int(ee::mul(alpha, 0x42800000u));
+    auto sx = [](s32 v) { return u64(s64(v)); };
+    const u32 q = c(0x251088, {1});
+    u32 t = rd32(ram, 0x35688C);
+    if (!(t < 0x19)) {
+        wr32(ram, 0x35688C, 0);
+        t = 0;
+    }
+    const u32 mode = rd32(ram, 0x356894);
+    const u64 alpha_mode = mode == 2 ? 0x48 : mode == 3 ? 0x42 : 0x44;
+    u64 rgba;
+    if (rd32(ram, 0x35688C) == 0x17) {
+        const u32 k = 0x30FCC8 + 3 * rd32(ram, 0x356898);
+        rgba = u64(ram[k]) | (sx(a) << 24) | (u64(ram[k + 2]) << 16) | (u64(ram[k + 1]) << 8);
+    } else {
+        rgba = (sx(a) << 24) | 0x808080;
+    }
+    const u64 z = u64(rd32(ram, 0x356890)) << 32;
+    const u64 words[22] = {0xA1AB400000008001ull, 0xEEEEEEEEEEull, rd64(ram, 0x392600 + 8 * t), 7, 0x61, 0x15,
+                           (sx(cu) << 4) | (sx(rv + 0x3D) << 34) | (sx(cu + 0x3C) << 14) | 10 | (sx(rv) << 24), 9,
+                           alpha_mode, 0x43, 0x5000D, 0x48, rgba, 1, sx(u0) | (sx(vt) << 16), 3,
+                           sx(x0) | (sx(yt) << 16) | z, 5, sx(u1) | (sx(vb) << 16), 3,
+                           sx(x1) | (sx(yb) << 16) | z, 5};
+    const u32 phys = q & 0x01FFFFFF; // the buffer pointer is an uncached mirror (0x2…)
+    for (u32 k = 0; k < 22; k++)
+        wr64(ram, phys + 8 * k, words[k]);
+    c(0x2510A8, {q + 0xB0, 1});
+}
+
+void select_timer_digits(std::span<u8> ram, u32 x, u32 y, s32 frames, u32 s, u32 alpha, StepCall call) {
+    const Out c{ram, call};
+    s32 n = (frames / 60) % 100;
+    const u32 dim = rd32(ram, 0x355160);
+    c(0x1EF420, {0x18});
+    s32 d = 10;
+    for (int k = 0; k < 2; k++) {
+        if (!(0 < d))
+            d = 1;
+        const u32 ch = u32(n / d + 0x30);
+        n %= d;
+        c(0x1EF7F0, {x, y, 0x3C0, 0x3D0, ch, 0}, {alpha, s});
+        c(0x1EF7F0, {x, y + 0x3C0, 0x3C0, 0x28A, ch, 0x10}, {ee::mul(alpha, dim), s});
+        d /= 10;
+        x += 0x340;
+    }
+}
+
+void select_timer(std::span<u8> ram, s32 frames, StepCall call) {
+    const Out c{ram, call};
+    constexpr u32 kHalfF = 0x3F000000u, kFlags = 0x3578F4, S = 0x397120;
+    u32 a = 0, size = 0;
+    auto ease = [&] { return ee::mul(ee::add(c(0x297988, {}, {rd32(ram, S + 8)}), kOne), kHalfF); };
+    auto tick = [&](u32 step_at) {
+        if (c(0x1A8F70, {}) == 0) {
+            wr32(ram, S + 4, rd32(ram, S + 4) - 1);
+            wr32(ram, S + 8, ee::add(rd32(ram, S + 8), rd32(ram, step_at)));
+        }
+        return s32(rd32(ram, S + 4)) > 0;
+    };
+    switch (rd32(ram, S)) {
+    case 0:
+        if (rd32(ram, kFlags) & 2) {
+            wr32(ram, S, 1);
+            wr32(ram, S + 8, rd32(ram, 0x355264));
+            wr32(ram, S + 4, 0x1E);
+        }
+        break;
+    case 1:
+        a = kOne;
+        c(0x1EFBB0, {0x10C0, 0x1640, u32(frames)}, {ease(), kOne});
+        size = u32(ee::to_int(ee::mul(ease(), 0x43800000u)));
+        if (!tick(0x355268)) {
+            wr32(ram, kFlags, rd32(ram, kFlags) | 0x20000);
+            wr32(ram, S, rd32(ram, S) + 1);
+        }
+        break;
+    case 2:
+        a = kOne;
+        c(0x1EFBB0, {0x10C0, 0x1640, u32(frames)}, {kOne, kOne});
+        size = 0x100;
+        if (rd32(ram, kFlags) & 0x200) {
+            wr32(ram, S + 4, 0x1E);
+            wr32(ram, S + 8, 0);
+            wr32(ram, S, rd32(ram, S) + 1);
+        }
+        break;
+    case 3:
+        size = 0x100;
+        a = ease();
+        c(0x1EFBB0, {0x10C0, 0x1640, u32(frames)}, {kOne, a});
+        if (!tick(0x35526C))
+            wr32(ram, S, rd32(ram, S) + 1);
+        break;
+    default:
+        break;
+    }
+    c(0x1F2430, {0xD, 1, 0x1400, 0x1A00, 0x0FFFFFF0, size, size}, {a});
+}
+
 void mat_rot_zyx_to(std::span<u8> ram, u32 dst, u32 src, u32 angles) {
     Row m[4];
     for (u32 r = 0; r < 4; r++)

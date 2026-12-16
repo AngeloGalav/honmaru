@@ -4877,6 +4877,13 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     - Mutations: panel 40/42 (both misses equivalent: `v > −1` against `v > 0`, and the `id < 0x11`
       clamp to 0x10); pushes 8/8.
     - Odd fact, kept as found: 0x1F3470 with flags & 0x10 divides `a`, not `c`, for the lower v.
-  - **Next:** 0x1F6800 (with 0x1EFBB0, the
+  - **Then the select timer (§9.11):**
+    - 0x1F6800: its states.
+    - 0x1EFBB0: two seconds digits plus their dimmed reflections.
+    - 0x1EF7F0: one glyph written as a 22-word GS packet.
+    - The packet buffer pointer is an uncached mirror (0x21Cxxxxx), so the port writes through the
+      address masked to 0x01FFFFFF.
+    - The diff test select_timer PASSes on both captures; mutations 25/25.
+  - **Next (before this update):** 0x1F6800 (with 0x1EFBB0, the
     countdown), 0x1F6A40, 0x1F3970, then the driver 0x1F7288. After that, run the select screen live
     from its own state.

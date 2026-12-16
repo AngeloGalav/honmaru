@@ -49,6 +49,13 @@ void select_name_plates(std::span<u8> ram, u32 p0, u32 p1, StepCall call);
 void select_headers(std::span<u8> ram, StepCall call);
 // fn @ 0x1F5B30(p0*, p1*): the stage panel (frame 0x180): picture, name, variant, arrows and the wipe.
 void select_stage_panel(std::span<u8> ram, u32 p0, u32 p1, u32 sp, StepCall call);
+// fn @ 0x1EF7F0(x, y, w, h, ch, flags; f12 alpha, f13 s): one glyph sprite as a GS packet (frame 0xD0).
+void glyph_packet(std::span<u8> ram, u32 x, u32 y, u32 w, u32 h, u32 ch, u32 flags, u32 alpha, u32 s, u32 sp,
+                  StepCall call);
+// fn @ 0x1EFBB0(x, y, frames; f12 s, f13 alpha): the two seconds digits and their reflections.
+void select_timer_digits(std::span<u8> ram, u32 x, u32 y, s32 frames, u32 s, u32 alpha, StepCall call);
+// fn @ 0x1F6800(frames): the select timer's states and its frame sprite.
+void select_timer(std::span<u8> ram, s32 frames, StepCall call);
 // fn @ 0x1D5A20(dst, src, angles*): src rotated about z, then y, then x.
 void mat_rot_zyx_to(std::span<u8> ram, u32 dst, u32 src, u32 angles);
 // fn @ 0x1D5D90(dst, m, v, n, int_zw): n vectors transformed by m, divided by w, to fixed point.

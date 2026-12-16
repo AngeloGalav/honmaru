@@ -638,4 +638,53 @@ DIFF_TEST(select_stage_panel, "fn_001F5B30 vs t4r::fight::select_stage_panel (sa
     });
 }
 
+DIFF_TEST(select_timer, "fn_001EF7F0 / 1EFBB0 / 1F6800 vs the select timer ports (save state)") {
+    // The GS packet buffer: a word index in range, sometimes the ceiling the store is guarded by.
+    auto packet_state = [](std::span<u8> ram, Rng& r) {
+        if (r.chance(0.5))
+            wr32(ram, 0x35688C, r.chance(0.3) ? 0x17u : u32(r.range(0, 0x1A)));
+        if (r.chance(0.5))
+            wr32(ram, 0x356894, u32(r.range(0, 4)));
+        if (r.chance(0.5))
+            wr32(ram, 0x356898, u32(r.range(0, 7)));
+        if (r.chance(0.5))
+            wr32(ram, 0x356890, u32(r.next()));
+    };
+    run_state_f(ctx, 0x1EF7F0, 150, [&](std::span<u8> ram, Rng& r) -> StateArgs {
+        packet_state(ram, r);
+        static const u32 kCh[] = {0x30, 0x39, 0x41, 0x5A, 0x61, 0x7A, 0x20, 0x7B, 0x10, 0x60};
+        const u32 ch = r.chance(0.7) ? kCh[r.range(0, 9)] : u32(r.range(0, 0x7F));
+        return {{u32(r.range(0, 0x4000)), u32(r.range(0, 0x4000)), u32(r.range(0, 0x800)), u32(r.range(0, 0x800)), ch,
+                 r.chance(0.5) ? 0x10u : u32(r.range(0, 0x3F))},
+                {fb(float(r.uniform(-0.5, 2.5))), fb(float(r.uniform(-1, 2)))}};
+    });
+    run_state_f(ctx, 0x1EFBB0, 100, [&](std::span<u8> ram, Rng& r) -> StateArgs {
+        packet_state(ram, r);
+        if (r.chance(0.3))
+            wr32(ram, 0x355160, fb(float(r.uniform(0, 1))));
+        const s32 frames = r.chance(0.8) ? s32(r.range(0, 7000)) : s32(r.range(-7000, 0));
+        return {{u32(r.range(0, 0x2000)), u32(r.range(0, 0x2000)), u32(frames)},
+                {fb(float(r.uniform(0, 1.2))), fb(float(r.uniform(0, 1.2)))}};
+    });
+    run_state_f(ctx, 0x1F6800, 120, [&](std::span<u8> ram, Rng& r) -> StateArgs {
+        packet_state(ram, r);
+        random_count(ram, r, 0x3568BC, 0x10);
+        const u32 S = 0x397120;
+        wr32(ram, S, u32(r.range(0, 5)));
+        if (r.chance(0.6))
+            wr32(ram, S + 4, u32(r.range(-1, 3)));
+        if (r.chance(0.6))
+            wr32(ram, S + 8, fb(float(r.uniform(-1, 4))));
+        for (u32 f : {2u, 0x200u, 0x20000u})
+            if (r.chance(0.4))
+                wr32(ram, 0x3578F4, rd32(ram, 0x3578F4) ^ f);
+        if (r.chance(0.3))
+            for (u32 k = 0; k < 3; k++)
+                wr32(ram, 0x355264 + 4 * k, fb(float(r.uniform(-1, 4))));
+        if (r.chance(0.3))
+            wr32(ram, 0x3580AC, r.chance(0.5) ? 1u : 0u), wr32(ram, 0x3580A0, 0);
+        return {{u32(r.range(0, 6000))}, {}};
+    });
+}
+
 } // namespace t4r::diff
