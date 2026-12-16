@@ -219,4 +219,160 @@ DIFF_TEST(select_matrices, "fn_001D5A20/1D5D40/1D5D90 vs the select matrix helpe
     });
 }
 
+DIFF_TEST(select_grid, "fn_001F42C8 vs t4r::fight::select_grid (save state)") {
+    run_state(ctx, 0x1F42C8, 60, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        if (!tex_ok(ram, 0x85, 0x1B)) // a fight capture: the grid list stays full, no texture lookups
+            wr32(ram, 0x3568C8, 0x30);
+        else
+            random_count(ram, r, 0x3568C8, 0x30);
+        for (u32 i = 0; i < 20; i++) {
+            const u32 S = 0x397850 + 0x190 * i;
+            if (r.chance(0.7))
+                wr32(ram, S + 0xF0, u32(r.range(0, 9)));
+            if (r.chance(0.5))
+                wr32(ram, S + 0xF4, u32(r.range(-2, 0x3C)));
+            if (r.chance(0.5))
+                wr32(ram, S + 0xFC, r.chance(0.3) ? 0u : fb(float(r.uniform(-4, 8)))); // 0: cosf = 1
+            if (r.chance(0.3))
+                wr32(ram, S + 0x108, fb(float(r.uniform(0, 2))));
+        }
+        u32 f = rd32(ram, 0x3578F4);
+        if (r.chance(0.5))
+            f ^= 8;
+        if (r.chance(0.4))
+            f ^= 0x200;
+        wr32(ram, 0x3578F4, f);
+        for (u32 p = 0; p < 2; p++) {
+            const u32 rec = kPlayers + 0x68 * p;
+            if (r.chance(0.6))
+                ram[rec + 0x20] = u8(r.chance(0.6) ? (r.chance(0.5) ? 3 : 10) : r.range(0, 15));
+            if (r.chance(0.6))
+                wr32(ram, rec, u32(r.range(0, 21)));
+        }
+        if (r.chance(0.5))
+            wr32(ram, 0x3578FC, u32(r.next()));
+        // The static tables the picture choice reads (all in RAM): cell slot ids, the unlock routines
+        // (only the two trivial ones), and the picture numbers (0x14 has its own rule).
+        if (r.chance(0.4))
+            for (u32 i = 0; i < 20; i++)
+                if (r.chance(0.3))
+                    wr16(ram, 0x30F078 + 6 * i, u16(r.range(0x12, 0x17)));
+        if (r.chance(0.5))
+            for (u32 k = 0; k < 0x70; k++)
+                wr32(ram, 0x30E118 + 0x1C * k, r.chance(0.5) ? 0x1E2C80u : 0x1E2C88u);
+        if (r.chance(0.5))
+            for (u32 k = 0; k < 0x20; k++)
+                if (r.chance(0.3))
+                    wr32(ram, 0x329F3C + 16 * k, 0x14);
+        if (r.chance(0.3)) // pause the ticks (0x1A8F70 reads these two words)
+            wr32(ram, 0x3580AC, r.chance(0.5) ? 1u : 0u), wr32(ram, 0x3580A0, 0);
+        return {kPlayers, kPlayers + 0x68};
+    });
+}
+
+DIFF_TEST(select_panels, "fn_001F3C28 vs t4r::fight::select_panels (save state)") {
+    run_state(ctx, 0x1F3C28, 120, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        if (!tex_ok(ram, 0x82, 0x1C)) // a fight capture: list 0x83 stays full, no texture lookups
+            wr32(ram, 0x3568C4, 8);
+        else
+            random_count(ram, r, 0x3568C4, 8);
+        for (u32 i = 0; i < 2; i++) {
+            const u32 B = 0x397530 + 0x190 * i, P = kPlayers + 0x68 * i;
+            if (r.chance(0.8))
+                wr32(ram, B + 0xF0, u32(r.range(0, 9)));
+            if (r.chance(0.5))
+                wr32(ram, B + 0xF4, u32(r.range(-1, 0x1E)));
+            if (r.chance(0.5))
+                wr32(ram, B + 0xFC, r.chance(0.2) ? 0u : fb(float(r.uniform(-4, 8))));
+            if (r.chance(0.5))
+                wr32(ram, B + 0x104, r.chance(0.3) ? 0xFFFFFFFFu : u32(r.range(0, 0x1B)));
+            if (r.chance(0.5))
+                wr32(ram, B + 0x108, u32(r.range(0, 0x1B)));
+            if (r.chance(0.7))
+                ram[P + 0x20] = u8(r.range(0, 17));
+            if (r.chance(0.5))
+                wr32(ram, P, u32(r.range(0, 21)));
+            if (r.chance(0.5))
+                wr32(ram, P + 8, u32(r.range(0, 0x18)));
+            if (r.chance(0.3))
+                wr32(ram, P + 0x10, u32(r.range(0, 0x40)));
+            if (r.chance(0.3))
+                wr32(ram, 0x357D84 + 4 * i, r.chance(0.5) ? 1u : 0u);
+        }
+        u32 f = rd32(ram, 0x3578F4);
+        if (r.chance(0.3))
+            f ^= 0x100;
+        if (r.chance(0.5))
+            f ^= 4;
+        wr32(ram, 0x3578F4, f);
+        if (r.chance(0.5))
+            wr32(ram, 0x3568D4, r.chance(0.5) ? 0u : 1u);
+        if (r.chance(0.4))
+            ram[0x2A8C06] = u8(r.range(0, 2));
+        if (r.chance(0.3))
+            for (u32 i = 0; i < 20; i++)
+                if (r.chance(0.3))
+                    wr16(ram, 0x30F078 + 6 * i, u16(r.range(0x12, 0x17)));
+        if (r.chance(0.5))
+            for (u32 k = 0; k < 0x70; k++)
+                wr32(ram, 0x30E118 + 0x1C * k, r.chance(0.5) ? 0x1E2C80u : 0x1E2C88u);
+        if (r.chance(0.5)) { // picture numbers at and past the limits
+            static const u32 kPics[] = {0x14, 0x1B, 0x1C, 0x1D, 0x40};
+            for (u32 k = 0; k < 0x20; k++)
+                if (r.chance(0.3))
+                    wr32(ram, 0x329F38 + 16 * k, kPics[r.range(0, 4)]);
+        }
+        if (r.chance(0.5)) // the panel's own colour, unlike the pictures' table
+            for (u32 k = 0; k < 3; k++)
+                ram[0x3568E0 + k] = u8(r.next());
+        for (u32 i = 0; i < 2; i++) // the player's own cell id, at the 0x15 bound
+            if (r.chance(0.4)) {
+                const u32 cell = rd32(ram, kPlayers + 0x68 * i);
+                if (cell < 20)
+                    wr16(ram, 0x30F078 + 6 * cell, u16(r.range(0x13, 0x16)));
+            }
+        if (r.chance(0.3))
+            wr32(ram, 0x3580AC, r.chance(0.5) ? 1u : 0u), wr32(ram, 0x3580A0, 0);
+        return {kPlayers, kPlayers + 0x68};
+    });
+}
+
+DIFF_TEST(select_cursors, "fn_001F4888 vs t4r::fight::select_cursors (save state)") {
+    run_state(ctx, 0x1F4888, 100, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        if (!tex_ok(ram, 0x7A, 0xF)) // a fight capture: the lists stay full, no texture lookups
+            wr32(ram, 0x3568C0, 0x40), wr32(ram, 0x3568BC, 0x10);
+        else
+            random_count(ram, r, 0x3568C0, 0x40), random_count(ram, r, 0x3568BC, 0x10);
+        for (u32 i = 0; i < 2; i++) {
+            const u32 B = 0x399790 + 0x190 * i, P = kPlayers + 0x68 * i;
+            if (r.chance(0.7))
+                wr32(ram, B + 0xF0, u32(r.range(0, 3)));
+            if (r.chance(0.5))
+                wr32(ram, B + 0xE0, fb(float(r.uniform(-4, 8))));
+            if (r.chance(0.5))
+                wr32(ram, B + 0x88, fb(float(r.uniform(-500, 500))));
+            if (r.chance(0.4))
+                wr32(ram, B + 0x108, u32(r.range(0, 19)));
+            if (r.chance(0.4)) // the cursor's position, unlike the cells' (all four words are copied)
+                for (u32 k = 0; k < 4; k++)
+                    wr32(ram, B + 0x90 + 4 * k, fb(float(r.uniform(-300, 300))));
+            if (r.chance(0.7)) {
+                static const u8 kSt[] = {2, 3, 10, 10, 4, 1, 11};
+                ram[P + 0x20] = kSt[r.range(0, 6)];
+                ram[P + 0x21] = r.chance(0.2) ? 9 : u8(r.range(0, 3));
+            }
+            if (r.chance(0.6))
+                wr32(ram, P, u32(r.range(0, 19)));
+        }
+        if (r.chance(0.5))
+            wr32(ram, 0x3578F4, rd32(ram, 0x3578F4) ^ 0x80000);
+        if (r.chance(0.3))
+            for (u32 k = 0; k < 3; k++)
+                wr32(ram, 0x3551C0 + 4 * k, fb(float(r.uniform(0.01, 2))));
+        if (r.chance(0.3))
+            wr32(ram, 0x3580AC, r.chance(0.5) ? 1u : 0u), wr32(ram, 0x3580A0, 0);
+        return {kPlayers, kPlayers + 0x68};
+    });
+}
+
 } // namespace t4r::diff

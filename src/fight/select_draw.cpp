@@ -14,6 +14,7 @@ namespace {
 constexpr u32 kOne = 0x3F800000u, kZero = 0;
 constexpr u32 k244 = 0x43740000u, k306 = 0x43990000u, k128 = 0x43000000u;
 constexpr u32 kPlayers = 0x36C340, kSelectRec = 0x36C410, kSeen = 0x3578FC;
+constexpr u32 kBaseFrame = 0x397170, kViewFrame = 0x396F70; // the grid frame and the view (§9.3)
 
 struct Out {
     std::span<u8> ram;
@@ -145,6 +146,419 @@ void front_fade_start(std::span<u8> ram, u32 n, u32 r, u32 g, u32 b) {
     wr32(ram, 0x1CE6614, 0);
     wr32(ram, 0x1CE661C, 0);
     wr32(ram, 0x1CE6618, step);
+}
+
+void select_grid(std::span<u8> ram, u32 p0, u32 p1, u32 sp, StepCall call) {
+    const Out c{ram, call};
+    constexpr u32 kHalfF = 0x3F000000u, k54 = 0x42580000u, k56 = 0x42600000u, k48 = 0x42400000u,
+                  k50 = 0x42480000u, kBase = 0x397170, kView = 0x396F70, kFlags = 0x3578F4;
+    auto cosf = [&](u32 a) { return c(0x297988, {}, {a}); };
+    auto paused = [&] { return c(0x1A8F70, {}); };
+    wr32(ram, sp + 0xC0, p0);
+    wr32(ram, sp + 0xC4, p1);
+    c(0x1D59D8, {sp});
+    c(0x1D5A20, {kBase, sp, kBase + 0x80});
+    c(0x1D5958, {kBase, kBase, kBase + 0x90});
+    wr32(ram, sp + 0xC8, sp + 0x80);
+    const u32 C = rd32(ram, 0x3551BC);
+    for (u32 i = 0; i < 20; i++) {
+        const u32 S = 0x397850 + 0x190 * i, alpha_at = S + 0x104, scale_at = S + 0x108;
+        u32 grey = 0x80;
+        // tick: when not paused, phase += step and timer − 1; returns the timer as it stands after.
+        auto tick = [&](u32 step_at) {
+            if (paused() == 0) {
+                const s32 t = s32(rd32(ram, S + 0xF4));
+                const u32 ph = ee::add(rd32(ram, S + 0xFC), rd32(ram, step_at));
+                wr32(ram, S + 0xF4, u32(t - 1));
+                wr32(ram, S + 0xFC, ph);
+            }
+            return s32(rd32(ram, S + 0xF4));
+        };
+        switch (rd32(ram, S + 0xF0)) {
+        case 0:
+            wr32(ram, alpha_at, 0);
+            wr32(ram, scale_at, 0);
+            wr32(ram, S + 0xF0, 1);
+            [[fallthrough]];
+        case 1:
+            if (rd32(ram, kFlags) & 8) {
+                wr32(ram, S + 0xFC, 0);
+                wr32(ram, S + 0xF4, 0x10);
+                wr32(ram, alpha_at, 0);
+                wr32(ram, S + 0xF0, 2);
+            }
+            break;
+        case 2: {
+            const u32 pi = rd32(ram, 0x3551AC);
+            u32 v = cosf(rd32(ram, S + 0xFC));
+            wr32(ram, scale_at, ee::add(ee::mul(ee::add(v, kOne), kHalfF), kOne));
+            v = cosf(ee::add(rd32(ram, S + 0xFC), pi));
+            wr32(ram, alpha_at, ee::mul(ee::add(v, kOne), kHalfF));
+            if (!(tick(0x3551B0) > 0)) {
+                wr32(ram, scale_at, kOne);
+                wr32(ram, alpha_at, kOne);
+                wr32(ram, kFlags, rd32(ram, kFlags) | 0x80000);
+                wr32(ram, S + 0xF0, 3);
+            }
+            break;
+        }
+        case 3: {
+            if (rd32(ram, kFlags) & 0x200) {
+                wr32(ram, S + 0xF0, 5);
+                break;
+            }
+            auto picks = [&](u32 p) {
+                const s32 st = s8(ram[p + 0x20]);
+                return (st == 3 || st == 10) && rd32(ram, p) == i;
+            };
+            if (picks(p0) || picks(p1))
+                grey = 0xA8;
+            if (c(0x1F22B0, {i}) != 0) {
+                wr32(ram, S + 0xF4, 0x3C);
+                wr32(ram, S + 0xF0, 4);
+                wr32(ram, S + 0xFC, 0);
+            }
+            break;
+        }
+        case 4: {
+            if (rd32(ram, kFlags) & 0x200) {
+                wr32(ram, S + 0xF0, 5);
+                break;
+            }
+            const u32 v = cosf(rd32(ram, S + 0xFC));
+            grey = c(0x29F110, {}, {ee::mul(ee::mul(ee::add(v, kOne), kHalfF), k128)}) + 0x80;
+            if (!(grey < 0x100))
+                grey = 0xFF;
+            if (!(tick(0x3551B4) > 0))
+                wr32(ram, S + 0xF0, rd32(ram, S + 0xF0) - 1);
+            break;
+        }
+        case 5:
+            wr32(ram, S + 0xF4, 0x1E);
+            wr32(ram, S + 0xF0, 6);
+            wr32(ram, S + 0xFC, 0);
+            [[fallthrough]];
+        case 6: {
+            const u32 v = cosf(rd32(ram, S + 0xFC));
+            wr32(ram, alpha_at, ee::mul(ee::add(v, kOne), kHalfF));
+            if (!(tick(0x3551B8) > 0)) {
+                wr32(ram, alpha_at, 0);
+                wr32(ram, S + 0xF0, 7);
+            }
+            break;
+        }
+        default:
+            break;
+        }
+        // The picture.
+        const u32 cell = c(0x1E30B8, {i});
+        u32 tex;
+        if (!(rd16(ram, cell) < 0x15)) {
+            tex = 0x19;
+            grey = 0x80;
+        } else {
+            const u32 id = rd16(ram, cell);
+            tex = 0x18;
+            if (c(0x1E2DA0, {c(0x1E2F50, {id, 0})}) != 0) {
+                tex = c(0x24F108, {c(0x1E2FC0, {rd16(ram, cell)})});
+                if (tex == 0x14 && c(0x1E2DA0, {c(0x1E2F50, {0xF, 2})}) != 0)
+                    tex = 0xF;
+            }
+        }
+        // The cell's matrices.
+        c(0x1D59D8, {sp});
+        c(0x1D5A20, {S, sp, S + 0x80});
+        c(0x1D5958, {S, S, S + 0x90});
+        c(0x1D57C0, {sp, kBase, S});
+        c(0x1D57C0, {S + 0x40, kView, sp});
+        const u32 corners = sp + 0x40;
+        // The frame tile.
+        u32 k = rd32(ram, scale_at);
+        u32 hy = ee::mul(ee::div(ee::mul(k, k56), C), kHalfF);
+        u32 hx = ee::mul(ee::mul(k, k54), kHalfF);
+        const u32 nx = hx ^ 0x80000000u, ny = hy ^ 0x80000000u;
+        const u32 pts[4][2] = {{nx, ny}, {hx, ny}, {nx, hy}, {hx, hy}};
+        for (u32 v = 0; v < 4; v++) {
+            wr32(ram, sp + 0x80 + 0x10 * v, pts[v][0]);
+            wr32(ram, sp + 0x84 + 0x10 * v, pts[v][1]);
+            wr32(ram, sp + 0x88 + 0x10 * v, 0);
+            wr32(ram, sp + 0x8C + 0x10 * v, kOne);
+        }
+        c(0x1D5D90, {corners, S + 0x40, sp + 0x80, 4, 1});
+        for (u32 v = 0; v < 4; v++)
+            wr32(ram, corners + 8 + 0x10 * v, 0xF000);
+        c(0x1F2B60, {0x1A, 0x22, corners, 0x80}, {k54, k56, rd32(ram, alpha_at)});
+        // The portrait, its points kept in the cell.
+        k = rd32(ram, scale_at);
+        hy = ee::mul(ee::div(ee::mul(k, k50), C), kHalfF);
+        hx = ee::mul(ee::mul(k, k48), kHalfF);
+        wr32(ram, S + 0xD0, hx);
+        wr32(ram, S + 0xB0, hx);
+        wr32(ram, S + 0xC0, hx ^ 0x80000000u);
+        wr32(ram, S + 0xA0, hx ^ 0x80000000u);
+        wr32(ram, S + 0xD4, hy);
+        wr32(ram, S + 0xC4, hy);
+        wr32(ram, S + 0xB4, hy ^ 0x80000000u);
+        wr32(ram, S + 0xA4, hy ^ 0x80000000u);
+        c(0x1D5D90, {corners, S + 0x40, S + 0xA0, 4, 1});
+        for (u32 v = 0; v < 4; v++)
+            wr32(ram, corners + 8 + 0x10 * v, 0xF000);
+        c(0x1F2B60, {tex, 0x21, corners, grey}, {k48, k50, rd32(ram, alpha_at)});
+    }
+}
+
+void select_panels(std::span<u8> ram, u32 p0, u32 p1, u32 sp, StepCall call) {
+    const Out c{ram, call};
+    constexpr u32 kHalfF = 0x3F000000u, k207 = 0x434F0000u, kN207 = 0xC34F0000u, k500 = 0x43FA0000u,
+                  k320 = 0x43A00000u, kFlags = 0x3578F4;
+    auto cosf = [&](u32 a) { return c(0x297988, {}, {a}); };
+    wr32(ram, sp + 0x90, p0);
+    for (u32 k = 0; k < 3; k++)
+        ram[sp + 0x80 + k] = ram[0x3568E0 + k];
+    wr32(ram, sp + 0x94, p1);
+    const u32 corners = sp + 0x40, rgb0 = sp + 0x80;
+    for (u32 i = 0; i < 2; i++) {
+        const u32 P = i ? p1 : p0, B = 0x397530 + 0x190 * i;
+        const u32 shown_at = B + 0x104, next_at = B + 0x108, a0_at = B + 0x10C, a1_at = B + 0x110;
+        u32 shown = 0, pic = 0;
+        auto from_file = [&](u32 file) {
+            shown = 1;
+            pic = c(0x24F0F0, {c(0x1E2FF8, {file})});
+        };
+        auto from_slot = [&] {
+            shown = 1;
+            pic = c(0x24F0F0, {c(0x1E2FC0, {rd32(ram, P + 8)})});
+            if (pic == 0x14 && c(0x1E2DA0, {c(0x1E2F50, {0xF, 2})}) != 0)
+                pic = 0xF;
+        };
+        const u32 s = u32(s32(s8(u8(ram[P + 0x20] - 2))));
+        if (s < 0xE) {
+            switch (s) {
+            case 0:
+            case 1:
+                if (c(0x197BF0, {i}) != 0)
+                    from_slot();
+                break;
+            case 8:
+                from_slot();
+                break;
+            case 9:
+                if (ram[0x2A8C06] == 1)
+                    from_file(u32(s32(s16(rd16(ram, rd32(ram, 0x2A9420 + 4 * i) + 0x48)))));
+                break;
+            case 7:
+                wr32(ram, shown_at, 0xFFFFFFFFu);
+                break;
+            case 10:
+            case 11:
+                break;
+            default: // 2..6, 12, 13
+                from_file(rd32(ram, P + 0x10));
+                break;
+            }
+        }
+        if (!(pic < 0x1C))
+            pic = 0;
+        c(0x1D59D8, {sp});
+        c(0x1D5A20, {B, sp, B + 0x80});
+        c(0x1D5958, {B, B, B + 0x90});
+        c(0x1D57C0, {B + 0x40, 0x396F70, B});
+        c(0x1D5D90, {corners, B + 0x40, B + 0xA0, 4, 1});
+        for (u32 v = 0; v < 4; v++)
+            wr32(ram, corners + 8 + 0x10 * v, 0x300);
+        if ((rd32(ram, kFlags) & 0x100) && s32(rd32(ram, B + 0xF0)) < 5)
+            wr32(ram, B + 0xF0, 5);
+        auto tick = [&](u32 step_at) {
+            if (c(0x1A8F70, {}) == 0) {
+                const s32 t = s32(rd32(ram, B + 0xF4));
+                const u32 ph = ee::add(rd32(ram, B + 0xFC), rd32(ram, step_at));
+                wr32(ram, B + 0xF4, u32(t - 1));
+                wr32(ram, B + 0xFC, ph);
+            }
+            return s32(rd32(ram, B + 0xF4));
+        };
+        // The tile's colour: the panel's own bytes, or the shown picture's (when it has one).
+        auto tile_rgb = [&] {
+            if (shown == 0 || s32(rd32(ram, shown_at)) < 0)
+                return rgb0;
+            return c(0x24F120, {rd32(ram, shown_at)});
+        };
+        const u32 x0 = i == 0 ? kN207 : k207;
+        switch (rd32(ram, B + 0xF0)) {
+        case 0:
+            if (c(0x1F7A50, {}) == 0)
+                break;
+            wr32(ram, B + 0xF0, 1);
+            [[fallthrough]];
+        case 1:
+            if (rd32(ram, kFlags) & 4) {
+                wr32(ram, B + 0xF0, 2);
+                wr32(ram, B + 0x98, rd32(ram, 0x355184));
+                wr32(ram, B + 0xFC, rd32(ram, 0x355188));
+                wr32(ram, B + 0xF4, 0x1E);
+                wr32(ram, B + 0x90, 0);
+            }
+            break;
+        case 2: {
+            u32 v = cosf(rd32(ram, B + 0xFC));
+            wr32(ram, B + 0x90, ee::mul(ee::mul(ee::add(v, kOne), kHalfF), x0));
+            v = cosf(ee::add(rd32(ram, B + 0xFC), rd32(ram, 0x35518C)));
+            wr32(ram, B + 0x98, ee::add(ee::mul(ee::mul(ee::add(v, kOne), kHalfF), k500), rd32(ram, 0x355190)));
+            tick(0x355194);
+            v = cosf(rd32(ram, B + 0xFC));
+            c(0x1F3BE8, {corners, rgb0}, {ee::mul(ee::add(v, kOne), kHalfF)});
+            if (s32(rd32(ram, B + 0xF4)) > 0)
+                break;
+            wr32(ram, kFlags, rd32(ram, kFlags) | 0x40000);
+            wr32(ram, B + 0x90, x0);
+            wr32(ram, B + 0x98, rd32(ram, 0x355198));
+            wr32(ram, shown_at, 0xFFFFFFFFu);
+            wr32(ram, next_at, pic);
+            wr32(ram, a0_at, kOne);
+            wr32(ram, a1_at, 0);
+            wr32(ram, B + 0xF0, 3);
+            break;
+        }
+        case 3: {
+            if (c(0x1F7A50, {}) == 0)
+                shown = 0;
+            c(0x1F3AF0, {shown, i, rd32(ram, shown_at), corners}, {rd32(ram, a0_at)});
+            c(0x1F3BE8, {corners, tile_rgb()}, {kOne});
+            if (shown == 0 || rd32(ram, shown_at) == pic)
+                break;
+            if (rd16(ram, c(0x1E30B8, {rd32(ram, P)})) < 0x15) {
+                wr32(ram, next_at, pic);
+                wr32(ram, a0_at, kOne);
+                wr32(ram, a1_at, 0);
+                wr32(ram, B + 0xF0, 4);
+                wr32(ram, B + 0xF4, 0xC);
+                wr32(ram, B + 0xFC, 0);
+            } else {
+                wr32(ram, shown_at, pic);
+            }
+            break;
+        }
+        case 4: {
+            u32 v = cosf(rd32(ram, B + 0xFC));
+            wr32(ram, a0_at, ee::mul(ee::add(v, kOne), kHalfF));
+            v = cosf(ee::add(rd32(ram, B + 0xFC), rd32(ram, 0x35519C)));
+            wr32(ram, a1_at, ee::mul(ee::add(v, kOne), kHalfF));
+            c(0x1F3AF0, {shown, i, rd32(ram, shown_at), corners}, {rd32(ram, a0_at)});
+            c(0x1F3AF0, {shown, i, rd32(ram, next_at), corners}, {rd32(ram, a1_at)});
+            c(0x1F3BE8, {corners, c(0x24F120, {rd32(ram, next_at)})}, {kOne});
+            if (tick(0x3551A0) > 0)
+                break;
+            wr32(ram, a0_at, kOne);
+            wr32(ram, shown_at, rd32(ram, next_at));
+            wr32(ram, a1_at, 0);
+            wr32(ram, B + 0xF0, 3);
+            break;
+        }
+        case 5:
+            wr32(ram, shown_at, pic);
+            wr32(ram, B + 0xFC, rd32(ram, 0x3551A4));
+            wr32(ram, B + 0xF4, 0x1E);
+            wr32(ram, B + 0xF0, 6);
+            [[fallthrough]];
+        case 6: {
+            c(0x1F3AF0, {shown, i, rd32(ram, shown_at), corners}, {kOne});
+            c(0x1F3BE8, {corners, tile_rgb()}, {kOne});
+            const u32 v = ee::mul(ee::mul(ee::add(cosf(rd32(ram, B + 0xFC)), kOne), kHalfF), k320);
+            wr32(ram, B + 0x90, i == 0 ? ee::sub(kN207, v) : ee::add(v, k207));
+            if (tick(0x3551A8) > 0)
+                break;
+            wr32(ram, B + 0xF0, 7);
+            wr32(ram, kFlags, rd32(ram, kFlags) | 0x1000000);
+            break;
+        }
+        default:
+            break;
+        }
+    }
+}
+
+void select_cursors(std::span<u8> ram, u32 p0, u32 p1, u32 sp, StepCall call) {
+    const Out c{ram, call};
+    constexpr u32 kHalfF = 0x3F000000u, k8 = 0x41000000u, k72 = 0x42900000u, kFlags = 0x3578F4;
+    auto cell_pos = [](u32 n) { return 0x3978E0 + 0x190 * n; };
+    wr32(ram, sp + 0x140, p0);
+    wr32(ram, sp + 0x148, sp + 0x50);
+    wr32(ram, sp + 0x144, p1);
+    for (u32 k = 0; k < 9; k++)
+        ram[sp + k] = ram[0x30FDB0 + k];
+    c(0x2A23C4, {sp + 0x50, 0, 0x10});
+    wr32(ram, sp + 0x5C, kOne);
+    const u32 m = sp + 0x10;
+    for (u32 i = 0; i < 2; i++) {
+        const u32 B = 0x399790 + 0x190 * i, P = i ? p1 : p0;
+        if (c(0x1A8F70, {}) == 0) {
+            const u32 x = c(0x24F148, {}, {ee::add(rd32(ram, B + 0x88), rd32(ram, 0x3551C0))});
+            const u32 ph = ee::add(rd32(ram, B + 0xE0), rd32(ram, 0x3551C4));
+            wr32(ram, B + 0x88, x);
+            wr32(ram, B + 0xE0, ph);
+        }
+        if (rd16(ram, P + 0x20) == 0x90A)
+            continue;
+        const u8 st = ram[P + 0x20];
+        if (!(u32(st - 2) < 2) && s8(st) != 10)
+            continue;
+        u32 shown = 0;
+        const u32 state = rd32(ram, B + 0xF0);
+        bool follow = state == 1;
+        if (state == 0 && (rd32(ram, kFlags) & 0x80000)) {
+            const u32 n = rd32(ram, P);
+            wr32(ram, B + 0x108, n);
+            wr32(ram, B + 0x104, n);
+            wr32(ram, B + 0xF0, 1);
+            follow = true;
+        }
+        if (follow) {
+            const u32 n = rd32(ram, P);
+            shown = 1;
+            wr32(ram, B + 0x108, n);
+            wr32(ram, B + 0x104, n);
+            for (u32 k = 0; k < 4; k++)
+                wr32(ram, B + 0x90 + 4 * k, rd32(ram, cell_pos(n) + 4 * k));
+        }
+        // The cursor frame.
+        const u32 size = ee::add(ee::mul(ee::mul(ee::sub(c(0x297B30, {}, {rd32(ram, B + 0xE0)}), kOne), kHalfF), k8),
+                                 k72);
+        const u32 hy = ee::mul(ee::div(size, rd32(ram, 0x3551C8)), kHalfF), hx = ee::mul(size, kHalfF);
+        wr32(ram, B + 0xD0, hx);
+        wr32(ram, B + 0xB0, hx);
+        wr32(ram, B + 0xC0, hx ^ 0x80000000u);
+        wr32(ram, B + 0xA0, hx ^ 0x80000000u);
+        wr32(ram, B + 0xD4, hy);
+        wr32(ram, B + 0xC4, hy);
+        wr32(ram, B + 0xB4, hy ^ 0x80000000u);
+        wr32(ram, B + 0xA4, hy ^ 0x80000000u);
+        c(0x1D59D8, {m});
+        c(0x1D5A20, {B, m, B + 0x80});
+        c(0x1D5958, {B, B, B + 0x90});
+        c(0x1D57C0, {m, kBaseFrame, B});
+        c(0x1D57C0, {B + 0x40, kViewFrame, m});
+        c(0x1D5D90, {sp + 0x70, B + 0x40, B + 0xA0, 4, 1});
+        for (u32 v = 0; v < 4; v++)
+            wr32(ram, sp + 0x78 + 0x10 * v, 0xF000);
+        // The marker point, over the target cell.
+        const u32 tgt = cell_pos(rd32(ram, B + 0x108));
+        for (u32 k = 0; k < 4; k++)
+            wr32(ram, sp + 0xB0 + 4 * k, rd32(ram, tgt + 4 * k));
+        c(0x1D59D8, {m});
+        c(0x1D5A20, {sp + 0xC0, m, B + 0x80});
+        c(0x1D5958, {sp + 0xC0, sp + 0xC0, sp + 0xB0});
+        c(0x1D57C0, {m, kBaseFrame, sp + 0xC0});
+        c(0x1D57C0, {sp + 0x100, kViewFrame, m});
+        c(0x1D5D40, {sp + 0x60, sp + 0x100, sp + 0x50, 1});
+        wr32(ram, sp + 0x64, rd32(ram, sp + 0x64) + (u32((2 * s32(i) - 1) * 0x16) << 4));
+        if (shown == 0)
+            continue;
+        const bool decided = s8(ram[P + 0x20]) == 10;
+        const u32 rgb = decided ? sp + 6 : sp + 3 * i, pic = decided ? 0xE : i == 0 ? 8 : 9;
+        c(0x1F2500, {0, 0x22, sp + 0x70, rgb}, {k72, k72, kOne});
+        c(0x1F2430, {pic, 1, rd32(ram, sp + 0x60) - 0x6C00, rd32(ram, sp + 0x64) - 0x7200, 0x0FFFFFF0, 0x100, 0x100},
+          {kOne});
+    }
 }
 
 void mat_rot_zyx_to(std::span<u8> ram, u32 dst, u32 src, u32 angles) {

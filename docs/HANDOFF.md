@@ -4840,3 +4840,26 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     driver's big children: 0x1F42C8 (grid), 0x1F3C28, 0x1F4888, 0x1F5228 (with 0x1F4DA8), 0x1F57C8,
     0x1F5B30 (with 0x1F3170 and 0x1F3470), 0x1F6800 (with 0x1EFBB0), 0x1F6A40, 0x1F3970 (with
     0x1F2360), and the driver 0x1F7288.
+- 2026-12-16: **J8.5: the select screen's grid, portrait panels and cursors are ported** (menus.md §9.3–9.5).
+  - **Harness fix:** `run_state_f` no longer lowers `ctx.iterations` for the rest of a test; each call
+    has its own cap. The full suite with the fix: 1023/1024 PASS (`docker/dev.sh sh -c
+    'build/suite_par.sh 10'`). The one failure was `fight_dispatch_table`: 0x24F148 is a real-result
+    port missing from `kFloatResults` (src/fight/dispatch.cpp). It is fixed, and the test PASSes on
+    the current build (968 ports).
+  - **Ported:**
+    - 0x1F42C8, the 4×5 grid: the per-cell reveal / highlight / fade states, the frame tile and the
+      portrait per cell.
+    - 0x1F3C28, the two big portrait panels: the picture from the player's state, the slide-in, the
+      swap cross-fade and the slide-out.
+    - 0x1F4888, the cursors and their 1P / 2P / decided markers.
+  - **Verified:**
+    - The diff tests select_grid, select_panels and select_cursors PASS on character_select and
+      practice_mode.
+    - Mutations: grid 17 of 18 caught (the miss is equivalent: `state − 1` where the state is 4);
+      panels 19 of 19; cursors 12 of 13 (the miss is equivalent: the marker's z and w go to
+      stack scratch).
+    - Several survivors were fixed by randomising the RAM tables the code reads: cell ids, unlock
+      routines, picture numbers and colour bytes.
+  - **Next:** 0x1F5228 (with 0x1F4DA8), 0x1F57C8, 0x1F5B30 (with 0x1F3170 and 0x1F3470), 0x1F6800
+    (with 0x1EFBB0, the countdown), 0x1F6A40, 0x1F3970, then the driver 0x1F7288. After that, run
+    the select screen live from its own state.

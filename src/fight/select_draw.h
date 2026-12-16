@@ -35,6 +35,12 @@ u32 select_flag_52(std::span<u8> ram, StepCall call);
 void select_set_level(std::span<u8> ram, u32 f, StepCall call);
 // fn @ 0x250C78(n, r, g, b).
 void front_fade_start(std::span<u8> ram, u32 n, u32 r, u32 g, u32 b);
+// fn @ 0x1F42C8(p0*, p1*): the 4x5 grid, its per-cell reveal states and two quads per cell (frame 0x1A0).
+void select_grid(std::span<u8> ram, u32 p0, u32 p1, u32 sp, StepCall call);
+// fn @ 0x1F3C28(p0*, p1*): the two big portrait panels and their slide / swap states (frame 0x160).
+void select_panels(std::span<u8> ram, u32 p0, u32 p1, u32 sp, StepCall call);
+// fn @ 0x1F4888(p0*, p1*): the two cursors and their 1P / 2P markers (frame 0x230).
+void select_cursors(std::span<u8> ram, u32 p0, u32 p1, u32 sp, StepCall call);
 // fn @ 0x1D5A20(dst, src, angles*): src rotated about z, then y, then x.
 void mat_rot_zyx_to(std::span<u8> ram, u32 dst, u32 src, u32 angles);
 // fn @ 0x1D5D90(dst, m, v, n, int_zw): n vectors transformed by m, divided by w, to fixed point.

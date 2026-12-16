@@ -359,6 +359,101 @@ The draw driver `0x1F7288` and its children (§9) lean on these small routines. 
 | `0x1D5D40(dst, m, v, int_zw)` | r = v × m (vmula/vmadda chain, the `0x1D57C0` order), q = 1.0 / r.w (VU0 DIV), xyz ·= q; dst = vftoi4 of all four lanes, then z and w redone as vftoi0 when int_zw ≠ 0. |
 | `0x1D5D90(dst, m, v, n, int_zw)` | `0x1D5D40` over n vectors (stride 0x10), nothing when n ≤ 0. |
 
+### 9.3 The grid drawer `0x1F42C8(p0*, p1*)` (verified 2026-12-16: listing)
+
+Arguments: the two player records (§8). Frame 0x1A0; it keeps a0, a1 and sp+0x80 at sp+0xC0, +0xC4, +0xC8.
+First: identity at sp+0 (`0x1D59D8`), then `0x1D5A20(0x397170, sp, 0x3971F0)` and
+`0x1D5958(0x397170, 0x397170, 0x397200)` (the grid's base frame from its angles and position).
+
+Then 20 cells, i = 0..19, each a 0x190-byte block S from `0x397850`: u32 state S+0xF0, s32 timer S+0xF4,
+f32 phase S+0xFC, f32 alpha S+0x104, f32 scale S+0x108. F is u32 `0x3578F4`. grey starts at 0x80. The
+state step (cosf is `0x297988`; "tick" means: when `0x1A8F70()` is 0, phase += the step and timer − 1):
+
+| State | Step |
+|---|---|
+| 0 | alpha = 0, scale = 0, state = 1; then as 1 |
+| 1 | when F & 8: phase = 0, timer = 0x10, alpha = 0, state = 2 |
+| 2 | scale = (cosf(phase) + 1)·0.5 + 1; alpha = (cosf(phase + π) + 1)·0.5 (π = f32 `0x3551AC`); tick with `0x3551B0` (π/16); when timer ≤ 0: scale = alpha = 1, F \|= 0x80000, state = 3 |
+| 3 | F & 0x200: state = 5. Else grey = 0xA8 when a player (p0, then p1) has s8 +0x20 = 3 or 10 and u32 +0 = i; then when `0x1F22B0(i)` ≠ 0: timer = 0x3C, state = 4, phase = 0 |
+| 4 | F & 0x200: state = 5. Else grey = `0x29F110`((cosf(phase) + 1)·0.5·128) + 0x80, 0xFF when that is ≥ 0x100 (unsigned); tick with `0x3551B4` (π/60); when timer ≤ 0: state − 1 |
+| 5 | timer = 0x1E, state = 6, phase = 0; then as 6 |
+| 6 | alpha = (cosf(phase) + 1)·0.5; tick with `0x3551B8` (π/30); when timer ≤ 0: alpha = 0, state = 7 |
+| 7, ≥ 8 | nothing |
+
+The picture: with the cell's select slot id = u16 at `0x1E30B8(i)`: id ≥ 0x15 gives tex 0x19 and grey 0x80.
+Else tex = 0x18 when `0x1E2DA0(0x1E2F50(id, 0))` is 0; otherwise tex = `0x24F108(0x1E2FC0(id))`, and a tex
+of 0x14 becomes 0xF when `0x1E2DA0(0x1E2F50(0xF, 2))` ≠ 0.
+
+The cell's matrices: identity at sp, `0x1D5A20(S, sp, S+0x80)`, `0x1D5958(S, S, S+0x90)`,
+`0x1D57C0(sp, 0x397170, S)`, `0x1D57C0(S+0x40, 0x396F70, sp)`. With C = f32 `0x3551BC` (0.9333) and k = scale:
+
+- Frame tile: hx = (k·54)·0.5, hy = ((k·56)/C)·0.5; four points at sp+0x80: (−hx, −hy), (hx, −hy), (−hx, hy),
+  (hx, hy), each with z = 0, w = 1. `0x1D5D90(sp+0x40, S+0x40, sp+0x80, 4, 1)`; the corners' z words
+  (sp+0x48, 0x58, 0x68, 0x78) = 0xF000; `0x1F2B60(0x1A, 0x22, sp+0x40, 0x80; 54.0, 56.0, alpha)`.
+- Portrait: hx = (k·48)·0.5, hy = ((k·50)/C)·0.5, written into the cell at S+0xA0.. (x, y of the four points;
+  their z and w are the cell's own); `0x1D5D90(sp+0x40, S+0x40, S+0xA0, 4, 1)`; z words = 0xF000;
+  `0x1F2B60(tex, 0x21, sp+0x40, grey; 48.0, 50.0, alpha)`.
+
+### 9.4 The portrait panels `0x1F3C28(p0*, p1*)` (verified 2026-12-16: listing)
+
+Frame 0x160: a0 and a1 are kept at sp+0x90 and sp+0x94, the three bytes at `0x3568E0` at sp+0x80..0x82
+(once, before the loop). For each player i = 0, 1 (record P = p0 or p1) with the panel block
+B = `0x397530 + 0x190·i`: shown = 0, pic = 0. The picture comes from the player's state, s = s8(u8 P+0x20 − 2):
+
+| P+0x20 | pic |
+|---|---|
+| 2, 3 | when `0x197BF0(i)` ≠ 0, as for 10; else none |
+| 10 | shown = 1; pic = `0x24F0F0(0x1E2FC0(u32 P+8))`, and a pic of 0x14 becomes 0xF when `0x1E2DA0(0x1E2F50(0xF, 2))` ≠ 0 |
+| 4–8, 14, 15 | shown = 1; pic = `0x24F0F0(0x1E2FF8(u32 P+0x10))` |
+| 11 | when u8 `0x2A8C06` = 1: shown = 1, pic = `0x24F0F0(0x1E2FF8(s16 at (u32 0x2A9420 + 4i) + 0x48))` |
+| 9 | u32 B+0x104 = −1 (no picture) |
+| other | none |
+
+pic ≥ 0x1C (unsigned) becomes 0. Then the panel matrix: identity at sp, `0x1D5A20(B, sp, B+0x80)`,
+`0x1D5958(B, B, B+0x90)`, `0x1D57C0(B+0x40, 0x396F70, B)`, `0x1D5D90(sp+0x40, B+0x40, B+0xA0, 4, 1)`, the
+corners' z words (sp+0x48, 0x58, 0x68, 0x78) = 0x300.
+
+With F = u32 `0x3578F4`: when F & 0x100 and the state u32 B+0xF0 < 5 (signed), the state becomes 5. B+0xF4
+is a timer, B+0xFC a phase, B+0x90 / B+0x98 the panel's x / z offsets, B+0x104 the shown picture, B+0x108 the
+next one, B+0x10C / B+0x110 their alphas. X0 = −207.0 for player 0, +207.0 for player 1. "Tick" as in §9.3.
+The rgb argument of the tile call is sp+0x80, or `0x24F120(B+0x104)` when shown ≠ 0 and B+0x104 ≥ 0.
+
+| State | Step |
+|---|---|
+| 0 | when `0x1F7A50()` ≠ 0: state 1, then as 1 |
+| 1 | when F & 4: B+0x98 = f32 `0x355184` (1250), phase = f32 `0x355188` (π), state 2, timer 0x1E, B+0x90 = 0 |
+| 2 | B+0x90 = ((cosf(phase) + 1)·0.5)·X0; B+0x98 = (((cosf(phase + f32 `0x35518C`) + 1)·0.5)·500) + f32 `0x355190` (750); tick with `0x355194`; `0x1F3BE8(sp+0x40, sp+0x80; (cosf(phase) + 1)·0.5)`. When the timer ≤ 0: F \|= 0x40000, B+0x90 = X0, B+0x98 = f32 `0x355198`, B+0x104 = −1, B+0x108 = pic, B+0x10C = 1.0, B+0x110 = 0, state 3 |
+| 3 | shown = 0 when `0x1F7A50()` is 0; `0x1F3AF0(shown, i, B+0x104, sp+0x40; B+0x10C)`; the tile with alpha 1.0. Then, when shown ≠ 0 and B+0x104 ≠ pic: if u16 at `0x1E30B8(u32 P+0)` < 0x15: B+0x108 = pic, B+0x10C = 1.0, B+0x110 = 0, state 4, timer 0xC, phase 0; else B+0x104 = pic |
+| 4 | B+0x10C = (cosf(phase) + 1)·0.5; B+0x110 = (cosf(phase + f32 `0x35519C`) + 1)·0.5; `0x1F3AF0(shown, i, B+0x104, sp+0x40; B+0x10C)`, `0x1F3AF0(shown, i, B+0x108, sp+0x40; B+0x110)`, `0x1F3BE8(sp+0x40, 0x24F120(B+0x108); 1.0)`; tick with `0x3551A0`; when the timer ≤ 0: B+0x10C = 1.0, B+0x104 = B+0x108, B+0x110 = 0, state 3 |
+| 5 | B+0x104 = pic, phase = f32 `0x3551A4`, timer 0x1E, state 6; then as 6 |
+| 6 | `0x1F3AF0(shown, i, B+0x104, sp+0x40; 1.0)`, the tile with alpha 1.0; B+0x90 = −207 − ((cosf(phase) + 1)·0.5)·320 for player 0, ((cosf(phase) + 1)·0.5)·320 + 207 for player 1; tick with `0x3551A8`; when the timer ≤ 0: F \|= 0x1000000, state 7 |
+| 7, ≥ 8 | nothing |
+
+### 9.5 The cursors `0x1F4888(p0*, p1*)` (verified 2026-12-16: listing)
+
+Frame 0x230. a0 and a1 at sp+0x140 / +0x144, sp+0x50 at sp+0x148; the nine bytes at `0x30FDB0` (`C0 40 40 | 40
+40 C0 | 40 C0 40`: the colours of player 0, player 1 and "decided") copied to sp+0..8; `0x2A23C4(sp+0x50, 0,
+0x10)` (memset), then f32 sp+0x5C = 1.0, so sp+0x50 is the point (0, 0, 0, 1). For each player i (record P,
+cursor block B = `0x399790 + 0x190·i`, the grid cell positions G(n) = `0x3978E0 + 0x190·n`, that is S+0x90 of
+§9.3):
+
+1. When `0x1A8F70()` is 0: B+0x88 = `0x24F148`(B+0x88 + f32 `0x3551C0`) and B+0xE0 += f32 `0x3551C4`.
+2. Nothing more when u16 P+0x20 = 0x090A, or when u8 P+0x20 is neither 2, 3 nor 10.
+3. shown = 0. State u32 B+0xF0: 0 and F (u32 `0x3578F4`) & 0x80000: B+0x108 = B+0x104 = u32 P+0, state 1,
+   then as 1. 1: shown = 1, B+0x108 = B+0x104 = u32 P+0, and the four words of G(P+0) are copied to B+0x90.
+4. size = ((`0x297B30`(B+0xE0) − 1)·0.5)·8 + 72; hy = (size / f32 `0x3551C8`)·0.5, hx = size·0.5; B+0xA0..: the
+   four points (−hx, −hy), (hx, −hy), (−hx, hy), (hx, hy) (x, y only). The cursor matrix: identity at sp+0x10,
+   `0x1D5A20(B, sp+0x10, B+0x80)`, `0x1D5958(B, B, B+0x90)`, `0x1D57C0(sp+0x10, 0x397170, B)`,
+   `0x1D57C0(B+0x40, 0x396F70, sp+0x10)`, `0x1D5D90(sp+0x70, B+0x40, B+0xA0, 4, 1)`; z words at sp+0x78,
+   0x88, 0x98, 0xA8 = 0xF000.
+5. The marker point: G(u32 B+0x108) copied to sp+0xB0; identity at sp+0x10, `0x1D5A20(sp+0xC0, sp+0x10,
+   B+0x80)`, `0x1D5958(sp+0xC0, sp+0xC0, sp+0xB0)`, `0x1D57C0(sp+0x10, 0x397170, sp+0xC0)`,
+   `0x1D57C0(sp+0x100, 0x396F70, sp+0x10)`, `0x1D5D40(sp+0x60, sp+0x100, sp+0x50, 1)`; then s32 sp+0x64 +=
+   ((2i − 1)·0x16) << 4.
+6. When shown ≠ 0: `0x1F2500(0, 0x22, sp+0x70, rgb; 72.0, 72.0, 1.0)` and `0x1F2430(pic, 1, s32 sp+0x60 −
+   0x6C00, s32 sp+0x64 − 0x7200, 0x0FFFFFF0, 0x100, 0x100; 1.0)`, with rgb = sp+6 and pic = 0xE when s8 P+0x20
+   = 10, else rgb = sp + 3i and pic = 8 for player 0, 9 for player 1.
+
 ## 10. Screens not yet mapped
 
 - The old `charsel`/`char2` dumps are attract fights (game kind 10, mode 4); the select screen is §8. The
