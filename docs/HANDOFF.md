@@ -4679,3 +4679,17 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     others.
   - **Next:** 1A57E0 (body push), then the skeleton callees, so poses match the original exactly; then the
     AI (253FF0) so the CPU fights back.
+- 2026-12-16: **The body push is ported; the CPU already fights back live.**
+  - **Ported:** the body push driver 0x1A57E0 and its sphere solver 0x1BF318 (body_push.md). The driver
+    skips only when *both* fighters have `+0x25E` set (the first reading, "either", was caught by the
+    diff test).
+  - **Verified:** diff tests `body_push_solver` (400 random states) and `body_push` (300) on
+    practice_mode. Seven deliberate breakages are caught, the quarter-turn boundary only after the
+    randomiser aligned the roots. Spine: 600 frames PASS on the eight captures, and 300 on the
+    practice_mode punch.
+  - **Corrected:** 0x253FF0 is not the CPU opponent. It is controller type 2 (`f+0x19D == 2`), the
+    roster's 20 extras (the stage's background characters, **inferred**), through
+    `0x253FD0(port)`. P0/P1 are type 0 (pad) and 1 (CPU), and type 1 already runs the ported AI
+    (0x1C3940, ai.md). **Verified** live: `build/live.sh survival 300 "1-2:right"`, no input after
+    frame 2: P1 walks in and hits P0 at frame 41 (12111052 → 11652300).
+  - The save-state runner of the diff tests moved to tools/diffharness/state_run.{h,cpp}.

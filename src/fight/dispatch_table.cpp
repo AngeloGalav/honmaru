@@ -33,6 +33,7 @@
 #include "fight/contact.h"
 #include "fight/motion.h"
 #include "fight/pose_drivers.h"
+#include "fight/push.h"
 #include "fight/movement.h"
 #include "fight/opponent.h"
 #include "fight/pickup.h"
@@ -497,6 +498,7 @@ const Port kTable[] = {
       return I(flow_fighter_distance(c.ram, FlowDistanceHooks{hook_call_f}));),
     P(0x1A54A0, 0, none, "facing_update", facing_update(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x1A5720, 0, none, "fighters_clear_25c_25e", fighters_clear_25c_25e(c.ram); return kVoid;),
+    P(0x1A57E0, 0x30, none, "body_push", body_push(c.ram, c.sp, hook_call_f); return kVoid;),
     P(0x1A59E0, 0, none, "fighter_reset_hit_slots",
       fighter_reset_hit_slots(c.ram, c.arg(0)); return kVoid;),
     P(0x1A5A48, 0, none, "hit_confirm", hit_confirm(c.ram, c.arg(0), c.arg(1)); return kVoid;),
@@ -751,6 +753,7 @@ const Port kTable[] = {
     P(0x1BF2A8, 0, none, "copy_e00_to_4b4_points",
       copy_e00_to_4b4_points(c.ram, c.arg(0)); return kVoid;),
     P(0x1BF2F0, 0, none, "copy_e00_to_538", copy_e00_to_538(c.ram, c.arg(0)); return kVoid;),
+    P(0x1BF318, 0x1A0, none, "body_push_solve", body_push_solve(c.ram, c.arg(0), c.arg(1), c.sp); return kVoid;),
     P(0x1BFB28, 0, none, "flow_copy_e00_538_all", flow_copy_e00_538_all(c.ram); return kVoid;),
     P(0x1C0FB0, 0, integer, "hit_test", return I(hit_test(c.ram, c.arg(0), c.arg(1), c.arg(2)));),
     P(0x1C1128, 0, integer, "hit_test_s16",
