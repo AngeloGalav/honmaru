@@ -4890,8 +4890,14 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     - The diff test select_draw runs every child through the ports, on both captures: PASS.
     - Mutations 11/12. The miss is equivalent: it ORs 0x600 into F before or after `0x250C78`, and that
       call never touches F.
-    - **Next:** run the select screen live in the app from its own state, then the select screen's
-      input/logic side (the driver's caller) if it is not ported yet.
+    - Full suite on the rebuilt build/dev: 1036/1036 PASS (`docker/dev.sh sh -c 'build/suite_par.sh 10'`).
+    - **Next:** the select state's frame routine 0x1E4A68, the driver's only caller, still has about 35
+      unported children:
+      - the input / choice logic 0x1F6B88 (1792 B) and helpers 0x1F7410, 0x1F74D8, 0x1F7538, 0x1F7670;
+      - the 0x1FE3C8..0x1FE668 group and 0x1E36B8, 0x1E4680, 0x1E47A0, 0x1E48A0;
+      - camera and model routines (0x221DD0, 0x224B58, 0x224C60, 0x225348..0x225418, 0x26BD18) that
+        overlap Qwen's camera work (branch `qwen/rig-camera`); check that branch before porting them.
+      Only after those can the select screen run live from its own state.
   - **Superseded list (kept):** 0x1F6800 (with 0x1EFBB0, the
     countdown), 0x1F6A40, 0x1F3970, then the driver 0x1F7288. After that, run the select screen live
     from its own state.
