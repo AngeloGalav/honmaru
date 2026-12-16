@@ -328,6 +328,37 @@ grid, 1P marker, name plate and floor. (verified: screenshot comparison, 2026-12
 the misty background and the countdown digits. **Inferred**: the countdown is drawn immediately by
 `0x1EFBB0` (the big-glyph drawer, called from `0x1F6800` in the frame trace); the background: unknown.
 
+### 9.2 The select driver's helpers (verified 2026-12-16: listings)
+
+The draw driver `0x1F7288` and its children (§9) lean on these small routines. Ports in
+`src/fight/select_draw.cpp`; each has a save-state diff test on character_select.
+
+| Routine | Behaviour |
+|---|---|
+| `0x1F2830(tex, flags, corners, rgb*; f12, f13, f14)` | The same push as `0x1F2500` for list **0x83** (count `0x3568C4`, nothing at ≥ 8; textures 0x82, nothing at tex ≥ 0x1C). |
+| `0x1F2360(pic, flags, x, y, z, sx, sy; f12)` | The same push as `0x1F2430` for list **0x7B** (count `0x3568B8`, at most 0x10, pic < 0xF). |
+| `0x1F3BE8(corners, rgb*; f12)` | `0x1F2830(0x1B, 0x22, corners, rgb*; 244.0, 306.0, f12)`. |
+| `0x1F3AF0(on, kind, pic, corners; f12)` | Nothing when `on` is 0 or `pic` < 0. Copies the three bytes at `0x3568E0` to its frame (sp+0..2), then calls `0x1F2830(pic', flags, corners, sp; 244.0, 306.0, f12)`. With kind 1 and pic 14, 18 or 12, pic' is 0x18, 0x19 or 0x1A and flags 0x29; otherwise pic' = pic and flags 0x21. Frame 0x20. |
+| `0x1F21B8()` | For each player i (records of 0x68 bytes from `0x36C340`): cur = s8 rec+0x20, prev = u32 `0x357908 + 4i`. When prev is 3 and cur is 5–8 or 14, or prev is 10 and cur is 15: if u32 `0x357900 + 4i` is 0 and u32 rec+0 ≠ 8, that word becomes 1 and bit (rec+0) is set in u32 `0x3578FC`. When prev is 5–8 or 14 and cur is 3, `0x357900 + 4i` becomes 0. Then prev = cur. The mask is read once, before the loop. |
+| `0x1F22A8()` / `0x1F22B0(i)` | u32 `0x3578FC` = 0 / returns `0x3578FC & (1 << (i & 31))`. |
+| `0x1E30B8(i)`, `0x1E4FD8()`, `0x1E4FE8()` | Return `0x30F078 + 6i` (the grid cell, §8), `0x36C340`, `0x36C410`. |
+| `0x1E2FC0(id)` | Scans 0x70 entries of 0x1C bytes from `0x30E100`: returns u32 entry+4 of the first whose s16 entry+0 equals id, else 0x12. |
+| `0x1E2F50(a, b)` | a > 0x14 (signed) counts as 0; returns u32 at (u32 `0x2BA620 + 12a`) + 4b. |
+| `0x1E2DA0(i)` | Calls the routine at u32 `0x30E100 + 0x1C·i + 0x18`, the argument registers passed through; returns its v0. The targets in the table are `0x1E2C80` (returns 0), `0x1E2C88` (returns 1) and `0x1EC350`. |
+| `0x24F0D8(i)`, `0x24F0F0(i)`, `0x24F108(i)` | u32 `0x329F34`, `0x329F38`, `0x329F3C` + 16i. |
+| `0x24F120(i)` | `0x32A0C0 + 3·min(i, 0x1B)` (unsigned compare). |
+| `0x24F148(f)` | With A, B, C the floats at `0x355AE0`, `0x355AE4`, `0x355AE8`: A ≤ f gives (f − A) + B; else f ≤ C gives A − (C − f); else f. |
+| `0x1E9EE8(i)` | u32 `0x2BC390 + 12i`. |
+| `0x1E50D0`, `0x1E51A0`, `0x1E51C0`, `0x1E51E0`, `0x1E5200`, `0x1E5220` | From R = `0x36C410`: u32 R+0x80, R+0x88, the address R+0x14, u32 R+0x10, R+0x98, R+0x94. |
+| `0x1E50F0()` | u32 R+0x84, except when `0x1978A0()` is not 6 or 7, u32 `0x2A8BF8` is neither 7 nor 8, and (it is 4 or u8 `0x2A8C1F` < 2): then `0x20E038(0x1E9EE8(0x197A98()))`. |
+| `0x1F7A50()` | `0x201A88(0x52)`, then returns u32 `0x3568D4`. |
+| `0x1FEA00(v)`, `0x1FEA10(v)` | u32 `0x39B118` / `0x39B11C` = v. |
+| `0x1FEA20(f)` | u32 `0x39B120` = `0x29F110(f · 128.0)`. |
+| `0x250C78(n, r, g, b)` | When n ≠ 0: u32 `0x1CE6610` = 1, `0x1CE6620` = n, f32 `0x1CE6618` = 128.0 / n, `0x1CE6614` = `0x1CE661C` = 0, bytes `0x1CE6624..26` = r, g, b (inferred: a fade). |
+| `0x1D5A20(dst, src, angles)` | The matrix src rotated about z by angles[2], then y by angles[1], then x by angles[0]: the lane steps of `0x1D5CD0`, `0x1D5C60` and `0x1D5BF0` (sdk/vu0) chained in registers, stored once. |
+| `0x1D5D40(dst, m, v, int_zw)` | r = v × m (vmula/vmadda chain, the `0x1D57C0` order), q = 1.0 / r.w (VU0 DIV), xyz ·= q; dst = vftoi4 of all four lanes, then z and w redone as vftoi0 when int_zw ≠ 0. |
+| `0x1D5D90(dst, m, v, n, int_zw)` | `0x1D5D40` over n vectors (stride 0x10), nothing when n ≤ 0. |
+
 ## 10. Screens not yet mapped
 
 - The old `charsel`/`char2` dumps are attract fights (game kind 10, mode 4); the select screen is §8. The

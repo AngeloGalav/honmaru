@@ -1,0 +1,222 @@
+// Differential tests for the select screen's draw helpers (src/fight/select_draw.cpp, docs/specs/menus.md
+// §9.2), on the user's save states (T4R_FIGHT_STATE; character_select has the screen's tables loaded).
+
+#include "harness.h"
+#include "state_run.h"
+
+#include "ps2float.h"
+
+namespace t4r::diff {
+
+namespace {
+
+constexpr u32 kScratch = 0x1EF0000; // free RAM below the compared limit
+constexpr u32 kPlayers = 0x36C340, kSelectRec = 0x36C410;
+
+u32 fb(float v) { return ps2f::from_host(v); }
+
+// A float: mostly moderate, sometimes zero, tiny, huge or raw bits.
+u32 random_float(Rng& r, float span) {
+    const double p = r.uniform(0, 1);
+    if (p < 0.06)
+        return r.chance(0.5) ? 0u : 0x80000000u;
+    if (p < 0.1)
+        return u32(r.next()) & 0x807FFFFFu; // denormal: read as zero
+    if (p < 0.14)
+        return (u32(r.next()) & 0x80000000u) | 0x7F000000u | (u32(r.next()) & 0x7FFFFF);
+    if (p < 0.18)
+        return u32(r.next());
+    return fb(float(r.uniform(-span, span)));
+}
+
+void random_matrix(std::span<u8> ram, Rng& r, u32 at, float span) {
+    for (u32 k = 0; k < 16; k++)
+        wr32(ram, at + 4 * k, random_float(r, span));
+}
+
+// A list count: empty, at the limit or random.
+void random_count(std::span<u8> ram, Rng& r, u32 at, s32 max) {
+    const double p = r.uniform(0, 1);
+    if (p < 0.4)
+        wr32(ram, at, 0);
+    else if (p < 0.6)
+        wr32(ram, at, u32(max - r.range(0, 2)));
+    else if (p < 0.9)
+        wr32(ram, at, u32(r.range(0, max - 1)));
+}
+
+// True when the capture's texture table `list` holds `n` valid picture headers (a fight capture does
+// not: the original would fault on them, so those runs keep the texture out of range).
+bool tex_ok(std::span<u8> ram, u32 list, s32 n) {
+    const u32 tab = rd32(ram, 0x1B213C0 + 4 * list);
+    bool ok = tab != 0 && tab < 0x2000000 - 32 * 32;
+    for (s32 i = 0; ok && i < n; i++) {
+        const u32 h = rd32(ram, tab + 32 * u32(i) + 0x18);
+        ok = h != 0 && h < 0x2000000 - 0x20;
+    }
+    return ok;
+}
+
+void random_corners(std::span<u8> ram, Rng& r) {
+    for (u32 k = 0; k < 16; k++)
+        wr32(ram, kScratch + 4 * k, u32(r.next()));
+    for (u32 k = 0; k < 4; k++)
+        ram[kScratch + 0x100 + k] = u8(r.next());
+}
+
+} // namespace
+
+DIFF_TEST(front_quad83_push, "fn_001F2830 vs t4r::fight::front_quad83_push (save state)") {
+    run_state_f(ctx, 0x1F2830, 100, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        random_count(ram, r, 0x3568C4, 8);
+        random_corners(ram, r);
+        const u32 tex = tex_ok(ram, 0x82, 0x1C) ? u32(r.range(0, 0x1E)) : u32(0x1C + r.range(0, 3));
+        return {{tex, u32(r.range(0, 0x3F)), kScratch, kScratch + 0x100},
+                {fb(float(r.uniform(0, 400))), fb(float(r.uniform(0, 400))), fb(float(r.uniform(0, 1.5)))}};
+    });
+}
+
+DIFF_TEST(front_sprite7b_push, "fn_001F2360 vs t4r::fight::front_sprite7b_push (save state)") {
+    run_state_f(ctx, 0x1F2360, 80, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        random_count(ram, r, 0x3568B8, 0x10);
+        return {{u32(r.range(0, 0x11)), u32(r.range(0, 0x3F)), u32(r.next()), u32(r.next()), u32(r.next()),
+                 u32(r.range(0, 0x200)), u32(r.range(0, 0x200))},
+                {fb(float(r.uniform(0, 1.5)))}};
+    });
+}
+
+DIFF_TEST(select_portrait_quad, "fn_001F3AF0/1F3BE8 vs the select portrait pushes (save state)") {
+    run_state_f(ctx, 0x1F3AF0, 160, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        random_count(ram, r, 0x3568C4, 8);
+        random_corners(ram, r);
+        for (u32 k = 0; k < 3; k++)
+            ram[0x3568E0 + k] = u8(r.next());
+        static const s32 kPics[] = {-1, -5, 0xC, 0xE, 0x12, 0xD, 0x11, 0x19};
+        s32 pic = r.chance(0.5) ? kPics[r.range(0, 7)] : s32(r.range(0, 0x1D));
+        if (!tex_ok(ram, 0x82, 0x1C) && pic >= 0)
+            pic = 0x1C + s32(r.range(0, 2)); // out of range: the push does nothing
+        return {{r.chance(0.85) ? 1u : 0u, u32(r.range(0, 2)), u32(pic), kScratch}, {fb(float(r.uniform(0, 1.5)))}};
+    });
+    run_state_f(ctx, 0x1F3BE8, 60, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        random_count(ram, r, 0x3568C4, 8);
+        random_corners(ram, r);
+        if (!tex_ok(ram, 0x82, 0x1C))
+            wr32(ram, 0x3568C4, 8); // the list is full: no texture lookup
+        return {{kScratch, kScratch + 0x100}, {fb(float(r.uniform(0, 1.5)))}};
+    });
+}
+
+DIFF_TEST(select_seen, "fn_001F21B8/1F22A8/1F22B0 vs the select seen bits (save state)") {
+    run_state(ctx, 0x1F21B8, 200, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        static const s32 kStates[] = {3, 5, 6, 7, 8, 0xE, 0xA, 0xF, 4, 9, 2, 0x10, 0, -1};
+        for (u32 i = 0; i < 2; i++) {
+            const u32 rec = kPlayers + 0x68 * i;
+            ram[rec + 0x20] = u8(kStates[r.range(0, 13)]);
+            wr32(ram, 0x357908 + 4 * i, u32(kStates[r.range(0, 13)]));
+            wr32(ram, 0x357900 + 4 * i, r.chance(0.6) ? 0u : 1u);
+            wr32(ram, rec, r.chance(0.3) ? 8u : u32(r.range(0, 40)));
+        }
+        wr32(ram, 0x3578FC, r.chance(0.5) ? 0u : u32(r.next()));
+        return {};
+    });
+    run_state(ctx, 0x1F22A8, 10, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        wr32(ram, 0x3578FC, u32(r.next()));
+        return {};
+    });
+    run_state(ctx, 0x1F22B0, 60, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        wr32(ram, 0x3578FC, u32(r.next()));
+        return {u32(r.range(0, 40))};
+    });
+}
+
+DIFF_TEST(select_tables, "the select table getters (0x1E2FC0, 0x1E2F50, 0x1E2DA0, 0x24F0D8.., 0x1E9EE8)") {
+    run_state(ctx, 0x1E2FC0, 80, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        const u32 e = 0x30E100 + 0x1C * u32(r.range(0, 0x6F));
+        if (r.chance(0.3)) // an id from the table, or near it, sometimes negative
+            return {u32(s32(s16(rd16(ram, e))))};
+        return {r.chance(0.5) ? u32(r.range(-3, 0x40)) : u32(r.next())};
+    });
+    run_state(ctx, 0x1E2F50, 80, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        s32 a = s32(r.range(-2, 0x18));
+        const u32 ptr = rd32(ram, 0x2BA620 + 12 * u32(a));
+        if (a < 0 && !(ptr > 0x100000 && ptr < 0x1F00000))
+            a = 0x15 + s32(r.range(0, 2)); // a negative row with no pointer there: take the clamp path
+        return {u32(a), u32(r.range(0, 0x18))};
+    });
+    run_state(ctx, 0x1E2DA0, 60, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        return {u32(r.range(0, 0x6F)), u32(r.range(0, 3)), u32(r.range(0, 3)), u32(r.next())};
+    });
+    static const u32 kIdx[] = {0x24F0D8, 0x24F0F0, 0x24F108, 0x1E9EE8, 0x1E30B8};
+    for (u32 a : kIdx)
+        run_state(ctx, a, 30, [](std::span<u8>, Rng& r) -> std::vector<u32> { return {u32(r.range(0, 0x20))}; });
+    run_state(ctx, 0x24F120, 40, [](std::span<u8>, Rng& r) -> std::vector<u32> {
+        return {r.chance(0.7) ? u32(r.range(0, 0x30)) : u32(r.next())};
+    });
+}
+
+DIFF_TEST(select_record, "the select record getters (0x1E4FD8, 0x1E4FE8, 0x1E50D0.., 0x1E50F0, 0x1F7A50)") {
+    static const u32 kGet[] = {0x1E4FD8, 0x1E4FE8, 0x1E50D0, 0x1E51A0, 0x1E51C0, 0x1E51E0, 0x1E5200, 0x1E5220};
+    for (u32 a : kGet)
+        run_state(ctx, a, 6, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+            for (u32 k = 0; k < 0xA0; k += 4)
+                wr32(ram, kSelectRec + k, u32(r.next()));
+            return {};
+        });
+    run_state(ctx, 0x1E50F0, 160, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        wr32(ram, 0x357D38, u32(r.range(0, 12)));
+        wr32(ram, 0x2A8BF8, u32(r.range(0, 10)));
+        ram[0x2A8C1F] = u8(r.range(0, 4));
+        wr32(ram, kSelectRec + 0x84, u32(r.next()));
+        return {};
+    });
+    run_state(ctx, 0x1F7A50, 20, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        wr32(ram, 0x3568D4, u32(r.next()));
+        return {};
+    });
+}
+
+DIFF_TEST(select_small_writes, "0x1FEA00, 0x1FEA10, 0x1FEA20, 0x250C78, 0x24F148") {
+    run_state(ctx, 0x1FEA00, 10, [](std::span<u8>, Rng& r) -> std::vector<u32> { return {u32(r.next())}; });
+    run_state(ctx, 0x1FEA10, 10, [](std::span<u8>, Rng& r) -> std::vector<u32> { return {u32(r.next())}; });
+    run_state_f(ctx, 0x1FEA20, 60, [](std::span<u8>, Rng& r) -> StateArgs { return {{}, {random_float(r, 2)}}; });
+    run_state(ctx, 0x250C78, 80, [](std::span<u8>, Rng& r) -> std::vector<u32> {
+        const u32 n = r.chance(0.2) ? 0u : r.chance(0.2) ? u32(r.range(-40, -1)) : u32(r.range(1, 300));
+        return {n, u32(r.range(0, 0x1FF)), u32(r.range(0, 0x1FF)), u32(r.range(0, 0x1FF))};
+    });
+    run_state_f(ctx, 0x24F148, 120, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        if (r.chance(0.5)) // the bounds, in either order
+            for (u32 k = 0; k < 3; k++)
+                wr32(ram, 0x355AE0 + 4 * k, fb(float(r.uniform(-400, 400))));
+        const u32 a = rd32(ram, 0x355AE0), c = rd32(ram, 0x355AE8);
+        const double p = r.uniform(0, 1);
+        const u32 f = p < 0.2 ? a : p < 0.4 ? c : random_float(r, 600);
+        return {{}, {f}};
+    });
+}
+
+DIFF_TEST(select_matrices, "fn_001D5A20/1D5D40/1D5D90 vs the select matrix helpers (save state)") {
+    run_state(ctx, 0x1D5A20, 120, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        random_matrix(ram, r, kScratch, 100);
+        for (u32 k = 0; k < 3; k++)
+            wr32(ram, kScratch + 0x80 + 4 * k, random_float(r, 7));
+        const u32 dst = r.chance(0.3) ? kScratch : kScratch + 0x40;
+        return {dst, kScratch, kScratch + 0x80};
+    });
+    run_state(ctx, 0x1D5D40, 120, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        random_matrix(ram, r, kScratch, 4);
+        for (u32 k = 0; k < 4; k++)
+            wr32(ram, kScratch + 0x40 + 4 * k, random_float(r, 500));
+        if (r.chance(0.2)) // a w row that cancels: the divide by (near) zero
+            for (u32 k = 0; k < 4; k++)
+                wr32(ram, kScratch + 0xC + 0x10 * k, r.chance(0.5) ? 0u : 0x80000000u);
+        return {kScratch + 0x80, kScratch, kScratch + 0x40, r.chance(0.5) ? 1u : 0u};
+    });
+    run_state(ctx, 0x1D5D90, 80, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        random_matrix(ram, r, kScratch, 4);
+        for (u32 k = 0; k < 4 * 6; k++)
+            wr32(ram, kScratch + 0x40 + 4 * k, random_float(r, 500));
+        return {kScratch + 0x100, kScratch, kScratch + 0x40, u32(r.range(-1, 6)), r.chance(0.5) ? 1u : 0u};
+    });
+}
+
+} // namespace t4r::diff

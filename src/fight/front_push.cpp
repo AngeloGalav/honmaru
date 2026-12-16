@@ -55,6 +55,25 @@ void quad_push(std::span<u8> ram, u32 list, u32 count_at, s32 max, u32 tex_table
     wr32(ram, count_at, rd32(ram, count_at) + 1);
 }
 
+// The shared body of 0x1F2430 / 0x1F2360: one 0x28-byte sprite record on `list`.
+void sprite_push(std::span<u8> ram, u32 list, u32 count_at, u32 pic, u32 flags, u32 x, u32 y, u32 z, u32 sx, u32 sy,
+                 u32 alpha, StepCall call) {
+    const Out c{ram, call};
+    const u32 n = rd32(ram, count_at);
+    if (!(s32(n) < 0x10) || !(pic < 0xF))
+        return;
+    const u32 r = c(0x205CE8, {list}) + 0x28 * rd32(ram, count_at);
+    wr32(ram, r + 0x1C, alpha);
+    wr32(ram, r + 0x0, pic);
+    wr32(ram, r + 0x4, flags);
+    wr32(ram, r + 0x8, x);
+    wr32(ram, r + 0xC, y);
+    wr32(ram, r + 0x10, z);
+    wr32(ram, r + 0x14, sx);
+    wr32(ram, r + 0x18, sy);
+    wr32(ram, count_at, rd32(ram, count_at) + 1);
+}
+
 } // namespace
 
 void front_grid_quad_push(std::span<u8> ram, u32 tex, u32 flags, u32 corners, u32 grey, u32 u, u32 v,
@@ -69,20 +88,17 @@ void front_quad_push(std::span<u8> ram, u32 tex, u32 flags, u32 corners, u32 rgb
 
 void front_sprite_push(std::span<u8> ram, u32 pic, u32 flags, u32 x, u32 y, u32 z, u32 sx, u32 sy,
                        u32 alpha, StepCall call) {
-    const Out c{ram, call};
-    const u32 n = rd32(ram, 0x3568BC);
-    if (!(s32(n) < 0x10) || !(pic < 0xF))
-        return;
-    const u32 r = c(0x205CE8, {0x7C}) + 0x28 * rd32(ram, 0x3568BC);
-    wr32(ram, r + 0x1C, alpha);
-    wr32(ram, r + 0x0, pic);
-    wr32(ram, r + 0x4, flags);
-    wr32(ram, r + 0x8, x);
-    wr32(ram, r + 0xC, y);
-    wr32(ram, r + 0x10, z);
-    wr32(ram, r + 0x14, sx);
-    wr32(ram, r + 0x18, sy);
-    wr32(ram, 0x3568BC, rd32(ram, 0x3568BC) + 1);
+    sprite_push(ram, 0x7C, 0x3568BC, pic, flags, x, y, z, sx, sy, alpha, call);
+}
+
+void front_quad83_push(std::span<u8> ram, u32 tex, u32 flags, u32 corners, u32 rgb_at, u32 u, u32 v, u32 alpha,
+                       u32 sp, StepCall call) {
+    quad_push(ram, 0x83, 0x3568C4, 8, 0x82, 0x1C, tex, flags, corners, rgb_at, 0, u, v, alpha, sp, call);
+}
+
+void front_sprite7b_push(std::span<u8> ram, u32 pic, u32 flags, u32 x, u32 y, u32 z, u32 sx, u32 sy,
+                         u32 alpha, StepCall call) {
+    sprite_push(ram, 0x7B, 0x3568B8, pic, flags, x, y, z, sx, sy, alpha, call);
 }
 
 } // namespace t4r::fight

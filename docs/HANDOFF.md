@@ -4822,3 +4822,21 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     lists are shown from a capture only for now.
   - **Next:** port 0x1F7288's children one by one, with diff tests on character_select (start with the
     grid 0x1F42C8 and its helpers 0x1E30B8 / 0x1F22B0), then run the select screen live in the app.
+- 2026-12-16: **J8.5: the select driver's helpers are ported** (menus.md §9.2).
+  - **Ported:** 0x1F2830 and 0x1F2360 (the list 0x83 / 0x7B pushes), 0x1F3AF0, 0x1F3BE8, 0x1F21B8,
+    0x1F22A8, 0x1F22B0, 0x1E2FC0, 0x1E2F50, 0x1E2DA0 (it returns its callee's v0), 0x1E30B8,
+    0x1E4FD8, 0x1E4FE8, the select record getters 0x1E50D0..0x1E5220, 0x1E50F0, 0x1E9EE8, 0x1F7A50,
+    0x1FEA00/10/20, 0x24F0D8/F0/108/120/148, 0x250C78, and the VU0 matrix helpers 0x1D5A20,
+    0x1D5D40, 0x1D5D90.
+  - **Verified:** the diff tests front_quad83_push, front_sprite7b_push, select_portrait_quad,
+    select_seen, select_tables, select_record, select_small_writes and select_matrices PASS on
+    character_select and practice_mode. Mutation runs have not been done yet.
+  - **Harness bug found, not yet fixed:** `run_state_f` (tools/diffharness/state_run.cpp:56) sets
+    `ctx.iterations = min(ctx.iterations, iters)`. In a test with several run_state calls, every
+    later call is then capped at the smallest earlier count (select_small_writes ran 10 iterations
+    per routine). Fix: use a local count. Then rerun the full suite, because existing multi-call
+    tests (hud_codes, hud_credit, ...) become stronger and may expose failures.
+  - **Next:** fix the cap and run the suite, do the mutation runs on select_draw.cpp, then port the
+    driver's big children: 0x1F42C8 (grid), 0x1F3C28, 0x1F4888, 0x1F5228 (with 0x1F4DA8), 0x1F57C8,
+    0x1F5B30 (with 0x1F3170 and 0x1F3470), 0x1F6800 (with 0x1EFBB0), 0x1F6A40, 0x1F3970 (with
+    0x1F2360), and the driver 0x1F7288.
