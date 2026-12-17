@@ -4929,6 +4929,27 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
         The rest is the missing backdrop and glow.
       - Never copy generated code from it. Copying its own code needs a THIRD-PARTY-NOTICES row and
         Angelo's OK on the licence.
+  - **2026-12-17, backdrop and glow (menus.md §9.15):**
+    - The select screen's smoky backdrop and its glow are one thing: a looping 240×176 IPU video, file 0x8A
+      in mode 6. The menu (mode 1) has its own, file 0x77 at 640×448.
+    - It is drawn by 0x1FEA70 from main-loop step 5 (0x250988), before the front lists: one opaque bilinear
+      sprite scaled by G (0x2AA, ×2.664) and modulated by the level fade L.
+    - The frames are intra-only MPEG-2 macroblocks that the IPU's IDEC decodes. That needs a small decoder,
+      not the full MPEG-2 FMV decoder of D14 / J6.5, which stays open.
+    - New code:
+      - src/video/ipu_idec.*: IDEC written from ISO/IEC 13818-2.
+      - src/scene/backdrop.*: the player and the draw.
+      - gs_sprites: the shared GS sprite rules; it now also draws RGBA textures.
+    - Verified: the diff test ipu_idec decodes the capture's current frame and compares it with the IPU's
+      own output buffer in the same RAM. character_select and title_press_start both pass with worst channel
+      difference 4; 43% and 47% of pixels are exact.
+      - The colour conversion is BT.601 in /128 fixed point with the luma term saturated at 0 (inferred,
+        chosen across both captures).
+      - The rest is the IPU's own integer IDCT, which is not reproduced.
+      - Mutants on the tables, scans, DC path, quantiser and Cb/Cr order are caught. Mismatch control and
+        ±2/128 coefficients are below the IDCT noise.
+    - Against the original's screenshot (build/shots/sel_static.png), the whole frame's mean absolute
+      difference went from 47.54 to 7.89. build/shots/select_entrance.gif shows the run.
   - **Superseded list (kept):** 0x1F6800 (with 0x1EFBB0, the
     countdown), 0x1F6A40, 0x1F3970, then the driver 0x1F7288. After that, run the select screen live
     from its own state.

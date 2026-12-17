@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "app/screen.h"
+#include "scene/backdrop.h"
 #include "scene/hud_lists.h"
 #include "scene/text.h"
 
@@ -43,6 +44,7 @@ private:
     int frame_ = 0;
     FrontLists lists_;
     TextPrinter text_; // the fonts 2-5 atlas, for the direct glyph packets (gs_sprites.h)
+    BackdropVideo backdrop_; // the looping video behind the lists (menus.md §9.15)
     bool have_text_ = false;
 };
 

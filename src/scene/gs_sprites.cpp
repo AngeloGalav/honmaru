@@ -27,26 +27,37 @@ struct Clamp {
 };
 
 // The texel at 10.4 texel coordinates (us, vt): bilinear with 4-bit weights, the sum shifted by 8, each
-// corner clamped to the region first; RGBA with the GS alpha scale.
-void sample(const TextPrinter& text, int clut, const Clamp& cl, int us, int vt, int out[4]) {
+// corner clamped to the region first (or the nearest texel); RGBA with the GS alpha scale. fetch(u, v)
+// returns a texel's four bytes.
+template <class Fetch>
+void sample(const Fetch& fetch, const Clamp& cl, bool bilinear, int us, int vt, int out[4]) {
+    if (!bilinear) {
+        const u8* t = fetch(std::clamp(us >> 4, cl.minu, cl.maxu), std::clamp(vt >> 4, cl.minv, cl.maxv));
+        for (int c = 0; c < 4; c++)
+            out[c] = t[c];
+        return;
+    }
     const int su = us - 8, sv = vt - 8; // the texel centres: u − 0.5
     const int bu = su >> 4, bv = sv >> 4, fu = su & 15, fv = sv & 15;
     const int x0 = std::clamp(bu, cl.minu, cl.maxu), x1 = std::clamp(bu + 1, cl.minu, cl.maxu);
     const int y0 = std::clamp(bv, cl.minv, cl.maxv), y1 = std::clamp(bv + 1, cl.minv, cl.maxv);
-    const u8* c00 = text.atlas25_texel(clut, x0, y0);
-    const u8* c10 = text.atlas25_texel(clut, x1, y0);
-    const u8* c01 = text.atlas25_texel(clut, x0, y1);
-    const u8* c11 = text.atlas25_texel(clut, x1, y1);
+    const u8* c00 = fetch(x0, y0);
+    const u8* c10 = fetch(x1, y0);
+    const u8* c01 = fetch(x0, y1);
+    const u8* c11 = fetch(x1, y1);
     const int w00 = (16 - fu) * (16 - fv), w10 = fu * (16 - fv), w01 = (16 - fu) * fv, w11 = fu * fv;
     for (int c = 0; c < 4; c++)
         out[c] = (c00[c] * w00 + c10[c] * w10 + c01[c] * w01 + c11[c] * w11) >> 8;
 }
 
-void draw_sprite(const TextPrinter& text, int clut, const Clamp& cl, Vertex a, Vertex b, u64 rgbaq, u64 alpha_reg,
+// alpha_reg: the ALPHA register, or ~0 for no blend (PRIM.ABE clear: the fragment is written as it is).
+template <class Fetch>
+void draw_sprite(const Fetch& fetch, const Clamp& cl, bool bilinear, Vertex a, Vertex b, u64 rgbaq, u64 alpha_reg,
                  u32* px, int w, int h) {
     // Colour comes from the second vertex (the one that kicks the sprite); UV interpolates from the first.
     const int vr = int(rgbaq & 0xFF), vg = int(rgbaq >> 8 & 0xFF), vb = int(rgbaq >> 16 & 0xFF),
               va = int(rgbaq >> 24 & 0xFF);
+    const bool blend = alpha_reg != ~0ull;
     const int sa = int(alpha_reg & 3), sb = int(alpha_reg >> 2 & 3), sc = int(alpha_reg >> 4 & 3),
               sd = int(alpha_reg >> 6 & 3), fix = int(alpha_reg >> 32 & 0xFF);
     // Pixel n is covered when n·16 lies in [min, max) on each axis (screen space, after the offset).
@@ -62,12 +73,16 @@ void draw_sprite(const TextPrinter& text, int clut, const Clamp& cl, Vertex a, V
             const double fx = double(x * 16 - ax) / double(bx - ax);
             const int us = int(std::floor(double(a.u) + double(b.u - a.u) * fx));
             int t[4];
-            sample(text, clut, cl, us, vt, t);
+            sample(fetch, cl, bilinear, us, vt, t);
             // MODULATE: (texel · vertex) >> 7 per channel, alpha too (TCC), clamped to 255.
             const int cs[3] = {std::min(255, t[0] * vr >> 7), std::min(255, t[1] * vg >> 7),
                                std::min(255, t[2] * vb >> 7)};
             const int as = std::min(255, t[3] * va >> 7);
             u32& d = px[size_t(y) * w + x];
+            if (!blend) {
+                d = (d & 0xFF000000u) | u32(cs[0]) | u32(cs[1]) << 8 | u32(cs[2]) << 16;
+                continue;
+            }
             const int cd[3] = {int(d & 0xFF), int(d >> 8 & 0xFF), int(d >> 16 & 0xFF)};
             const int c = sc == 0 ? as : sc == 1 ? 0x80 : fix; // the frame's alpha reads as 1.0
             u32 o = d & 0xFF000000u;
@@ -137,8 +152,9 @@ int draw_glyph_packets(std::span<const u8> ram, u32 begin, u32 end, const TextPr
                             clut = k;
                     if (clut < 0)
                         break;
-                    draw_sprite(text, clut, clamp, pend[0], pend[1], (prim >> 6 & 1) ? rgbaq : (rgbaq | 0xFF000000ull),
-                                (prim >> 6 & 1) ? alpha_reg : (0x80ull << 32 | 0xA8) /* (Cs − 0)·FIX 1.0 + 0 */, px, w, h);
+                    auto fetch = [&](int u, int v) { return text.atlas25_texel(clut, u, v); };
+                    draw_sprite(fetch, clamp, true /* TEX1 0x61 */, pend[0], pend[1], (prim >> 6 & 1) ? rgbaq : (rgbaq | 0xFF000000ull),
+                                (prim >> 6 & 1) ? alpha_reg : ~0ull, px, w, h);
                     ++drawn;
                 }
                 break;
@@ -148,6 +164,13 @@ int draw_glyph_packets(std::span<const u8> ram, u32 begin, u32 end, const TextPr
         }
     }
     return drawn;
+}
+
+void gs_draw_rgba_sprite(const u32* tex, int tw, int th, const GsSprite& sp, u32* px, int w, int h) {
+    auto fetch = [&](int u, int v) { return reinterpret_cast<const u8*>(tex + size_t(v) * tw + u); };
+    const Clamp cl{0, tw - 1, 0, th - 1};
+    draw_sprite(fetch, cl, sp.bilinear, Vertex{sp.x0, sp.y0, sp.u0, sp.v0}, Vertex{sp.x1, sp.y1, sp.u1, sp.v1}, sp.rgbaq,
+                sp.blend ? sp.alpha_reg : ~0ull, px, w, h);
 }
 
 } // namespace t4r

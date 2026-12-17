@@ -24,4 +24,16 @@ constexpr u32 kPacketPtr1 = 0x1D40E84, kPacketStart1 = 0x21CF6E80, kPacketEnd1 =
 int draw_glyph_packets(std::span<const u8> ram, u32 begin, u32 end, const TextPrinter& text, u32* px, int w,
                        int h);
 
+// One textured GS sprite from an RGBA texture (R in the low byte, alpha on the GS scale) with the same rules:
+// corners in the GS's window coordinates (12.4, the 0x6C00 / 0x7200 offset included), UV in 10.4 texels,
+// bilinear or nearest, the texture clamped to its size (CLAMP's clamp mode), MODULATE with rgbaq, then
+// the ALPHA register's blend or none (PRIM.ABE clear).
+struct GsSprite {
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0, u0 = 0, v0 = 0, u1 = 0, v1 = 0;
+    u64 rgbaq = 0x80808080;
+    bool bilinear = false, blend = false;
+    u64 alpha_reg = 0x44;
+};
+void gs_draw_rgba_sprite(const u32* tex, int tw, int th, const GsSprite& sprite, u32* px, int w, int h);
+
 } // namespace t4r
