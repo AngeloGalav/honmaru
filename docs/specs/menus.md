@@ -777,6 +777,23 @@ the lists `0x1F76D0`. Mode 1's call is `(0, 0, 0x280, 0x1C0, 0x140, 0xE0)`, foll
   - CLAMP clamp/clamp; TEST 0x5000D.
   - RGBA: R = G = B = min(s32 `0x39B120`, 0xFF), the level fade's L·128, so the picture fades in from black.
 
+### 9.16 The title's overlay `0x1F03B8` (verified 2026-12-17: listings; the title_press_start capture)
+
+From `0x250988` in mode 1, after the video. When `0x24F0B0()` is 0 (the pictures are not uploaded), it clears
+u32 `0x35689C` and u32 `0x3568A0` and returns.
+
+Otherwise it walks u32 `0x35689C` entries of 0x28 bytes from file 0x76 (`0x205CE8(0x76)`); the pictures are
+0x20-byte records of file 0x75. When an entry's picture differs from the previous one, `0x24F320(picture)`
+uploads it (`0x1DCF38(+0x18, +0x10, +0x14, 3)` when both sizes are below 0x4000). Then `0x24F450(picture,
+entry)` draws it, as list 0x7B's sprites are drawn. It then clears `0x35689C`.
+
+The capture holds two entries:
+
+- picture 1 at (0x1480, 0x16E0): the namco logo.
+- picture 3 at (0x1400, 0x1980): the copyright line.
+
+PRESS P1 START BUTTON is not a sprite: it is the text printer's queue record (font 1, colour 6) at (173, 319).
+
 ## 10. Screens not yet mapped
 
 - The old `charsel`/`char2` dumps are attract fights (game kind 10, mode 4); the select screen is §8. The

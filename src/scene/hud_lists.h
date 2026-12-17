@@ -47,6 +47,9 @@ private:
 class FrontLists {
 public:
     void draw_and_reset(std::span<u8> ram, u32* px, int w, int h);
+    // The title screen's overlay 0x1F03B8 (menus.md §9.16): count u32 0x35689C sprites of 0x28 bytes in
+    // file 0x76, pictures from file 0x75, each drawn as 0x24F450 does. Resets the count.
+    void draw_title_and_reset(std::span<u8> ram, u32* px, int w, int h);
 
 private:
     const RamPicture& picture(std::span<const u8> ram, u32 hdr);

@@ -331,4 +331,14 @@ void FrontLists::draw_and_reset(std::span<u8> ram, u32* px, int w, int h) {
     sprites(0x7C, 0x3568BC, 0x7A);
 }
 
+void FrontLists::draw_title_and_reset(std::span<u8> ram, u32* px, int w, int h) {
+    if (rd32(ram, 0x357AFC) == 2) { // 0x24F0B0: the pictures are uploaded
+        auto pic_of = [&](u32 hdr) -> const RamPicture& { return picture(ram, hdr); };
+        sprites28(ram, table(ram, 0x76), s32(rd32(ram, 0x35689C)), table(ram, 0x75), px, w, h, pic_of, false);
+    } else {
+        wr32(ram, 0x3568A0, 0);
+    }
+    wr32(ram, 0x35689C, 0);
+}
+
 } // namespace t4r

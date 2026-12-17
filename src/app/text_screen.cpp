@@ -44,6 +44,21 @@ void reset_select_entrance(std::span<u8> ram) {
         wr32(ram, at, 0);
 }
 
+// The text queue (text.md §3.1): records from 0x1CD07A8 until a size of 0. The frame rewinds only the write
+// pointer, so a capture still holds the last frame's records.
+void draw_text_queue(std::span<const u8> ram, const TextPrinter& text, u32* px, int w, int h) {
+    for (u32 r = 0x1CD07A8; r + 12 <= ram.size();) {
+        const u32 size = rd16(ram, r);
+        if (size == 0)
+            break;
+        std::string s;
+        for (u32 i = r + 11; i < r + 2 * size && ram[i]; i++)
+            s += char(ram[i]);
+        text.draw(px, w, h, s16(rd16(ram, r + 2)), s16(rd16(ram, r + 4)), ram[r + 8], ram[r + 9], ram[r + 10], s);
+        r += 2 * size;
+    }
+}
+
 } // namespace
 
 bool TextScreen::init(Engine& eng, std::string& err) {
@@ -143,10 +158,17 @@ void FrontScreen::draw(Engine&, Framebuffer& fb) {
         ram = once;
     }
     std::vector<u32> px(640 * 448, rgba(0, 0, 0));
-    backdrop_.draw(ram, px.data(), 640, 448); // 0x250988: 0x1FEA70, then the lists
-    lists_.draw_and_reset(ram, px.data(), 640, 448);
+    // 0x250988 by mode: the title (1) draws the video then its overlay 0x1F03B8; the select screen (6)
+    // the video then the lists.
+    backdrop_.draw(ram, px.data(), 640, 448);
+    if (rd32(ram, 0x357D38) == 1)
+        lists_.draw_title_and_reset(ram, px.data(), 640, 448);
+    else
+        lists_.draw_and_reset(ram, px.data(), 640, 448);
     // The direct glyph packets (the timer digits) go over the lists. The static view draws the
     // capture's own buffer; the run, what the ported code wrote this frame.
+    if (have_text_ && !run_) // the static view: the capture's queued text (the printer's draw, 0x22B6A0)
+        draw_text_queue(ram, text_, px.data(), 640, 448);
     if (have_text_)
         draw_glyph_packets(ram, kPacketStart1, rd32(ram, kPacketPtr1), text_, px.data(), 640, 448);
     for (int y = 0; y < fb.height(); y++)
