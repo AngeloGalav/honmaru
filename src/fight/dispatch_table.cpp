@@ -1176,6 +1176,8 @@ const Port kTable[] = {
       flow_dec_357978_if_p2_pad(c.ram); return kVoid;),
     P(0x207630, 0x40, none, "flow_blend_dir_to_state",
       flow_blend_dir_to_state(c.ram, c.arg(0), c.arg(1), c.sp); return kVoid;),
+    P(0x207B80, 0x110, none, "end_pose_apply",
+      end_pose_apply(c.ram, c.arg(0), c.arg(1), hook_call); return kVoid;),
     P(0x209170, 0, none, "leaf_noop", return kVoid;),
     P(0x209178, 0, none, "view_record_build", view_record_build(c.ram, c.arg(0)); return kVoid;),
     // Two ctl blocks: the routine's own frame plus the nested obj_chain_build's.
@@ -1540,7 +1542,11 @@ const Port kTable[] = {
     P(0x225898, 0, none, "flow_record_round_result",
       flow_record_round_result(c.ram, c.arg(0), c.arg(1), c.arg(2), s32(c.arg(3)));
       return kVoid;),
+    P(0x2259D0, 0xC0, none, "anim_cmd_step",
+      anim_cmd_step(c.ram, c.arg(0), c.arg(1), c.arg(2), hook_call); return kVoid;),
     P(0x226338, 0, none, "flow_clear_1cca948_pair", flow_clear_1cca948_pair(c.ram); return kVoid;),
+    P(0x226370, 0x80, integer, "reaction_step",
+      return I(s32(reaction_step(c.ram, c.arg(0), c.arg(1), hook_call)));),
     P(0x226DE0, 0, integer, "flow_addr_31cc00", return I(s32(flow_addr_31cc00(c.arg(0))));),
     P(0x226E10, 0, integer, "flow_addr_31d1e4", return I(s32(flow_addr_31d1e4(c.arg(0), c.arg(1))));),
     P(0x22AFD0, 0, integer, "text_dec_bcd", return I(s32(text_dec_bcd(c.ram, c.arg(0))));),

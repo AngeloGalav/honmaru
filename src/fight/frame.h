@@ -2716,5 +2716,26 @@ u32 frame_head(std::span<u8> ram, const FrameHooks& h);
 void frame_movement(std::span<u8> ram, u32 play, const FrameHooks& h);
 // 0x19A7B0(play): the hit phase.
 void frame_hits(std::span<u8> ram, u32 play, const FrameHooks& h);
+// fn @ 0x2259D0(f, other, flag): the animation command processor of the hit-phase tail
+// (frame_spine.md §5.3 steps 7-8, anim_cmd.md §2). It walks the u16 command stream at
+// u32@(u32 f+0xC0 + 0x20) (at most three commands, 0xFFFF-terminated) through the jump table at
+// 0x31CB10, plays the reaction/impact sounds and queues the reaction moves, and ends with the
+// idle-sound and bone-count tail. v0 is a residue no caller reads. The unported callees 0x2256B0
+// and 0x2254F8 run through `call`; every other callee is dispatched.
+void anim_cmd_step(std::span<u8> ram, u32 f, u32 other, u32 flag,
+                   u32 (*call)(std::span<u8>, u32, const u32*, u32));
+// fn @ 0x226370(a0, a1): the reaction processor (frame_spine.md §5.3 step 9, anim_cmd.md §4).
+// Only in mode 9: it drains the reaction queues at 0x1CCA948..0x1CCA95C (the records
+// 0x2259D0 wrote), plays the queued sounds over the impact-sound block, runs 0x2259D0(f, other, 1)
+// on every fighter in state 6, and clears the queues (0x226338). v0 is always 0.
+u32 reaction_step(std::span<u8> ram, u32 a0, u32 a1,
+                  u32 (*call)(std::span<u8>, u32, const u32*, u32));
+// fn @ 0x207B80(id, quad): the render-side end-pose apply (anim_cmd.md §5, frame_spine.md §4.2).
+// Returns immediately in mode 6. It weights the bone records of the block 0x1B21790 + 0x50·id by
+// the inverse distance to `quad` (the rsqrt/div passes), blends the per-`fp` bone quads into the
+// two output quads, applies the 0x1B21870/0x1B21890 and 0x1B21850 overrides, and ends with
+// 0x207630(id, quad, 2). v0 is 0x207630's, unread by the callers.
+void end_pose_apply(std::span<u8> ram, u32 id, u32 quad,
+                    u32 (*call)(std::span<u8>, u32, const u32*, u32));
 
 } // namespace t4r::fight

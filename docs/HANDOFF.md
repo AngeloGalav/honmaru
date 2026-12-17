@@ -4988,3 +4988,48 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     (empty by default). In a linked worktree, run the hook and the tree checks with
     `EXTRA_MOUNTS="-v <main-repo>/.git:<same path>:ro"` so `check_tree.py` sees the gitdir.
   - **Next:** the camera routines (0x2259D0, 0x226370, 0x207B80, the directors 0x21D770/0x21D938).
+- 2026-12-17: **J8.1: the anim-cmd / reaction / end-pose trio is ported** (branch `qwen/rig-camera`).
+  - **Ported** (src/fight/frame.cpp, docs/specs/anim_cmd.md), all registered in the dispatch table:
+    - `0x2259D0` `anim_cmd_step(f, other, flag)` — the animation command processor of the hit-phase
+      tail: gates A/B, the ≤3-command u16 stream through the `0x31CB10` jump table (cases 1–8), the
+      reaction-record write in mode 9, the impact-sound block, the two tail rand blocks and the
+      idle-sound/bone-count tail with the `f+0xF00` decrement.
+    - `0x226370` `reaction_step(a0, a1)` — the mode-9 reaction processor: drains the `0x1CCA948`
+      queue pairs, replays the queued ids over the impact-sound block, runs `0x2259D0(f, other, 1)`
+      for state-6 fighters, clears the queues.
+    - `0x207B80` `end_pose_apply(id, quad)` — the render-side end-pose apply: the rsqrt/div weight
+      passes over the `A` records, the per-`fp` bone weighting and the two-quad blend (the second
+      quad scales `bone + 0x10` — the `0x208148` delay slot), the `0x1B21870/0x1B21890/0x1B21850`
+      overrides, then `0x207630(id, quad, 2)`.
+    The unported callees `0x2256B0` (move queue) and `0x2254F8` run through the ports' `call` hook;
+    every other callee is dispatched.
+  - **The harness:** new diff tests `anim_cmd_step`, `reaction_step`, `end_pose_apply`
+    (tools/diffharness/diff_anim_cmd.cpp): they randomise the fighter fields, the command stream,
+    the reaction queues, the end-pose block and the mode on the capture state, run the original in
+    the interpreter and the port side by side, and compare all RAM. The unported callees run as
+    originals nested in the interpreter on both sides.
+  - **Decoded along the way** (spec §1/§2/§5): `0x226DE0(i) = 0x31CC00 + 0x28·i`; the `0x225F70`
+    delay slot zeroes the stream cursor, so the tail's `s5 = s3` handoffs are 0 unless a move was
+    queued; the tail gate is `f+0x4C = 6` or `= 0` with `u32@(u32 f+0xF08 + 0x170) ≠ 0x63`, and the
+    `0x35601C & 3` check is a global read only behind that gate; case 2 ends with `f+0xF00 =
+    s16(r+0x14)` (no sound) and case 3 moves with `a2 = 2`; the end-pose `fp` counts are inline u16
+    at `B+0x18/0x1A/0x1C` (the `0x207F1C` delay slot reloads `B+0x18`); the `f4 = 0` passes of both
+    weight loops are only reachable with count ≤ 0 — the PS2 FPU saturates, so no `rsqrt` result is
+    ever 0 (verified by fuzzing: the branch fires only with n = 0).
+  - **Verified:**
+    - `anim_cmd_step` PASS 2000 samples 0 mismatches; `reaction_step` PASS 2000 samples
+      0 mismatches; `end_pose_apply` PASS 1810 samples 0 mismatches (89 iterations skipped, the
+      original trapped on fuzzed states).
+    - Mutation runs (build/mutate_cam2.py): 19/19 mutants killed. One mutant (the `1.0/float(n)`
+      divisor of the `0x207CAC` zero pass) was dropped as provably equivalent — that pass only runs
+      with `n ≤ 0`, where it writes nothing.
+    - `fight_frame_spine` 600 frames PASS on all nine captures; the full suite 1022/1022
+      (`build/suite_par.sh 10`); `check_tree` 0 findings and `check_program_code` clean.
+    - Live: survival 300 frames `1-2:right` renders the fight (build/shots/qwen_task2_survival.png
+      — timer 59→54, both fighters, HUD); `0x2256B0` fired once through the hook.
+  - **Interpreter note:** R5900 LIKELY branches (op 0x14–0x17) run their delay slot only when taken
+    (`Ee::branch(taken, off, likely)`); a nullified delay slot never appears in the trace. Several
+    port bugs here came from transcribing a `bnel`/`beql` delay slot as unconditional.
+  - **Next:** port `0x2256B0` (the move-queue insert) and `0x2254F8`, so the trio runs without the
+    `call` hook, then wire `anim_cmd_step`/`reaction_step` into `frame_hits` and the end-pose apply
+    into the render side.
