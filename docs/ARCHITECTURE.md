@@ -32,8 +32,9 @@ rest is the target, updated as modules land.
   Remapping and modern features live in `input/`.
 - **Decode through hardware models where the data depends on them.** PS2 textures only make sense through GS
   memory (CLUT layouts, swizzles). VU-generated geometry is modelled the same way where needed.
-- **SDL3 is the only platform layer.** Windowing, input, audio, files. Rendering goes through SDL_GPU (Vulkan,
-  Metal), with an **OpenGL ES 3.0** path. The GLES path is also the PS Vita route (vitaGL) for later targets.
+- **SDL3 is the only platform layer**, confined to `src/platform/`, `src/render/` and `app/` (see Portability).
+  Windowing, input, audio, files. Rendering goes through SDL_GPU (Vulkan, Metal), with an **OpenGL ES 3.0** path.
+  The GLES path is also the PS Vita route (vitaGL) for later targets.
 - **The fight core is exact.** The game tick (moves, hits, damage, juggles, AI) reproduces the original's order
   of operations and PS2 single-precision rounding (`src/base/ee_float.h`), checked step by step with the
   differential harness. It is deterministic, so replays and the attract demos play out as on the PS2.
@@ -53,3 +54,29 @@ rest is the target, updated as modules land.
 | `fight/` | the exact game tick: characters, moves, hits, rounds, AI | J4 |
 | `menu/`, `game/` | menus, game modes, saves | J6 |
 | `app/` | screens, main menu, asset browser, developer tools | skeleton (J2): window, loop, screen stack, browser, `--shot` |
+
+## Portability (decision D21, Angelo 2026-12-17)
+
+The architecture stays portable to PS Vita and 3DS. These rules apply to all new code, Qwen's branches
+included when they are integrated. Existing code is refactored when it is touched anyway (`docs/HANDOFF.md`
+lists the remaining debt).
+
+1. **Platform-free layers.** `src/fight/`, `src/scene/`, `src/disc/` and the format decoders include no SDL,
+   GPU or OS headers, and use no threads or direct file paths. Window, input, audio output, files and timing
+   live in `src/platform/`; GPU code lives in `src/render/`.
+2. **A render backend interface.** The scene hands the backend draw lists: vertices plus the GS state of each
+   run (ALPHA_1, TEST_1, PRIM, TEX0 bits, fade), in platform-free types (`src/render/draw_list.h`). The scene
+   says what the GS does, never how a shader does it. SDL_GPU is the first backend. Shader logic stays in
+   `src/render/`. Every GS feature a backend can't do exactly has a documented fallback, so a fixed-function
+   backend (3DS texture combiners) can approximate it (`docs/specs/gs_blend.md` lists them).
+3. **A memory budget.** Texture decoding is bounded to the area the UVs use, not the declared wrap size, and
+   decoded textures are shared between users. The atlas has a configurable budget; an overflow is logged, never
+   a silent fallback. Stretch target: a fight scene (stage, two fighters, HUD) in 64 MB of assets (the old 3DS),
+   measured and reported.
+4. **Asset loading** goes through one cache with explicit lifetimes (per screen, per fight), so a port can
+   stream or evict. An optional one-time conversion of the user's disc data into a platform-native cache (under
+   `build/` or the user's data directory, never committed) must be possible without engine changes.
+5. **Fixed timestep.** Game logic runs at the original's 60 Hz tick, independent of the render rate; rendering
+   tolerates dropped frames.
+6. **Audio and video behind interfaces.** The mixer and the FMV player hand decoded PCM and RGBA frames to the
+   platform layer. FFmpeg stays an optional backend (D14); a lighter pre-converted format must stay possible.
