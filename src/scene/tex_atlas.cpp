@@ -63,19 +63,32 @@ TexAtlas::Rect TexAtlas::pixels(const GsVram& vram, const GsTex& t) {
         pix_[key] = r;
         return r;
     }
-    int x0 = 0, x1 = fw - 1, y0 = 0, y1 = fh - 1;
+    // CLAMP mode 3 (region repeat) samples (u & MSK) | FIX, MSK = MINU, FIX = MAXU. With MSK = 2^k - 1
+    // and FIX clear in those bits, that is a repeat with period 2^k over the window starting at FIX
+    // (the form every stage batch uses, gs_blend.md §4b): the axis becomes that window, repeating.
+    // Any other mask keeps the old whole-texture repeat.
+    auto window = [](u32 mode, u32 msk, u32 fix, int n, int& org, int& size) {
+        if (mode != 3 || (msk & (msk + 1)) != 0 || (fix & msk) != 0 || int(fix + msk) >= n)
+            return false;
+        org = int(fix), size = int(msk) + 1;
+        return true;
+    };
+    int ox = 0, nx = fw, oy = 0, ny = fh;
+    const bool win_u = window(t.wms, t.minu, t.maxu, fw, ox, nx), win_v = window(t.wmt, t.minv, t.maxv, fh, oy, ny);
+    int x0 = ox, x1 = ox + nx - 1, y0 = oy, y1 = oy + ny - 1;
+    r.wu = win_u, r.wv = win_v;
     if (auto pl = plan_.find(key); pl != plan_.end()) {
         int a, b;
         float d;
-        if (bound_axis(pl->second.lo[0], pl->second.hi[0], fw, t.wms, t.minu, t.maxu, a, b, d))
-            x0 = a, x1 = b, r.du = d, r.bu = true;
-        if (bound_axis(pl->second.lo[1], pl->second.hi[1], fh, t.wmt, t.minv, t.maxv, a, b, d))
-            y0 = a, y1 = b, r.dv = d, r.bv = true;
+        if (bound_axis(pl->second.lo[0], pl->second.hi[0], nx, win_u ? 0 : t.wms, t.minu, t.maxu, a, b, d))
+            x0 = ox + a, x1 = ox + b, r.du = d, r.bu = true, r.wu = false;
+        if (bound_axis(pl->second.lo[1], pl->second.hi[1], ny, win_v ? 0 : t.wmt, t.minv, t.maxv, a, b, d))
+            y0 = oy + a, y1 = oy + b, r.dv = d, r.bv = true, r.wv = false;
     }
     if (const char* dbg = getenv("T4R_ATLAS_DEBUG"); dbg && dbg[0] == '2') {
         auto pl = plan_.find(key);
-        std::fprintf(stderr, "atlas plan: tbp 0x%X %dx%d wm %u/%u planned %d u %.1f..%.1f v %.1f..%.1f\n", t.tbp0, fw, fh,
-                     t.wms, t.wmt, int(pl != plan_.end()), pl != plan_.end() ? pl->second.lo[0] : 0.f,
+        std::fprintf(stderr, "atlas plan: tbp 0x%X %dx%d wm %u/%u min/max u %u/%u v %u/%u planned %d u %.1f..%.1f v %.1f..%.1f\n", t.tbp0, fw, fh,
+                     t.wms, t.wmt, t.minu, t.maxu, t.minv, t.maxv, int(pl != plan_.end()), pl != plan_.end() ? pl->second.lo[0] : 0.f,
                      pl != plan_.end() ? pl->second.hi[0] : 0.f, pl != plan_.end() ? pl->second.lo[1] : 0.f,
                      pl != plan_.end() ? pl->second.hi[1] : 0.f);
     }
@@ -178,6 +191,10 @@ bool TexAtlas::apply(const GsVram& vram, const GsTex& t, float s, float tt, Figh
         u -= r.du, ms = 1;
     if (r.bv)
         vv -= r.dv, mt = 1;
+    if (r.wu) // a region-repeat window: the shader's repeat over the rectangle is the GS's u & MSK
+        ms = 0;
+    if (r.wv)
+        mt = 0;
     if (!r.bu && t.wms == 2 && t.maxu >= t.minu && int(t.maxu) < rw) {
         rx += int(t.minu);
         rw = int(t.maxu - t.minu) + 1;

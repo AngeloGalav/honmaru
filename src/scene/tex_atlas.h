@@ -59,6 +59,7 @@ private:
         bool ok = false;
         float du = 0, dv = 0;       // texel offset of the decoded rectangle in the texture's UV space
         bool bu = false, bv = false; // that axis is bounded (sampled clamped inside the rectangle)
+        bool wu = false, wv = false; // that axis is a region-repeat window: sampled modulo the rectangle
     };
     struct Extent {
         float lo[2] = {1e30f, 1e30f}, hi[2] = {-1e30f, -1e30f};

@@ -5170,9 +5170,8 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
     Move them to a debug-options struct filled by `app/`.
 - **There is no `src/platform/` yet.** SDL is used directly in `src/app/`, `src/input/pad.*` and
   `src/audio/audio.*`.
-- ~~Unbounded texture decode~~ **Bounded 2026-12-17** (see the entry below). Left: CLAMP mode 3 (region
-  repeat) still decodes whole, which is most of the beach's 14 M texels. The atlas packs shelves by the
-  tallest texture, so the memory held (18–26 MB) is well above the texels decoded.
+- ~~Unbounded texture decode~~ **Bounded 2026-12-17** (see the entries below). The atlas now holds 4–6 MB
+  for a fight scene. Its shelves are packed by the tallest texture, so some space is still wasted.
 - **No asset cache with lifetimes.** Records are loaded ad hoc per screen.
 - **Not measured yet:** the 64 MB fight-scene target (stage, two fighters, HUD).
 - **FMV and audio interfaces:** check against rule 6 when Qwen's FMV branch is integrated.
@@ -5188,3 +5187,13 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
     **14.4 M of 38.6 M** (26.1 MB), mid_fight **14.4 M of 37.9 M** (26.1 MB).
   - The fight screen prints this report at start (`fight: textures …`). It is the first measurement
     toward the 64 MB target; fighter meshes, audio and the HUD are not counted yet.
+- 2026-12-17: **CLAMP region repeat done exactly: the white sky blocks and the floor grid are gone.**
+  - Every mode-3 batch has FIX = 0 and MSK = 2^k − 1, which is a repeat with period 2^k. The old sampler
+    repeated over the declared 1024-texel wrap and read neighbouring VRAM (gs_blend.md §4b).
+  - practice_mode **12.33**, survival **21.45**, mid_fight **23.62**. The atlas holds 4.1 MB (airport)
+    and 6.1 MB (beach); decoded texels are 0.9 M and 1.4 M.
+  - Still different on the airport:
+    - the dark cloud at the left edge is missing;
+    - there is a translucent quad mid-screen;
+    - the fighters cast no shadows;
+    - the fighter details listed above.

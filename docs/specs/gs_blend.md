@@ -80,6 +80,21 @@ GIFtag's PRIM is the one used; nothing seen in the captures says otherwise.
   drawn, so the renderer puts them at the far end of its depth range. One of the beach's background
   batches lies near the camera and had covered the sand with flat tan polygons.
 
+## 4b. CLAMP_1 region repeat (verified 2026-12-17, `T4R_ATLAS_DEBUG=2`)
+
+In CLAMP mode 3 (`REGION_REPEAT`) the GS samples texel `(u & MINU) | MAXU`, where MINU is the mask and
+MAXU the fix. Every mode-3 batch on rec 994 (airport) and rec 1014 (beach) has `MAXU = 0` and
+`MINU = 2^k − 1`, and the same holds on the v axis. The texture therefore repeats with period 2^k, which
+is often much smaller than the declared wrap: 1024 declared, repeating every 256, 128, 64, 31+1 or 7+1.
+
+Sampling these as a repeat over the declared wrap read neighbouring VRAM. That produced the white
+blocks in the airport sky and the light grid on its floor. The atlas now treats a mask of this form as
+a repeating window `[FIX, FIX + 2^k)` (src/scene/tex_atlas.cpp). Any other mask keeps the old
+whole-texture repeat, the documented fallback.
+
+Effect: practice_mode 14.31 → 12.33, survival 22.59 → 21.45, mid_fight 24.69 → 23.62. The decoded
+texels fall to 0.9 M (airport) and 1.4 M (beach).
+
 ## 5. Not modelled yet
 
 - The ALPHA values the VU1 programs write themselves. water.md §8.1's replay shows floor layers drawn
