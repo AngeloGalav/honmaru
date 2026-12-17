@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 
 namespace t4r {
@@ -39,28 +40,38 @@ void scene_look_at(SceneCamera& cam, const float eye[3], const float target[3], 
     m[3] = 0; m[7] = 0; m[11] = 0; m[15] = 1;
 }
 
-bool scene_project(const SceneCamera& cam, const float p[3], float& x, float& y, float& depth,
-                   float& view_z) {
+void scene_view(const SceneCamera& cam, const float p[3], float v[3]) {
     const float* m = cam.view.data();
-    float vx = p[0] * m[0] + p[1] * m[4] + p[2] * m[8] + m[12];
-    float vy = p[0] * m[1] + p[1] * m[5] + p[2] * m[9] + m[13];
-    float vz = p[0] * m[2] + p[1] * m[6] + p[2] * m[10] + m[14];
-    if (!(vz > cam.near_clip))
-        return false;
-    float sx = cam.cx + cam.fx * vx / vz;
-    float sy = cam.cy + cam.fy * vy / vz; // view +y is DOWN (row 1), like fightshot's ydown path
+    v[0] = p[0] * m[0] + p[1] * m[4] + p[2] * m[8] + m[12];
+    v[1] = p[0] * m[1] + p[1] * m[5] + p[2] * m[9] + m[13];
+    v[2] = p[0] * m[2] + p[1] * m[6] + p[2] * m[10] + m[14];
+}
+
+void scene_project_view(const SceneCamera& cam, const float v[3], float& x, float& y, float& depth) {
+    const float sx = cam.cx + cam.fx * v[0] / v[2];
+    const float sy = cam.cy + cam.fy * v[1] / v[2]; // view +y is DOWN (row 1), like fightshot's ydown path
     x = 2.0f * sx / float(cam.w) - 1.0f;
     y = 1.0f - 2.0f * sy / float(cam.h); // SDL_GPU NDC y is up
-    depth = vz / cam.far_clip;
-    view_z = vz;
+    depth = v[2] / cam.far_clip;
+}
+
+bool scene_project(const SceneCamera& cam, const float p[3], float& x, float& y, float& depth,
+                   float& view_z) {
+    float v[3];
+    scene_view(cam, p, v);
+    if (!(v[2] > cam.near_clip))
+        return false;
+    scene_project_view(cam, v, x, y, depth);
+    view_z = v[2];
     return true;
 }
 
 namespace {
 
-// The water/foam floor layers (water.md §4): textured, vertex colour black..(51,51,51); their textures
-// are re-uploaded every frame, so a disc-driven renderer can only paint a dark mosaic with them. Same
-// data rule t4r_fightshot applies (textured + every vertex rgb sum < 300).
+// The water/foam floor layers (water.md §4): textured, vertex colour black..(51,51,51). Their textures
+// are resident (water.md §8.2), but they only look right with their GS blends (gs_blend.md), so the old
+// opaque | transparent split skips them. The rule (textured + every vertex rgb sum < 300) also catches
+// ordinary dark batches, such as the airport's floor; the GS-state path keeps every batch.
 bool is_water_layer(const StageStrip& strip) {
     if (!strip.textured || strip.verts.empty())
         return false;
@@ -109,6 +120,79 @@ void shade(const StageStrip& strip, const SceneLights& lights, const float n_wor
         rgba[j] = u8(std::min(std::max(c[j], 0.0f), 255.0f));
 }
 
+
+// The near plane the stage triangles are clipped against (view units).
+constexpr float kClipNear = 1.0f;
+
+// A vertex before projection: view position, world normal, texel UV and the vertex colour (0..255 / GS
+// alpha), all interpolated linearly by the clipper.
+struct ClipVert {
+    float v[3], n[3], uv[2], c[4];
+};
+
+// Sutherland-Hodgman against view z >= near: a triangle in, 0..4 vertices out (a convex polygon).
+int clip_near(const ClipVert in[3], float near, ClipVert out[4]) {
+    int n = 0;
+    for (int i = 0; i < 3; i++) {
+        const ClipVert& a = in[i];
+        const ClipVert& b = in[(i + 1) % 3];
+        const bool ain = a.v[2] >= near, bin = b.v[2] >= near;
+        if (ain)
+            out[n++] = a;
+        if (ain != bin) {
+            const float t = (near - a.v[2]) / (b.v[2] - a.v[2]);
+            ClipVert& m = out[n++];
+            for (int q = 0; q < 3; q++) {
+                m.v[q] = a.v[q] + (b.v[q] - a.v[q]) * t;
+                m.n[q] = a.n[q] + (b.n[q] - a.n[q]) * t;
+            }
+            for (int q = 0; q < 2; q++)
+                m.uv[q] = a.uv[q] + (b.uv[q] - a.uv[q]) * t;
+            for (int q = 0; q < 4; q++)
+                m.c[q] = a.c[q] + (b.c[q] - a.c[q]) * t;
+            m.v[2] = near;
+        }
+    }
+    return n;
+}
+
+// One clipped vertex: texture, shading and projection (the per-vertex half of build_stage_scene).
+FightVertex stage_vertex(const StageStrip& strip, const ClipVert& cv, const SceneCamera& cam,
+                         const SceneLights& lights, const GsVram* vram, TexAtlas* atlas) {
+    u8 rgba[4];
+    for (int q = 0; q < 4; q++)
+        rgba[q] = u8(std::min(std::max(cv.c[q] + 0.5f, 0.0f), 255.0f));
+    const u8 alpha = rgba[3];
+    rgba[3] = 255;
+    if (strip.grey128)
+        rgba[0] = rgba[1] = rgba[2] = 128; // grey128 batches ignore vertex colour
+    FightVertex fv{0, 0, 0, 0, 0, 0, 0};
+    // Background batches (sky dome, far backdrop: q0.w != 0) keep the calibrated vertex-colour path:
+    // their textures are not found in the record's packet window yet.
+    const bool per_pixel = atlas && vram && strip.textured && !strip.background &&
+                           atlas->apply(*vram, strip.tex, cv.uv[0], cv.uv[1], fv);
+    if (!per_pixel && vram && strip.textured && !strip.background) {
+        const GsTex& t = strip.tex;
+        const u32 texel = vram->sample_uv(t.tbp0, t.tbw, t.psm, t.cbp, t.tw, t.th, t.wms, t.wmt, t.minu,
+                                          t.maxu, t.minv, t.maxv, cv.uv[0], cv.uv[1]);
+        // A pure-black texel means the upload/CLUT is not in the packet window: keep the vertex colour
+        // (same fallback fightshot uses on stale dumps).
+        if ((texel & 0x00ffffffu) != 0)
+            for (int q = 0; q < 3; q++)
+                rgba[q] = u8(float(rgba[q]) * float((texel >> (8 * q)) & 0xff) / 255.0f);
+    }
+    u8 fog = 255;
+    shade(strip, lights, cv.n, cv.v[2], rgba, atlas ? &fog : nullptr);
+    scene_project_view(cam, cv.v, fv.x, fv.y, fv.depth);
+    fv.r = rgba[0];
+    fv.g = rgba[1];
+    fv.b = rgba[2];
+    fv.a = u8(std::min(255, int(alpha) * 255 / 128)); // GS: 0x80 = 1.0
+    fv.w = atlas ? cv.v[2] : 1.0f;
+    fv.fog = fog;
+    return fv;
+}
+
 }  // namespace
 
 void stage_bounds(const Stage& stage, float center[3], float& radius) {
@@ -132,72 +216,78 @@ void build_stage_scene(const Stage& stage, const SceneCamera& cam, const SceneLi
                        const GsVram* vram, StageScene& out, TexAtlas* atlas) {
     out.opaque.clear();
     out.transparent.clear();
+    out.ordered.clear();
+    out.draws.clear();
     out.triangles = 0;
+    // T4R_STAGE_LIST=1: one line per batch (debug aid: which GS state draws what).
+    static const bool list = std::getenv("T4R_STAGE_LIST") != nullptr;
+    int inst_i = -1;
     for (const StageInstance& inst : stage.instances) {
+        inst_i++;
         if (inst.model < 0 || size_t(inst.model) >= stage.models.size())
             continue;
         const float* W = inst.world.data();
+        int strip_i = -1;
         for (const StageStrip& strip : stage.models[inst.model].strips) {
-            if (is_water_layer(strip))
-                continue;
+            strip_i++;
+            if (list) {
+                int lo[4] = {255, 255, 255, 255}, hi[4] = {0, 0, 0, 0};
+                for (const StageVertex& v : strip.verts)
+                    for (int q = 0; q < 4; q++)
+                        lo[q] = std::min(lo[q], int(v.rgba[q])), hi[q] = std::max(hi[q], int(v.rgba[q]));
+                std::fprintf(stderr,
+                             "batch inst %d strip %d: mscal 0x%X verts %zu tex %d tbp 0x%X psm 0x%X bg %d grey %d "
+                             "alpha 0x%llX test 0x%llX rgba %d..%d %d..%d %d..%d a %d..%d water %d\n",
+                             inst_i, strip_i, strip.mscal, strip.verts.size(), int(strip.textured), strip.tex.tbp0,
+                             strip.tex.psm, int(strip.background), int(strip.grey128),
+                             (unsigned long long)strip.alpha1, (unsigned long long)strip.test1, lo[0], hi[0],
+                             lo[1], hi[1], lo[2], hi[2], lo[3], hi[3], int(is_water_layer(strip)));
+            }
+            const bool water = is_water_layer(strip);
+            const size_t run_start = out.ordered.size();
             for (size_t k = 0; k + 2 < strip.verts.size(); k++) { // sliding strip, as fightshot
-                FightVertex tri[3];
-                bool ok = true;
+                // View space first, so a triangle that crosses the near plane is clipped (the game
+                // clips its big floor polygons on the EE, water.md §3) instead of being dropped.
+                ClipVert poly[4], tri[3];
                 for (int j = 0; j < 3; j++) {
                     const StageVertex& sv = strip.verts[k + size_t(j)];
                     float wp[3];
                     stage_xform(W, sv.pos.data(), wp);
-                    float nx, ny, dz, vz;
-                    if (!scene_project(cam, wp, nx, ny, dz, vz)) {
-                        ok = false;
-                        break;
-                    }
+                    ClipVert& cv = tri[j];
+                    scene_view(cam, wp, cv.v);
                     const float* n = sv.nrm.data();
-                    float nw[3] = {n[0] * W[0] + n[1] * W[4] + n[2] * W[8],
-                                   n[0] * W[1] + n[1] * W[5] + n[2] * W[9],
-                                   n[0] * W[2] + n[1] * W[6] + n[2] * W[10]};
-                    u8 rgba[4] = {sv.rgba[0], sv.rgba[1], sv.rgba[2], 255};
-                    if (strip.grey128)
-                        rgba[0] = rgba[1] = rgba[2] = 128; // grey128 batches ignore vertex colour
-                    FightVertex fv{0, 0, 0, 0, 0, 0, 0};
-                    // Background batches (sky dome, far backdrop: q0.w != 0) sample textures the game
-                    // re-uploads every frame (water.md, j5_fight_frame.md); the disc window holds
-                    // other data at those DBPs, so they keep the calibrated vertex-colour path.
-                    bool per_pixel = atlas && vram && strip.textured && !strip.background &&
-                                     atlas->apply(*vram, strip.tex, sv.uv[0], sv.uv[1], fv);
-                    if (!per_pixel && vram && strip.textured && !strip.background) {
-                        const GsTex& t = strip.tex;
-                        u32 texel = vram->sample_uv(t.tbp0, t.tbw, t.psm, t.cbp, t.tw, t.th, t.wms,
-                                                   t.wmt, t.minu, t.maxu, t.minv, t.maxv, sv.uv[0],
-                                                   sv.uv[1]);
-                        // A pure-black texel means the upload/CLUT is not in the packet window: keep
-                        // the vertex colour (same fallback fightshot uses on stale dumps).
-                        if ((texel & 0x00ffffffu) != 0)
-                            for (int q = 0; q < 3; q++)
-                                rgba[q] = u8(float(rgba[q]) * float((texel >> (8 * q)) & 0xff) / 255.0f);
-                    }
-                    u8 fog = 255;
-                    shade(strip, lights, nw, vz, rgba, atlas ? &fog : nullptr);
-                    fv.x = nx;
-                    fv.y = ny;
-                    fv.depth = dz;
-                    fv.r = rgba[0];
-                    fv.g = rgba[1];
-                    fv.b = rgba[2];
-                    fv.a = u8(std::min(255, int(sv.rgba[3]) * 255 / 128)); // GS: 0x80 = 1.0
-                    fv.w = atlas ? vz : 1.0f;
-                    fv.fog = fog;
-                    tri[j] = fv;
+                    cv.n[0] = n[0] * W[0] + n[1] * W[4] + n[2] * W[8];
+                    cv.n[1] = n[0] * W[1] + n[1] * W[5] + n[2] * W[9];
+                    cv.n[2] = n[0] * W[2] + n[1] * W[6] + n[2] * W[10];
+                    cv.uv[0] = sv.uv[0], cv.uv[1] = sv.uv[1];
+                    for (int q = 0; q < 4; q++)
+                        cv.c[q] = float(sv.rgba[q]);
                 }
-                if (!ok)
+                const int np = clip_near(tri, kClipNear, poly);
+                if (np < 3)
                     continue;
-                std::vector<FightVertex>* dst = &out.opaque;
-                for (const FightVertex& v : tri)
-                    if (v.a < 255)
-                        dst = &out.transparent;
-                dst->insert(dst->end(), tri, tri + 3);
-                out.triangles++;
+                FightVertex fvs[4];
+                for (int j = 0; j < np; j++)
+                    fvs[j] = stage_vertex(strip, poly[j], cam, lights, vram, atlas);
+                const bool clear = std::any_of(fvs, fvs + np, [](const FightVertex& v) { return v.a < 255; });
+                std::vector<FightVertex>* dst = clear ? &out.transparent : &out.opaque;
+                for (int t = 0; t + 2 < np; t++) { // a fan: (0, t+1, t+2)
+                    for (const FightVertex* v : {&fvs[0], &fvs[t + 1], &fvs[t + 2]}) {
+                        out.ordered.push_back(*v);
+                        if (!water)
+                            dst->push_back(*v);
+                    }
+                    out.triangles++;
+                }
             }
+            const size_t n = out.ordered.size() - run_start;
+            if (n == 0)
+                continue;
+            if (!out.draws.empty() && out.draws.back().alpha == strip.alpha1 && out.draws.back().test == strip.test1 &&
+                out.draws.back().first + out.draws.back().count == run_start)
+                out.draws.back().count += n;
+            else
+                out.draws.push_back(GsDraw{run_start, n, strip.alpha1, strip.test1, false});
         }
     }
 }

@@ -55,6 +55,8 @@ private:
     static bool skin_from_ram(const std::vector<std::uint8_t>& ram, std::uint32_t fighter, Fighter& out);
     bool seeded_ = false; // T4R_FIGHT_SEED: the live fight RAM poses the fighters every frame
     std::vector<FightVertex> stage_opaque_, stage_trans_;
+    std::vector<FightVertex> stage_ordered_; // every stage batch, in order (gs_blend.md)
+    std::vector<GsDraw> stage_draws_;
     std::vector<Fighter> fighters_;
     SceneCamera cam_;
     std::vector<std::pair<size_t, size_t>> fighter_ranges_; // each fighter's span in verts_

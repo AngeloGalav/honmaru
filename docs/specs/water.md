@@ -259,7 +259,7 @@ Method: the replay now also records the A+D register writes kicked by VU1 (`buil
 `build/water_kicks2.pkl`, listed in chain order by `build/water_order.py order 100000 130000`).
 
 TEST values used:
-- `0x51809` = ATE on, ATST GEQUAL, AREF 0x80, AFAIL FB_ONLY, ZTE on, ZTST GEQUAL;
+- `0x51809` = ATE on, ATST EQUAL (bits 1–3 = 4; this line first said GEQUAL, corrected in gs_blend.md §3), AREF 0x80, AFAIL FB_ONLY, ZTE on, ZTST GEQUAL;
 - `0x51801` = the same with **ATST NEVER**.
 
 | Order | Instances | Program | TBP0 (PSM) / CBP | Vertex RGBA | ALPHA | TEST | Role (inferred from the equations) |

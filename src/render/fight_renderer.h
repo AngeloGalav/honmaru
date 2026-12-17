@@ -18,7 +18,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace t4r {
@@ -44,6 +46,15 @@ struct FightVertex {
     std::uint16_t clut = 0; // the texture's CLUT row in the palette image
 };
 
+// A run of vertices drawn with one batch's GS state (docs/specs/gs_blend.md): ALPHA_1 (the blend
+// (A-B)*C+D), TEST_1 (alpha test with its AFAIL, depth test) and FIX. legacy = the calibrated opaque
+// path instead (no blend, texel alpha < 0.5 discarded, depth LESS): the characters keep it for now.
+struct GsDraw {
+    std::size_t first = 0, count = 0;
+    std::uint64_t alpha = 0, test = 0;
+    bool legacy = false;
+};
+
 class FightRenderer {
 public:
     // Targets, shaders and pipelines for a w x h render target and this vertex list: [0, opaque_n)
@@ -62,6 +73,10 @@ public:
     // Replace the vertex list (same split rules as create); the pipelines are kept.
     bool set_vertices(SDL_GPUDevice* device, const std::vector<FightVertex>& verts, std::size_t opaque_n,
                       std::size_t shadow_n, std::string& err);
+    // Draw [0, opaque_n) as these runs, in order, instead of one opaque draw (empty: the old way).
+    void set_draws(std::vector<GsDraw> draws) { draws_ = std::move(draws); }
+    // Batches whose ALPHA_1 equation has no blend-factor form and fell back to (Cs-Cd)*As+Cd.
+    std::size_t inexact_blends() const { return inexact_; }
     void destroy(SDL_GPUDevice* device);
     ~FightRenderer() = default;
 
@@ -84,6 +99,13 @@ private:
     SDL_GPUSampler* sampler_ = nullptr;
     std::size_t vbo_cap_ = 0;
     float fog_[4] = {0, 0, 0, 0};
+    // What a pipeline needs beyond its blend and depth state, kept from create() for the GS pipelines.
+    SDL_GPUVertexBufferDescription vbd_{};
+    SDL_GPUVertexAttribute attrs_[8]{};
+    std::vector<GsDraw> draws_;
+    std::map<std::uint64_t, SDL_GPUGraphicsPipeline*> gs_pipes_;
+    std::size_t inexact_ = 0;
+    SDL_GPUGraphicsPipeline* gs_pipeline(SDL_GPUDevice* device, std::uint64_t key);
 };
 
 }  // namespace t4r

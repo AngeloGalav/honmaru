@@ -211,6 +211,11 @@ bool FightScreen::init(Engine& eng, std::string& err) {
         build_stage_scene(stage, cam, lights, have_vram ? &vram : nullptr, scene, &atlas_);
         stage_opaque_.insert(stage_opaque_.end(), scene.opaque.begin(), scene.opaque.end());
         stage_trans_.insert(stage_trans_.end(), scene.transparent.begin(), scene.transparent.end());
+        for (GsDraw d : scene.draws) { // the runs, moved past the earlier containers' vertices
+            d.first += stage_ordered_.size();
+            stage_draws_.push_back(d);
+        }
+        stage_ordered_.insert(stage_ordered_.end(), scene.ordered.begin(), scene.ordered.end());
         tris += scene.triangles;
     }
     // Fighters. The pair comes from the options' character files (default 56 KAZUYA, 13 KING);
@@ -438,7 +443,14 @@ bool FightScreen::skin_from_ram(const std::vector<std::uint8_t>& ram, u32 fighte
 }
 
 void FightScreen::rebuild_vertices() {
-    verts_ = stage_opaque_;
+    // The stage in the game's order with each batch's GS blend (gs_blend.md); T4R_LEGACY_BLEND=1 keeps
+    // the earlier opaque | transparent split for comparison.
+    static const bool legacy = std::getenv("T4R_LEGACY_BLEND") != nullptr;
+    verts_ = legacy ? stage_opaque_ : stage_ordered_;
+    std::vector<GsDraw> draws;
+    if (!legacy)
+        draws = stage_draws_;
+    const size_t fighters_first = verts_.size();
     fighter_ranges_.clear();
     for (Fighter& f : fighters_) {
         // The stance loops at one motion frame per display frame (the clock step 0x1000 seen in every
@@ -453,7 +465,12 @@ void FightScreen::rebuild_vertices() {
         fighter_ranges_.push_back({first, verts_.size()});
     }
     opaque_n_ = verts_.size();
-    verts_.insert(verts_.end(), stage_trans_.begin(), stage_trans_.end());
+    if (legacy) {
+        verts_.insert(verts_.end(), stage_trans_.begin(), stage_trans_.end());
+    } else {
+        draws.push_back(GsDraw{fighters_first, opaque_n_ - fighters_first, 0, 0, true});
+    }
+    rend_.set_draws(std::move(draws));
 }
 
 void FightScreen::draw(Engine& eng, Framebuffer& fb) {

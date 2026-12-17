@@ -36,6 +36,9 @@ void scene_look_at(SceneCamera& cam, const float eye[3], const float target[3], 
 // view_z receives the view-space z (the fog's w). View +y is DOWN (row 1), so screen y grows with it.
 bool scene_project(const SceneCamera&, const float p[3], float& x, float& y, float& depth,
                    float& view_z);
+// The two halves of scene_project: world -> view space, and view space (z > 0) -> NDC + depth.
+void scene_view(const SceneCamera&, const float p[3], float v[3]);
+void scene_project_view(const SceneCamera&, const float v[3], float& x, float& y, float& depth);
 
 // The stage's light rig (stage.md §LIGHT: rec 1014's LIGHT container carries the dir + colour for the
 // beach; fog/ambient are the ko_match1 RAM values, stage_vertex_pipeline.md §1.1). Ambient and fogcol
@@ -50,6 +53,10 @@ struct SceneLights {
 
 struct StageScene {
     std::vector<FightVertex> opaque, transparent;
+    // Every batch in the game's order (instances, then their strips), with one GS-state run per change of
+    // ALPHA_1 / TEST_1 (gs_blend.md). Unlike opaque/transparent, the water layers are kept.
+    std::vector<FightVertex> ordered;
+    std::vector<GsDraw> draws;
     size_t triangles = 0;
 };
 

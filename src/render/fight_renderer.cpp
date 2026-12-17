@@ -136,6 +136,9 @@ bool FightRenderer::create(SDL_GPUDevice* device, int w, int h, const std::vecto
     attrs[7].format = SDL_GPU_VERTEXELEMENTFORMAT_USHORT2;
     attrs[7].offset = offsetof(FightVertex, fog); // .y = clut row
     static_assert(sizeof(FightVertex) == 40, "FightVertex layout is part of the shader interface");
+    vbd_ = vbd;
+    for (int j = 0; j < 8; j++)
+        attrs_[j] = attrs[j];
     SDL_GPUVertexInputState vis = {};
     vis.vertex_buffer_descriptions = &vbd;
     vis.num_vertex_buffers = 1;
@@ -232,6 +235,121 @@ bool FightRenderer::create(SDL_GPUDevice* device, int w, int h, const std::vecto
     return true;
 }
 
+namespace {
+
+// The GS blend (A-B)*C+D (ALPHA_1: A bits 0-1, B 2-3, C 4-5, D 6-7; 0 = Cs/As, 1 = Cd/Ad, 2 = 0/FIX) as
+// blend factors. The colour target's alpha holds the GS alpha / 128 (clamped at 1), so SRC_ALPHA and
+// DST_ALPHA are As and Ad on the GS scale. Returns false for the forms with no factor equivalent
+// (a factor of 1 + C), which fall back to (Cs-Cd)*As+Cd.
+bool gs_blend(std::uint64_t alpha, SDL_GPUBlendFactor& src, SDL_GPUBlendFactor& dst, SDL_GPUBlendOp& op) {
+    const int a = int(alpha & 3), b = int((alpha >> 2) & 3), c = int((alpha >> 4) & 3), d = int((alpha >> 6) & 3);
+    const SDL_GPUBlendFactor k = c == 0 ? SDL_GPU_BLENDFACTOR_SRC_ALPHA
+                                 : c == 1 ? SDL_GPU_BLENDFACTOR_DST_ALPHA
+                                          : SDL_GPU_BLENDFACTOR_CONSTANT_COLOR;
+    const SDL_GPUBlendFactor omk = c == 0 ? SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA
+                                   : c == 1 ? SDL_GPU_BLENDFACTOR_ONE_MINUS_DST_ALPHA
+                                            : SDL_GPU_BLENDFACTOR_ONE_MINUS_CONSTANT_COLOR;
+    constexpr SDL_GPUBlendFactor kOne = SDL_GPU_BLENDFACTOR_ONE, kZero = SDL_GPU_BLENDFACTOR_ZERO;
+    op = SDL_GPU_BLENDOP_ADD;
+    auto set = [&](SDL_GPUBlendFactor s, SDL_GPUBlendFactor t, SDL_GPUBlendOp o = SDL_GPU_BLENDOP_ADD) {
+        src = s, dst = t, op = o;
+        return true;
+    };
+    if (a == 3 || b == 3 || c == 3 || d == 3) // reserved values
+        return set(SDL_GPU_BLENDFACTOR_SRC_ALPHA, SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA), false;
+    if (a == b) // (X - X)*C + D = D
+        return d == 0 ? set(kOne, kZero) : d == 1 ? set(kZero, kOne) : set(kZero, kZero);
+    switch (a * 9 + b * 3 + d) {
+    case 0 * 9 + 1 * 3 + 1: return set(k, omk);                                 // (Cs-Cd)C+Cd
+    case 0 * 9 + 2 * 3 + 1: return set(k, kOne);                                // Cs*C+Cd
+    case 0 * 9 + 2 * 3 + 2: return set(k, kZero);                               // Cs*C
+    case 0 * 9 + 1 * 3 + 2: return set(k, k, SDL_GPU_BLENDOP_SUBTRACT);         // (Cs-Cd)C
+    case 1 * 9 + 2 * 3 + 2: return set(kZero, k);                               // Cd*C
+    case 1 * 9 + 2 * 3 + 0: return set(kOne, k);                                // Cd*C+Cs
+    case 1 * 9 + 0 * 3 + 0: return set(omk, k);                                 // (Cd-Cs)C+Cs
+    case 1 * 9 + 0 * 3 + 2: return set(k, k, SDL_GPU_BLENDOP_REVERSE_SUBTRACT); // (Cd-Cs)C
+    case 2 * 9 + 1 * 3 + 1: return set(kZero, omk);                             // Cd-Cd*C
+    case 2 * 9 + 1 * 3 + 0: return set(kOne, k, SDL_GPU_BLENDOP_SUBTRACT);      // Cs-Cd*C
+    case 2 * 9 + 1 * 3 + 2: return set(kZero, kZero);                           // -Cd*C, clamped to 0
+    case 2 * 9 + 0 * 3 + 1: return set(k, kOne, SDL_GPU_BLENDOP_REVERSE_SUBTRACT); // Cd-Cs*C
+    case 2 * 9 + 0 * 3 + 0: return set(omk, kZero);                             // Cs-Cs*C
+    case 2 * 9 + 0 * 3 + 2: return set(kZero, kZero);                           // -Cs*C, clamped to 0
+    default: break; // (Cs-Cd)C+Cs, (Cs-0)C+Cs, (Cd-Cs)C+Cd, (Cd-0)C+Cd: a factor of 1 + C
+    }
+    return set(SDL_GPU_BLENDFACTOR_SRC_ALPHA, SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA), false;
+}
+
+// One draw of a batch: which pixels it keeps (shader mode) and what it writes.
+struct GsPass {
+    int mode;      // 1 all, 2 those passing the alpha test, 3 those failing it
+    bool rgb, a, z; // writes
+};
+
+// The fragment uniforms: the fog colour and the alpha test (mode, ATST, AREF).
+struct FragParams {
+    float fog[4];
+    std::int32_t test[4];
+};
+
+}  // namespace
+
+SDL_GPUGraphicsPipeline* FightRenderer::gs_pipeline(SDL_GPUDevice* device, std::uint64_t key) {
+    auto it = gs_pipes_.find(key);
+    if (it != gs_pipes_.end())
+        return it->second;
+    // key: alpha reg bits 0-7, rgb write 8, alpha write 9, z write 10, depth op 11-13
+    SDL_GPUBlendFactor src, dst;
+    SDL_GPUBlendOp op;
+    gs_blend(key & 0xFF, src, dst, op);
+    SDL_GPUColorTargetBlendState bs = {};
+    bs.enable_blend = true;
+    bs.src_color_blendfactor = src;
+    bs.dst_color_blendfactor = dst;
+    bs.color_blend_op = op;
+    bs.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE; // the GS writes As
+    bs.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+    bs.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+    int mask = 0;
+    if (key & (1u << 8))
+        mask |= SDL_GPU_COLORCOMPONENT_R | SDL_GPU_COLORCOMPONENT_G | SDL_GPU_COLORCOMPONENT_B;
+    if (key & (1u << 9))
+        mask |= SDL_GPU_COLORCOMPONENT_A;
+    bs.color_write_mask = SDL_GPUColorComponentFlags(mask);
+    bs.enable_color_write_mask = true;
+    SDL_GPUColorTargetDescription ctd = {};
+    ctd.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    ctd.blend_state = bs;
+    SDL_GPUDepthStencilState ds = {};
+    ds.enable_depth_test = true;
+    ds.enable_depth_write = (key >> 10) & 1;
+    ds.compare_op = SDL_GPUCompareOp((key >> 11) & 7);
+    for (SDL_GPUStencilOpState* so : {&ds.front_stencil_state, &ds.back_stencil_state}) {
+        so->fail_op = so->pass_op = so->depth_fail_op = SDL_GPU_STENCILOP_KEEP;
+        so->compare_op = SDL_GPU_COMPAREOP_ALWAYS;
+    }
+    SDL_GPUVertexInputState vis = {};
+    vis.vertex_buffer_descriptions = &vbd_;
+    vis.num_vertex_buffers = 1;
+    vis.vertex_attributes = attrs_;
+    vis.num_vertex_attributes = 8;
+    SDL_GPUGraphicsPipelineCreateInfo pi = {};
+    pi.vertex_shader = vs_;
+    pi.fragment_shader = fs_;
+    pi.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    pi.vertex_input_state = vis;
+    pi.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+    pi.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+    pi.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
+    pi.depth_stencil_state = ds;
+    pi.target_info.color_target_descriptions = &ctd;
+    pi.target_info.num_color_targets = 1;
+    pi.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT;
+    pi.target_info.has_depth_stencil_target = true;
+    SDL_GPUGraphicsPipeline* p = SDL_CreateGPUGraphicsPipeline(device, &pi);
+    gs_pipes_[key] = p;
+    return p;
+}
+
 bool FightRenderer::render(SDL_GPUDevice* device, std::vector<std::uint8_t>& out_rgba, std::string& err) {
     SDL_GPUCommandBuffer* cmdbuf = SDL_AcquireGPUCommandBuffer(device);
 
@@ -247,9 +365,10 @@ bool FightRenderer::render(SDL_GPUDevice* device, std::vector<std::uint8_t>& out
     ct.texture = color_tex_;
     ct.load_op = SDL_GPU_LOADOP_CLEAR;
     ct.store_op = SDL_GPU_STOREOP_STORE;
-    ct.clear_color = {0, 0, 0, 1};
+    ct.clear_color = {0, 0, 0, 0}; // the GS frame's alpha starts at 0 (destination-alpha masks build on it)
 
-    SDL_PushGPUFragmentUniformData(cmdbuf, 0, fog_, sizeof fog_);
+    FragParams fp = {{fog_[0], fog_[1], fog_[2], fog_[3]}, {0, 0, 0, 0}};
+    SDL_PushGPUFragmentUniformData(cmdbuf, 0, &fp, sizeof fp);
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmdbuf, &ct, 1, &di);
     SDL_BindGPUGraphicsPipeline(pass, pipeline_);
     SDL_GPUTextureSamplerBinding tsb[2] = {};
@@ -261,7 +380,75 @@ bool FightRenderer::render(SDL_GPUDevice* device, std::vector<std::uint8_t>& out
     SDL_GPUBufferBinding binding = {};
     binding.buffer = vbo_;
     SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
-    SDL_DrawGPUPrimitives(pass, Uint32(opaque_n_), 1, 0, 0);
+    if (draws_.empty()) {
+        SDL_DrawGPUPrimitives(pass, Uint32(opaque_n_), 1, 0, 0);
+    } else {
+        inexact_ = 0;
+        for (const GsDraw& d : draws_) {
+            if (d.count == 0 || d.first + d.count > opaque_n_)
+                continue;
+            if (d.legacy) {
+                fp.test[0] = 0;
+                SDL_PushGPUFragmentUniformData(cmdbuf, 0, &fp, sizeof fp);
+                SDL_BindGPUGraphicsPipeline(pass, pipeline_);
+                SDL_DrawGPUPrimitives(pass, Uint32(d.count), 1, Uint32(d.first), 0);
+                continue;
+            }
+            // TEST_1: ATE bit 0, ATST 1-3, AREF 4-11, AFAIL 12-13, ZTE 16, ZTST 17-18.
+            const int ate = int(d.test & 1), atst = int((d.test >> 1) & 7), aref = int((d.test >> 4) & 0xFF);
+            const int afail = int((d.test >> 12) & 3), zte = int((d.test >> 16) & 1), ztst = int((d.test >> 17) & 3);
+            // Depth: ours grows with distance, the GS's with nearness. GEQUAL -> LESS_OR_EQUAL, GREATER -> LESS.
+            static const SDL_GPUCompareOp kZ[4] = {SDL_GPU_COMPAREOP_NEVER, SDL_GPU_COMPAREOP_ALWAYS,
+                                                  SDL_GPU_COMPAREOP_LESS_OR_EQUAL, SDL_GPU_COMPAREOP_LESS};
+            const SDL_GPUCompareOp zop = zte ? kZ[ztst] : SDL_GPU_COMPAREOP_ALWAYS;
+            if (zop == SDL_GPU_COMPAREOP_NEVER)
+                continue;
+            const GsPass fail = afail == 0   ? GsPass{3, false, false, false}
+                                : afail == 1 ? GsPass{3, true, true, false}
+                                : afail == 2 ? GsPass{3, false, false, true}
+                                             : GsPass{3, true, false, false};
+            GsPass passes[2];
+            int np = 0;
+            if (!ate || atst == 1) {
+                passes[np++] = {1, true, true, true};
+            } else if (atst == 0) {
+                passes[np++] = {1, fail.rgb, fail.a, fail.z};
+            } else {
+                passes[np++] = {2, true, true, true};
+                passes[np++] = fail;
+            }
+            SDL_GPUBlendFactor bs, bd;
+            SDL_GPUBlendOp bo;
+            if (!gs_blend(d.alpha, bs, bd, bo))
+                inexact_++;
+            if (((d.alpha >> 4) & 3) == 2) { // C = FIX
+                const float f = float((d.alpha >> 32) & 0xFF) / 128.0f;
+                const SDL_FColor k = {f, f, f, f};
+                SDL_SetGPUBlendConstants(pass, k);
+            }
+            for (int i = 0; i < np; i++) {
+                const GsPass& g = passes[i];
+                if (!g.rgb && !g.a && !g.z)
+                    continue;
+                const std::uint64_t key = (d.alpha & 0xFF) | (std::uint64_t(g.rgb) << 8) |
+                                          (std::uint64_t(g.a) << 9) | (std::uint64_t(g.z) << 10) |
+                                          (std::uint64_t(zop) << 11);
+                SDL_GPUGraphicsPipeline* gp = gs_pipeline(device, key);
+                if (!gp) {
+                    err = std::string("gs pipeline: ") + SDL_GetError();
+                    SDL_EndGPURenderPass(pass);
+                    SDL_CancelGPUCommandBuffer(cmdbuf);
+                    return false;
+                }
+                fp.test[0] = g.mode, fp.test[1] = atst, fp.test[2] = aref;
+                SDL_PushGPUFragmentUniformData(cmdbuf, 0, &fp, sizeof fp);
+                SDL_BindGPUGraphicsPipeline(pass, gp);
+                SDL_DrawGPUPrimitives(pass, Uint32(d.count), 1, Uint32(d.first), 0);
+            }
+        }
+        fp.test[0] = 0;
+        SDL_PushGPUFragmentUniformData(cmdbuf, 0, &fp, sizeof fp);
+    }
     if (shadow_n_) {
         SDL_BindGPUGraphicsPipeline(pass, pipeline_s_);
         SDL_DrawGPUPrimitives(pass, Uint32(shadow_n_), 1, Uint32(opaque_n_), 0);
@@ -414,6 +601,10 @@ void FightRenderer::destroy(SDL_GPUDevice* device) {
     atlas_ = nullptr;
     sampler_ = nullptr;
     vbo_cap_ = 0;
+    for (auto& kv : gs_pipes_)
+        if (kv.second)
+            SDL_ReleaseGPUGraphicsPipeline(device, kv.second);
+    gs_pipes_.clear();
     if (pipeline_) SDL_ReleaseGPUGraphicsPipeline(device, pipeline_);
     if (pipeline_t_) SDL_ReleaseGPUGraphicsPipeline(device, pipeline_t_);
     if (pipeline_s_) SDL_ReleaseGPUGraphicsPipeline(device, pipeline_s_);

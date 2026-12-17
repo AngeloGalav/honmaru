@@ -13,7 +13,9 @@ layout(location = 5) flat in uint in_clut;
 
 layout(set = 2, binding = 0) uniform usampler2D atlas; // CLUT indices
 layout(set = 2, binding = 1) uniform sampler2D cluts;  // 256 x rows RGBA
-layout(set = 3, binding = 0) uniform Fog { vec4 fog_colour; };
+// test.x: 0 = the calibrated path (texel alpha < 0.5 discarded), 1 = every pixel, 2 = only those passing
+// the GS alpha test, 3 = only those failing it; test.y = ATST, test.z = AREF (docs/specs/gs_blend.md).
+layout(set = 3, binding = 0) uniform Params { vec4 fog_colour; ivec4 test; };
 
 layout(location = 0) out vec4 out_color;
 
@@ -41,10 +43,24 @@ void main() {
                      mix(texel(i0 + ivec2(0, 1)), texel(i0 + ivec2(1, 1)), f.x), f.y);
         c.rgb = min(c.rgb * t.rgb * (255.0 / 128.0), vec3(1.0));
         c.a = c.a * t.a;
-        // Alpha test: the GS TEST the batches set (GEQUAL 0x80 on characters, chrtk4.md) keeps the
-        // cut-outs (leaves, hair, fences) out of the depth buffer. Half-alpha texels are dropped
-        // here; the soft edge the GS blends in is an open refinement.
-        if (t.a < 0.5)
+        // The calibrated path: half-alpha texels are dropped (the characters' cut-outs).
+        if (test.x == 0 && t.a < 0.5)
+            discard;
+    }
+    if (test.x >= 2) { // the GS alpha test on As (0x80 = 1.0)
+        int as = int(c.a * 128.0 + 0.5);
+        bool pass;
+        switch (test.y) {
+        case 0: pass = false; break;
+        case 1: pass = true; break;
+        case 2: pass = as < test.z; break;
+        case 3: pass = as <= test.z; break;
+        case 4: pass = as == test.z; break;
+        case 5: pass = as >= test.z; break;
+        case 6: pass = as > test.z; break;
+        default: pass = as != test.z; break;
+        }
+        if (pass != (test.x == 2))
             discard;
     }
     c.rgb = mix(fog_colour.rgb, c.rgb, clamp(in_fog, 0.0, 1.0));
