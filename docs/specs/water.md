@@ -243,3 +243,83 @@ docker/dev.sh env VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json SDL_VIDEO
 - Instance record +0x5C/+0x60 (25000/30000) on the 0x602 layers; node +0x50 (the second point) and +0x74.
 - How fightshot should draw the layers: the order, the alpha blend (`ALPHA` register per batch) and the scroll
   (`--far` must also cover ≈ 45,000 for the far tile).
+
+## 8. Blend state and per-frame updates of the floor layers (2026-12-08, later)
+
+This follows a stage-agent update. The ground "mosaic" that renders dark in `t4r_fightshot --tex` is these
+floor layers. fightshot's instance indices are merged across both containers (container A has 83 instances),
+so:
+- **fightshot inst 169 = container B inst 86**, the mid tile of a mask layer, verified with
+  `t4r_fightshot … --only 169`;
+- **fightshot inst 130 = B:47.**
+
+### 8.1 Draw order and GS state (verified)
+
+Method: the replay now also records the A+D register writes kicked by VU1 (`build/water_replay.py` →
+`build/water_kicks2.pkl`, listed in chain order by `build/water_order.py order 100000 130000`).
+
+TEST values used:
+- `0x51809` = ATE on, ATST GEQUAL, AREF 0x80, AFAIL FB_ONLY, ZTE on, ZTST GEQUAL;
+- `0x51801` = the same with **ATST NEVER**.
+
+| Order | Instances | Program | TBP0 (PSM) / CBP | Vertex RGBA | ALPHA | TEST | Role (inferred from the equations) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | A:11 | 0x295, background (Z=0) | 0x2360 (T4) | sand tones, a 128 | `(Cs−Cd)·As+Cd` | 0x51809 | dry sand far plane |
+| 2 | A:73 | 0x456 | 0x23E0 | 128 | `(Cd−0)·As+0` | 0x51809 | darkens the destination by As |
+| 3 | B:64–66 | 0x456 | 0x2FC7 (T8) / 0x381D | **(0,0,0,128)** | `(Cs−0)·As+Cd` | **0x51801** | **mask writer** |
+| 4 | B:69–71 | 0x295 | 0x2B47 (T4) / 0x374B | 128 | `(Cs−Cd)·Ad+Cd` | 0x51809 | wet-sand texture, lerped by the mask |
+| 5 | B:74–76 | 0x456 | 0x2FC7 / 0x381D | (0,0,0,128) | `(Cs−0)·As+Cd` | 0x51801 | mask writer |
+| 6 | B:79–81 | 0x3ED | 0x2EC7 (T8) / 0x37E9 | 51 | `(Cs−0)·Ad+Cd` | 0x51809 | sky reflection, added through the mask |
+| 7, 9, 11, 13 | B:84–86, 94–96 (0x3007); 104–106, 114–116 (0x3047) | 0x456 | T8 / 0x381D | (0,0,0,128) | `(Cs−0)·As+Cd` | 0x51801 | mask writer |
+| 8, 10, 12, 14 | B:89–91, 99–101, 109–111, 119–121 | 0x456 | 0x28C7 (T4) / 0x3747 | 38 | `(Cs−0)·Ad+Cd` | 0x51809 | foam, added through the mask |
+| last | B:181 (`0x11D8B0`, `0x11E4C0`) | 0x37D | 0x3B60 (CT16) | 128 | `(0−Cd)·As+Cd` | 0x7100D | the projected ground layer (§3) |
+
+**The mechanism (verified):**
+- With ATST NEVER and AFAIL FB_ONLY, every pixel of a mask writer fails the alpha test and is written to the
+  frame buffer only (no Z).
+- Its blend adds `Cs = texel·(0,0,0)/128 = 0`, so the RGB stays as it was.
+- The GS writes the source alpha `As = texel α · 128/128` into the frame buffer's alpha.
+- The next layer then blends with `Ad`. So each mask (a scrolling alpha texture) gates where the following
+  wet-sand, reflection or foam layer shows.
+- The mask CLUT 0x381D is a pure ramp: entry *i* = (i, i, i, i), alpha 0..128 (CLUT upload at `0xCEF580`).
+  The colour layers' CLUTs (0x374B, 0x3747, 0x37E9) all have alpha 128.
+
+**Not checked:** `FRAME_1.FBMSK`, which must leave alpha writable for this to work (**inferred**); `FBA_1` and
+`PABE` (no writes in the VU1 path this frame); `TEXA` (not used by T8/T4 with a CT32 CLUT).
+
+### 8.2 What changes per frame (verified)
+
+- **Only the UV scroll** (§4.2). The batch headers (TEX0, CLAMP, ALPHA, TEST, PRIM) and the vertex colours of
+  B:47, 64, 69, 74, 79, 84, 89 and 99 are byte-identical in the round-1-transition, `ko_match1` and you-win
+  saves (`build/water_hdr.py`, `build/water_vcol.py`).
+- **No VU1 program updates them:** 0x3B9 and 0x780 are not called in this frame. 0x312 runs 3 times and 0x37B
+  77 times, and both draw only from character data (sources `0x8Axxxx` / `0xA4xxxx`;
+  `build/water_order.py prog 318,37b`).
+- **No texture re-upload:**
+  - All 1,500+ GS image transfers in the frame's VIF1 chain (DIRECT/DIRECTHL, `build/water_direct.py`) target
+    DBP ≥ 0x3B60 (characters, the streaming slot, HUD). None hits the stage range 0x2360..0x3B5F.
+  - The end-of-frame GIF channel chain (`D2_TADR` 0x180010) holds only a 17-qword register packet at
+    `0x31E740`.
+- **The layer textures are resident stage uploads** in EE RAM (`build/water_upl2.py`):
+
+  | Packet | Format | Blocks | Holds |
+  | --- | --- | --- | --- |
+  | `0xBFE7E0` | PSMT4 256×1952 | 0x28C7..0x2C97 | 0x28C7, 0x2B47 and 0x2C07 |
+  | `0xC3B840` | PSMT8 256×2024 | 0x2CC7..0x34AF | 0x2EC7, 0x2FC7, 0x3007 and 0x3047 |
+
+  CLUTs are at `0xCE2100` (0x3747), `0xCE2380` (0x374B), `0xCE3640` (0x3769), `0xCEBCA0` (0x37E9) and
+  `0xCEF580` (0x381D).
+  - A prebuilt path-2 upload (a REF plus DIRECTHL 0xF120 → `0xBFE7D0`) hangs off a texture descriptor at
+    `0x12DC1F0`; it is not called in this frame.
+  - **Inferred:** these are uploaded at stage load. If the save's VRAM differs there, the likely cause is the
+    PCSX2 hardware renderer, not the game.
+- **So the "re-uploaded every frame" reading is not supported.** fightshot's dark tiles are what MODULATE
+  gives for vertex colour (0,0,0); those layers never contribute colour, only destination alpha.
+
+### 8.3 Consequences for the renderer
+
+To reproduce the shore look, draw the floor layers in chain order with an alpha channel in the colour target:
+1. mask writers: write `As` to the destination alpha only, leave RGB unchanged, no depth write;
+2. colour layers: blend `Cs·Ad (+ Cd or lerp)` as in the table, with the §4.2 scroll applied to ST.
+
+Textures come from the resident packets above, not from the frame's upload list.
