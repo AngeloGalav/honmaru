@@ -4909,6 +4909,21 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     - Missing against the original: the countdown (GS packets the renderer does not draw yet), the
       smoky backdrop and the glow.
     - Full suite after the fix: 1037/1037 PASS.
+  - **2026-12-17:**
+    - The select timer's digits now draw. They are direct GS packets, not list entries. The new drawer is
+      src/scene/gs_sprites.*; the GS facts are in menus.md §9.11.
+    - The static character_select view shows the original's "27" in place (build/shots/sel_static.png).
+      The run counts down from 45 (build/shots/select_entrance.gif).
+    - Still missing: the smoky backdrop and the glow. Lead for the backdrop (inferred, from the recomp
+      project's notes): the select screen builds its 3D projection once per screen, at 0x1F706C.
+    - external-tools/Tekken4NativeRecomp (gitignored; Angelo, 2026-12-17: use it from now on) is a static
+      recompilation of the PAL build, Apache-2.0. Its repository holds no game code.
+      - Useful as a source of facts: its notes name addresses that match ours, such as 0x1F2320, 0x1EF7F0's
+        neighbours and 0x292BD0.
+      - Its GS renderer IronGS (Apache-2.0, a submodule not checked out) is the reference for pixel-exact
+        work.
+      - Never copy generated code from it. Copying its own code needs a THIRD-PARTY-NOTICES row and
+        Angelo's OK on the licence.
   - **Superseded list (kept):** 0x1F6800 (with 0x1EFBB0, the
     countdown), 0x1F6A40, 0x1F3970, then the driver 0x1F7288. After that, run the select screen live
     from its own state.
