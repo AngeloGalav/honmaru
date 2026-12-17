@@ -42,9 +42,12 @@ void main() {
         vec4 t = mix(mix(texel(i0), texel(i0 + ivec2(1, 0)), f.x),
                      mix(texel(i0 + ivec2(0, 1)), texel(i0 + ivec2(1, 1)), f.x), f.y);
         c.rgb = min(c.rgb * t.rgb * (255.0 / 128.0), vec3(1.0));
-        c.a = c.a * t.a;
+        // TEX0.TCC = 0 (flag 0x20): As is the vertex alpha alone.
+        bool tcc = (in_flags & 0x20u) == 0u;
+        if (tcc)
+            c.a = c.a * t.a;
         // The calibrated path: half-alpha texels are dropped (the characters' cut-outs).
-        if (test.x == 0 && t.a < 0.5)
+        if (test.x == 0 && tcc && t.a < 0.5)
             discard;
     }
     if (test.x >= 2) { // the GS alpha test on As (0x80 = 1.0)

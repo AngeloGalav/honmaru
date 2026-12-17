@@ -46,6 +46,10 @@ struct GsTex {
     u32 tw = 1, th = 1;                      // wrap size (log2 fields expanded)
     u32 wms = 0, wmt = 0;                    // wrap modes: 0 repeat, 1 clamp, 2 clamp region, 3 mask
     u32 minu = 0, maxu = 0, minv = 0, maxv = 0;
+    u32 tcc = 1, tfx = 0;            // TEX0 bit 34 (texture alpha used), bits 35-36 (0 MODULATE, 1 DECAL,
+                                     // 2 HIGHLIGHT, 3 HIGHLIGHT2)
+    u32 cpsm = 0, csm = 0, csa = 0;  // TEX0 bits 51-54, 55, 56-60 (CLUT format, layout, 16-entry offset)
+    u32 cld = 0;                     // TEX0 bits 61-63 (CLUT load control)
 };
 
 // Decode a GS state header's TEX0 and CLAMP_1 quadwords (chrtk4.md §Texture binding).

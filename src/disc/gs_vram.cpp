@@ -154,6 +154,12 @@ GsTex gs_tex_decode(u64 tex0, u64 clamp) {
     r.tw = 1u << ((tex0 >> 26) & 15);
     r.th = 1u << ((tex0 >> 30) & 15);
     r.cbp = u32((tex0 >> 37) & 0x3fff);
+    r.tcc = u32((tex0 >> 34) & 1);
+    r.tfx = u32((tex0 >> 35) & 3);
+    r.cpsm = u32((tex0 >> 51) & 15);
+    r.csm = u32((tex0 >> 55) & 1);
+    r.csa = u32((tex0 >> 56) & 31);
+    r.cld = u32((tex0 >> 61) & 7);
     r.wms = u32(clamp & 3);
     r.wmt = u32((clamp >> 2) & 3);
     r.minu = u32((clamp >> 4) & 0x3ff);

@@ -5112,5 +5112,9 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     (gs_blend.md §4). Fixing both gives practice_mode **18.68**, survival **24.44**, mid_fight **30.35**.
     The beach billboard, fences and buildings now appear. A run with the game's own VRAM
     (`T4R_ORACLE_VRAM`) confirmed the texture data itself is right.
-  - Left: the beach's near sand shows flat tan polygons; the airport floor is too light, with railings
-    and markings the original hides; there are white quads in the airport sky.
+  - Then: PRIM.ABE (blending off for the 0x1C batches), TEX0.TCC (vertex alpha only), and background
+    batches at the far depth (gs_blend.md §4a). The airport runway is darker, and the tan polygons are
+    gone from the beach sand. practice_mode **17.09**, survival **24.51**, mid_fight **30.27**.
+  - Left on the airport: a railing (instance 694) and markings the original's frame does not show; white
+    quads in the sky (background layers). **Open:** which instances the game draws for a given camera;
+    the stage draw routine has not been read yet.

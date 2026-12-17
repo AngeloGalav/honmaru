@@ -297,12 +297,12 @@ SDL_GPUGraphicsPipeline* FightRenderer::gs_pipeline(SDL_GPUDevice* device, std::
     auto it = gs_pipes_.find(key);
     if (it != gs_pipes_.end())
         return it->second;
-    // key: alpha reg bits 0-7, rgb write 8, alpha write 9, z write 10, depth op 11-13
+    // key: alpha reg bits 0-7, rgb write 8, alpha write 9, z write 10, depth op 11-13, no blend 14
     SDL_GPUBlendFactor src, dst;
     SDL_GPUBlendOp op;
     gs_blend(key & 0xFF, src, dst, op);
     SDL_GPUColorTargetBlendState bs = {};
-    bs.enable_blend = true;
+    bs.enable_blend = !((key >> 14) & 1); // PRIM.ABE off: the colour is written as is
     bs.src_color_blendfactor = src;
     bs.dst_color_blendfactor = dst;
     bs.color_blend_op = op;
@@ -419,7 +419,7 @@ bool FightRenderer::render(SDL_GPUDevice* device, std::vector<std::uint8_t>& out
             }
             SDL_GPUBlendFactor bs, bd;
             SDL_GPUBlendOp bo;
-            if (!gs_blend(d.alpha, bs, bd, bo))
+            if (!gs_blend(d.alpha, bs, bd, bo) && d.abe)
                 inexact_++;
             if (((d.alpha >> 4) & 3) == 2) { // C = FIX
                 const float f = float((d.alpha >> 32) & 0xFF) / 128.0f;
@@ -432,7 +432,7 @@ bool FightRenderer::render(SDL_GPUDevice* device, std::vector<std::uint8_t>& out
                     continue;
                 const std::uint64_t key = (d.alpha & 0xFF) | (std::uint64_t(g.rgb) << 8) |
                                           (std::uint64_t(g.a) << 9) | (std::uint64_t(g.z) << 10) |
-                                          (std::uint64_t(zop) << 11);
+                                          (std::uint64_t(zop) << 11) | (std::uint64_t(!d.abe) << 14);
                 SDL_GPUGraphicsPipeline* gp = gs_pipeline(device, key);
                 if (!gp) {
                     err = std::string("gs pipeline: ") + SDL_GetError();

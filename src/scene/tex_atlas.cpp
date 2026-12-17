@@ -117,7 +117,7 @@ bool TexAtlas::apply(const GsVram& vram, const GsTex& t, float s, float tt, Figh
     v.rw = u16(rw);
     v.rh = u16(rh);
     v.clut = u16(row);
-    v.flags = u8(1 | (ms << 1) | (mt << 3));
+    v.flags = u8(1 | (ms << 1) | (mt << 3) | (t.tcc ? 0 : 0x20));
     return true;
 }
 

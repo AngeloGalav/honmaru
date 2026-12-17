@@ -33,7 +33,8 @@ namespace t4r {
 //  - rx, ry, rw, rh: the texture's rectangle in the index atlas, clut: its CLUT row
 //    (FightRenderer::set_atlas; textures stay indexed as on the GS);
 //  - fog: GS FOG (255 = no fog, 0 = fog colour), applied after the texture MODULATE as the GS does;
-//  - flags: bit 0 textured, bits 1-2 wrap mode in s, bits 3-4 in t (0 repeat, 1 clamp).
+//  - flags: bit 0 textured, bits 1-2 wrap mode in s, bits 3-4 in t (0 repeat, 1 clamp), bit 5 TEX0.TCC = 0
+//    (alpha from the vertex only).
 // The vertex colour is on the GS scale for textured vertices: MODULATE = colour * texel / 128.
 struct FightVertex {
     float x, y, depth;
@@ -53,6 +54,7 @@ struct GsDraw {
     std::size_t first = 0, count = 0;
     std::uint64_t alpha = 0, test = 0;
     bool legacy = false;
+    bool abe = true; // PRIM.ABE: false draws without blending (gs_blend.md §2)
 };
 
 class FightRenderer {

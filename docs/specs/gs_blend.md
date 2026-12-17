@@ -69,6 +69,17 @@ beach (rec 1014) 313 of 3,569 are 0x7C, with FGE (`T4R_STAGE_LIST=1`). Fogging e
 beach's billboard, fences and buildings into lavender haze. **Inferred:** PRMODECONT stays 1, so the
 GIFtag's PRIM is the one used; nothing seen in the captures says otherwise.
 
+## 4a. Other per-batch GS bits (verified 2026-12-17, `T4R_STAGE_LIST=1`)
+
+- **PRIM.ABE** (bit 6): the 0x1C batches (790 on the airport, 330 on the beach) draw **without blending**,
+  whatever ALPHA_1 says; they still write As to the alpha channel. The airport's runway (instance 199) is
+  one of them. Blending it by its texel alpha mixed in the background and lit the floor.
+- **TEX0.TCC** (bit 34): 0 on 4,851 airport and 359 beach batches. As is then the vertex alpha alone.
+- **TEX0.TFX** is 0 (MODULATE) and **CSA** is 0 on every stage batch of both stages.
+- **Background batches write Z = 0** (stage_vertex_pipeline.md §2.2): under GEQUAL they lose to anything
+  drawn, so the renderer puts them at the far end of its depth range. One of the beach's background
+  batches lies near the camera and had covered the sand with flat tan polygons.
+
 ## 5. Not modelled yet
 
 - The ALPHA values the VU1 programs write themselves. water.md §8.1's replay shows floor layers drawn
@@ -112,3 +123,6 @@ Diagnostics (environment variables of `t4r --screen fight`):
   right and the error was elsewhere.
 - `T4R_STAGE_PICK=x,y`: every stage triangle covering that screen pixel, with its batch state.
 - `T4R_ATLAS_DEBUG=1`: atlas allocations and rejections.
+- `T4R_STAGE_SKIP=inst:strip,...`: leave those batches out (instance indices are per container).
+
+With ABE, TCC and the background depth: practice_mode **17.09**, survival **24.51**, mid_fight **30.27**.

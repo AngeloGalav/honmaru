@@ -1,6 +1,8 @@
 #include "scene/fight_scene.h"
 
 #include <algorithm>
+#include <cstring>
+#include <string>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -187,6 +189,10 @@ FightVertex stage_vertex(const StageStrip& strip, const ClipVert& cv, const Scen
     u8 fog = 255;
     shade(strip, lights, cv.n, cv.v[2], rgba, atlas ? &fog : nullptr);
     scene_project_view(cam, cv.v, fv.x, fv.y, fv.depth);
+    // Background batches write Z = 0 (stage_vertex_pipeline.md §2.2), the far end under ZTST GEQUAL: they
+    // show only where nothing else is drawn. Our depth grows with distance, so they go to the far end.
+    if (strip.background && !std::getenv("T4R_BG_REAL_Z"))
+        fv.depth = 0.99999f;
     fv.r = rgba[0];
     fv.g = rgba[1];
     fv.b = rgba[2];
@@ -243,11 +249,17 @@ void build_stage_scene(const Stage& stage, const SceneCamera& cam, const SceneLi
                         lo[q] = std::min(lo[q], int(v.rgba[q])), hi[q] = std::max(hi[q], int(v.rgba[q]));
                 std::fprintf(stderr,
                              "batch inst %d strip %d: mscal 0x%X verts %zu tex %d tbp 0x%X psm 0x%X bg %d grey %d "
-                             "prim 0x%X alpha 0x%llX test 0x%llX rgba %d..%d %d..%d %d..%d a %d..%d water %d\n",
+                             "tcc %u tfx %u cpsm %u csm %u csa %u prim 0x%X alpha 0x%llX test 0x%llX rgba %d..%d %d..%d %d..%d a %d..%d water %d\n",
                              inst_i, strip_i, strip.mscal, strip.verts.size(), int(strip.textured), strip.tex.tbp0,
-                             strip.tex.psm, int(strip.background), int(strip.grey128), strip.prim,
+                             strip.tex.psm, int(strip.background), int(strip.grey128), strip.tex.tcc, strip.tex.tfx, strip.tex.cpsm, strip.tex.csm, strip.tex.csa, strip.prim,
                              (unsigned long long)strip.alpha1, (unsigned long long)strip.test1, lo[0], hi[0],
                              lo[1], hi[1], lo[2], hi[2], lo[3], hi[3], int(is_water_layer(strip)));
+            }
+            if (const char* sk = std::getenv("T4R_STAGE_SKIP")) { // diagnostic: T4R_STAGE_SKIP="inst:strip,..." leaves those batches out
+                char key[32];
+                std::snprintf(key, sizeof key, ",%d:%d,", inst_i, strip_i);
+                if (std::strstr((std::string(",") + sk + ",").c_str(), key))
+                    continue;
             }
             const bool water = is_water_layer(strip);
             const size_t run_start = out.ordered.size();
@@ -307,11 +319,13 @@ void build_stage_scene(const Stage& stage, const SceneCamera& cam, const SceneLi
             const size_t n = out.ordered.size() - run_start;
             if (n == 0)
                 continue;
+            const bool abe = (strip.prim & 0x40) != 0;
             if (!out.draws.empty() && out.draws.back().alpha == strip.alpha1 && out.draws.back().test == strip.test1 &&
+                out.draws.back().abe == abe &&
                 out.draws.back().first + out.draws.back().count == run_start)
                 out.draws.back().count += n;
             else
-                out.draws.push_back(GsDraw{run_start, n, strip.alpha1, strip.test1, false});
+                out.draws.push_back(GsDraw{run_start, n, strip.alpha1, strip.test1, false, abe});
         }
     }
 }
