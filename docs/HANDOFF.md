@@ -5033,3 +5033,34 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   - **Next:** port `0x2256B0` (the move-queue insert) and `0x2254F8`, so the trio runs without the
     `call` hook, then wire `anim_cmd_step`/`reaction_step` into `frame_hits` and the end-pose apply
     into the render side.
+
+## 2026-12-17 — J8.1: the secondary animation tick 0x1B11E0 is ported
+
+- **What:** `secondary_anim_step` (`src/fight/frame.cpp`) — the per-frame tick of the fighter's
+  secondary motion layer (`u32 f+0xED4` bank, `f32 f+0xEDC` time, `u16 f+0xEE0` index,
+  `u16 f+0xEE2` phase counter: the fields `skeleton_steps.md` §5.8 samples). It was the biggest
+  live fallback (46 800 hits across the eight captures). Facts in `docs/specs/secondary_anim.md`.
+- **Shape:** gates on `u32 f+0x4C == 0` and `flow_mode() ≠ 6`; decrements `f+0xEE2`; then a phase
+  machine keyed on `s16 f+0x42` (4 and 9), the move record's frame window `u8 rec+0x1D/+0x1E`,
+  the stance bit `0x400` of `u32 f+0xC8`, the mode-9 gate `0x204` of the same word, and
+  `u32 rec+0x28 & 0x1000`. The blend is `f+0xEDC += float(0x35609C)·2⁻¹²` then
+  `c.lt.s float(bank_entry_u16(bank, idx & 0x3FFF)), f+0xEDC` — the time zeroes only strictly past
+  the entry's frame count. Callees `0x1A1558`/`0x1978A0`/`0x185650` were already ported.
+- **Traps (spec §3):** several paths end by jumping onto the shared tail stores at
+  `0x1B1524–0x1B152C`, whose branch delay slots carry the `f+0xEE0`/`f+0xEE2` stores; a **plain**
+  branch's delay slot runs taken or not (so `p == 0` and `p > 3` both write `f+0xEE2 = 2` at
+  `0x1B13B0`), while a `beql`/`bnel` slot runs only when taken — the first hand-trace mixed these
+  up and the diff test caught all four resulting errors. `bc1tl` blocks zero `f+0xEDC` only when
+  the compare is true; `ld $ra` delay slots jump past the tail's own `ld $ra`.
+- **Verified:**
+  - `secondary_anim_step` diff test (tools/diffharness/diff_secondary_anim.cpp): PASS 2000 fuzzed
+    + 144 boundary samples (EDC exactly at the bank count ±1, speed 0) on all eight captures.
+  - Mutation run (build/mut_sad.sh): 10/10 mutants killed (blend compare `<`→`≤`, no decrement,
+    mode gate, `0x1000` bit flips, `EE0`/`EE2` store swaps, window bound, stance bit, mode-9
+    phase bound).
+  - `fight_frame_spine` 600 frames PASS on all nine captures; full suite 1045/1045
+    (`build/suite_par.sh 10`); live mid_fight 300 frames — `0x1B11E0` no longer in the fallback
+    census (top now `0x253FF0` 6000).
+- **Next:** the fallback census in hit order: `0x253FF0` (30 000), `0x255B38`, `0x253440`,
+  `0x297DA8` (SDK libm), `0x1C2B08`, `0x2320E0`, `0x22B6A0`, then the 2401-hit group (camera
+  director `0x216928`, view builder `0x216BB8` among them).

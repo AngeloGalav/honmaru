@@ -676,6 +676,7 @@ const Port kTable[] = {
     P(0x1B1048, 0x20, none, "speed_mode_schedule", speed_mode_schedule(c.ram, c.arg(0)); return kVoid;),
     P(0x1B1188, 0, integer, "fighter_clear_edc_ee0_ee2",
       return I(s32(fighter_clear_edc_ee0_ee2(c.ram, c.arg(0), c.arg(1))));),
+    P(0x1B11E0, 0, none, "secondary_anim_step", secondary_anim_step(c.ram, c.arg(0)); return kVoid;),
     P(0x1B1AC0, 0, real, "flow_lorenz_step", return F(flow_lorenz_step(c.ram, c.arg(0)));),
     P(0x1B1B50, 0, integer, "flow_lorenz_history_tick",
       return I(s32(flow_lorenz_history_tick(c.ram, c.arg(0))));),

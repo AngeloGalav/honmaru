@@ -2737,5 +2737,12 @@ u32 reaction_step(std::span<u8> ram, u32 a0, u32 a1,
 // 0x207630(id, quad, 2). v0 is 0x207630's, unread by the callers.
 void end_pose_apply(std::span<u8> ram, u32 id, u32 quad,
                     u32 (*call)(std::span<u8>, u32, const u32*, u32));
+// fn @ 0x1B11E0(f): the per-frame tick of the secondary animation layer (secondary_anim.md):
+// the motion bank at u32 f+0xED4 with time f32 f+0xEDC, index u16 f+0xEE0 and phase counter
+// u16 f+0xEE2. Runs only with u32 f+0x4C == 0 and flow_mode() ≠ 6; the phase machine keys on
+// s16 f+0x42 (4 and 9) and on the move record's frame window u8 rec+0x1D/+0x1E, the flag bit
+// 0x400 of u32 f+0xC8 and (for 9) the bits 0x204 of the same word. v0 is a residue no caller
+// reads.
+void secondary_anim_step(std::span<u8> ram, u32 f);
 
 } // namespace t4r::fight
