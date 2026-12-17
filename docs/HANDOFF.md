@@ -4950,6 +4950,7 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
         ±2/128 coefficients are below the IDCT noise.
     - Against the original's screenshot (build/shots/sel_static.png), the whole frame's mean absolute
       difference went from 47.54 to 7.89. build/shots/select_entrance.gif shows the run.
+    - Full suite after these changes: 1038/1038 PASS (2026-12-17).
   - **Superseded list (kept):** 0x1F6800 (with 0x1EFBB0, the
     countdown), 0x1F6A40, 0x1F3970, then the driver 0x1F7288. After that, run the select screen live
     from its own state.
