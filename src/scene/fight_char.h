@@ -86,6 +86,10 @@ struct SceneCharacter {
     std::shared_ptr<GsVram> vram_;
 };
 
+// Record every texture corner of the character in the atlas plan (bounded decode, tex_atlas.h), before
+// its first build_char_scene: the UVs do not depend on the pose.
+void plan_char_textures(const SceneCharacter&, TexAtlas&);
+
 // The character light rig the game uploads each frame (character_render.md §2.5, VU1 q6..13), with
 // the light directions turned back into world space so any camera can use them.
 struct CharLights {

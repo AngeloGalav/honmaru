@@ -5170,9 +5170,21 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
     Move them to a debug-options struct filled by `app/`.
 - **There is no `src/platform/` yet.** SDL is used directly in `src/app/`, `src/input/pad.*` and
   `src/audio/audio.*`.
-- **Unbounded texture decode.** The atlas decodes each texture's whole declared wrap, up to 1024×1024,
-  about 37 M texels for a stage, inside a fixed 8192-wide atlas. Nothing is shared between users, and on
-  overflow the textures fall back to vertex colour without a log line.
+- ~~Unbounded texture decode~~ **Bounded 2026-12-17** (see the entry below). Left: CLAMP mode 3 (region
+  repeat) still decodes whole, which is most of the beach's 14 M texels. The atlas packs shelves by the
+  tallest texture, so the memory held (18–26 MB) is well above the texels decoded.
 - **No asset cache with lifetimes.** Records are loaded ad hoc per screen.
 - **Not measured yet:** the 64 MB fight-scene target (stage, two fighters, HUD).
 - **FMV and audio interfaces:** check against rule 6 when Qwen's FMV branch is integrated.
+- 2026-12-17: **Bounded atlas decode (D21, first item).**
+  - The fight screen runs the stage build once in planning mode, and the fighters plan from their
+    triangles. Each texture then decodes only the texels its UVs reach, plus a bilinear border, under its
+    own CLAMP mode: repeat within one tile, clamp, or clamp to [min, max].
+  - Users with the same pixels and the same CLAMP state share one decode.
+  - Overflow is always logged, and the budget is configurable (`TexAtlas::set_budget`).
+  - Verified: frames identical to before on the three captures (cmpshot difference 0.00 against the
+    previous build).
+  - Decoded against declared texels: practice_mode **4.3 M of 28.6 M** (atlas 18.1 MB), survival
+    **14.4 M of 38.6 M** (26.1 MB), mid_fight **14.4 M of 37.9 M** (26.1 MB).
+  - The fight screen prints this report at start (`fight: textures …`). It is the first measurement
+    toward the 64 MB target; fighter meshes, audio and the HUD are not counted yet.

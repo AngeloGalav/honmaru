@@ -334,6 +334,14 @@ bool FightScreen::init(Engine& eng, std::string& err) {
     // One scene per container; the renderer wants [all opaque | all transparent].
     SceneLights lights; // beach rig (stage.md §LIGHT); other stages: open
     size_t tris = 0;
+    // Bounded texture decode (D21): one planning build records the texels each texture's UVs reach.
+    atlas_.set_planning(true);
+    for (size_t si = 0; si < stages.size(); si++) {
+        StageScene scene;
+        build_stage_scene(stages[si], cam, lights, stage_vram[si], scene, &atlas_,
+                          inst_fade[si].empty() ? nullptr : &inst_fade[si]);
+    }
+    atlas_.set_planning(false);
     for (size_t si = 0; si < stages.size(); si++) {
         const Stage& stage = stages[si];
         StageScene scene;
@@ -447,11 +455,19 @@ bool FightScreen::init(Engine& eng, std::string& err) {
             }
             if (seeded_)
                 skin_from_ram(cap_ram, rd32(cap_ram, 0x2A9420 + 4 * u32(p)), f);
+            plan_char_textures(f.chr, atlas_);
             fighters_.push_back(std::move(f));
         }
     }
     animate_ = getenv("T4R_STATIC") == nullptr;
     rebuild_vertices();
+    { // the D21 memory report: what the scene's textures hold in the atlas
+        const TexAtlas::Stats st = atlas_.stats();
+        std::fprintf(stderr,
+                     "fight: textures %zu, decoded %.1f M texels of %.1f M declared, atlas %.1f MB, %zu over budget\n",
+                     st.textures, double(st.decoded) / 1e6, double(st.declared) / 1e6, double(st.bytes) / 1048576.0,
+                     st.overflowed);
+    }
     if (from_state_) {
         // HUD straight from the capture (hud.md fields; tools/refframes state.txt).
         hud_state_.timer = std::max(0, int(state_floats(cap, "timer").at(0)) / 60);

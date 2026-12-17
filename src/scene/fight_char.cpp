@@ -203,6 +203,14 @@ void SceneCharacter::apply_skin(const std::vector<float>& skin, size_t nbones, b
     }
 }
 
+void plan_char_textures(const SceneCharacter& chr, TexAtlas& atlas) {
+    if (!chr.vram())
+        return;
+    for (const ChrTriangle& tr : chr.tris())
+        for (int j = 0; j < 3; j++)
+            atlas.plan(*chr.vram(), tr.tex, tr.uv[j][0], tr.uv[j][1]);
+}
+
 void build_char_scene(const SceneCharacter& chr, const SceneCamera& cam, const float xform[16],
                       std::vector<FightVertex>& out, TexAtlas* atlas, const CharLights* lights) {
     const float* cm = cam.view.data();
