@@ -11,6 +11,7 @@
 #include "app/screen.h"
 #include "scene/backdrop.h"
 #include "scene/hud_lists.h"
+#include "scene/layout_raster.h"
 #include "scene/text.h"
 
 namespace t4r {
@@ -45,6 +46,7 @@ private:
     FrontLists lists_;
     TextPrinter text_; // the fonts 2-5 atlas, for the direct glyph packets (gs_sprites.h)
     BackdropVideo backdrop_; // the looping video behind the lists (menus.md §9.15)
+    LayoutRaster layout_;    // the menus' 2D layouts (layout2d.md)
     bool have_text_ = false;
 };
 

@@ -4951,6 +4951,35 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     - Against the original's screenshot (build/shots/sel_static.png), the whole frame's mean absolute
       difference went from 47.54 to 7.89. build/shots/select_entrance.gif shows the run.
     - Full suite after these changes: 1038/1038 PASS (2026-12-17).
+  - **2026-12-17, the main menu (docs/specs/layout2d.md):**
+    - The menus' 2D layout engine is mapped and ported. The ported pieces:
+      - camera and matrices: 0x235610, 0x2356F0;
+      - the object draw 0x236018 for types 0..2 and ≥ 11, projections 0..2, with its register writes and
+        picture upload;
+      - the menu frame 0x24CC60, the panels 0x24CDE8, the main menu 0x27D310 and each entry's preview
+        0x27C550;
+      - the help text: the reveal 0x248758, 0x22B258 and the word-wrapping box 0x234710.
+    - New code:
+      - src/fight/layout2d.*: the ports. They emit a GS command stream through `layout_set_sink`.
+      - src/scene/layout_raster.*: rasterizes that stream (textures, alpha test and blend, z test).
+      - tools/diffharness/diff_layout2d.cpp: compares the port's register writes and sprites with probes in
+        the original's GS setters, plus the RAM.
+    - Verified:
+      - layout_* pass on main_menu, options_menu and title_press_start;
+      - every listed mutant is caught (spec §6);
+      - the main menu test was first passing vacuously: its dispatch entry was out of order, so the
+        original ran in the port's place. diff_dispatch's sort check catches that.
+    - `--screen front` on the main_menu capture now draws the whole screen: frame, list, cursor bar, preview
+      picture and help box (build/shots/front_main_menu.png). The mean absolute difference against the
+      original is 9.74 (20.72 without the preview).
+    - What is left:
+      - glyph spacing inside a line ("Pl ay") comes from the host TextPrinter, not from the layout;
+      - the other mode-2 routines: 0x27D8B0, 0x27D000, 0x2723C8 and the entry 0x27FDE8;
+      - the options menu (mode 3, via 0x273788);
+      - running the menu live with input.
+    - Full suite on practice_mode: 1045/1045 PASS (2026-12-17). On a menu capture the fight tests trap, as
+      before: they need fighters. hud_fill's setup divided by zero there (`range(1, 0)`), which killed the
+      whole run. It is now guarded.
   - **Superseded list (kept):** 0x1F6800 (with 0x1EFBB0, the
     countdown), 0x1F6A40, 0x1F3970, then the driver 0x1F7288. After that, run the select screen live
     from its own state.

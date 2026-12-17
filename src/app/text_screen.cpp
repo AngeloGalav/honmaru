@@ -11,6 +11,7 @@
 #include "app/png.h"
 #include "disc/elf.h"
 #include "fight/dispatch.h"
+#include "fight/layout2d.h"
 #include "scene/gs_sprites.h"
 
 namespace t4r {
@@ -19,6 +20,10 @@ namespace {
 
 // Routines the ported select draw reaches without a port: none are expected; count them if any.
 fight::Ret menu_outside(std::span<u8>, u32 addr, const u32*, u32, const u32*, u32, u32) {
+    // 0x22B6A0 ends every printer call: it draws and rewinds the text queue. Here the queue keeps
+    // growing over the frame and is drawn once at its end (hud.md §5.3).
+    if (addr == 0x22B6A0)
+        return fight::Ret{};
     static std::vector<u32> seen;
     if (std::find(seen.begin(), seen.end(), addr) == seen.end()) {
         seen.push_back(addr);
@@ -46,8 +51,10 @@ void reset_select_entrance(std::span<u8> ram) {
 
 // The text queue (text.md §3.1): records from 0x1CD07A8 until a size of 0. The frame rewinds only the write
 // pointer, so a capture still holds the last frame's records.
-void draw_text_queue(std::span<const u8> ram, const TextPrinter& text, u32* px, int w, int h) {
-    for (u32 r = 0x1CD07A8; r + 12 <= ram.size();) {
+// The records from 0x1CD07A8 up to `end` (0x1CD07A0's pointer); with end = 0, up to a zero size (what a
+// capture's drained queue still holds).
+void draw_text_queue(std::span<const u8> ram, const TextPrinter& text, u32* px, int w, int h, u32 end = 0) {
+    for (u32 r = 0x1CD07A8; r + 12 <= ram.size() && (end == 0 || r < end);) {
         const u32 size = rd16(ram, r);
         if (size == 0)
             break;
@@ -157,7 +164,21 @@ void FrontScreen::draw(Engine&, Framebuffer& fb) {
         once = seed_;
         ram = once;
     }
+    // The menus (mode 2): their layouts, drawn by 0x27FDE8's mode-2 routines into the sink (layout2d.md §3).
+    // Only the main menu's 0x27D310 is ported; the static view runs it once on a copy of the capture.
+    std::vector<fight::LayoutGsCmd> gs;
+    const bool menu = rd32(ram, 0x357D38) == 2;
+    if (menu) {
+        wr32(ram, 0x1CD07A0, 0x1CD07A8); // the text queue starts empty: the help box prints into it
+        fight::dispatch_set_outside(menu_outside);
+        fight::dispatch_set_sp(0x01FFFF00);
+        fight::layout_set_sink(&gs);
+        fight::dispatch(ram, 0x27D310, nullptr, 0);
+        fight::layout_set_sink(nullptr);
+    }
     std::vector<u32> px(640 * 448, rgba(0, 0, 0));
+    layout_.begin_frame(640, 448);
+    layout_.draw(ram, gs, px.data(), 640, 448);
     // 0x250988 by mode: the title (1) draws the video then its overlay 0x1F03B8; the select screen (6)
     // the video then the lists.
     backdrop_.draw(ram, px.data(), 640, 448);
@@ -167,7 +188,9 @@ void FrontScreen::draw(Engine&, Framebuffer& fb) {
         lists_.draw_and_reset(ram, px.data(), 640, 448);
     // The direct glyph packets (the timer digits) go over the lists. The static view draws the
     // capture's own buffer; the run, what the ported code wrote this frame.
-    if (have_text_ && !run_) // the static view: the capture's queued text (the printer's draw, 0x22B6A0)
+    if (have_text_ && menu) // what the menu printed this frame
+        draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
+    else if (have_text_ && !run_) // the static view: the capture's queued text (the printer's draw, 0x22B6A0)
         draw_text_queue(ram, text_, px.data(), 640, 448);
     if (have_text_)
         draw_glyph_packets(ram, kPacketStart1, rd32(ram, kPacketPtr1), text_, px.data(), 640, 448);

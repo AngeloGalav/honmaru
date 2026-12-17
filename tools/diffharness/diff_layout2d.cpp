@@ -1,0 +1,450 @@
+// Differential tests for the 2D layout engine (src/fight/layout2d.cpp, docs/specs/layout2d.md) on a front-end
+// capture (T4R_FIGHT_STATE: main_menu, options_menu or title_press_start hold the menu layouts). Besides RAM,
+// they compare what goes to the GS. The original's register writes, picture uploads and sprites are taken
+// from probes on its packet builders (layout2d.md §4); the port's come from its sink. Its DMA kicks are
+// stubbed.
+
+#include "harness.h"
+#include "state_run.h"
+
+#include <algorithm>
+#include <cstring>
+#include <sstream>
+
+#include "fight/dispatch.h"
+#include "fight/frame.h"
+#include "fight/layout2d.h"
+#include "ps2float.h"
+
+namespace t4r::diff {
+
+namespace {
+
+using fight::LayoutGsCmd;
+
+constexpr u32 kCompareEnd = 0x1F00000;
+
+u32 fb(float v) { return ps2f::from_host(v); }
+
+std::string show(const LayoutGsCmd& c) {
+    std::ostringstream o;
+    if (c.kind == LayoutGsCmd::kPicture)
+        o << "picture " << hex32(u32(c.value));
+    else if (c.kind == LayoutGsCmd::kReg)
+        o << "reg " << int(c.reg) << " = " << std::hex << c.value;
+    else {
+        o << "sprite";
+        for (int k = 0; k < 20; k++)
+            o << (k % 4 ? "," : " ") << std::hex << c.q[k];
+    }
+    return o.str();
+}
+
+bool same(const LayoutGsCmd& a, const LayoutGsCmd& b) {
+    return a.kind == b.kind && a.reg == b.reg && a.value == b.value && std::memcmp(a.q, b.q, sizeof a.q) == 0;
+}
+
+// The original's GS traffic, from probes (layout2d.md §4).
+void record_original(Ee& ee, std::vector<LayoutGsCmd>& out) {
+    auto reg = [&out](u32 at, u8 r) {
+        return std::make_pair(at, [&out, r](Ee& e) { out.push_back({LayoutGsCmd::kReg, r, e.a(0), {}}); });
+    };
+    for (auto [at, fn] : {reg(0x1D6F80, 0x48), reg(0x1D6F10, 0x43), reg(0x1D6EB0, 0x09), reg(0x1D6E50, 0x07),
+                          reg(0x1D6FF0, 0x15)})
+        ee.add_probe(at, fn);
+    ee.add_probe(0x1DCDD0, [&out](Ee& e) { out.push_back({LayoutGsCmd::kPicture, 0, u32(e.a(0)), {}}); });
+    ee.add_probe(0x1D938C, [&out](Ee& e) { // 0x1D92B0's accept point: s1, s2 corners, s3 colour, s4, s5 UV
+        LayoutGsCmd c{LayoutGsCmd::kSprite, 0, 0, {}};
+        const u32 at[5] = {e.g32(19), e.g32(20), e.g32(17), e.g32(21), e.g32(18)};
+        for (int q = 0; q < 5; q++)
+            for (int k = 0; k < 4; k++)
+                c.q[4 * q + k] = s32(e.r32(at[q] + 4 * u32(k)));
+        out.push_back(c);
+    });
+    ee.add_probe(0x1D9410, [&out](Ee& e) {
+        const u32 n = e.g32(4), buf = e.g32(5);
+        for (u32 i = 0; i < n && i < 256; i++) {
+            LayoutGsCmd c{LayoutGsCmd::kSprite, 0, 0, {}};
+            for (u32 k = 0; k < 20; k++)
+                c.q[k] = s32(e.r32(buf + 0x50 * i + 4 * k));
+            out.push_back(c);
+        }
+    });
+    ee.hle(0x1803B0, [](Ee&) {}, "dma_send");
+}
+
+using Setup = std::function<StateArgs(std::span<u8> ram, Rng& r)>;
+
+// Runs `addr` as the original and as its port from the same randomised capture, comparing RAM below the stack,
+// the result and the GS traffic.
+void run_gs(DiffContext& ctx, u32 addr, int iters, const Setup& setup) {
+    std::vector<u8> state;
+    if (!load_fight_state(ctx, state))
+        return;
+    if (rd32(ByteSpan(state), fight::kMenuBlock + 0x14) == 0 || rd32(ByteSpan(state), fight::kFrameList + 0x28) == 0) {
+        ctx.note("skipped: the capture has no menu layouts (main_menu, options_menu, title_press_start do)");
+        return;
+    }
+    const int n = std::min(ctx.iterations, iters);
+    std::vector<u8> orig(kCompareEnd);
+    size_t items = 0, sprites = 0;
+    for (int it = 0; it < n; ++it) {
+        Ee& ee = ctx.ee;
+        ee.reset();
+        ee.clear_hle();
+        ee.clear_probes();
+        ee.syscall_nop = true;
+        std::memcpy(ee.host_ptr(0, Ee::kRamSize), state.data(), state.size());
+        std::span<u8> ram(ee.host_ptr(0, Ee::kRamSize), Ee::kRamSize);
+        std::memset(ram.data() + kCompareEnd, 0, Ee::kRamSize - kCompareEnd);
+        const StateArgs sa = setup(ram, ctx.rng);
+        const std::vector<u8> base(ram.begin(), ram.end());
+        // 0x27C550 hands on stack bytes it never writes (its UV quads' words 2..3): its frame starts zeroed
+        // in the original, as the port writes them (frame_spine.md §4.1).
+        auto zero_frames = [](Ee& e) {
+            e.add_probe(0x27C550, [](Ee& x) { std::memset(x.host_ptr(x.g32(29) - 0xB0, 0xB0), 0, 0xB0); });
+        };
+        std::vector<Arg> args;
+        for (u32 v : sa.ints)
+            args.push_back(Arg::integer(s64(s32(v))));
+        for (u32 v : sa.floats)
+            args.push_back(Arg::fbits(v));
+        std::vector<LayoutGsCmd> want, got;
+        record_original(ee, want);
+        zero_frames(ee);
+        const CallResult oc = ee.call(addr, args, 400'000'000);
+        const u32 orig_f0 = ee.fpr[0];
+        std::memcpy(orig.data(), ram.data(), kCompareEnd);
+        std::memcpy(ram.data(), base.data(), base.size());
+        // The port's run: its own GS traffic goes to the sink; the original routines it calls (the unported ones,
+        // and the inputs it declines) are recorded by the same probes, into the same stream, in order.
+        ee.clear_probes();
+        ee.clear_hle();
+        record_original(ee, got);
+        zero_frames(ee);
+        use_nested_outside(ee);
+        fight::layout_set_sink(&got);
+        const fight::Ret pr = fight::dispatch(ram, addr, sa.ints.data(), u32(sa.ints.size()), sa.floats.data(),
+                                              u32(sa.floats.size()));
+        fight::layout_set_sink(nullptr);
+        if (const fight::Port* port = fight::find_port(addr)) {
+            if (port->result == fight::Result::integer)
+                ctx.expect_eq(u64(u32(oc.v0.lo)), u64(u32(pr.v0)), [&] { return "v0 iter " + std::to_string(it); });
+            else if (port->result == fight::Result::real)
+                ctx.expect_eq(u64(orig_f0), u64(pr.f0), [&] { return "f0 iter " + std::to_string(it); });
+        }
+        ctx.sample();
+        items += want.size();
+        for (const LayoutGsCmd& c : want)
+            sprites += c.kind == LayoutGsCmd::kSprite;
+        {
+            ctx.check(got.size() == want.size(), "iter " + std::to_string(it) + ": " + std::to_string(got.size()) +
+                                                     " GS items, the original " + std::to_string(want.size()));
+            for (size_t i = 0; i < std::min(got.size(), want.size()); i++)
+                if (!same(got[i], want[i])) {
+                    ctx.check(false, "iter " + std::to_string(it) + " item " + std::to_string(i) + ": port " +
+                                         show(got[i]) + " / original " + show(want[i]));
+                    break;
+                }
+        }
+        u32 bad = 0;
+        for (u32 x = 0; x < kCompareEnd && bad < 8; x += 4) {
+            const u32 o = rd32(ByteSpan(orig), x), p = rd32(ram, x);
+            if (o != p) {
+                ++bad;
+                ctx.expect_eq(u64(o), u64(p), [&] { return "ram @" + hex32(x) + " iter " + std::to_string(it); });
+            }
+        }
+    }
+    ctx.note(hex32(addr) + ": " + std::to_string(items) + " GS items compared, " + std::to_string(sprites) + " sprites");
+}
+
+// An object of one of the captures' lists.
+u32 random_object(std::span<u8> ram, Rng& r) {
+    static const u32 kLists[3] = {0, fight::kFrameList, fight::kPanelList};
+    u32 list = kLists[r.range(0, 2)];
+    if (list == 0)
+        list = rd32(ram, fight::kMenuBlock + 0x14);
+    const s32 n = s32(rd32(ram, list + 0x28));
+    return rd32(ram, list + 0x30 + 4 * u32(r.range(0, n - 1)));
+}
+
+// Moves, scales and recolours an object so the draw meets strips, clipping, fades and the other types.
+void shake_object(std::span<u8> ram, Rng& r, u32 o) {
+    if (r.chance(0.5))
+        wr32(ram, o + 0x40, fb(float(r.uniform(-700, 700))));
+    if (r.chance(0.3))
+        wr32(ram, o + 0x44, fb(float(r.uniform(-500, 500))));
+    if (r.chance(0.3))
+        // Shrunk or mirrored only: the original's frame holds 9 strips (576 px), and some objects are wider.
+        wr32(ram, o + 0x10, fb(float(r.uniform(0.3, 1.0) * (r.chance(0.3) ? -1 : 1))));
+    if (r.chance(0.2))
+        wr32(ram, o + 0x48, fb(float(r.uniform(-1000, 100))));
+    if (r.chance(0.5))
+        wr32(ram, o + 0x5C, r.chance(0.2) ? 0u : fb(float(r.uniform(0, 1.5))));
+    if (r.chance(0.15))
+        wr16(ram, o + 0x52, 0);
+    // Projections 0..2 only: any other value leaves vf4..vf7 stale in the original, its corners saturate and its
+    // strip loop runs past its frame. The port declines those.
+    if (r.chance(0.2))
+        wr32(ram, o + 0x58, u32(r.range(0, 2)));
+    if (r.chance(0.15)) {
+        static const u32 kTypes[] = {0, 1, 2, 11, 0xFFFFFFFFu};
+        wr32(ram, o, kTypes[r.range(0, 4)]);
+    }
+    if (r.chance(0.3)) { // the first group's first primitive's colour
+        const u32 p = rd32(ram, o + 0x68);
+        for (u32 k = 0; k < 4; k++)
+            wr32(ram, p + 0x20 + 4 * k, fb(float(r.uniform(-0.2, 2.5))));
+    }
+    if (r.chance(0.3)) { // its render state
+        const u32 st = rd32(ram, rd32(ram, o + 0x64) + 8);
+        wr32(ram, st, r.chance(0.5) ? 1u : 0u);
+        wr32(ram, st + 4, u32(r.range(0, 9)));
+        wr32(ram, st + 0x10, r.chance(0.5) ? 1u : 0u);
+        wr32(ram, st + 0x14, r.chance(0.5) ? 1u : 0u);
+    }
+}
+
+void shake_globals(std::span<u8> ram, Rng& r) {
+    if (r.chance(0.5))
+        wr32(ram, 0x3573DC, u32(r.range(0, 9)));
+    if (r.chance(0.3))
+        wr32(ram, 0x357D38, u32(r.range(0, 14)));
+    if (r.chance(0.3))
+        wr32(ram, 0x357D44, r.chance(0.5) ? 8u : u32(r.range(0, 10)));
+    if (r.chance(0.3))
+        wr32(ram, 0x2A8BF8, u32(r.range(0, 11)));
+    if (r.chance(0.5))
+        wr32(ram, 0x3573D8, u32(r.range(-1, 6)));
+    if (r.chance(0.2)) // the view's row 1 y: the scale's sign
+        wr32(ram, fight::kLayoutView + 0x14, fb(float(r.uniform(-2, 2))));
+}
+
+} // namespace
+
+DIFF_TEST(layout_draw, "fn_00236EB8/236018 vs t4r::fight::layout_draw (menu capture)") {
+    run_gs(ctx, 0x236EB8, 120, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        shake_globals(ram, r);
+        const u32 o = random_object(ram, r);
+        shake_object(ram, r, o);
+        return {{o}, {}};
+    });
+}
+
+DIFF_TEST(layout_frame, "fn_0024CC60 (the menu frame) vs t4r::fight::menu_frame (menu capture)") {
+    run_gs(ctx, 0x24CC60, 60, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        shake_globals(ram, r);
+        for (u32 i = 0; i < 2; i++)
+            if (r.chance(0.5))
+                shake_object(ram, r, rd32(ram, fight::kFrameList + 0x30 + 4 * i));
+        return {{}, {r.chance(0.2) ? 0u : fb(float(r.uniform(0, 1.2)))}};
+    });
+}
+
+DIFF_TEST(layout_panels, "fn_0024CDE8 (the side panels) vs t4r::fight::menu_panels (menu capture)") {
+    run_gs(ctx, 0x24CDE8, 60, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        shake_globals(ram, r);
+        const u32 list = rd32(ram, fight::kMenuBlock + 0x14);
+        const u32 a = r.chance(0.8) ? fight::layout_find(ram, list, 5) : 0u;
+        const u32 b = r.chance(0.8) ? fight::layout_find(ram, list, 7) : 0u;
+        if (r.chance(0.3))
+            shake_object(ram, r, fight::layout_find(ram, fight::kPanelList, 6));
+        return {{a, b}, {fb(float(r.uniform(0, 1.2)))}};
+    });
+}
+
+DIFF_TEST(layout_main_menu, "fn_0027D310 (the main menu) vs t4r::fight::menu_main (menu capture)") {
+    run_gs(ctx, 0x27D310, 60, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        shake_globals(ram, r);
+        if (r.chance(0.2))
+            wr32(ram, 0x357724, u32(r.range(1, 3)));
+        const s32 n = s32(rd32(ram, 0x357894));
+        if (r.chance(0.6))
+            wr32(ram, 0x36C288, u32(r.range(0, n - 1)));
+        if (r.chance(0.4))
+            wr32(ram, 0x357720, u32(r.range(-1, n)));
+        for (u32 k = 0; k < 11; k++)
+            if (r.chance(0.3))
+                wr32(ram, 0x1E37470 + 4 * k, u32(r.range(-2, 3)));
+        if (r.chance(0.3)) // the entries' "needs two pads" bytes
+            for (s32 i = 0; i < n; i++)
+                ram[0x36C150 + 0x1C * u32(i) + 5] = u8(r.chance(0.5) ? 1 : 0);
+        return {{}, {}};
+    });
+}
+
+DIFF_TEST(layout_preview, "fn_0027C550 (a menu entry's preview) vs t4r::fight::menu_preview (menu capture)") {
+    { // the records only hold live objects while the main menu is the screen (mode 2)
+        std::vector<u8> st;
+        if (!load_fight_state(ctx, st))
+            return;
+        if (rd32(ByteSpan(st), 0x357D38) != 2) {
+            ctx.note("skipped: the capture is not the main menu (mode 2)");
+            return;
+        }
+    }
+    run_gs(ctx, 0x27C550, 200, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        const s32 n = s32(rd32(ram, 0x357894));
+        u32 rec = 0x1E36CE0 + 0xB0 * u32(r.range(0, n - 1));
+        if (r.chance(0.8))
+            wr32(ram, rec, u32(r.chance(0.4) ? 1 : r.range(0, 10))); // state 1 picks the slide direction
+        if (r.chance(0.6))
+            wr32(ram, rec + 4, u32(r.range(-1, 9)));
+        if (r.chance(0.5))
+            wr32(ram, 0x36C288, u32(r.range(0, n - 1)));
+        else // the cursor on this record's own entry (+0x18 = its id), so state 1 starts a slide
+            for (s32 j = 0; j < n; j++)
+                if (rd32(ram, 0x36C150 + 0x1C * u32(j) + 0x18) == rd32(ram, rec + 8))
+                    wr32(ram, 0x36C288, u32(j));
+        if (r.chance(0.7)) { // the previous cursor: the wrap-around cases
+            const s32 c = s32(rd32(ram, 0x36C288));
+            const s32 picks[] = {0, 1, 2, n - 2, n - 1, c - 1, c + 1, c};
+            wr32(ram, 0x357720, u32(std::clamp(picks[r.range(0, 7)], 0, n - 1)));
+        }
+        if (r.chance(0.3)) { // a wrap-around pair (previous, current), the cursor's record shown
+            const s32 pairs[][2] = {{0, n - 2}, {1, n - 1}, {n - 2, 0}, {n - 1, 1}, {n - 1, 2}, {0, n - 1}};
+            const auto& pr = pairs[r.range(0, 5)];
+            wr32(ram, 0x357720, u32(pr[0]));
+            wr32(ram, 0x36C288, u32(pr[1]));
+            const u32 id = rd32(ram, 0x36C150 + 0x1C * u32(pr[1]) + 0x18);
+            for (s32 j = 0; j < n; j++)
+                if (rd32(ram, 0x1E36CE0 + 0xB0 * u32(j) + 8) == id)
+                    rec = 0x1E36CE0 + 0xB0 * u32(j);
+            wr32(ram, rec, 1);
+        }
+        if (r.chance(0.5)) {
+            static const s32 kSlides[] = {0x8E0, -0x8E0, 0xD80, -0xD80, 0x123, -0x45, 0};
+            wr32(ram, rec + 0xA4, u32(kSlides[r.range(0, 6)]));
+            wr32(ram, rec + 0xA8, u32(r.chance(0.7) ? 0 : kSlides[r.range(0, 6)]));
+            wr32(ram, rec + 0x70, u32(kSlides[r.range(0, 6)]));
+            wr32(ram, rec + 0x74, u32(kSlides[r.range(0, 6)]));
+        }
+        if (r.chance(0.5))
+            wr32(ram, rec + 0xAC, fb(float(r.uniform(-4, 4))));
+        if (r.chance(0.3))
+            wr32(ram, rec + 0xA0, r.chance(0.5) ? 1u : 0u);
+        return {{rec}, {}};
+    });
+}
+
+DIFF_TEST(layout_text_box, "the menu help box: 0x22B258, 0x248758 and 0x234710 vs the ports (menu capture)") {
+    constexpr u32 kText = 0x1EF0200, kBox = 0x1EF0100, kDst = 0x1EF0600;
+    // A help string, or one made of words, separators (3), line ends, a box end (0x17), Shift-JIS pairs.
+    auto put_text = [](std::span<u8> ram, Rng& r, u32 at) {
+        if (r.chance(0.5)) {
+            const u32 i = u32(r.range(0, 9));
+            const u32 str = rd32(ram, 0x1CE50E0 + 12 * i);
+            const u32 len = rd32(ram, 0x1CE50E4 + 12 * i);
+            const u32 cut = r.chance(0.5) ? len : u32(r.range(0, s32(len)));
+            for (u32 k = 0; k < cut; k++)
+                wr8(ram, at + k, rd8(ram, str + k));
+            wr8(ram, at + cut, 0);
+            return;
+        }
+        static const char* kWords[] = {"Fight", "a", "continuously", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+                                       "the", "\xf0" "D", "\x82\xa0\x82\xa2", "Mode.", "  "};
+        static const u8 kSeps[] = {3, 3, 3, ' ', 10, 10, 0x17, 5};
+        u32 k = 0;
+        const int n = r.range(0, 24);
+        for (int j = 0; j < n && k < 0x180; j++) {
+            for (const char* w = kWords[r.range(0, 8)]; *w; w++)
+                wr8(ram, at + k++, u8(*w));
+            wr8(ram, at + k++, kSeps[r.range(0, 7)]);
+        }
+        wr8(ram, at + k, 0);
+    };
+    run_gs(ctx, 0x22B258, 60, [&](std::span<u8> ram, Rng& r) -> StateArgs {
+        put_text(ram, r, kText);
+        for (u32 k = 0; k < 0x60; k++) // the padding must show
+            wr8(ram, kDst + k, 0xAA);
+        return {{kDst, kText, u32(r.range(0, 80))}, {}};
+    });
+    run_gs(ctx, 0x248758, 80, [&](std::span<u8> ram, Rng& r) -> StateArgs {
+        const u32 i = u32(r.range(0, 9));
+        if (r.chance(0.5)) { // a text with Shift-JIS pairs (the help strings have none)
+            put_text(ram, r, kText);
+            u32 n = 0;
+            while (rd8(ram, kText + n) != 0)
+                n++;
+            wr32(ram, 0x1CE50E0 + 12 * i, kText);
+            wr32(ram, 0x1CE50E4 + 12 * i, n);
+        }
+        const s32 len = s32(rd32(ram, 0x1CE50E4 + 12 * i));
+        wr32(ram, 0x1CE50E8 + 12 * i, u32(r.chance(0.2) ? len : r.range(0, len)));
+        return {{i, kDst}, {}};
+    });
+    run_gs(ctx, 0x234710, 150, [&](std::span<u8> ram, Rng& r) -> StateArgs {
+        put_text(ram, r, kText);
+        const bool menu = r.chance(0.3); // the main menu's own box
+        const u32 box[7] = {menu ? 0x24u : u32(r.range(0, 300)), menu ? 0x152u : u32(r.range(0, 400)),
+                            menu ? 0x238u : u32(r.range(40, 600)), menu ? 0x58u : u32(r.range(0, 200)),
+                            menu ? 0u : u32(r.range(0, 4)), menu ? 1u : u32(r.range(0, 4)),
+                            u32(r.range(-4, 12))};
+        for (u32 k = 0; k < 7; k++)
+            wr32(ram, kBox + 4 * k, box[k]);
+        static const u32 kFonts[] = {6, 6, 0, 1, 2, 3, 7};
+        const u32 font = kFonts[r.range(0, 6)];
+        if (r.chance(0.3)) { // the box exactly as wide as the first word, or its first two
+            u32 end = 0, words = r.chance(0.5) ? 1 : 2;
+            for (;; end++) {
+                const u8 b = rd8(ram, kText + end);
+                if (b == 0 || b == 5 || b == 10 || b == 0x17 || (b == 3 && --words == 0))
+                    break;
+            }
+            std::vector<u8> keep(end + 1);
+            for (u32 k = 0; k <= end; k++)
+                keep[k] = rd8(ram, kText + k);
+            u32 w = 0, at = 0;
+            for (u32 k = 0; k <= end; k++) { // the words' widths, without the separators
+                const u8 b = k == end ? 0 : keep[k];
+                if (b == 3 || b == 0) {
+                    wr8(ram, kDst + at, 0);
+                    w += fight::text_run_width(ram, font, kDst);
+                    at = 0;
+                } else {
+                    wr8(ram, kDst + at++, b);
+                }
+            }
+            for (u32 k = 0; k < 0x100; k++)
+                wr8(ram, kDst + k, 0);
+            wr32(ram, kBox + 8, w);
+        }
+        return {{kBox, kText, font, u32(r.range(0, 10))}, {}};
+    });
+}
+
+DIFF_TEST(layout_small, "the layout lookups, colours and the cursor pulse (menu capture)") {
+    run_gs(ctx, 0x2481F8, 40, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        if (r.chance(0.5))
+            wr32(ram, 0x357380, rd32(ram, 0x1CCAF9C) + (r.chance(0.5) ? 0u : 1u));
+        if (r.chance(0.5))
+            wr32(ram, 0x35737C, fb(float(r.uniform(-1, 8))));
+        return {{r.chance(0.3) ? 1u : 0u}, {}};
+    });
+    run_gs(ctx, 0x27FBC0, 40, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        static const u32 kIds[] = {5, 7, 0x6E, 2007, 1000, 9999, 0};
+        const u32 list = rd32(ram, fight::kMenuBlock + 0x14);
+        if (r.chance(0.2))
+            wr32(ram, list + 0x30 + 4 * u32(r.range(0, 5)), 0);
+        return {{list, kIds[r.range(0, 6)]}, {}};
+    });
+    run_gs(ctx, 0x2368E8, 30, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        constexpr u32 kColour = 0x1EF0000;
+        for (u32 k = 0; k < 4; k++)
+            wr32(ram, kColour + 4 * k, u32(r.next()));
+        return {{random_object(ram, r), kColour}, {}};
+    });
+    run_gs(ctx, 0x236980, 30, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        constexpr u32 kColour = 0x1EF0010; // 0x1D5000 loads with ld: 8-aligned
+        for (u32 k = 0; k < 3; k++)
+            wr32(ram, kColour + 4 * k, u32(r.next()));
+        return {{random_object(ram, r), kColour}, {}};
+    });
+    run_gs(ctx, 0x27FC10, 30, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        static const u32 kIds[] = {5, 7, 0x6E, 2007, 9999};
+        return {{rd32(ram, fight::kMenuBlock + 0x14), kIds[r.range(0, 4)]}, {}};
+    });
+}
+
+} // namespace t4r::diff

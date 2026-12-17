@@ -40,6 +40,7 @@
 #include "fight/hud_text.h"
 #include "fight/front_push.h"
 #include "fight/select_draw.h"
+#include "fight/layout2d.h"
 #include "fight/printer.h"
 #include "fight/movement.h"
 #include "fight/opponent.h"
@@ -99,6 +100,18 @@ static Ret ai_prob(Frame& c, u32 slot) {
     auto out = [ram](u32 ptr, u32 arg) { return s32(dispatch(ram, ptr, &arg, 1).v0); };
     return I(ai_prob_callback(ram, ai, self, slot, [out](u32 a, u32 p) { return out(p, a); }));
 }
+// 0x236808(obj; f12) and 0x2367E8(obj, m*): 0x236018 with the object's own matrix, or with its own fade.
+Ret layout_draw_own_matrix(Frame& c) {
+    const u32 a[2] = {c.arg(0), c.arg(0) + 0x10};
+    hook_call_f(c.ram, 0x236018, a, 2, c.f, 1);
+    return kVoid;
+}
+Ret layout_draw_own_fade(Frame& c) {
+    const u32 f = rd32(c.ram, c.arg(0) + 0x5C);
+    hook_call_f(c.ram, 0x236018, c.a, 2, &f, 1);
+    return kVoid;
+}
+
 Ret ai_prob_ac(Frame& c) { return ai_prob(c, 0xAC); }
 Ret ai_prob_b0(Frame& c) { return ai_prob(c, 0xB0); }
 
@@ -884,6 +897,9 @@ const Port kTable[] = {
     P(0x1D68C0, 0, none, "sdk::rot_y_write", sdk::rot_y_write(c.ram, c.arg(0), c.farg(0)); return kVoid;),
     P(0x1D6918, 0, none, "sdk::rot_y_transpose_write",
       sdk::rot_y_transpose_write(c.ram, c.arg(0), c.farg(0)); return kVoid;),
+    P(0x1D6A08, 0, none, "mat_scale_rows3", mat_scale_rows3(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
+    P(0x1D6BD8, 0, none, "layout_proj_rows", layout_proj_rows(c.ram, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x1D6C10, 0, none, "mat_row3_through", mat_row3_through(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
     P(0x1DC5A0, 0, integer, "text_icon_width", return I(text_icon_width(c.ram, c.arg(0)));),
     P(0x1DCC00, 0, none, "obj_pack_all", obj_pack_all(c.ram, c.arg(0)); return kVoid;),
     P(0x1DDDE8, 0, none, "round_clear_19b_pair_set_357780",
@@ -895,6 +911,9 @@ const Port kTable[] = {
     P(0x1DE760, 0, integer, "flow_get_357864", return I(s32(flow_get_357864(c.ram)));),
     P(0x1DFFD0, 0, integer, "flow_get_3564b8", return I(flow_get_3564b8(c.ram));),
     P(0x1DFFF0, 0, integer, "hud_story_flag", return I(s32(hud_story_flag(c.ram)));),
+    P(0x1E05E0, 0x30, integer, "pads_present", return I(pads_present(c.ram, hook_call_f));),
+    P(0x1E0A60, 0, integer, "menu_entries", wr32(c.ram, c.arg(0), rd32(c.ram, 0x357894)); return I(0x36C150u);),
+    P(0x1E0A90, 0, integer, "menu_cursor", return I(rd32(c.ram, 0x36C288));),
     P(0x1E2050, 0, integer, "options_block_ptr", return I(s32(options_block_ptr()));),
     P(0x1E2248, 0, integer, "flow_get_36c2f1", return I(s32(flow_get_36c2f1(c.ram)));),
     P(0x1E2C80, 0, integer, "select_check_never", return I(0);),
@@ -1526,12 +1545,14 @@ const Port kTable[] = {
     P(0x226338, 0, none, "flow_clear_1cca948_pair", flow_clear_1cca948_pair(c.ram); return kVoid;),
     P(0x226DE0, 0, integer, "flow_addr_31cc00", return I(s32(flow_addr_31cc00(c.arg(0))));),
     P(0x226E10, 0, integer, "flow_addr_31d1e4", return I(s32(flow_addr_31d1e4(c.arg(0), c.arg(1))));),
+    P(0x22A020, 0, integer, "frame_counter_1ccaf9c", return I(rd32(c.ram, 0x1CCAF9C));),
     P(0x22AFD0, 0, integer, "text_dec_bcd", return I(s32(text_dec_bcd(c.ram, c.arg(0))));),
     P(0x22B078, 0, integer, "text_append_sjis",
       return I(s32(text_append_sjis(c.ram, c.arg(0), c.arg(1))));),
     P(0x22B120, 0, integer, "text_tag_cmp", return I(text_tag_cmp(c.ram, c.arg(0), c.arg(1)));),
     P(0x22B1C0, 0, integer, "text_copy_sjis",
       return I(s32(text_copy_sjis(c.ram, c.arg(0), c.arg(1))));),
+    P(0x22B258, 0, integer, "text_copy_n", return I(s32(text_copy_n(c.ram, c.arg(0), c.arg(1), c.arg(2))));),
     P(0x22B330, 0, integer, "text_byte_len", return I(text_byte_len(c.ram, c.arg(0)));),
     P(0x22B4F8, 0, integer, "text_hex_digit_count", return I(s32(text_hex_digit_count(c.arg(0))));),
     P(0x22B528, 0, integer, "text_frac_digits", return I(text_frac_digits(c.arg(0)));),
@@ -1593,6 +1614,9 @@ const Port kTable[] = {
     P(0x234130, 0, integer, "obj_set_50_8000_tail",
       return I(s32(obj_set_50_8000_tail(c.ram, c.arg(0))));),
     P(0x2346B0, 0, none, "block20_init", block20_init(c.ram, c.arg(0)); return kVoid;),
+    P(0x2346E8, 0, integer, "text_box_init", return I(text_box_init(c.ram, c.arg(0), c.a + 1));),
+    P(0x234710, 0x200, none, "text_box_print",
+      text_box_print(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.sp, hook_call_f); return kVoid;),
     P(0x234928, 0, integer, "block20_array_resize_234928",
       return I(s32(block20_array_resize_234928(c.ram, c.arg(0), c.arg(1))));),
     P(0x2349D8, 0, integer, "byte_class_31faa0", return I(byte_class_31faa0(c.ram, c.arg(0)));),
@@ -1602,17 +1626,30 @@ const Port kTable[] = {
       return I(s32(flow_text_count_stats(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3))));),
     P(0x235488, 0, integer, "flow_text_spacing_div",
       return I(s32(flow_text_spacing_div(c.ram, c.arg(0), c.arg(1))));),
+    P(0x235610, 0x40, none, "layout_camera", layout_camera(c.ram, c.arg(0), c.arg(1), hook_call_f); return kVoid;),
+    P(0x2356F0, 0x40, none, "layout_object_matrices", layout_object_matrices(c.ram, c.arg(0), hook_call_f); return kVoid;),
     P(0x235810, 0, none, "mat_init_flip_yz",
       mat_init_flip_yz(c.ram, c.arg(0), c.farg(0)); return kVoid;),
     P(0x2358F8, 0, integer, "obj_find_by_54",
       return I(s32(obj_find_by_54(c.ram, c.arg(0), c.arg(1))));),
     P(0x235930, 0, integer, "obj_find_slot_by_54",
       return I(s32(obj_find_slot_by_54(c.ram, c.arg(0), c.arg(1))));),
+    P(0x235968, 0, none, "layout_set_fade", layout_set_fade(c.ram, c.arg(0), c.farg(0)); return kVoid;),
+    P(0x2359A0, 0x30, none, "layout_draw_list", layout_draw_list(c.ram, c.arg(0), hook_call_f); return kVoid;),
+    P(0x236018, 0x440, none, "layout_draw",
+      return layout_draw(c.ram, c.arg(0), c.arg(1), c.farg(0), hook_call_f) ? kVoid : kDecline;),
+    P(0x2367C8, 0x10, none, "layout_draw_with",
+      hook_call_f(c.ram, 0x236018, c.a, 2, c.f, 1); return kVoid;),
+    P(0x2367E8, 0x10, none, "layout_draw_own_fade", return layout_draw_own_fade(c);),
+    P(0x236808, 0x10, none, "layout_draw_own_matrix", return layout_draw_own_matrix(c);),
     P(0x236848, 0, integer, "flow_walk_link_236848",
       return I(s32(flow_walk_link_236848(c.ram, c.arg(0), c.arg(1))));),
+    P(0x2368E8, 0, none, "layout_set_colour", layout_set_colour(c.ram, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x236980, 0x60, none, "layout_set_rgb", layout_set_rgb(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x236CD8, 0, integer, "flow_tag_entries_3180b",
       return I(s32(flow_tag_entries_3180b(c.ram, c.arg(0))));),
     P(0x236D98, 0, integer, "set_if_unset_14", return I(s32(set_if_unset_14(c.ram, c.arg(0), c.arg(1))));),
+    P(0x236EB8, 0x10, none, "layout_draw_visible", layout_draw_visible(c.ram, c.arg(0), hook_call_f); return kVoid;),
     P(0x239508, 0, integer, "flow_get_31fb88", return I(s32(flow_get_31fb88(c.ram, c.arg(0))));),
     P(0x23A2A8, 0, none, "obj_clear_32_at_840", obj_clear_32_at_840(c.ram, c.arg(0)); return kVoid;),
     P(0x23A2E0, 0x70, integer, "block_645240_list_build",
@@ -1698,11 +1735,20 @@ const Port kTable[] = {
       return I(s32(flow_set_1ce3220_c_1(c.ram, c.arg(0))));),
     P(0x248098, 0, integer, "rec_is_42eq4_or_40eq120004",
       return I(s32(rec_is_42eq4_or_40eq120004(c.ram, c.arg(0))));),
+    P(0x248160, 0, integer, "layout_view_ptr", return I(kLayoutView);),
+    P(0x248170, 0, integer, "layout_proj_ptr", return I(kLayoutProj);),
+    P(0x2481F8, 0x30, real, "menu_pulse", return F(menu_pulse(c.ram, c.arg(0), hook_call_f));),
     P(0x248490, 0, none, "flow_clear_357384", flow_clear_357384(c.ram); return kVoid;),
+    P(0x248750, 0, none, "nop_248750", return kVoid;),
+    P(0x248758, 0, integer, "menu_text_reveal", return I(s32(menu_text_reveal(c.ram, c.arg(0), c.arg(1))));),
     P(0x2495B8, 0, none, "block_2d6c18_setup", block_2d6c18_setup(c.ram, c.arg(0)); return kVoid;),
     P(0x249E08, 0, none, "quad40_set_word1_f", quad40_set_word1_f(c.ram, c.arg(0), c.farg(0)); return kVoid;),
     P(0x249E28, 0, integer, "obj_add_f32_14_pair",
       return I(s32(obj_add_f32_14_pair(c.ram, c.arg(0), c.farg(0))));),
+    P(0x24CA18, 0x70, none, "menu_palette", menu_palette(c.ram, hook_call_f); return kVoid;),
+    P(0x24CC60, 0x40, none, "menu_frame", menu_frame(c.ram, c.farg(0), hook_call_f); return kVoid;),
+    P(0x24CDE8, 0xC0, integer, "menu_panels",
+      return I(menu_panels(c.ram, c.arg(0), c.arg(1), c.farg(0), c.sp, hook_call_f));),
     P(0x24F078, 0, none, "flow_clear_357afc", flow_clear_357afc(c.ram); return kVoid;),
     P(0x24F0C0, 0, integer, "plate_index", return I(s32(plate_index(c.ram, c.arg(0))));),
     P(0x24F0D8, 0, integer, "front_tab_329f34", return I(s32(rd32(c.ram, 0x329F34 + 16 * c.arg(0))));),
@@ -1907,11 +1953,16 @@ const Port kTable[] = {
       return I(s32(flow_set_1e34d60_pair_clear_52(c.ram, c.arg(0), c.arg(1))));),
     P(0x277620, 0, none, "flow_set_1e34db0_pair_clear_52",
       flow_set_1e34db0_pair_clear_52(c.ram, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x27C550, 0xB0, none, "menu_preview", menu_preview(c.ram, c.arg(0), c.sp, hook_call_f); return kVoid;),
+    P(0x27CE50, 0, integer, "menu_counters_done", return I(menu_counters_done(c.ram));),
+    P(0x27D310, 0x500, none, "menu_main", menu_main(c.ram, c.sp, hook_call_f); return kVoid;),
     P(0x27D830, 0, none, "flow_set_1e375e0_pair",
       flow_set_1e375e0_pair(c.ram, c.arg(0), c.arg(1), 0x63); return kVoid;),
     P(0x27DF50, 0, none, "flow_set_1e375e0_pair_6c",
       flow_set_1e375e0_pair(c.ram, c.arg(0), c.arg(1), 0x6C); return kVoid;),
     P(0x27FBB0, 0, integer, "block_1e375e0_ptr", return I(s32(block_1e375e0_ptr()));),
+    P(0x27FBC0, 0, integer, "layout_find", return I(layout_find(c.ram, c.arg(0), c.arg(1)));),
+    P(0x27FC10, 0x10, none, "layout_draw_id", layout_draw_id(c.ram, c.arg(0), c.arg(1), hook_call_f); return kVoid;),
     P(0x291CB0, 0, none, "store_v_v_0", store_v_v_0(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x291CC0, 0, integer, "obj_align16_bump_count",
       return I(s32(obj_align16_bump_count(c.ram, c.arg(0))));),

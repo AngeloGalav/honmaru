@@ -1,6 +1,7 @@
 // Differential tests for the fight HUD's fill (src/fight/hud_fill.cpp, docs/specs/hud.md §3), on the
 // user's save states (T4R_FIGHT_STATE).
 
+#include <algorithm>
 #include "harness.h"
 #include "state_run.h"
 
@@ -98,7 +99,7 @@ void random_health(std::span<u8> ram, Rng& r) {
         wr32(ram, f + 0x6C0, u32(m));
         const double p = r.uniform(0, 1);
         s32 h = p < 0.1 ? m : p < 0.2 ? 0 : p < 0.25 ? -s32(r.range(1, 1000)) : p < 0.3 ? m + 5
-                                                                                 : s32(r.range(1, m));
+                                                                                 : s32(r.range(1, std::max(m, 1))); // m ≤ 0 in a capture with no fighters
         wr32(ram, f + 0x6BC, u32(h));
         wr16(ram, f + 0x6C8, u16(r.range(0, 100)));
         wr32(ram, 0x3578E8 + 4 * side, u32(r.range(0, 100)));
