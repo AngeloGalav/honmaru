@@ -5118,3 +5118,38 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   - Left on the airport: a railing (instance 694) and markings the original's frame does not show; white
     quads in the sky (background layers). **Open:** which instances the game draws for a given camera;
     the stage draw routine has not been read yet.
+- 2026-12-17: **Stage object cull and fade ported (0x181108, J8).**
+  - The game draws only the instances whose run-time object passes 0x181108: a sphere test against the
+    view, plus up to six fades (facing, depth, occlusion by the fighters, near-fighter depth, distance).
+    docs/specs/stage_fade.md has the facts, verified on practice_mode. 747 of 761 objects match a recomputed
+    sphere test; the other 14 are fade-culled, the airport railing 693–698 among them.
+  - Ported as `src/fight/stage_fade.cpp`, with dispatch entry 0x181108. `diff_stage_fade` passes 6,000
+    synthetic samples, byte-exact over RAM; 8 of 14 mutants are killed and the 6 survivors are argued
+    (spec §7).
+  - Next: wire it into the renderer (skip result-0 instances, scale vertex alpha by the fade), then rescore.
+- 2026-12-17: **Decision D21: keep the architecture portable to Vita and 3DS** (plan §7, docs/ARCHITECTURE.md
+  §Portability). It applies to all new work and to Qwen's branches at integration. Existing code is
+  refactored when touched, starting with the bounded atlas decode.
+
+### Portability debt (D21), as of 2026-12-17
+
+Code that still breaks the D21 rules. Fix each item when its code is touched anyway.
+
+- **Core layers include GPU types.** `src/scene/fight_scene.h`, `fight_char.h` and `tex_atlas.h` include
+  `render/fight_renderer.h`, which includes `<SDL3/SDL_gpu.h>`. The scene also builds vertices in SDL_GPU
+  conventions (NDC y up, `fight_scene.cpp:56`), and the GS blend and test logic lives partly in the
+  shader. Fix: a platform-free draw list (`src/render/draw_list.h`, vertices plus GS state per run) and a
+  backend interface, with SDL_GPU as the first backend.
+- **Direct file and environment access in core layers.**
+  - `src/disc/iso9660.cpp` calls `fopen` directly; it should go through a platform file interface.
+  - `src/scene/fight_state.cpp` opens `T4R_FIGHT_SEED` with `fopen`.
+  - Diagnostics in `src/scene/fight_scene.cpp`, `fight_state.cpp` and `tex_atlas.cpp` call `getenv`.
+    Move them to a debug-options struct filled by `app/`.
+- **There is no `src/platform/` yet.** SDL is used directly in `src/app/`, `src/input/pad.*` and
+  `src/audio/audio.*`.
+- **Unbounded texture decode.** The atlas decodes each texture's whole declared wrap, up to 1024×1024,
+  about 37 M texels for a stage, inside a fixed 8192-wide atlas. Nothing is shared between users, and on
+  overflow the textures fall back to vertex colour without a log line.
+- **No asset cache with lifetimes.** Records are loaded ad hoc per screen.
+- **Not measured yet:** the 64 MB fight-scene target (stage, two fighters, HUD).
+- **FMV and audio interfaces:** check against rule 6 when Qwen's FMV branch is integrated.

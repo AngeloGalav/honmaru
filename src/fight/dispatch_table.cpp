@@ -40,6 +40,7 @@
 #include "fight/hud_text.h"
 #include "fight/front_push.h"
 #include "fight/select_draw.h"
+#include "fight/stage_fade.h"
 #include "fight/layout2d.h"
 #include "fight/printer.h"
 #include "fight/movement.h"
@@ -225,7 +226,14 @@ const MoveSetupHooks kMoveSetupHooks{
 
 #define P(addr, frame, res, name, body) {addr, frame, Result::res, [](Frame& c) -> Ret { body }, name}
 
+u32 stage_pass1_hook(std::span<u8> ram, u32 centre, u32 radius) {
+    const u32 a[1] = {centre}, f[1] = {radius};
+    return hook_call_f(ram, 0x257C20, a, 1, f, 1);
+}
+
 const Port kTable[] = {
+    P(0x181108, 0x1B0, none, "stage_object_update",
+      stage_object_update(c.ram, c.arg(0), s32(c.arg(1)), StageFadeHooks{stage_pass1_hook}); return kVoid;),
     P(0x1827F8, 0, integer, "opponent_context_ptr", return I(s32(opponent_context_ptr(c.ram, c.arg(0))));),
     P(0x182820, 0, none, "speed_smooth", speed_smooth(c.ram, c.arg(0)); return kVoid;),
     P(0x182A28, 0, none, "rig_compose_world_22",
