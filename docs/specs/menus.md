@@ -704,11 +704,13 @@ The entry table `0x30E100` (0x1C bytes per entry) holds s16 id at +0, s16 bit at
 
 ### 9.15 The backdrop video (verified 2026-12-17: listings; the character_select capture)
 
-The select screen (mode 6) and the menu (mode 1) draw a looping video behind the front lists.
+The select screen (mode 6) and the title (mode 1, PRESS P1 START BUTTON) draw a looping video: behind the
+front lists in mode 6, under the title's overlay `0x1F03B8` in mode 1. The title's video holds the whole TEKKEN 4
+logo. The main menu (mode 2) and the options (mode 3) draw nothing in this pass.
 
 **Files.** `0x1FE520`, once u32 `0x35697C` ≥ 2, takes the stream and output buffer from the loaded-file table
-(`0x205CE8(k)` = u32 `0x1B213C0 + 4k`). Mode 1 uses files 0x77 (stream) and 0x78 (buffer); mode 6 uses 0x8A and
-0x8B. It calls `0x226E88(stream, buffer, 0)` and sets `0x35697C` = 3. In the capture: stream 0xE5F740,
+(`0x205CE8(k)` = u32 `0x1B213C0 + 4k`). Mode 1 (title) uses files 0x77 (stream) and 0x78 (buffer); mode 6 uses
+0x8A and 0x8B. It calls `0x226E88(stream, buffer, 0)` and sets `0x35697C` = 3. In the capture: stream 0xE5F740,
 buffer 0xF47B40.
 
 **Container** (the stream file):
@@ -760,7 +762,7 @@ is at position 0x4A80: frame 74.
 - The capture's buffer holds frame 74 as the IPU decoded it: the reference for the decoder.
 
 **Draw.** `0x250988` (main-loop step 5), in mode 6, calls `0x1FEA70(0x20, 0, 0xF0, 0xB0, 0x140, 0xE0)` and then
-the lists `0x1F76D0`. Mode 1's call is `(0, 0, 0x280, 0x1C0, 0x140, 0xE0)`.
+the lists `0x1F76D0`. Mode 1's call is `(0, 0, 0x280, 0x1C0, 0x140, 0xE0)`, followed by `0x1F03B8`.
 
 `0x1FEA70(flags, psm, w, h, cx, cy)` returns early unless `0x227568()` = 1 and `0x35697C` ≥ 4. Otherwise:
 

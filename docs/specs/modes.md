@@ -52,9 +52,9 @@ Their `eeMemory.bin` is extracted with host `zipfile` (text.md).
 | Mode | Handler | Role | Status |
 |---|---|---|---|
 | 0 | boot | sub-states 0–3. Runs the memory-card boot job (saves.md §4, start state 0x1E), then requests mode 5 | verified (Ghidra) |
-| 5 | `fn 0x001E1208` | **title**. After at least 0xB4 frames and the step descriptor's end, it fades out and calls `fn 0x00228580(1, 0, 1,0, 2,0)`: play movie 1, then go to mode 1 if there was no input or mode 2 if Start was pressed (inferred from the two (mode, sub) pairs) | verified (Ghidra) |
+| 5 | `fn 0x001E1208` | **inferred: the boot sequence before the title** (an earlier reading called this the title: the `title_press_start` capture is in mode 1, see below). After at least 0xB4 frames and the step descriptor's end, it fades out and calls `fn 0x00228580(1, 0, 1,0, 2,0)`: play movie 1, then go to mode 1 if there was no input or mode 2 if Start was pressed (inferred from the two (mode, sub) pairs) | verified (Ghidra) |
 | 8 | `fn 0x00227BD8` | **movie player** (below) | verified |
-| 1 | `fn 0x001E0728` | **attract**: ends with `fn 0x001DD7F8(1, 0)`, a CPU vs CPU fight | verified |
+| 1 | `fn 0x001E0728` | **title** (PRESS P1 START BUTTON). Verified 2026-12-17: the `title_press_start` capture has mode 1, and this handler starts and drives the title's backdrop video (`0x1FE3C8`, `0x1FE498`, `0x1FE520`, `0x1FE668`; menus.md §9.15). Idle, it goes on to the attract demo: `fn 0x001DD7F8(1, 0)`, a CPU vs CPU fight | verified |
 | 2 | `fn 0x001E0AA0` | **main menu** (menus.md §2) | verified |
 | 3 | | options (menus.md §3) | verified |
 | 6 / 7 | `fn 0x001DDE48` requests; mode 6 handler `fn 0x001E4A68` | **character select, then the versus/loading screen** (sub-states in menus.md §8; the select is sub 2, verified by the `character_select` capture). Mode 7 if `0x002A8C04` is set, else mode 6. Both request mode 4 | verified (Ghidra); capture `loading_screen_before_match_match2` shows `STAGE 2` |

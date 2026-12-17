@@ -69,7 +69,7 @@ DIFF_TEST(ipu_idec, "the backdrop video's current frame vs the IPU's own output 
              " pixels exact, worst channel difference " + std::to_string(worst) + ", mean " +
              std::to_string(double(sum) / (mbs * 256 * 3)));
     ctx.check(bad == 0, first);
-    // The mean too: measured 0.32 (select) and 0.26 (menu) on 2026-12-17; small slips in the dequantiser,
+    // The mean too: measured 0.32 (select) and 0.26 (title) on 2026-12-17; small slips in the dequantiser,
     // the DC path or the conversion raise it past this bound while staying inside the tolerance.
     const double mean = double(sum) / (mbs * 256 * 3);
     ctx.check(mean <= 0.35, "mean channel difference " + std::to_string(mean) + " above 0.35");

@@ -1,7 +1,7 @@
 #pragma once
 
 // The front end's backdrop video (menus.md §9.15): the looping IPU stream behind the select screen (mode 6,
-// file 0x8A) and the menu (mode 1, file 0x77). It reads the stream from the game's RAM, keeps the player's
+// file 0x8A) and the title (mode 1, file 0x77). It reads the stream from the game's RAM, keeps the player's
 // position as 0x2272A0 does, decodes frames with the IPU's IDEC (src/video) and draws the picture as
 // 0x1FEA70 / 0x24F758 do: one sprite, scaled by the level fade's G and modulated by its L, before the lists.
 

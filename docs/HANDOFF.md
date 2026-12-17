@@ -4931,7 +4931,7 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
         Angelo's OK on the licence.
   - **2026-12-17, backdrop and glow (menus.md §9.15):**
     - The select screen's smoky backdrop and its glow are one thing: a looping 240×176 IPU video, file 0x8A
-      in mode 6. The menu (mode 1) has its own, file 0x77 at 640×448.
+      in mode 6. The title screen (mode 1) has its own, file 0x77 at 640×448: it holds the whole TEKKEN 4 logo.
     - It is drawn by 0x1FEA70 from main-loop step 5 (0x250988), before the front lists: one opaque bilinear
       sprite scaled by G (0x2AA, ×2.664) and modulated by the level fade L.
     - The frames are intra-only MPEG-2 macroblocks that the IPU's IDEC decodes. That needs a small decoder,
@@ -4941,7 +4941,7 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
       - src/scene/backdrop.*: the player and the draw.
       - gs_sprites: the shared GS sprite rules; it now also draws RGBA textures.
     - Verified: the diff test ipu_idec decodes the capture's current frame and compares it with the IPU's
-      own output buffer in the same RAM. character_select and title_press_start both pass with worst channel
+      own output buffer in the same RAM. character_select and title_press_start (the title's video) both pass with worst channel
       difference 4; 43% and 47% of pixels are exact.
       - The colour conversion is BT.601 in /128 fixed point with the luma term saturated at 0 (inferred,
         chosen across both captures).
