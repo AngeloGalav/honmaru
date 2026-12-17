@@ -4,7 +4,9 @@
 // packet buffer 1 (menus.md §9.11), such as the select timer's digits. It reads PACKED GIF tags with
 // A+D registers, keeps the registers the glyphs set (TEX0, ALPHA, RGBAQ, UV) and draws every textured
 // sprite whose TEX0 is one of the 25 font descriptors at 0x392600, from the fonts 2-5 atlas through
-// that descriptor's CLUT. Bilinear texels, GS MODULATE and the packet's alpha blend.
+// that descriptor's CLUT. Bilinear texels, GS MODULATE and the packet's alpha blend, with the GS's
+// integer rules (sprite coverage, 10.4 texel coordinates, 4-bit filter weights, the region clamp), as
+// CoreGS documents them (external-tools/coregs, Apache-2.0: facts only, no code taken).
 
 #include <span>
 

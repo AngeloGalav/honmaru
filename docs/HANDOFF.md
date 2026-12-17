@@ -4922,6 +4922,11 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
         neighbours and 0x292BD0.
       - Its GS renderer IronGS (Apache-2.0, a submodule not checked out) is the reference for pixel-exact
         work.
+      - The IronGS submodule cannot be fetched: its GitHub repository is gone or private. Its base, CoreGS
+        (moesuito/coregs @ 7b9a763, Apache-2.0), is cloned in external-tools/coregs. CoreGS's CPU
+        reference (src/cpuref, src/pixel) gives the GS integer rules that gs_sprites now follows.
+        Against the original, the mean absolute difference in the digit box went from 11.29 to 11.10.
+        The rest is the missing backdrop and glow.
       - Never copy generated code from it. Copying its own code needs a THIRD-PARTY-NOTICES row and
         Angelo's OK on the licence.
   - **Superseded list (kept):** 0x1F6800 (with 0x1EFBB0, the

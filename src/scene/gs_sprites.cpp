@@ -21,45 +21,49 @@ struct Vertex {
 // One blend input of the GS ALPHA register: 0 = Cs, 1 = Cd, 2 = 0.
 int pick(int sel, int cs, int cd) { return sel == 0 ? cs : sel == 1 ? cd : 0; }
 
-// The texel at texel-space (fu, fv), bilinear over the CLUT colours, RGBA with the GS alpha scale.
-void sample(const TextPrinter& text, int clut, float fu, float fv, int out[4]) {
-    fu -= 0.5f;
-    fv -= 0.5f;
-    const int u0 = int(std::floor(fu)), v0 = int(std::floor(fv));
-    const float au = fu - float(u0), av = fv - float(v0);
-    float acc[4] = {0, 0, 0, 0};
-    for (int k = 0; k < 4; k++) {
-        const u8* t = text.atlas25_texel(clut, u0 + (k & 1), v0 + (k >> 1));
-        const float wgt = ((k & 1) ? au : 1 - au) * ((k >> 1) ? av : 1 - av);
-        for (int c = 0; c < 4; c++)
-            acc[c] += wgt * float(t[c]);
-    }
+// CLAMP's region clamp (WMS/WMT = 2), else no clamp (the atlas clamps at its edges).
+struct Clamp {
+    int minu = 0, maxu = 1 << 14, minv = 0, maxv = 1 << 14;
+};
+
+// The texel at 10.4 texel coordinates (us, vt): bilinear with 4-bit weights, the sum shifted by 8, each
+// corner clamped to the region first; RGBA with the GS alpha scale.
+void sample(const TextPrinter& text, int clut, const Clamp& cl, int us, int vt, int out[4]) {
+    const int su = us - 8, sv = vt - 8; // the texel centres: u − 0.5
+    const int bu = su >> 4, bv = sv >> 4, fu = su & 15, fv = sv & 15;
+    const int x0 = std::clamp(bu, cl.minu, cl.maxu), x1 = std::clamp(bu + 1, cl.minu, cl.maxu);
+    const int y0 = std::clamp(bv, cl.minv, cl.maxv), y1 = std::clamp(bv + 1, cl.minv, cl.maxv);
+    const u8* c00 = text.atlas25_texel(clut, x0, y0);
+    const u8* c10 = text.atlas25_texel(clut, x1, y0);
+    const u8* c01 = text.atlas25_texel(clut, x0, y1);
+    const u8* c11 = text.atlas25_texel(clut, x1, y1);
+    const int w00 = (16 - fu) * (16 - fv), w10 = fu * (16 - fv), w01 = (16 - fu) * fv, w11 = fu * fv;
     for (int c = 0; c < 4; c++)
-        out[c] = int(acc[c] + 0.5f);
+        out[c] = (c00[c] * w00 + c10[c] * w10 + c01[c] * w01 + c11[c] * w11) >> 8;
 }
 
-void draw_sprite(const TextPrinter& text, int clut, Vertex a, Vertex b, u64 rgbaq, u64 alpha_reg, u32* px, int w,
-                 int h) {
-    if (a.x > b.x)
-        std::swap(a.x, b.x), std::swap(a.u, b.u);
-    if (a.y > b.y)
-        std::swap(a.y, b.y), std::swap(a.v, b.v);
-    if (a.x == b.x || a.y == b.y)
-        return;
+void draw_sprite(const TextPrinter& text, int clut, const Clamp& cl, Vertex a, Vertex b, u64 rgbaq, u64 alpha_reg,
+                 u32* px, int w, int h) {
+    // Colour comes from the second vertex (the one that kicks the sprite); UV interpolates from the first.
     const int vr = int(rgbaq & 0xFF), vg = int(rgbaq >> 8 & 0xFF), vb = int(rgbaq >> 16 & 0xFF),
               va = int(rgbaq >> 24 & 0xFF);
     const int sa = int(alpha_reg & 3), sb = int(alpha_reg >> 2 & 3), sc = int(alpha_reg >> 4 & 3),
               sd = int(alpha_reg >> 6 & 3), fix = int(alpha_reg >> 32 & 0xFF);
-    // Pixels whose top-left corner lies in [start, end) of the sprite, in screen space.
-    const int x0 = (a.x - kOffX + 15) >> 4, x1 = (b.x - kOffX + 15) >> 4;
-    const int y0 = (a.y - kOffY + 15) >> 4, y1 = (b.y - kOffY + 15) >> 4;
+    // Pixel n is covered when n·16 lies in [min, max) on each axis (screen space, after the offset).
+    const int ax = a.x - kOffX, bx = b.x - kOffX, ay = a.y - kOffY, by = b.y - kOffY;
+    const int x0 = (std::min(ax, bx) + 15) >> 4, x1 = (std::max(ax, bx) + 15) >> 4;
+    const int y0 = (std::min(ay, by) + 15) >> 4, y1 = (std::max(ay, by) + 15) >> 4;
+    if (ax == bx || ay == by)
+        return;
     for (int y = std::max(0, y0); y < std::min(h, y1); y++) {
-        const float fv = (float(a.v) + float(b.v - a.v) * float(y * 16 + kOffY - a.y) / float(b.y - a.y)) / 16.0f;
+        const double fy = double(y * 16 - ay) / double(by - ay);
+        const int vt = int(std::floor(double(a.v) + double(b.v - a.v) * fy)); // 10.4, rounded down
         for (int x = std::max(0, x0); x < std::min(w, x1); x++) {
-            const float fu = (float(a.u) + float(b.u - a.u) * float(x * 16 + kOffX - a.x) / float(b.x - a.x)) / 16.0f;
+            const double fx = double(x * 16 - ax) / double(bx - ax);
+            const int us = int(std::floor(double(a.u) + double(b.u - a.u) * fx));
             int t[4];
-            sample(text, clut, fu, fv, t);
-            // MODULATE: colour and alpha times the vertex's, 0x80 = 1.0.
+            sample(text, clut, cl, us, vt, t);
+            // MODULATE: (texel · vertex) >> 7 per channel, alpha too (TCC), clamped to 255.
             const int cs[3] = {std::min(255, t[0] * vr >> 7), std::min(255, t[1] * vg >> 7),
                                std::min(255, t[2] * vb >> 7)};
             const int as = std::min(255, t[3] * va >> 7);
@@ -69,7 +73,7 @@ void draw_sprite(const TextPrinter& text, int clut, Vertex a, Vertex b, u64 rgba
             u32 o = d & 0xFF000000u;
             for (int k = 0; k < 3; k++) {
                 const int v = ((pick(sa, cs[k], cd[k]) - pick(sb, cs[k], cd[k])) * c >> 7) + pick(sd, cs[k], cd[k]);
-                o |= u32(std::clamp(v, 0, 255)) << (8 * k);
+                o |= u32(std::clamp(v, 0, 255)) << (8 * k); // COLCLAMP
             }
             d = o;
         }
@@ -89,6 +93,7 @@ int draw_glyph_packets(std::span<const u8> ram, u32 begin, u32 end, const TextPr
     Vertex pend[2];
     int npend = 0;
     int uu = 0, vv = 0;
+    Clamp clamp;
     for (u32 p = begin; p + 16 <= end;) {
         const u64 tag = rd64(ram, p), regs = rd64(ram, p + 8);
         const u32 nloop = u32(tag & 0x7FFF), flg = u32(tag >> 58 & 3), nreg = u32(tag >> 60) ? u32(tag >> 60) : 16;
@@ -113,6 +118,13 @@ int draw_glyph_packets(std::span<const u8> ram, u32 begin, u32 end, const TextPr
             case 0x03: uu = int(data & 0x3FFF); vv = int(data >> 16 & 0x3FFF); break;
             case 0x06: case 0x07: tex0 = data; break;
             case 0x42: case 0x43: alpha_reg = data; break;
+            case 0x08: case 0x09: // CLAMP: only the region clamp (mode 2) is modelled
+                clamp = Clamp{};
+                if ((data & 3) == 2)
+                    clamp.minu = int(data >> 4 & 0x3FF), clamp.maxu = int(data >> 14 & 0x3FF);
+                if ((data >> 2 & 3) == 2)
+                    clamp.minv = int(data >> 24 & 0x3FF), clamp.maxv = int(data >> 34 & 0x3FF);
+                break;
             case 0x05: {
                 pend[npend++] = Vertex{int(data & 0xFFFF), int(data >> 16 & 0xFFFF), uu, vv};
                 if (npend == 2) {
@@ -125,7 +137,7 @@ int draw_glyph_packets(std::span<const u8> ram, u32 begin, u32 end, const TextPr
                             clut = k;
                     if (clut < 0)
                         break;
-                    draw_sprite(text, clut, pend[0], pend[1], (prim >> 6 & 1) ? rgbaq : (rgbaq | 0xFF000000ull),
+                    draw_sprite(text, clut, clamp, pend[0], pend[1], (prim >> 6 & 1) ? rgbaq : (rgbaq | 0xFF000000ull),
                                 (prim >> 6 & 1) ? alpha_reg : (0x80ull << 32 | 0xA8) /* (Cs − 0)·FIX 1.0 + 0 */, px, w, h);
                     ++drawn;
                 }
