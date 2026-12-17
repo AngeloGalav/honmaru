@@ -145,6 +145,14 @@ bool TextPrinter::load_record1(ByteSpan record1, std::string& err) {
     return true;
 }
 
+const u8* TextPrinter::atlas25_texel(int clut, int u, int v) const {
+    if (!have_atlas_ || clut < 0 || clut >= int(pals_.size()))
+        return nullptr;
+    u = std::clamp(u, 0, aw25_ - 1);
+    v = std::clamp(v, 0, ah25_ - 1);
+    return pals_[clut].data() + 4 * idx25_[size_t(v) * aw25_ + u];
+}
+
 TextPrinter::Glyph TextPrinter::glyph(int font, const u8* s, size_t n, int colour, int& used) const {
     used = 1;
     Glyph g;

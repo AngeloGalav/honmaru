@@ -11,6 +11,7 @@
 #include "app/png.h"
 #include "disc/elf.h"
 #include "fight/dispatch.h"
+#include "scene/gs_sprites.h"
 
 namespace t4r {
 
@@ -89,7 +90,16 @@ void TextScreen::draw(Engine&, Framebuffer& fb) {
                    names_[8] + " vs " + names_[9]);
 }
 
-bool FrontScreen::init(Engine&, std::string& err) {
+bool FrontScreen::init(Engine& eng, std::string& err) {
+    {
+        Bytes raw = eng.vfs().disc().boot_elf(); // outlives the ElfImage, which borrows it
+        ElfImage elf;
+        std::string terr;
+        have_text_ = elf.load(raw, terr) && text_.load_program(elf, terr) &&
+                     text_.load_record1(eng.vfs().read_record(1), terr);
+        if (!have_text_)
+            std::fprintf(stderr, "front: no font atlas (%s): glyph packets are not drawn\n", terr.c_str());
+    }
     const char* path = std::getenv("T4R_MENU_SEED");
     if (!path) {
         err = "--screen front needs T4R_MENU_SEED=<ee.bin> (a capture's EE RAM)";
@@ -118,6 +128,7 @@ void FrontScreen::draw(Engine&, Framebuffer& fb) {
         fight::dispatch_set_sp(0x01FFFF00);
         const u32 frames = u32(std::max(0, 60 * 45 - frame_)); // a 45 s select countdown
         const u32 a[3] = {0x36C340, 0x36C3A8, frames};      // the two player records
+        wr32(ram_, kPacketPtr1, kPacketStart1);              // packet buffer 1 starts empty each frame
         fight::dispatch(ram_, 0x1F7288, a, 3);
         ram = ram_;
     } else {
@@ -126,6 +137,10 @@ void FrontScreen::draw(Engine&, Framebuffer& fb) {
     }
     std::vector<u32> px(640 * 448, rgba(0, 0, 0));
     lists_.draw_and_reset(ram, px.data(), 640, 448);
+    // The direct glyph packets (the timer digits) go over the lists. The static view draws the
+    // capture's own buffer; the run, what the ported code wrote this frame.
+    if (have_text_)
+        draw_glyph_packets(ram, kPacketStart1, rd32(ram, kPacketPtr1), text_, px.data(), 640, 448);
     for (int y = 0; y < fb.height(); y++)
         for (int x = 0; x < fb.width(); x++)
             fb.pixels()[size_t(y) * fb.width() + x] = px[size_t(y * 448 / fb.height()) * 640 + x * 640 / fb.width()];

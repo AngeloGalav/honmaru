@@ -639,6 +639,20 @@ alpha, s)`, then the reflection `0x1EF7F0(x, y + 0x3C0, 0x3C0, 0x28A, ch, 0x10; 
 
 Then `0x1F2430(0xD, 1, 0x1400, 0x1A00, 0x0FFFFFF0, size, size; a)` (cos is `0x297988`).
 
+Reading the packet (GS facts; the field values are the table's above):
+
+- The tag is PACKED with PRE: PRIM 0x356 (sprite, textured, alpha-blended, UV coordinates, context 2), NLOOP 1
+  and ten A+D registers. In order: TEX0_2, TEX1_2 = 0x61 (bilinear), CLAMP_2 (region clamp to the 60×61 cell),
+  ALPHA_2, TEST_2 = 0x5000D (alpha ≥ 0 and depth ≥: always passes here), RGBAQ, UV, XYZ2, UV, XYZ2.
+- ALPHA_2: 0x44 is (Cs − Cd)·As + Cd (normal), 0x48 is Cs·As + Cd (additive), 0x42 is Cd − Cs·As (subtractive).
+- The texture is the fonts 2–5 atlas (cells 60×61, 6 per row; text.md) through CLUT t: TEX0 is the descriptor
+  `0x392600 + 8·t` that `0x1EF298` builds, one per CLUT. The select timer sets t = 0x18 with `0x1EF420(0x18)`.
+- The screen offset is 0x6C00 in X and 0x7200 in Y: (2048 − 320)·16 and (2048 − 224)·16.
+- Where the packets go (verified 2026-12-17: the two captures): `0x251088(1)` returns the write pointer u32
+  `0x1D40E84`, an uncached-mirror address. It is 0x21CF6E80 in practice_mode (empty). In character_select it
+  is 0x21CF7140, 0x2C0 bytes on: exactly four of these 0xB0-byte packets, the timer's two digits and their
+  reflections. The buffer ends at 0x21D00E80, the bound `0x2510A8` checks.
+
 ### 9.12 The level fade `0x1F6A40()` and the slide-out bar `0x1F3970()` (verified 2026-12-16: listings)
 
 `0x1F6A40`, frame 0x40, block at `0x397158` (state, timer, phase f32 at +8); G = s32 `0x357910`, L = f32

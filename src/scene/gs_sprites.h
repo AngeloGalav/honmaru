@@ -1,0 +1,25 @@
+#pragma once
+
+// A small GS packet reader for the front end's direct packets: the glyph sprites `0x1EF7F0` writes to
+// packet buffer 1 (menus.md §9.11), such as the select timer's digits. It reads PACKED GIF tags with
+// A+D registers, keeps the registers the glyphs set (TEX0, ALPHA, RGBAQ, UV) and draws every textured
+// sprite whose TEX0 is one of the 25 font descriptors at 0x392600, from the fonts 2-5 atlas through
+// that descriptor's CLUT. Bilinear texels, GS MODULATE and the packet's alpha blend.
+
+#include <span>
+
+#include "base/bytes.h"
+
+namespace t4r {
+
+class TextPrinter;
+
+// Buffer 1 of the packet buffers: its write pointer, its start and its end (uncached-mirror addresses).
+constexpr u32 kPacketPtr1 = 0x1D40E84, kPacketStart1 = 0x21CF6E80, kPacketEnd1 = 0x21D00E80;
+
+// Draws the packets in [begin, end) (mirror or plain addresses) over px (w x h, 0xAABBGGRR, 640x448
+// screen space). Returns the number of sprites drawn.
+int draw_glyph_packets(std::span<const u8> ram, u32 begin, u32 end, const TextPrinter& text, u32* px, int w,
+                       int h);
+
+} // namespace t4r

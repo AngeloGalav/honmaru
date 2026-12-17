@@ -42,6 +42,8 @@ private:
     bool run_ = false;
     int frame_ = 0;
     FrontLists lists_;
+    TextPrinter text_; // the fonts 2-5 atlas, for the direct glyph packets (gs_sprites.h)
+    bool have_text_ = false;
 };
 
 } // namespace t4r

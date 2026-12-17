@@ -31,6 +31,10 @@ public:
     // Debug: the decoded fonts 2-5 atlas (palette 6) and font 1 atlas as RGBA8 images.
     void debug_dump_atlases(int& w25, int& h25, Bytes& pal6, int& w1, int& h1, Bytes& font1) const;
 
+    // The fonts 2-5 atlas as a GS texture: the texel at (u, v), clamped to the atlas, through CLUT `clut`
+    // (0-24), as the raw CLUT entry (R, G, B, A with the GS alpha scale, 0x80 = 1.0). Null without the atlas.
+    const u8* atlas25_texel(int clut, int u, int v) const;
+
     // Width of the longest line of `text` in pixels (advances per text.md §4).
     int measure(const std::string& text, int font) const;
 
