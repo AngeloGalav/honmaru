@@ -49,6 +49,7 @@
 #include "fight/reaction.h"
 #include "fight/rig.h"
 #include "fight/rig_frame.h"
+#include "fight/rig_builder.h"
 #include "fight/requirements.h"
 #include "fight/round.h"
 #include "fight/vec4.h"
@@ -320,6 +321,10 @@ const Port kTable[] = {
     P(0x18E1E0, kChainFrame, none, "chains",
       chains(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.sp, hook_call_f); return kVoid;),
     P(0x18FD20, 0, integer, "scene_node_mark", return I(s32(scene_node_mark(c.ram, c.arg(0), c.arg(1))));),
+    P(0x18FD30, 0x50, none, "rig_builder", {
+        rig_builder(c.ram, c.arg(0), c.arg(1));
+        return kVoid;
+    }),
     P(0x193800, 0xD0, none, "rig_frame", {
         if (!rig_frame_step(c.ram, c.arg(0), c.arg(1), c.sp, hook_call_f))
             return kDecline;
@@ -1190,6 +1195,8 @@ const Port kTable[] = {
       flow_dec_357978_if_p2_pad(c.ram); return kVoid;),
     P(0x207630, 0x40, none, "flow_blend_dir_to_state",
       flow_blend_dir_to_state(c.ram, c.arg(0), c.arg(1), c.sp); return kVoid;),
+    P(0x207B80, 0x110, none, "end_pose_apply",
+      end_pose_apply(c.ram, c.arg(0), c.arg(1), hook_call); return kVoid;),
     P(0x209170, 0, none, "leaf_noop", return kVoid;),
     P(0x209178, 0, none, "view_record_build", view_record_build(c.ram, c.arg(0)); return kVoid;),
     // Two ctl blocks: the routine's own frame plus the nested obj_chain_build's.
@@ -1393,6 +1400,11 @@ const Port kTable[] = {
           c.ram, c.arg(1), c.arg(2), [](std::span<u8> ram, u32 addr, const u32* a, u32 n) {
               return u32(dispatch(ram, addr, a, n).v0);
           })); ),
+    P(0x21CB00, 0, real, "flow_dist_dy",
+      return F(flow_dist_dy(
+          c.ram, c.arg(1), c.arg(2), [](std::span<u8> ram, u32 addr, const u32* a, u32 n) {
+              return u32(dispatch(ram, addr, a, n).v0);
+          })); ),
     P(0x21CB58, 0, real, "flow_dist_xz",
       return F(flow_dist_xz(
           c.ram, c.arg(1), c.arg(2), [](std::span<u8> ram, u32 addr, const u32* a, u32 n) {
@@ -1434,6 +1446,13 @@ const Port kTable[] = {
       return kVoid;),
     P(0x21D8D0, 0, none, "flow_set_3c_dist_xz",
       flow_set_3c_dist_xz(
+          c.ram, c.arg(0), c.arg(1), c.arg(2),
+          [](std::span<u8> ram, u32 addr, const u32* a, u32 n) {
+              return u32(dispatch(ram, addr, a, n).v0);
+          });
+      return kVoid;),
+    P(0x21D938, 0, none, "flow_set_40_abs_dy",
+      flow_set_40_abs_dy(
           c.ram, c.arg(0), c.arg(1), c.arg(2),
           [](std::span<u8> ram, u32 addr, const u32* a, u32 n) {
               return u32(dispatch(ram, addr, a, n).v0);
@@ -1542,7 +1561,11 @@ const Port kTable[] = {
     P(0x225898, 0, none, "flow_record_round_result",
       flow_record_round_result(c.ram, c.arg(0), c.arg(1), c.arg(2), s32(c.arg(3)));
       return kVoid;),
+    P(0x2259D0, 0xC0, none, "anim_cmd_step",
+      anim_cmd_step(c.ram, c.arg(0), c.arg(1), c.arg(2), hook_call); return kVoid;),
     P(0x226338, 0, none, "flow_clear_1cca948_pair", flow_clear_1cca948_pair(c.ram); return kVoid;),
+    P(0x226370, 0x80, integer, "reaction_step",
+      return I(s32(reaction_step(c.ram, c.arg(0), c.arg(1), hook_call)));),
     P(0x226DE0, 0, integer, "flow_addr_31cc00", return I(s32(flow_addr_31cc00(c.arg(0))));),
     P(0x226E10, 0, integer, "flow_addr_31d1e4", return I(s32(flow_addr_31d1e4(c.arg(0), c.arg(1))));),
     P(0x22A020, 0, integer, "frame_counter_1ccaf9c", return I(rd32(c.ram, 0x1CCAF9C));),

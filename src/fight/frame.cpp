@@ -56,18 +56,19 @@ bool round_closing(std::span<u8> ram) {
     return rec == kRound + 0x8C || rec == kRound + 0xCC;
 }
 
-// The camera directors' shared shape (0x21D868 and 0x21D8D0): the table rows of x and y (the jal
-// 0x21D770, which the original builds in its stack frame), their distance through one of the two
-// distance macros, and the f0 stored at table + off. xz picks the XZ-plane distance 0x21CB58,
-// otherwise the 3D one 0x21CA58; both take the SDK wrapper on a NaN.
-u32 dist_table_pair(std::span<u8> ram, u32 table, u32 x, u32 y, u32 off, bool xz,
+// The camera directors' shared shape (0x21D868, 0x21D8D0 and 0x21D938): the table rows of x and y
+// (the jal 0x21D770, which the original builds in its stack frame), their distance through one of
+// the three distance macros, and the f0 stored at table + off. kind picks the 3D one 0x21CA58, the
+// XZ-plane one 0x21CB58 or the y-lane one 0x21CB00; all take the SDK wrapper on a NaN.
+u32 dist_table_pair(std::span<u8> ram, u32 table, u32 x, u32 y, u32 off, int kind,
                     u32 (*call)(std::span<u8>, u32, const u32*, u32)) {
     const auto row = [&](u32 obj) {
         const s32 idx = s16(rd16(ram, obj + 0x3C));
         return vec::load(ByteSpan(ram), (table + 16 * u32(idx) + 0x10) & ~15u);
     };
     const vec::V4 a = row(x), b = row(y);
-    const u32 f0 = xz ? vec::dist_xz(a, b) : vec::dist_3d(a, b);
+    const u32 f0 = kind == 1 ? vec::dist_xz(a, b)
+                             : kind == 2 ? vec::dist_dy(a, b) : vec::dist_3d(a, b);
     if (ee::compare(f0, f0) != 0) call(ram, 0x298110, nullptr, 0);
     wr32(ram, table + off, f0);
     return f0;
@@ -5606,12 +5607,26 @@ void flow_stage_lines_quad(std::span<u8> ram, u32 out, u32 x, u32 y, u32 z, u32 
 
 u32 flow_set_38_dist_3d(std::span<u8> ram, u32 table, u32 x, u32 y,
                         u32 (*call)(std::span<u8>, u32, const u32*, u32)) {
-    return dist_table_pair(ram, table, x, y, 0x38, false, call);
+    return dist_table_pair(ram, table, x, y, 0x38, 0, call);
 }
 
 u32 flow_set_3c_dist_xz(std::span<u8> ram, u32 table, u32 x, u32 y,
                         u32 (*call)(std::span<u8>, u32, const u32*, u32)) {
-    return dist_table_pair(ram, table, x, y, 0x3C, true, call);
+    return dist_table_pair(ram, table, x, y, 0x3C, 1, call);
+}
+
+u32 flow_dist_dy(std::span<u8> ram, u32 pa, u32 pb,
+                 u32 (*call)(std::span<u8>, u32, const u32*, u32)) {
+    const u32 f0 = vec::dist_dy(vec::load(ByteSpan(ram), pa & ~15u),
+                                vec::load(ByteSpan(ram), pb & ~15u));  // the jal 0x1D4D38/0x1D4D78
+    if (ee::compare(f0, f0) != 0)  // c.eq.s f0, f0 + bc1t: falls through only on NaN
+        call(ram, 0x298110, nullptr, 0);
+    return f0;
+}
+
+u32 flow_set_40_abs_dy(std::span<u8> ram, u32 table, u32 x, u32 y,
+                       u32 (*call)(std::span<u8>, u32, const u32*, u32)) {
+    return dist_table_pair(ram, table, x, y, 0x40, 2, call);
 }
 
 u32 flow_cam_floor_by_side(std::span<u8> ram, u32 cam, u32 f, u32 sp,
@@ -6043,6 +6058,704 @@ u32 fight_tick(std::span<u8> ram, u32 ctx, const FrameHooks& h) {
             call(ram, h, 0x1DFE80, 0x197A18, {0x14});
     }
     return 0;
+}
+
+// The static tables of the animation command processor (anim_cmd.md §1). gp = 0x35CB70.
+namespace anim {
+// The command jump table u32[9] @ 0x31CB10, indexed by cmd >> 12.
+static constexpr u32 kOps[9] = {0x225F00, 0x225C34, 0x225B34, 0x225BA4, 0x225C10,
+                                0x225C1C, 0x225F00, 0x225C34, 0x225EC8};
+// The 0x2256B0 id tables picked by rand_pick(4) (0x356F30) and rand_pick(2) (0x356F38); the
+// bone-count tables 0x31CB38 and 0x356F28; the impact tables 0x356F40..0x356F78.
+constexpr u32 kId4 = 0x356F30, kId2 = 0x356F38, kBone31 = 0x31CB38, kBone35 = 0x356F28;
+} // namespace anim
+
+// The impact-sound block of anim_cmd.md §3 (the 0x225D30 shape): X is the fighter whose
+// lbu(u32 f+0xC0 + 0x2C) gate, lh+0x152 move id and u32+0xEF4 bit 3 drive the choice, and the
+// sound plays on X's own side. The same shape returns three times in 0x226370.
+static void impact_sound(std::span<u8> ram, u32 X,
+                         u32 (*call)(std::span<u8>, u32, const u32*, u32)) {
+    const u32 ten[1] = {0xA};
+    call(ram, 0x20E038, ten, 1);  // 0x225D30: the result goes to the frame, unread
+    const u32 gate[1] = {rd8(ram, rd32(ram, X + 0xC0) + 0x2C)};
+    const u32 r = call(ram, 0x2001A0, gate, 1);
+    const s32 v = s32(s16(rd16(ram, X + 0x152)));
+    u32 id;
+    if (r != 0) {  // 0x225D50: the fixed ids; the movz leaves 0x7013 when 0x20 < v, else 0x7011
+        id = v < 0xD ? 0x700Fu : (v < 0x17 ? 0x7012u : (0x20 < v ? 0x7013u : 0x7011u));
+    } else if (rd32(ram, X + 0xEF4) & 8) {  // 0x225D94: the rand tables 0x356F40..0x356F58
+        const u32 rn = call(ram, 0x2A2538, nullptr, 0);
+        if (v < 0xD)
+            id = rd16(ram, 0x356F40 + ((rn >> 6) & 2));
+        else if (v < 0x17)
+            id = rd16(ram, 0x356F48);
+        else if (v < 0x21)
+            id = rd16(ram, 0x356F50);
+        else
+            id = rd16(ram, 0x356F58);
+    } else {  // 0x225DF4: the rand tables 0x356F60..0x356F78
+        const u32 rn = call(ram, 0x2A2538, nullptr, 0);
+        if (v < 0xD)
+            id = rd16(ram, 0x356F60 + ((rn >> 6) & 2));
+        else if (v < 0x17)
+            id = rd16(ram, 0x356F68);
+        else if (v < 0x21)
+            id = rd16(ram, 0x356F70);
+        else
+            id = rd16(ram, 0x356F78);
+    }
+    const u32 sargs[3] = {id, u32(s32(s16(rd16(ram, X + 0x3C)))), 0x10F};
+    call(ram, 0x2248A0, sargs, 3);
+}
+
+// The 0x2240B8/0x2248A0 pair of the tail (anim_cmd.md §2.7): the bone code 0x225530(f, 6) picks
+// a move id through 0x2240B8(f, code, (s32(f+0xEF4) >> 3) & 1), and the result plays on f's side.
+static void tail_pair_sound(std::span<u8> ram, u32 f,
+                            u32 (*call)(std::span<u8>, u32, const u32*, u32)) {
+    const u32 bone[2] = {f, 6};
+    const u32 code = call(ram, 0x225530, bone, 2);
+    const u32 pick[3] = {f, code, (u32(s32(rd32(ram, f + 0xEF4)) >> 3)) & 1};
+    const u32 id = call(ram, 0x2240B8, pick, 3);
+    const u32 sargs[3] = {id, u32(s32(s16(rd16(ram, f + 0x3C)))), 0x10F};
+    call(ram, 0x2248A0, sargs, 3);
+}
+
+void anim_cmd_step(std::span<u8> ram, u32 f, u32 other, u32 flag,
+                   u32 (*call)(std::span<u8>, u32, const u32*, u32)) {
+    // The registers the original keeps live across its control flow, as locals (anim_cmd.md §2).
+    u32 s5 = 0;        // the played flag of gate A, cases 2/3 and the first rand block
+    u32 sp10 = 0;      // the played flag of gate B, checked by cases 1/7
+    const u32 side = u32(s32(s16(rd16(ram, f + 0x3C))));  // s6
+    const u32 st = rd32(ram, f + 0x44);                   // s0
+    u32 stream = rd32(ram, rd32(ram, f + 0xC0) + 0x20);   // s3, read before the 0x186BC8 call
+    u32 w186 = 0;      // the 0x186BC8 result, kept at sp+0x14
+    auto sound = [&](u32 id, u32 a1) {
+        const u32 a[3] = {id, a1, 0x10F};
+        call(ram, 0x2248A0, a, 3);
+    };
+    auto side16 = [&](u32 fighter) { return u32(s32(s16(rd16(ram, fighter + 0x3C)))); };
+    auto rand_pick = [&](u32 n) { return call(ram, 0x20E038, &n, 1); };
+    auto rand_lcg = [&]() { return call(ram, 0x2A2538, nullptr, 0); };
+    auto mode = [&]() { return rd32(ram, 0x2A8BF8); };  // the lw -0x7408($fp) of the original
+    // The gate of the two rand blocks (anim_cmd.md §2.8): the f+0x4C state must be 6, or 0 with
+    // the u32@(u32 f+0xF08 + 0x170) word not 0x63 (0x22608C jumps to the beqz at 0x2260A0 with
+    // v1 = x != 0x63, and v1 != 0 falls through to the rand).
+    auto state_gate = [&]() {
+        const u32 c = rd32(ram, f + 0x4C);
+        return c != 0 ? c == 6 : (rd32(ram, rd32(ram, f + 0xF08) + 0x170) ^ 0x63u) != 0;
+    };
+    // The first rand block 0x225F64 (anim_cmd.md §2.8): the 0x225F70 delay slot zeroes s3, the
+    // stream cursor, so the s5 = s3 handoffs below are s5 = 0. The gate v1 is set when the state
+    // is 6, or 0 with the u32@(u32 f+0xF08 + 0x170) word not 0x63 (0x225F90 sltu); only with v1
+    // set does the block read the 0x35601C global (the 0x225FA4 delay slot) and maybe queue a
+    // move with a2 = 6, which leaves s3 = 1 (0x225FF4) so s5 = 1 (0x22601C).
+    auto first_block = [&]() {
+        if (s32(rd32(ram, f + 0x44)) >= 0x17) {  // 0x225F6C: v1 = 0
+            s5 = 0;
+            return;
+        }
+        const u32 c = rd32(ram, f + 0x4C);
+        const bool v1 = c != 0 ? c == 6 : (rd32(ram, rd32(ram, f + 0xF08) + 0x170) ^ 0x63u) != 0;
+        if (!v1) {  // 0x225FA0 falls through to the 0x225FA8 branch
+            s5 = 0;
+            return;
+        }
+        if ((rd32(ram, 0x35601C) & 3) == 0) {  // 0x225FB4: s5 = s3 = 0
+            s5 = 0;
+            return;
+        }
+        const u32 st_now = rd32(ram, f + 0x44);  // the delay slot at 0x225FC0
+        const u32 r = call(ram, 0x226DE0, &st_now, 1);
+        s32 n;
+        u32 base;
+        if (s32(s16(rd16(ram, other + 0x152))) < 0x14) {
+            n = s32(s16(rd16(ram, r + 0x18)));
+            base = rd32(ram, r + 0x20);
+        } else {
+            n = s32(s16(rd16(ram, r + 0x1A)));
+            base = rd32(ram, r + 0x24);
+        }
+        if (n <= 0) {  // 0x225FE8: s5 = s3 = 0
+            s5 = 0;
+            return;
+        }
+        const u32 idx = u32((s32(rand_lcg() & 0xFF) * n) >> 8) << 1;
+        const u32 q[3] = {f, rd16(ram, base + idx), 6};
+        call(ram, 0x2256B0, q, 3);
+        s5 = 1;  // 0x22601C: s5 = s3 = 1 (0x225FF4)
+    };
+    // The bone-count check 0x226244: f's bone id must be one below the record's bone count.
+    auto bone_check = [&]() {
+        const u32 v1 = rd8(ram, rd32(ram, f + 0xC0) + 0x30);
+        if (s32(s16(rd16(ram, f + 0x94))) != s32(v1) - 1)
+            return;
+        if (rd8(ram, f + 0x266) == 0)
+            return;
+        u32 ef4;
+        if (flag != 0) {
+            const u32 one[1] = {3};
+            if (call(ram, 0x2254F8, one, 1) == 0)
+                return;
+            ef4 = rd32(ram, f + 0xEF4);
+        } else {
+            ef4 = rd32(ram, f + 0xEF4);
+        }
+        u32 id;
+        if ((ef4 & 8) != 0 && s32(s16(rd16(ram, f + 0x94))) < 9) {
+            id = rd16(ram, anim::kBone31 + ((rand_lcg() >> 5) & 6));
+        } else {
+            const u32 rn = rand_lcg() & 0xFF;
+            id = rd16(ram, anim::kBone35 + 2 * u32((rn * 3) >> 8));
+        }
+        sound(id, side16(f));
+    };
+    // The final 0x2262FC: the blez skips the store, so f+0xF00 decrements only while it is positive.
+    auto final_dec = [&]() {
+        const u32 v = rd32(ram, f + 0xF00);
+        if (s32(v) > 0)
+            wr32(ram, f + 0xF00, v - 1);
+    };
+    // The 0x224038 looping sound of 0x226224.
+    auto sound_224038 = [&]() {
+        const u32 bone[2] = {f, 6};
+        const u32 code = call(ram, 0x225530, bone, 2);
+        const u32 two[2] = {f, code};
+        const u32 id = call(ram, 0x224038, two, 2);
+        sound(id, side16(f));
+    };
+    // The seven gates of cases 2 and 3 (0x225B34/0x225BA4).
+    auto case_gates = [&]() {
+        return s32(s16(rd16(ram, f + 0x94))) == 1 && rd8(ram, f + 0x266) != 0 &&
+               rd32(ram, f + 0x6BC) != 0 && rd32(ram, f + 0xF00) == 0 && s5 == 0 && flag == 0 &&
+               rd32(ram, f + 0xEF8) == 0;
+    };
+
+    {  // 0x225A20: the stream is read, F04 cleared, then the 0x186BC8 call feeds the 0x18B block
+        wr32(ram, f + 0xF04, 0);  // the jal delay slot
+        const u32 a[1] = {side};
+        w186 = call(ram, 0x186BC8, a, 1);
+    }
+    if (s32(mode()) != 7) {  // 0x225A3C: both gates are skipped in mode 7
+        if (rd8(ram, f + 0x264) != 0 && flag == 0) {  // gate A (0x225A44)
+            const u32 r = call(ram, 0x226DE0, &st, 1);
+            const s32 n = s32(s16(rd16(ram, r + 6)));
+            if (n > 0) {
+                s5 = 1;  // the delay slot of the 0x20E038 call
+                const u32 id = (rand_pick(u32(n)) | 0x4000) & 0xFFFF;
+                const u32 q[3] = {f, id, 0};
+                call(ram, 0x2256B0, q, 3);
+                wr32(ram, f + 0xEF8, 1);
+            }
+        }
+        // gate B (0x225AA0): the 0x7010/0x7013 sound, and the sp+0x10 flag cases 1/7 check
+        if (flag == 0 && other != 0 && rd32(ram, other + 0x6BC) == 0 &&
+            rd8(ram, other + 0x257) != 0) {
+            sp10 = 1;
+            const u32 gate[1] = {rd8(ram, rd32(ram, f + 0xC0) + 0x2C)};
+            const u32 r = call(ram, 0x2001A0, gate, 1);
+            sound(r != 0 ? 0x7013u : 0x7010u, side);
+        }
+    }
+    // 0x225AF0: no stream, or a stream that starts with the terminator, goes straight to the tail.
+    if (stream == 0 || rd16(ram, stream) == 0xFFFF)
+        goto tail;
+    for (u32 s7 = 0;;) {  // the command loop, at most three commands (0x225B04)
+        const u32 cmd = rd16(ram, stream);
+        const u32 op = cmd >> 12;
+        const u32 a1 = cmd & 0xFFF;
+        if (op < 9) {
+            switch (anim::kOps[op]) {
+            case 0x225C34: {  // cases 1 and 7
+                if (rd8(ram, f + 0x258) == 0 || sp10 != 0)
+                    break;
+                if (flag == 0 && s32(mode()) == 9) {  // the reaction record {1, 1, cmd}
+                    const u32 rec = 0x1CCA948 + side * 12;
+                    wr32(ram, rec, 1);
+                    wr32(ram, rec + 4, 1);
+                    wr16(ram, rec + 8, u16(cmd));
+                    break;
+                }
+                if (rd8(ram, other + 0x256) == 0) {  // 0x225CD8: the EF4/EFC gate, then the ids
+                    if ((rd32(ram, other + 0xEF4) & 2) != 0 && rd32(ram, other + 0xEFC) != 0) {
+                        const u32 id = rd16(ram, anim::kId2 + 2 * rand_pick(2));
+                        sound(id, side16(other));
+                        break;
+                    }
+                    if (cmd == 0x7000 || cmd == 0x700C || cmd == 0x700D || cmd == 0x700F) {
+                        impact_sound(ram, f, call);
+                        break;
+                    }
+                    rand_pick(0xA);  // 0x225E64: the result goes to the frame, unread
+                    sound(cmd, side16(other));
+                    break;
+                }
+                if (rd32(ram, other + 0xEFC) != 0 && (rd32(ram, other + 0xEF4) & 2) != 0) {
+                    const u32 id = rd16(ram, anim::kId4 + 2 * rand_pick(4));
+                    const u32 q[3] = {other, id, 0xA};
+                    call(ram, 0x2256B0, q, 3);
+                    break;
+                }
+                rand_pick(0xA);  // 0x225CB4: both calls are dead, the sound is 0x7016
+                {
+                    const u32 gate[1] = {rd8(ram, rd32(ram, f + 0xC0) + 0x2C)};
+                    call(ram, 0x2001A0, gate, 1);
+                }
+                sound(0x7016, side16(other));
+                break;
+            }
+            case 0x225B34:  // case 2: the seven gates, then the move and the 0x226DE0 into F00
+                if (case_gates()) {
+                    const u32 q[3] = {f, cmd, 1};
+                    call(ram, 0x2256B0, q, 3);
+                    const u32 r = call(ram, 0x226DE0, &side, 1);
+                    // 0x225BA0 loads v1 = lh(r+0x14) and the b lands on 0x225EFC: F00 = v1.
+                    wr32(ram, f + 0xF00, u32(s32(s16(rd16(ram, r + 0x14)))));
+                }
+                break;  // 0x225F00: the s7++ and the loop continue, like every other case
+            case 0x225BA4:  // case 3: the same gates, then the move with a2 = 2
+                if (case_gates()) {
+                    const u32 q[3] = {f, cmd, 2};
+                    call(ram, 0x2256B0, q, 3);
+                    s5 = 1;  // the delay slot of the call
+                }
+                break;
+            case 0x225C10:  // case 4: the command is the sound id
+                sound(cmd, side);
+                break;
+            case 0x225C1C: {  // case 5
+                const u32 q[3] = {f, cmd, 3};
+                call(ram, 0x2256B0, q, 3);
+                break;
+            }
+            case 0x225EC8:  // case 8: the F04/F00 flags by a1, always counted
+                if (a1 == 0)
+                    wr32(ram, f + 0xF04, 1);
+                else if (a1 == 2)
+                    wr32(ram, f + 0xF00, 1);
+                break;
+            default:  // ops 0 and 6: counted only
+                break;
+            }
+        }
+        if (++s7 >= 3)
+            goto tail;
+        stream += 2;
+        if (rd16(ram, stream) == 0xFFFF)
+            goto tail;
+    }
+
+tail:  // 0x225F20: the tail after the loop
+    if (rd8(ram, f + 0x254) != 0)
+        call(ram, 0x224BA8, nullptr, 0);
+    if (flag != 0 || s5 != 0)
+        goto f04_check;
+    if (rd32(ram, f + 0xEF8) == 0 && rd8(ram, f + 0x257) != 0 && other != 0)
+        first_block();  // 0x225F44–0x225F5C
+    // 0x226020: every gate failure lands on the 0x226114/0x226118 F04 check (the delay slots and
+    // the 0x226114 lw all leave v0 = f+0xF04), so the block just falls through to f04_check.
+    if (s5 == 0 && rd32(ram, f + 0xF00) == 0 && rd16(ram, f + 0x152) != 0 &&
+        rd8(ram, f + 0x170) != 0x0A && rd16(ram, f + 0x14C) == 0 && rd8(ram, f + 0x25F) != 0) {
+        if (s32(rd32(ram, f + 0x44)) >= 0x17 || !state_gate()) {  // 0x2260A4 zeroes v0: F00 = 0
+            wr32(ram, f + 0xF00, 0);
+        } else {
+            const u32 rv = rand_lcg();
+            if ((rv & 1) == 0) {
+                wr32(ram, f + 0xF00, 0);  // 0x2260B4 jumps to 0x226114, F00 stays 0
+            } else {
+                const u32 st_now = rd32(ram, f + 0x44);  // re-read at 0x2260C0
+                const u32 r = call(ram, 0x226DE0, &st_now, 1);
+                const s32 n = s32(s16(rd16(ram, r + 0x16)));
+                if (n <= 0) {
+                    wr32(ram, f + 0xF00, 0);
+                } else {
+                    const u32 idx = u32((s32(rand_lcg() & 0xFF) * n) >> 8) << 1;
+                    const u32 q[3] = {f, rd16(ram, rd32(ram, r + 0x1C) + idx), 7};
+                    call(ram, 0x2256B0, q, 3);
+                    wr32(ram, f + 0xF00, u32(s32(s16(rd16(ram, r + 0x14)))));  // 0x226108
+                }
+            }
+        }
+    }
+f04_check:  // 0x226114
+    if (rd32(ram, f + 0xF04) != 0) {
+        bone_check();
+        final_dec();
+        return;
+    }
+    if (s32(s16(rd16(ram, f + 0x94))) == s32(rd8(ram, rd32(ram, f + 0xC0) + 0x1D))) {
+        if (s32(s16(rd16(ram, f + 0x94))) == 1) {  // 0x226134: the beql to the 0x18B block
+            if (rd8(ram, f + 0x262) == 0)
+                goto block_18b;
+            tail_pair_sound(ram, f, call);  // 0x226170
+            bone_check();
+            final_dec();
+            return;
+        }
+        goto flag_d;
+    }
+    if (rd8(ram, f + 0x262) != 0) {
+        tail_pair_sound(ram, f, call);
+        bone_check();
+        final_dec();
+        return;
+    }
+    goto block_18b;
+flag_d:  // 0x22613C
+    if (flag == 0) {
+        sound(0x1017, side);
+        bone_check();
+        final_dec();
+        return;
+    }
+    {
+        const u32 a[2] = {0xD, side};
+        if (call(ram, 0x2254F8, a, 2) == 0) {
+            bone_check();
+            final_dec();
+            return;
+        }
+    }
+    sound(0x1017, side);
+    bone_check();
+    final_dec();
+    return;
+
+block_18b:  // 0x2261A4, a1 = lbu(f+0x18B)
+    if ((rd8(ram, f + 0x18B) & 2) != 0 && (w186 & 3) != 0) {
+        tail_pair_sound(ram, f, call);
+        bone_check();
+        final_dec();
+        return;
+    }
+    u32 a1_18b = rd8(ram, f + 0x18B);  // the a1 the 0x2254F8 call gets
+    if (rd8(ram, f + 0x263) == 0) {    // 0x2261EC
+        if ((a1_18b & 4) == 0) {
+            bone_check();
+            final_dec();
+            return;
+        }
+        if ((w186 & 0x40) == 0) {  // 0x226204: the jump into the bone check
+            bone_check();
+            final_dec();
+            return;
+        }
+        a1_18b = w186;  // 0x2261FC: a1 becomes the 0x186BC8 result
+    }
+    if (flag != 0) {  // 0x22620C
+        const u32 a[2] = {0, a1_18b};
+        if (call(ram, 0x2254F8, a, 2) == 0) {
+            bone_check();
+            final_dec();
+            return;
+        }
+    }
+    sound_224038();
+    bone_check();
+    final_dec();
+}
+
+// The reaction processor 0x226370 (anim_cmd.md §4): the two reaction queues 0x1CCA948 and 0x1CCA954,
+// then one pass over the fighters in state 6 that runs the command processor with flag 1 and plays
+// what the side of s3 queued. The unported callees go through `call` as in anim_cmd_step.
+u32 reaction_step(std::span<u8> ram, u32 a0, u32 a1,
+                  u32 (*call)(std::span<u8>, u32, const u32*, u32)) {
+    auto side16 = [&](u32 x) { return u32(s32(s16(rd16(ram, x + 0x3C)))); };
+    auto sound = [&](u32 id, u32 a1v) {
+        const u32 a[3] = {id, a1v, 0x10F};
+        call(ram, 0x2248A0, a, 3);
+    };
+    auto rand_pick = [&](u32 n) { return call(ram, 0x20E038, &n, 1); };
+    auto dead_rand = [&]() {  // the rand_pick(0xA) whose result the original stores unread
+        const u32 ten[1] = {0xA};
+        call(ram, 0x20E038, ten, 1);
+    };
+    auto dead_gate = [&](u32 x) {  // the 0x2001A0 call whose result only feeds the movn the path skips
+        const u32 g[1] = {rd8(ram, rd32(ram, x + 0xC0) + 0x2C)};
+        call(ram, 0x2001A0, g, 1);
+    };
+    const auto in_set = [](u32 v) { return v == 0x7000 || v == 0x700C || v == 0x700D || v == 0x700F; };
+    // One queue: X is the fighter whose 0x256/0x257 bytes and EFC/EF4 words gate the two halves,
+    // Y the one whose record feeds the dead 0x2001A0 gate and whose side the impact block plays on.
+    // A half that ran jumps past the other: sub2 only runs when sub1 was skipped (0x22643C/0x226474).
+    auto queue_pair = [&](u32 base, u32 X, u32 Y) {
+        if (s32(rd32(ram, base)) > 0 && rd8(ram, X + 0x256) != 0) {  // 0x2263E4 / 0x22666C
+            if (rd32(ram, X + 0xEFC) != 0 && (rd32(ram, X + 0xEF4) & 2) != 0) {
+                const u32 q[3] = {X, rd16(ram, anim::kId4 + 2 * rand_pick(4)), 0xA};
+                call(ram, 0x2256B0, q, 3);
+            } else {
+                dead_rand();
+                dead_gate(Y);
+                sound(0x7016, side16(X));
+            }
+            wr32(ram, base, rd32(ram, base) - 1);
+            return;
+        }
+        if (s32(rd32(ram, base + 4)) > 0 && rd8(ram, X + 0x257) != 0) {  // 0x22647C / 0x226700
+            const u32 cmd = rd16(ram, base + 8);
+            if ((rd32(ram, X + 0xEF4) & 2) != 0 && rd32(ram, X + 0xEFC) != 0) {
+                sound(rd16(ram, anim::kId2 + 2 * rand_pick(2)), side16(X));
+            } else if (in_set(cmd)) {
+                impact_sound(ram, Y, call);
+            } else {
+                dead_rand();
+                sound(cmd, side16(X));
+            }
+            wr32(ram, base + 4, rd32(ram, base + 4) - 1);
+        }
+    };
+    if (s32(rd32(ram, 0x2A8BF8)) != 9) {  // 0x2263A4: mode 9 only, but the tail still clears
+        call(ram, 0x226338, nullptr, 0);
+        return 0;
+    }
+    u32 s3 = a0;  // 0x2263AC: flow state 0x15 with the 0x2A8C21 byte unset picks a1
+    if (call(ram, 0x1BB590, nullptr, 0) == 0x15 && rd8(ram, 0x2A8C21) == 0)
+        s3 = a1;
+    if (rd8(ram, a0 + 0x19B) != 0)  // 0x2263D8
+        queue_pair(0x1CCA948, a1, a0);
+    if (rd8(ram, a1 + 0x19B) != 0)  // 0x22665C
+        queue_pair(0x1CCA954, a0, a1);
+    const u32 s4 = 0x1CCA948 + 12 * u32(s32(s16(rd16(ram, s3 + 0x3C))));  // 0x2268E0
+    for (u32 i = 0; i < call(ram, 0x1B9DF8, nullptr, 0);) {  // 0x226BA8: the count is re-read
+        const u32 g = call(ram, 0x1B9E08, &i, 1);
+        if (rd32(ram, g + 0x4C) != 6) {
+            ++i;
+            continue;
+        }
+        wr32(ram, g + 0xEF4, 0);  // 0x22691C
+        const u32 step[3] = {g, s3, 1};
+        call(ram, 0x2259D0, step, 3);
+        if (s32(rd32(ram, s4 + 4)) > 0 && rd8(ram, g + 0x256) != 0) {  // 0x226930
+            if (rd32(ram, g + 0xEFC) != 0 && (rd32(ram, g + 0xEF4) & 2) != 0) {
+                const u32 q[3] = {g, rd16(ram, anim::kId4 + 2 * rand_pick(4)), 0xA};
+                call(ram, 0x2256B0, q, 3);
+            } else {
+                dead_rand();
+                dead_gate(s3);
+                sound(0x7016, side16(g));
+            }
+            wr32(ram, s4 + 4, rd32(ram, s4 + 4) - 1);
+        } else if (s32(rd32(ram, s4)) > 0 && rd8(ram, g + 0x257) != 0) {  // 0x2269C8 / 0x2269D0
+            const u32 cmd = rd16(ram, s4 + 8);
+            if ((rd32(ram, g + 0xEF4) & 2) != 0 && rd32(ram, g + 0xEFC) != 0) {
+                sound(rd16(ram, anim::kId2 + 2 * rand_pick(2)), side16(g));
+            } else if (in_set(cmd)) {
+                impact_sound(ram, s3, call);
+            } else {
+                dead_rand();
+                sound(cmd, side16(g));
+            }
+            wr32(ram, s4, rd32(ram, s4) - 1);
+        }
+        ++i;
+    }
+    call(ram, 0x226338, nullptr, 0);  // 0x226BBC
+    return 0;
+}
+
+// fn @ 0x207B80(id, quad): the render-side end-pose apply (anim_cmd.md §5). The port follows the
+// original register by register where its residues are observable: the blend loop's second scale
+// multiplies bone + 0x10 (the 0x208148 delay slot runs before the callee reads a1), and the
+// 0x1D4DB8/0x1D4CF8 pairs run through stack temps the port keeps in locals (the temps' addresses
+// are never observable: they are the original's frame).
+void end_pose_apply(std::span<u8> ram, u32 id, u32 quad,
+                    u32 (*call)(std::span<u8>, u32, const u32*, u32)) {
+    if (flow_mode(ram) == 6)  // 0x207BC4
+        return;
+    const u32 B = 0x1B21790u + u32(u64(id) * 0x50);  // the mult's low word, then the addu
+    const u32 q0 = rd32(ram, quad), q1 = rd32(ram, quad + 4), q2 = rd32(ram, quad + 8);
+    const u32 A = rd32(ram, B + 0x08);
+    constexpr u32 one = 0x3F800000u;  // 1.0f
+
+    // §5.1: the rsqrt pass over the A array; f4 sums the stored words (re-read, delay slot).
+    u32 f4 = 0;
+    if (s32(rd32(ram, B + 0x14)) > 0) {
+        for (u32 i = 0;;) {
+            const u32 p = A + i * 0x30 + 0x10;
+            const u32 dx = ee::sub(q0, rd32(ram, p));
+            u32 acc = ee::mul(dx, dx);  // mula.s
+            const u32 dy = ee::sub(q1, rd32(ram, p + 4));
+            acc = ee::madd(acc, dy, dy);  // madda.s
+            const u32 dz = ee::sub(q2, rd32(ram, p + 8));
+            const u32 r = ee::rsqrt(one, ee::madd(acc, dz, dz));  // madd.s f1,f0,f0; rsqrt.s
+            wr32(ram, A + i * 0x30 + 0x20, r);
+            f4 = ee::add(f4, rd32(ram, A + i * 0x30 + 0x20));
+            ++i;
+            if (!(s32(i) < s32(rd32(ram, B + 0x14))))
+                break;
+        }
+    }
+
+    if (ee::compare(f4, 0) == 0) {  // c.eq.s f4, 0 at 0x207CAC
+        // The zero-sum pass: A+0x30i+0x24 = 1.0 / float(n) for every i (the bc1t delay slot at
+        // 0x207CB8 leaves v1 = n, and the loop reloads it from B+0x14 each step).
+        const u32 n = rd32(ram, B + 0x14);
+        if (s32(n) > 0) {
+            for (u32 i = 0;;) {
+                wr32(ram, A + i * 0x30 + 0x24, ee::div(one, ee::from_int(s32(n))));
+                ++i;
+                if (!(s32(i) < s32(rd32(ram, B + 0x14))))
+                    break;
+            }
+        }
+    } else if (s32(rd32(ram, B + 0x14)) > 0) {
+        u32 f1 = 0;
+        for (u32 i = 0;;) {
+            const u32 p = A + i * 0x30;
+            wr32(ram, p + 0x28, ee::div(rd32(ram, p + 0x20), f4));
+            f1 = ee::add(f1, rd32(ram, p + 0x28));
+            ++i;
+            if (!(s32(i) < s32(rd32(ram, B + 0x14))))
+                break;
+        }
+        for (u32 i = 0;;) {
+            const u32 p = A + i * 0x30;
+            wr32(ram, p + 0x24, ee::div(rd32(ram, p + 0x28), f1));
+            ++i;
+            if (!(s32(i) < s32(rd32(ram, B + 0x14))))
+                break;
+        }
+    }
+
+    // §5.3: zero the 16 bytes at n1, then n1 += (A + 0x30i) · (A+0x30i+0x24) for i < n.
+    {
+        const u32 n1 = rd32(ram, B);
+        for (u32 k = 0; k < 4; ++k)
+            wr32(ram, n1 + 4 * k, 0);
+        if (s32(rd32(ram, B + 0x14)) > 0) {
+            for (u32 i = 0;;) {
+                const u32 p = A + i * 0x30;
+                const u32 f = rd32(ram, p + 0x24);
+                const u32 d = rd32(ram, B) & ~15u;  // the add4_to's lqc2/sqc2 mask
+                for (u32 k = 0; k < 4; ++k)
+                    wr32(ram, d + 4 * k,
+                         ee::add(rd32(ram, d + 4 * k), ee::mul(rd32(ram, p + 4 * k), f)));
+                ++i;
+                if (!(s32(i) < s32(rd32(ram, B + 0x14))))
+                    break;
+            }
+        }
+        wr32(ram, rd32(ram, B) + 0xC, one);  // 0x207E44: n1+0xC = 1.0
+    }
+
+    // §5.4: the fp loop. The bc1t delay slot at 0x207F1C always reloads v1 from sp+0x38 = B+0x18,
+    // so every count read in the loop is at B+0x18+2fp whatever the previous pass left behind.
+    for (u32 fp = 0; fp < 3;) {
+        const u32 a3 = fp << 1;
+        u32 t0 = 0;
+        u32 f4f = 0;  // f4, reset at the loop top (0x207E58)
+        const u32 IDX = rd32(ram, B + 0x20 + 4 * fp);
+        const u32 bone_base = rd32(ram, B + 0x0C);
+        const u32 cnt_addr0 = B + 0x18 + a3;  // 0x207E48/0x2081A8 both load sp+0x38 = B+0x18
+        if (rd16(ram, cnt_addr0) != 0) {
+            for (u32 j = 0;;) {
+                const u32 bone = bone_base + rd16(ram, IDX + 2 * j) * 0x40;
+                const u32 dx = ee::sub(q0, rd32(ram, bone + 0x20));
+                u32 acc = ee::mul(dx, dx);
+                const u32 dy = ee::sub(q1, rd32(ram, bone + 0x24));
+                acc = ee::madd(acc, dy, dy);
+                const u32 dz = ee::sub(q2, rd32(ram, bone + 0x28));
+                wr32(ram, bone + 0x30, ee::rsqrt(one, ee::madd(acc, dz, dz)));
+                ++j;
+                ++t0;
+                f4f = ee::add(f4f, rd32(ram, bone + 0x30));
+                if (!(s32(j) < s32(rd16(ram, cnt_addr0))))
+                    break;
+            }
+        }
+        if (ee::compare(f4f, 0) != 0) {
+            u32 f1 = 0;
+            const u32 cnt_addr = cnt_addr0;
+            if (rd16(ram, cnt_addr) != 0) {
+                for (u32 j = 0;;) {
+                    const u32 bone = bone_base + rd16(ram, IDX + 2 * j) * 0x40;
+                    wr32(ram, bone + 0x34, ee::div(rd32(ram, bone + 0x30), f4f));
+                    f1 = ee::add(f1, rd32(ram, bone + 0x34));
+                    ++j;
+                    if (!(s32(j) < s32(rd16(ram, cnt_addr))))
+                        break;
+                }
+                if (rd16(ram, cnt_addr) != 0) {
+                    for (u32 j = 0;;) {
+                        const u32 bone = bone_base + rd16(ram, IDX + 2 * j) * 0x40;
+                        if (u32(rd16(ram, bone + 0x3E) - 1) == fp)
+                            wr32(ram, bone + 0x38, ee::div(rd32(ram, bone + 0x34), f1));
+                        ++j;
+                        if (!(s32(j) < s32(rd16(ram, cnt_addr))))
+                            break;
+                    }
+                }
+            }
+        } else {
+            // The zero-sum pass: bone+0x38 = 1.0 / float(t0) for every j, t0 = the loop-1 count.
+            const u32 cnt_addr = cnt_addr0;  // v1 = B+0x18 from the bc1t delay slot (0x207F1C)
+            if (rd16(ram, cnt_addr) != 0) {
+                const u32 q = ee::div(one, ee::from_int(s32(t0)));
+                for (u32 j = 0;;) {
+                    const u32 bone = bone_base + rd16(ram, IDX + 2 * j) * 0x40;
+                    wr32(ram, bone + 0x38, q);
+                    ++j;
+                    if (!(s32(j) < s32(rd16(ram, cnt_addr))))
+                        break;
+                }
+            }
+        }
+
+        // The blend tail: zero the two output quads, add bone[0..3] · bone+0x38 into both,
+        // then normalize the second in place.
+        const u32 n2 = rd32(ram, B + 0x04);
+        for (u32 k = 0; k < 4; ++k) {
+            wr32(ram, n2 + fp * 0x30 + 4 * k, 0);
+            wr32(ram, n2 + fp * 0x30 + 0x10 + 4 * k, 0);
+        }
+        const u32 cnt_addr = B + 0x18 + a3;
+        if (rd16(ram, cnt_addr) != 0) {
+            const u32 d1 = (n2 + fp * 0x30) & ~15u, d2 = (n2 + fp * 0x30 + 0x10) & ~15u;
+            for (u32 j = 0;;) {
+                const u32 bone = bone_base + rd16(ram, IDX + 2 * j) * 0x40;
+                const u32 f = rd32(ram, bone + 0x38);
+                for (u32 k = 0; k < 4; ++k) {
+                    wr32(ram, d1 + 4 * k,
+                         ee::add(rd32(ram, d1 + 4 * k), ee::mul(rd32(ram, bone + 4 * k), f)));
+                    // The 0x208148 delay slot runs before the callee reads a1, so the second
+                    // scale multiplies bone + 0x10, not bone: d2 += bone[0x10+k] * f.
+                    wr32(ram, d2 + 4 * k,
+                         ee::add(rd32(ram, d2 + 4 * k),
+                                 ee::mul(rd32(ram, ((bone + 0x10) & ~15u) + 4 * k), f)));
+                }
+                ++j;
+                if (!(s32(j) < s32(rd16(ram, cnt_addr))))
+                    break;
+            }
+        }
+        vec::normalize3_to(ram, n2 + fp * 0x30 + 0x10, n2 + fp * 0x30 + 0x10);
+        ++fp;
+    }
+
+    // §5.5: the flag/vector overrides (12 bytes each, the flag word cleared).
+    for (u32 i = 0; i < 3; ++i) {
+        const u32 flag = 0x1B21870u + 12 * id + 4 * i;
+        if (rd32(ram, flag) == 0)
+            continue;
+        const u32 src = 0x1B21890u + 0x30 * id + 0x10 * i;
+        const u32 dst = rd32(ram, B + 0x04) + 0x30 * i;
+        for (u32 k = 0; k < 3; ++k)
+            wr32(ram, dst + 4 * k, rd32(ram, src + 4 * k));
+        wr32(ram, flag, 0);
+    }
+
+    // §5.6: the n1 override from 0x1B21850 (clearing the apply flag) or from the A array.
+    {
+        const u32 apply = 0x357970u + 4 * id;
+        const u32 n1 = rd32(ram, B);
+        const u32 src = rd32(ram, apply) != 0 ? 0x1B21850u + 16 * id : rd32(ram, B + 0x08);
+        for (u32 k = 0; k < 3; ++k)
+            wr32(ram, n1 + 4 * k, rd32(ram, src + 4 * k));
+        if (rd32(ram, apply) != 0)
+            wr32(ram, apply, 0);
+    }
+
+    const u32 tail[3] = {id, quad, 2};  // §5.7
+    call(ram, 0x207630, tail, 3);
 }
 
 void flow_frames_to_time(std::span<u8> ram, u32 p) {

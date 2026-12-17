@@ -14311,6 +14311,69 @@ DIFF_TEST(flow_set_3c_dist_xz, "fn_0021D8D0 vs t4r::fight::flow_set_3c_dist_xz")
     }
 }
 
+DIFF_TEST(flow_dist_dy, "fn_0021CB00 vs t4r::fight::flow_dist_dy") {
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        s_ee = &ee;
+        auto fbits = [&] {
+            return (u32(ctx.rng.range(0, 1)) << 31) | (u32(ctx.rng.range(0x60, 0x7E)) << 23) |
+                   u32(ctx.rng.range(0, 0x7FFFFF));
+        };
+        ee.w32(0x353D2C, 0xFFFFFFFF);  // the shipped math-error flag: the wrapper stays quiet
+        const u32 pa = 0x340000 + 16 * u32(ctx.rng.range(0, 3));
+        const u32 pb = 0x341000 + 16 * u32(ctx.rng.range(0, 3));
+        for (u32 a = 0x340000; a < 0x342010; a += 4) ee.w32(a, fbits());
+        if (ctx.rng.chance(0.2)) ee.w32(pa + 4, 0x7FC00000u);  // a NaN y lane reaches the wrapper
+        const CallResult r = ee.call(0x0021CB00, {Arg::ptr(0), Arg::ptr(pa), Arg::ptr(pb)});
+        std::vector<u8> ram(0x359000);
+        ee.read_bytes(0, ram.data(), ram.size());
+        fight::dispatch_set_outside(nested_outside);
+        fight::dispatch_set_sp(Ee::kStackTop - 0x20);  // the nested 0x298110 frame of the original
+        const u32 ours = fight::flow_dist_dy(
+            ram, pa, pb, [](std::span<u8> r, u32 addr, const u32* a, u32 n) {
+                return u32(fight::dispatch(r, addr, a, n).v0);
+            });
+        ctx.sample();
+        ctx.expect_eq(r.f0, ours, [&] { return "f0"; });
+        for (u32 q = 0x340000; q < 0x359000; q += 4)
+            ctx.expect_eq(ee.r32(q), rd32(ByteSpan(ram), q), [&] { return "word @" + hex32(q); });
+    }
+}
+
+DIFF_TEST(flow_set_40_abs_dy, "fn_0021D938 vs t4r::fight::flow_set_40_abs_dy") {
+    ctx.iterations = std::min(ctx.iterations, 2000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        ctx.ee.reset();
+        Ee& ee = ctx.ee;
+        s_ee = &ee;
+        auto fbits = [&] {
+            return (u32(ctx.rng.range(0, 1)) << 31) | (u32(ctx.rng.range(0x60, 0x7E)) << 23) |
+                   u32(ctx.rng.range(0, 0x7FFFFF));
+        };
+        ee.w32(0x353D2C, 0xFFFFFFFF);  // the shipped math-error flag: the wrapper stays quiet
+        const u32 table = 0x340000, x = 0x344000, y = 0x344100;  // outside .text
+        for (u32 a = 0x33FF80; a < 0x342010; a += 4) ee.w32(a, fbits());
+        ee.w16(x + 0x3C, u16(s32(ctx.rng.range(-4, 8))));  // the two row indices
+        ee.w16(y + 0x3C, u16(s32(ctx.rng.range(-4, 8))));
+        if (ctx.rng.chance(0.2))  // sometimes a NaN row, which takes the SDK wrapper path
+            ee.w32(table + 0x10 + 16 * u32(ctx.rng.range(0, 8)) + 4, 0x7FC00000u);
+        std::vector<u8> ram(0x359000);  // snapshot before: the original stores at table+0x40
+        ee.read_bytes(0, ram.data(), ram.size());
+        ee.call(0x0021D938, {Arg::ptr(table), Arg::ptr(x), Arg::ptr(y)});
+        fight::dispatch_set_outside(nested_outside);
+        fight::dispatch_set_sp(Ee::kStackTop - 0x20);  // the nested 0x298110 frame of the original
+        fight::flow_set_40_abs_dy(
+            ram, table, x, y,
+            [](std::span<u8> r, u32 addr, const u32* a, u32 n) {
+                return u32(fight::dispatch(r, addr, a, n).v0);
+            });
+        ctx.sample();
+        for (u32 q = 0x33FF80; q < 0x359000; q += 4)
+            ctx.expect_eq(ee.r32(q), rd32(ByteSpan(ram), q), [&] { return "word @" + hex32(q); });
+    }
+}
+
 DIFF_TEST(obj_lerp_quad_w0, "fn_00206A78 vs t4r::fight::obj_lerp_quad_w0") {
     for (int it = 0; it < ctx.iterations; ++it) {
         ctx.ee.reset();

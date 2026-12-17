@@ -361,5 +361,12 @@ inline u32 dist_3d(const V4& a, const V4& b) {
     const V4 sq = mul4(d, d);
     return ee::sqrt(ee::add(ee::add(sq.v[0], sq.v[1]), sq.v[2]));
 }
+// sqrt(y²) of a − b: the same sub/mul macros, but only the y lane's square reaches the sqrt.s
+// (the lwc1 0x4($sp) of the 0x21CB00 macro) — |a.y − b.y| up to the two roundings.
+inline u32 dist_dy(const V4& a, const V4& b) {
+    const V4 d = sub4(a, b);
+    const V4 sq = mul4(d, d);
+    return ee::sqrt(sq.v[1]);
+}
 
 } // namespace t4r::fight::vec

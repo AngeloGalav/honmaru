@@ -4999,3 +4999,82 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   - **Superseded list (kept):** 0x1F6800 (with 0x1EFBB0, the
     countdown), 0x1F6A40, 0x1F3970, then the driver 0x1F7288. After that, run the select screen live
     from its own state.
+- 2026-12-16: **J8.1: the rig builder 0x18FD30 is ported** (branch `qwen/rig-camera`).
+  - **Ported:** `0x18FD30` (src/fight/rig_builder.cpp, docs/specs/rig_builder.md): the 15.7 KB
+    bone builder rig_frame 0x193800 calls through the dispatch table, now registered at
+    `P(0x18FD30)`. Stage 1 loads the block's lists and the frame matrices into VU0 (vf4..15);
+    the kind handlers kind0..3 (0x18FEFC/0x190380/0x1909EC/0x1910F8) pull each bone onto the
+    segment between it and its offset (short/long plane-sphere cases, the `100·|d|²/|p|²` blend,
+    the signed-zero blend start); stage 4 (0x1915EC) is the camera stage — the list-2 pull-out,
+    the two pair lists, the clone handlers clone0..3 (0x191CB8/0x192144/0x1927B0/0x192EBC,
+    instruction-for-instruction copies of kind0..3 with the renames of spec §6b), the pair loop
+    0x193408 and the settle loop 0x193540; the tail (0x1935A4) runs the director chain and
+    normalises the `+0x10` quads.
+  - **The harness:** new diff test `rig_builder` (tools/diffharness/diff_rig_builder.cpp): it
+    synthesises a frame matrix and its rigid inverse at RAM 0x1F00000, points the fighter rig
+    blocks at them, randomises the skip flag, the fb floats, the global 0x3557F4 and the camera
+    quad, and compares all RAM the builder writes.
+  - **Bug the spine caught — worth remembering:** the kind0 short case's blend complement
+    `f0 = f13 − sqrt(t)` (`sub.s` 0x1900F4 + `qmtc2` 0x1900FC) was missing from the port, so the
+    blend reused the stale `vf1` broadcast (±0) and the bone landed at the segment end instead of
+    the blended point. The capture diff tests never fire that branch (`100·|p·t|² < |closest|²`
+    is false in the initial states); `fight_frame_spine` survival frame 14 caught it once the
+    state had evolved. The spec now records the rule: every `vaddax`/`vmaddx` blend pair has its
+    own `mfc1`+`qmtc2` immediately before it; `vf1` carries nothing across a blend pair.
+  - **Verified:** the `rig_builder` diff test PASSes on practice_mode, survival and mid_fight2
+    (30 samples, seeds 1/2/3/7) and on a mid-fight state dumped from survival frame 14 (the
+    repro above, 5461 mismatching words before the fix). Mutation runs: 15/15 mutants killed
+    (settle flag/offset/stores, clone0 threshold and sphere discriminant, the 0x191E9C `vmulx`,
+    the dot operand pairing, the loop count, the moved-flag OR, the tail rsqrt and stride, the
+    pair delay slot, and the blend-complement drop — the last one only on the frame-14 state).
+    `fight_frame_spine` 600 frames PASS on all nine captures with the builder ported; the full
+    suite 1017/1017 (`build/suite_par.sh 10`).
+  - **Tooling note:** `docker/common.sh` now appends `$EXTRA_MOUNTS` to the container's arguments
+    (empty by default). In a linked worktree, run the hook and the tree checks with
+    `EXTRA_MOUNTS="-v <main-repo>/.git:<same path>:ro"` so `check_tree.py` sees the gitdir.
+  - **Next:** the camera routines (0x2259D0, 0x226370, 0x207B80, the directors 0x21D770/0x21D938).
+- 2026-12-17: **J8.1: the anim-cmd / reaction / end-pose trio is ported** (branch `qwen/rig-camera`).
+  - **Ported** (src/fight/frame.cpp, docs/specs/anim_cmd.md), all registered in the dispatch table:
+    - `0x2259D0` `anim_cmd_step(f, other, flag)` — the animation command processor of the hit-phase
+      tail: gates A/B, the ≤3-command u16 stream through the `0x31CB10` jump table (cases 1–8), the
+      reaction-record write in mode 9, the impact-sound block, the two tail rand blocks and the
+      idle-sound/bone-count tail with the `f+0xF00` decrement.
+    - `0x226370` `reaction_step(a0, a1)` — the mode-9 reaction processor: drains the `0x1CCA948`
+      queue pairs, replays the queued ids over the impact-sound block, runs `0x2259D0(f, other, 1)`
+      for state-6 fighters, clears the queues.
+    - `0x207B80` `end_pose_apply(id, quad)` — the render-side end-pose apply: the rsqrt/div weight
+      passes over the `A` records, the per-`fp` bone weighting and the two-quad blend (the second
+      quad scales `bone + 0x10` — the `0x208148` delay slot), the `0x1B21870/0x1B21890/0x1B21850`
+      overrides, then `0x207630(id, quad, 2)`.
+    The unported callees `0x2256B0` (move queue) and `0x2254F8` run through the ports' `call` hook;
+    every other callee is dispatched.
+  - **The harness:** new diff tests `anim_cmd_step`, `reaction_step`, `end_pose_apply`
+    (tools/diffharness/diff_anim_cmd.cpp): they randomise the fighter fields, the command stream,
+    the reaction queues, the end-pose block and the mode on the capture state, run the original in
+    the interpreter and the port side by side, and compare all RAM. The unported callees run as
+    originals nested in the interpreter on both sides.
+  - **Decoded along the way** (spec §1/§2/§5): `0x226DE0(i) = 0x31CC00 + 0x28·i`; the `0x225F70`
+    delay slot zeroes the stream cursor, so the tail's `s5 = s3` handoffs are 0 unless a move was
+    queued; the tail gate is `f+0x4C = 6` or `= 0` with `u32@(u32 f+0xF08 + 0x170) ≠ 0x63`, and the
+    `0x35601C & 3` check is a global read only behind that gate; case 2 ends with `f+0xF00 =
+    s16(r+0x14)` (no sound) and case 3 moves with `a2 = 2`; the end-pose `fp` counts are inline u16
+    at `B+0x18/0x1A/0x1C` (the `0x207F1C` delay slot reloads `B+0x18`); the `f4 = 0` passes of both
+    weight loops are only reachable with count ≤ 0 — the PS2 FPU saturates, so no `rsqrt` result is
+    ever 0 (verified by fuzzing: the branch fires only with n = 0).
+  - **Verified:**
+    - `anim_cmd_step` PASS 2000 samples 0 mismatches; `reaction_step` PASS 2000 samples
+      0 mismatches; `end_pose_apply` PASS 1810 samples 0 mismatches (89 iterations skipped, the
+      original trapped on fuzzed states).
+    - Mutation runs (build/mutate_cam2.py): 19/19 mutants killed. One mutant (the `1.0/float(n)`
+      divisor of the `0x207CAC` zero pass) was dropped as provably equivalent — that pass only runs
+      with `n ≤ 0`, where it writes nothing.
+    - `fight_frame_spine` 600 frames PASS on all nine captures; the full suite 1022/1022
+      (`build/suite_par.sh 10`); `check_tree` 0 findings and `check_program_code` clean.
+    - Live: survival 300 frames `1-2:right` renders the fight (build/shots/qwen_task2_survival.png
+      — timer 59→54, both fighters, HUD); `0x2256B0` fired once through the hook.
+  - **Interpreter note:** R5900 LIKELY branches (op 0x14–0x17) run their delay slot only when taken
+    (`Ee::branch(taken, off, likely)`); a nullified delay slot never appears in the trace. Several
+    port bugs here came from transcribing a `bnel`/`beql` delay slot as unconditional.
+  - **Next:** port `0x2256B0` (the move-queue insert) and `0x2254F8`, so the trio runs without the
+    `call` hook, then wire `anim_cmd_step`/`reaction_step` into `frame_hits` and the end-pose apply
+    into the render side.

@@ -156,9 +156,15 @@ distance `fn_0021CA58` and stores at `table+0x38` instead (ported: `flow_set_38_
 `flow_set_38_dist_3d`; meaning of the stored distance unknown). `fn_0021D8D0(table, x, y)` is its XZ
 sibling: the same two rows, the XZ distance, and the store at `table+0x3C` (ported:
 `flow_set_3c_dist_xz`, diff test `flow_set_3c_dist_xz`). `fn_0021D938(table, x, y)` is the third of
-the three, with `fn_0021CB00` and the store at `table+0x40`; it is **hard**: `0x21CB00` never writes
-`f0` (its two vector macros work on integer quads), so what lands at `table+0x40` is the `f0` the
-caller had live — not a function of the arguments, and the dispatcher gives ports no `f0`.
+the three, with `fn_0021CB00` and the store at `table+0x40` (ported: `flow_set_40_abs_dy`, diff
+test `flow_set_40_abs_dy`). It was earlier marked **hard** on the belief that `0x21CB00` never
+writes `f0` — wrong: its third step is the hardware `sqrt.s` (`460C0004`, which rabbitizer prints
+as `c1 0xC0004`; same shape as `flow_dist_xz`). `fn_0021CB00(_, pa, pb)` (ported: `flow_dist_dy`,
+diff test `flow_dist_dy`) subtracts and squares the two quads with the vec macros, but only the
+**y** lane's square (`lwc1 0x4($sp)`) reaches the `sqrt.s`, so `f0 = |pa.y − pb.y|` up to the two
+roundings, with the same NaN path through the SDK wrapper `0x298110`. So `table+0x40` is the two
+rows' height difference (**inferred**: the camera block's height above the tracked point, next to
+the §6 `+0x38`/`+0x3C` distances).
 - `fn @ 0x21D788(cam, f)`: the camera block's per-side floor height (ported:
   `flow_cam_floor_by_side`, diff test `cam_floor_by_side`; facts from the disassembly). With
   `side = s16@(f+0x3C)`: when `u16@(f+0x168) == 0x73` the fighter's bone-0 world position is
