@@ -86,9 +86,20 @@ struct SceneCharacter {
     std::shared_ptr<GsVram> vram_;
 };
 
+// The character light rig the game uploads each frame (character_render.md §2.5, VU1 q6..13), with
+// the light directions turned back into world space so any camera can use them.
+struct CharLights {
+    bool valid = false;
+    float dir[3][3] = {};  // light k, world space
+    float col[3][3] = {};  // light k colour (q10..12)
+    float amb[3] = {};     // ambient (q13)
+};
+
 // Append the character to `out`: world = local · X (row-vector 4x4, the fighter matrix), projected
-// by `cam`, lit by fightshot's view-facing term.
+// by `cam`. With a valid rig, each corner is lit as VU1 0x58D/0x654 do:
+// min(ambient + Σ colour_k · max(L_k · n̂, 0) · material, 255) (character_render.md §3, §4); without
+// one, by fightshot's view-facing term.
 void build_char_scene(const SceneCharacter&, const SceneCamera&, const float xform[16],
-                      std::vector<FightVertex>& out, TexAtlas* atlas = nullptr);
+                      std::vector<FightVertex>& out, TexAtlas* atlas = nullptr, const CharLights* lights = nullptr);
 
 } // namespace t4r

@@ -204,7 +204,7 @@ void SceneCharacter::apply_skin(const std::vector<float>& skin, size_t nbones, b
 }
 
 void build_char_scene(const SceneCharacter& chr, const SceneCamera& cam, const float xform[16],
-                      std::vector<FightVertex>& out, TexAtlas* atlas) {
+                      std::vector<FightVertex>& out, TexAtlas* atlas, const CharLights* lights) {
     const float* cm = cam.view.data();
     const auto& pos = chr.pos();
     const auto& nrm = chr.nrm();
@@ -233,11 +233,31 @@ void build_char_scene(const SceneCharacter& chr, const SceneCamera& cam, const f
             float lit = 0.35f + 0.65f * (nl > 0 ? std::fabs(nz) / nl : 1.f); // fightshot's stand-in
             u32 c = col[k + j];
             const ChrTriangle& tr = chr.tris()[k / 3];
+            // The game's vertex colour (VU1 0x58D diffuse, 0x654 ambient + diffuse · material).
+            float rgb[3] = {128.f * lit, 128.f * lit, 128.f * lit};
+            if (lights && lights->valid) {
+                float d[3];
+                for (int l = 0; l < 3; l++) {
+                    const float* L = lights->dir[l];
+                    const float dot = nl > 0 ? (L[0] * nw[0] + L[1] * nw[1] + L[2] * nw[2]) / nl : 0.f;
+                    d[l] = std::max(dot, 0.f);
+                }
+                for (int q = 0; q < 3; q++) {
+                    const float diff = lights->col[0][q] * d[0] + lights->col[1][q] * d[1] + lights->col[2][q] * d[2];
+                    rgb[q] = std::min(255.f, lights->amb[q] + diff * float(tr.mat[j][size_t(q)]));
+                }
+            }
             FightVertex fv{nx, ny, dz, 0, 0, 0, 255};
             if (atlas && chr.vram() &&
                 atlas->apply(*chr.vram(), tr.tex, tr.uv[j][0], tr.uv[j][1], fv)) {
-                u8 g = u8(std::min(255.0f, 128.0f * lit)); // GS MODULATE scale: 128 = texel as is
-                fv.r = fv.g = fv.b = g;
+                // GS MODULATE: 128 = texel as is (the shader scales by vertex colour / 128)
+                fv.r = u8(std::min(255.0f, rgb[0]));
+                fv.g = u8(std::min(255.0f, rgb[1]));
+                fv.b = u8(std::min(255.0f, rgb[2]));
+            } else if (lights && lights->valid) {
+                fv.r = u8(std::min(255.0f, float(c & 0xff) * rgb[0] / 128.f));
+                fv.g = u8(std::min(255.0f, float((c >> 8) & 0xff) * rgb[1] / 128.f));
+                fv.b = u8(std::min(255.0f, float((c >> 16) & 0xff) * rgb[2] / 128.f));
             } else {
                 fv.r = u8(std::min(255.0f, float(c & 0xff) * lit));
                 fv.g = u8(std::min(255.0f, float((c >> 8) & 0xff) * lit));

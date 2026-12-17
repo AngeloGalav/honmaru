@@ -204,6 +204,32 @@ bool FightScreen::init(Engine& eng, std::string& err) {
     // The game's cull and fade per instance (stage_fade.md), from the capture's own run-time objects:
     // each object (+0x84 = its instance in the container the loader placed in RAM) is updated by the
     // port of 0x181108 under the capture's view, and an instance whose result is 0 is left out.
+    // The character light rig from the capture's per-frame constant packet (character_render.md §2.5:
+    // VU1 q6..8 light directions in camera space at EE 0x100160, q10..13 colours and ambient), turned to
+    // world space through the view at 0x2C66A0 (row-vector: world = camera · Vᵀ).
+    if (!cap_ram.empty() && !std::getenv("T4R_NO_CHAR_LIGHTS")) {
+        auto f32 = [&](u32 a) {
+            float v;
+            std::memcpy(&v, cap_ram.data() + a, 4);
+            return v;
+        };
+        const float p0 = f32(0x100120); // q2.x = fx: the block is where the spec says
+        if (p0 > 100.f && p0 < 5000.f) {
+            for (int l = 0; l < 3; l++) {
+                float lc[3];
+                for (int i = 0; i < 3; i++)
+                    lc[i] = f32(0x100160 + 16 * u32(i) + 4 * u32(l)); // light l = column l of q6..8
+                for (int j = 0; j < 3; j++)
+                    char_lights_.dir[l][j] = lc[0] * f32(0x2C66A0 + 16 * u32(j)) + lc[1] * f32(0x2C66A0 + 16 * u32(j) + 4) +
+                                             lc[2] * f32(0x2C66A0 + 16 * u32(j) + 8);
+                for (int q = 0; q < 3; q++)
+                    char_lights_.col[l][q] = f32(0x1001A0 + 16 * u32(l) + 4 * u32(q));
+            }
+            for (int q = 0; q < 3; q++)
+                char_lights_.amb[q] = f32(0x1001D0 + 4 * u32(q));
+            char_lights_.valid = true;
+        }
+    }
     std::vector<std::vector<float>> inst_fade(stages.size());
     if (!cap_ram.empty() && !std::getenv("T4R_NO_CULL")) {
         std::vector<u32> conts;
@@ -565,7 +591,7 @@ void FightScreen::rebuild_vertices() {
         if (!f.captured)
             f.chr.set_motion(f.entry, t, f.shared);
         const size_t first = verts_.size();
-        build_char_scene(f.chr, cam_, f.xform, verts_, &atlas_);
+        build_char_scene(f.chr, cam_, f.xform, verts_, &atlas_, &char_lights_);
         fighter_ranges_.push_back({first, verts_.size()});
     }
     opaque_n_ = verts_.size();

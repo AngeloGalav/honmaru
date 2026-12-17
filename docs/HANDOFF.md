@@ -5135,6 +5135,21 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     (from 30.27).
   - Left: white quads in the airport sky, the floor's light grid, a translucent quad mid-screen, and the
     fighters' shading (Kazuya's shirt too light and shiny).
+- 2026-12-17: **Full suite on merged main: 1,051 passed, 0 failed** (practice_mode seed,
+  `build/suite_merged.txt`).
+- 2026-12-17: **Fighters lit with the game's light rig (J8).**
+  - The mesh parser now reads each batch's material colours (V4-8 at VU1 0x29E) and each strip record's
+    colour index (the record's fourth word), as chrtk4.md §MSCAL 0x654 describes.
+  - With a capture, the fight screen reads the per-frame constant block (EE 0x100100: lights q6..8,
+    colours q10..12, ambient q13, character_render.md §2.5). It turns the light directions into world
+    space through the view at 0x2C66A0, and lights each corner as
+    `min(ambient + Σ colour_k · max(L_k·n̂, 0) · material, 255)`. Without a capture the old stand-in
+    shading is kept; `T4R_NO_CHAR_LIGHTS` forces it.
+  - Kazuya's shirt is now dark navy and Law's outfit white. practice_mode **14.31**, survival **22.59**,
+    mid_fight **24.69**.
+  - Left on the fighters: the shoulders are brighter than the original's, the specular and env-map passes
+    (character_render.md §4) are not drawn, there is a red piece at Kazuya's belt, and Law's back emblem
+    differs.
 - 2026-12-17: **Decision D21: keep the architecture portable to Vita and 3DS** (plan §7, docs/ARCHITECTURE.md
   §Portability). It applies to all new work and to Qwen's branches at integration. Existing code is
   refactored when touched, starting with the bounded atlas decode.

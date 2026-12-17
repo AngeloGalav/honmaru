@@ -38,6 +38,7 @@ private:
     SDL_GPUDevice* dev_ = nullptr;
     FightRenderer rend_;
     TexAtlas atlas_;
+    CharLights char_lights_; // the capture's character light rig (invalid: the stand-in shading)
     std::vector<FightVertex> verts_;
     std::size_t opaque_n_ = 0;
     // Animated part of the frame: the stage lists are built once, the fighters re-skinned and

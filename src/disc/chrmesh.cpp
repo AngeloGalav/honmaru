@@ -34,10 +34,10 @@ bool is_strip_prim(u32 prim) {
     return prim == 0x1c || prim == 0x5c || prim == 0x0c || prim == 0x4c || prim == 0x1b || prim == 0x5b;
 }
 
-// One strip record {f32 s, f32 t, u32 idx}.
+// One strip record {f32 s, f32 t, u32 idx, u32 material colour index}.
 struct StripRec {
     float s, t;
-    u32 idx;
+    u32 idx, col;
 };
 
 // Walk one batch region [lo, hi) of VIF1 codes (chrtk4.md §Batch VIF stream). False if the
@@ -53,6 +53,7 @@ bool parse_batch(ByteSpan c, size_t lo, size_t hi, const std::vector<u32>* blist
     u32 cur_prim = 0;
     size_t nl = 0;
     std::vector<StripRec> pending;
+    std::vector<std::array<u8, 4>> mats; // the V4-8 block unpacked at 0x29E
     size_t p = lo;
     while (p + 4 <= hi) {
         u32 w = rd32(c, p);
@@ -65,7 +66,12 @@ bool parse_batch(ByteSpan c, size_t lo, size_t hi, const std::vector<u32>* blist
             u32 n = num ? num : 256;
             size_t sz = (size_t(n) * f.bytes * f.comps + 3) & ~size_t(3);
             u32 reg = imm & 0x3FF, code = cmd & 0xF;
-            if (code == 0x8 && reg == 0x5E) { // positions
+            if (code == 0xE && reg == 0x29E) { // material colours (V4-8)
+                mats.resize(n);
+                for (u32 i = 0; i < n; i++)
+                    for (u32 k = 0; k < 4; k++)
+                        mats[i][k] = c[q + 4 * i + k];
+            } else if (code == 0x8 && reg == 0x5E) { // positions
                 P.resize(size_t(n) * 3);
                 for (size_t i = 0; i < size_t(n) * 3; i++)
                     P[i] = rdf(c, q + (i / 3) * 12 + (i % 3) * 4);
@@ -101,7 +107,8 @@ bool parse_batch(ByteSpan c, size_t lo, size_t hi, const std::vector<u32>* blist
                     pending.clear();
                 } else if (in_strip) { // strip records
                     for (u32 i = 0; i < n; i++)
-                        pending.push_back({rdf(c, q + i * 16), rdf(c, q + i * 16 + 4), rd32(c, q + i * 16 + 8)});
+                        pending.push_back({rdf(c, q + i * 16), rdf(c, q + i * 16 + 4), rd32(c, q + i * 16 + 8),
+                                           rd32(c, q + i * 16 + 12)});
                     if (pending.size() >= nl) { // one strip = consecutive triples, no index buffer
                         size_t np = P.size() / 3;
                         for (size_t k = 0; k + 2 < pending.size(); k++) {
@@ -121,6 +128,8 @@ bool parse_batch(ByteSpan c, size_t lo, size_t hi, const std::vector<u32>* blist
                                                ? std::array<float, 3>{N[r.idx * 4], N[r.idx * 4 + 1], N[r.idx * 4 + 2]}
                                                : std::array<float, 3>{0, 0, 0};
                                 t.uv[j] = {r.s, r.t};
+                                if (r.col < mats.size())
+                                    t.mat[j] = mats[r.col];
                                 if (r.idx * 4 + 3 < W.size())
                                     t.w[j] = {W[r.idx * 4], W[r.idx * 4 + 1], W[r.idx * 4 + 2], W[r.idx * 4 + 3]};
                                 else
