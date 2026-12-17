@@ -5078,3 +5078,15 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   - **Next:** port `0x2256B0` (the move-queue insert) and `0x2254F8`, so the trio runs without the
     `call` hook, then wire `anim_cmd_step`/`reaction_step` into `frame_hits` and the end-pose apply
     into the render side.
+- 2026-12-17: **Branches integrated into main.**
+  - Merged `origin/water`, which brings water.md §8 (the floor layers' blend state). Its finding matters
+    for the renderer: no stage texture is re-uploaded per frame. The dark floor tiles are destination-alpha
+    mask writers (MODULATE × 0), and src/scene/fight_scene.cpp's comment saying otherwise is out of date.
+  - Merged `qwen/rig-camera` (rig builder 0x18FD30, camera directors 0x21CB00 / 0x21D938, anim-cmd trio).
+    Verified on the merge: Qwen's 12 tests on practice_mode and survival, `fight_frame_spine`, the dispatch
+    table check, the layout tests, and both code checkers.
+  - The rig builder is an instruction-level transliteration. Decision D20 (plan §7): keep it, and rewrite
+    it from its spec.
+  - Already contained in main, so left as they are: `chars`, `flow`, `sound`, the local `water`, and the
+    two `backup/j8.1-*` branches. The trailer backup's tree equals main's 691e010.
+  - Qwen's worktree (`qwen/rig-camera`) is now behind main. It should merge main before its next commit.
