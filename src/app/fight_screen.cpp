@@ -172,6 +172,34 @@ bool FightScreen::init(Engine& eng, std::string& err) {
         stages.push_back(std::move(stage));
         stage_vram.push_back(have_vram ? &vram : nullptr);
     }
+    // Diagnostic (T4R_ORACLE_VRAM=<4 MB GS VRAM image from the same save state>, with T4R_FIGHT_SEED):
+    // draw the containers as the capture's EE RAM holds them (TEX0 already relocated by the loader)
+    // and sample the game's own VRAM, to tell texture-content errors from everything else.
+    if (const char* ov = std::getenv("T4R_ORACLE_VRAM"); ov && !cap_ram.empty()) {
+        std::ifstream f(ov, std::ios::binary);
+        Bytes img((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        if (img.size() == oracle_vram_.mem.size()) {
+            std::memcpy(oracle_vram_.mem.data(), img.data(), img.size());
+            std::vector<Stage> live;
+            for (size_t a = 0; a + 8 <= cap_ram.size() && live.size() < stages.size(); a += 16) {
+                if (std::memcmp(cap_ram.data() + a, "MAPTK4 ", 7) != 0)
+                    continue;
+                Stage rs;
+                try {
+                    if (!maptk4_parse_ee(ByteSpan(cap_ram), u32(a), rs))
+                        continue;
+                } catch (const std::exception&) {
+                    continue;
+                }
+                live.push_back(std::move(rs));
+            }
+            if (live.size() == stages.size()) {
+                stages = std::move(live);
+                stage_vram.assign(stages.size(), &oracle_vram_);
+                std::fprintf(stderr, "fight: oracle VRAM %s, %zu live containers\n", ov, stages.size());
+            }
+        }
+    }
     if (stages.empty()) {
         err = "record " + std::to_string(rec) + " holds no MAPTK4 container";
         return false;

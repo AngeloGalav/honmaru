@@ -107,7 +107,7 @@ void shade(const StageStrip& strip, const SceneLights& lights, const float n_wor
     }
     if (fog_out)
         *fog_out = 255;
-    if (!strip.background) {
+    if (!strip.background && (strip.prim & 0x20)) { // PRIM.FGE: the GS applies F only when set
         float f = lights.fog_base + lights.fog_slope * w_view;
         f = std::min(std::max(f, 0.0f), 255.0f);
         if (fog_out)
@@ -224,6 +224,9 @@ void build_stage_scene(const Stage& stage, const SceneCamera& cam, const SceneLi
     out.triangles = 0;
     // T4R_STAGE_LIST=1: one line per batch (debug aid: which GS state draws what).
     static const bool list = std::getenv("T4R_STAGE_LIST") != nullptr;
+    float pick[2] = {0, 0};
+    const char* pick_env = std::getenv("T4R_STAGE_PICK");
+    const bool pick_on = pick_env && std::sscanf(pick_env, "%f,%f", &pick[0], &pick[1]) == 2;
     int inst_i = -1;
     for (const StageInstance& inst : stage.instances) {
         inst_i++;
@@ -240,9 +243,9 @@ void build_stage_scene(const Stage& stage, const SceneCamera& cam, const SceneLi
                         lo[q] = std::min(lo[q], int(v.rgba[q])), hi[q] = std::max(hi[q], int(v.rgba[q]));
                 std::fprintf(stderr,
                              "batch inst %d strip %d: mscal 0x%X verts %zu tex %d tbp 0x%X psm 0x%X bg %d grey %d "
-                             "alpha 0x%llX test 0x%llX rgba %d..%d %d..%d %d..%d a %d..%d water %d\n",
+                             "prim 0x%X alpha 0x%llX test 0x%llX rgba %d..%d %d..%d %d..%d a %d..%d water %d\n",
                              inst_i, strip_i, strip.mscal, strip.verts.size(), int(strip.textured), strip.tex.tbp0,
-                             strip.tex.psm, int(strip.background), int(strip.grey128),
+                             strip.tex.psm, int(strip.background), int(strip.grey128), strip.prim,
                              (unsigned long long)strip.alpha1, (unsigned long long)strip.test1, lo[0], hi[0],
                              lo[1], hi[1], lo[2], hi[2], lo[3], hi[3], int(is_water_layer(strip)));
             }
@@ -272,6 +275,24 @@ void build_stage_scene(const Stage& stage, const SceneCamera& cam, const SceneLi
                 FightVertex fvs[4];
                 for (int j = 0; j < np; j++)
                     fvs[j] = stage_vertex(strip, poly[j], cam, lights, vram, atlas);
+                if (pick_on) { // T4R_STAGE_PICK=x,y (screen pixels): which batches cover that pixel
+                    const float px = 2.0f * pick[0] / float(cam.w) - 1.0f, py = 1.0f - 2.0f * pick[1] / float(cam.h);
+                    for (int t = 0; t + 2 < np; t++) {
+                        const FightVertex &a = fvs[0], &b = fvs[t + 1], &c = fvs[t + 2];
+                        auto e = [&](const FightVertex& p0, const FightVertex& p1) {
+                            return (p1.x - p0.x) * (py - p0.y) - (p1.y - p0.y) * (px - p0.x);
+                        };
+                        const float e0 = e(a, b), e1 = e(b, c), e2 = e(c, a);
+                        if ((e0 >= 0 && e1 >= 0 && e2 >= 0) || (e0 <= 0 && e1 <= 0 && e2 <= 0))
+                            std::fprintf(stderr,
+                                         "pick inst %d strip %d: depth %.4f rgba %d %d %d %d tex %d tbp 0x%X psm 0x%X "
+                                         "bg %d lit %d col %d alpha 0x%llX test 0x%llX mscal 0x%X cbp 0x%X tw %u th %u uv %.3f %.3f\n",
+                                         inst_i, strip_i, a.depth, a.r, a.g, a.b, a.a, int(strip.textured),
+                                         strip.tex.tbp0, strip.tex.psm, int(strip.background), int(strip.lit),
+                                         strip.colmode, (unsigned long long)strip.alpha1,
+                                         (unsigned long long)strip.test1, strip.mscal, strip.tex.cbp, strip.tex.tw, strip.tex.th, a.u, a.v);
+                    }
+                }
                 const bool clear = std::any_of(fvs, fvs + np, [](const FightVertex& v) { return v.a < 255; });
                 std::vector<FightVertex>* dst = clear ? &out.transparent : &out.opaque;
                 for (int t = 0; t + 2 < np; t++) { // a fan: (0, t+1, t+2)

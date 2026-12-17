@@ -50,6 +50,7 @@ bool parse_model(ByteSpan c, size_t m, bool abs_tag, StageModel& out) {
     bool s_grey = false, s_lit = false, s_bg = false;
     int s_colmode = 0;
     u64 s_alpha1 = 0, s_test1 = 0;
+    u32 s_prim = 0;
     size_t p = m + 0x20;
     while (p + 4 <= end) {
         u32 w = rd32(c, p);
@@ -77,6 +78,7 @@ bool parse_model(ByteSpan c, size_t m, bool abs_tag, StageModel& out) {
                                          : 0;
                     s_alpha1 = rd64(c, q + 16);                  // q1: GS ALPHA_1
                     s_test1 = sz >= 72 ? rd64(c, q + 64) : 0;    // q4: GS TEST_1
+                    s_prim = sz >= 88 ? u32(rd64(c, q + 80) >> 47) & 0x7FF : 0; // q5: the strip GIFtag's PRIM
                 }
             } else if ((cmd & 0xF) == 0xE && reg == 6) {
                 col.assign(c.begin() + q, c.begin() + q + sz); // n × RGBA8
@@ -99,6 +101,7 @@ bool parse_model(ByteSpan c, size_t m, bool abs_tag, StageModel& out) {
                 s.background = s_bg;
                 s.alpha1 = s_alpha1;
                 s.test1 = s_test1;
+                s.prim = s_prim;
                 for (size_t i = 0; i < nv; i++) {
                     StageVertex v;
                     v.uv = {vec[i * 9], vec[i * 9 + 1]};

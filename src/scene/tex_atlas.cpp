@@ -22,6 +22,8 @@ TexAtlas::Rect TexAtlas::pixels(const GsVram& vram, const GsTex& t) {
         shelf_h_ = 0;
     }
     if (shelf_y_ + h > kMaxHeight) {
+        if (getenv("T4R_ATLAS_DEBUG"))
+            std::fprintf(stderr, "atlas full: tbp 0x%X %ux%u psm 0x%X\n", t.tbp0, t.tw, t.th, t.psm);
         pix_[key] = r;
         return r;
     }
@@ -33,6 +35,8 @@ TexAtlas::Rect TexAtlas::pixels(const GsVram& vram, const GsTex& t) {
         for (int x = 0; x < w; x++)
             idx_[size_t(shelf_y_ + y) * kWidth + size_t(shelf_x_ + x)] =
                 u8(vram.index(t.tbp0, t.tbw, t.psm, u32(x), u32(y)));
+    if (getenv("T4R_ATLAS_DEBUG"))
+        std::fprintf(stderr, "atlas alloc: vram %p tbp 0x%X tbw %u %dx%d psm 0x%X at %d,%d\n", (const void*)&vram, t.tbp0, t.tbw, w, h, t.psm, shelf_x_, shelf_y_);
     r = {u16(shelf_x_), u16(shelf_y_), u16(w), u16(h), true};
     shelf_x_ += w;
     shelf_h_ = std::max(shelf_h_, h);
@@ -86,6 +90,8 @@ bool TexAtlas::apply(const GsVram& vram, const GsTex& t, float s, float tt, Figh
             for (int x = 0; x < r.w && !any; x++)
                 any = (pal[idx_[size_t(r.y + y) * kWidth + size_t(r.x + x)]] & 0x00FFFFFFu) != 0;
         vis = visible_.emplace(use, any).first;
+        if (!any && getenv("T4R_ATLAS_DEBUG"))
+            std::fprintf(stderr, "atlas black: tbp 0x%X cbp 0x%X %ux%u psm 0x%X\n", t.tbp0, t.cbp, t.tw, t.th, t.psm);
     }
     if (!vis->second)
         return false;

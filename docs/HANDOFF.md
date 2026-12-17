@@ -5107,3 +5107,10 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     the airport sky; the beach billboard is missing; and the 88 run-time-texture batches are not handled.
     The camera framing is Qwen's (camera directors).
   - Water note: `0x51809` is ATST EQUAL, not GEQUAL. Corrected in water.md.
+  - Then: the texture atlas was overflowing, so late textures, the fighters' included, fell back to
+    vertex colour. Also, fog was applied to batches whose PRIM has FGE clear, which is most of them
+    (gs_blend.md §4). Fixing both gives practice_mode **18.68**, survival **24.44**, mid_fight **30.35**.
+    The beach billboard, fences and buildings now appear. A run with the game's own VRAM
+    (`T4R_ORACLE_VRAM`) confirmed the texture data itself is right.
+  - Left: the beach's near sand shows flat tan polygons; the airport floor is too light, with railings
+    and markings the original hides; there are white quads in the airport sky.

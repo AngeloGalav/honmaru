@@ -60,7 +60,16 @@ The renderer draws a batch whose test can both pass and fail as two draws: pixel
 then pixels that fail (the AFAIL writes). The shader applies the test to As after MODULATE
 (`test` uniform). Our depth grows with distance, so GEQUAL becomes LESS_OR_EQUAL and GREATER becomes LESS.
 
-## 4. Not modelled yet
+## 4. Fog follows PRIM.FGE (verified 2026-12-17)
+
+The VU programs write a fog value F into every vertex (stage_vertex_pipeline.md §2.2), but the GS applies
+it only when the primitive's FGE bit (PRIM bit 5) is set. The strip GIFtag in each batch header (q5)
+carries PRIM: on the airport (rec 994) 11,948 batches are 0x5C and 790 are 0x1C, all without FGE; on the
+beach (rec 1014) 313 of 3,569 are 0x7C, with FGE (`T4R_STAGE_LIST=1`). Fogging every batch turned the
+beach's billboard, fences and buildings into lavender haze. **Inferred:** PRMODECONT stays 1, so the
+GIFtag's PRIM is the one used; nothing seen in the captures says otherwise.
+
+## 5. Not modelled yet
 
 - The ALPHA values the VU1 programs write themselves. water.md §8.1's replay shows floor layers drawn
   with 0x54 / 0x58 / 0x48 where the header's q1 says otherwise, so the header is not always the register
@@ -69,7 +78,7 @@ then pixels that fail (the AFAIL writes). The shader applies the test to As afte
 - The 88 batches the loader points at the run-time texture 0x3b60 (stage_geometry.md §1.6) keep their disc state.
 - FBA, PABE, DATE and FBMSK.
 
-## 5. Verification
+## 6. Verification
 
 `--screen fight` from the captures, mean absolute difference against the original's screenshot
 (`build/cmpshot.py`), before → after:
@@ -87,3 +96,19 @@ Then each container got its own texture slot, and the background batches got the
 (stage_geometry.md §1.7; `T4R_NO_BG_TEX=1` turns those off): practice_mode **21.88**, survival **27.74**,
 mid_fight **30.90**. Still different (by eye): the airport floor is lighter and shows markings the
 original's darker floor hides; a few white quads in the airport sky; the beach billboard is missing.
+
+Two more causes, found with the diagnostics below:
+- **The texture atlas overflowed.** Stage textures declare large wrap sizes (TW × TH up to 1024 × 1024),
+  about 34–37 M texels for a stage, more than the atlas's 4096 × 8192. Every texture decoded after it
+  filled drew in vertex colour, the fighters' included. The atlas is now 8192 wide.
+- **Fog on batches without FGE** (§4).
+
+After both: practice_mode **18.68**, survival **24.44**, mid_fight **30.35**.
+
+Diagnostics (environment variables of `t4r --screen fight`):
+- `T4R_ORACLE_VRAM=<vram.bin>` with `T4R_FIGHT_SEED`: draw the containers as the capture's EE RAM holds
+  them and sample the game's own GS VRAM (carved from the save state's `GS.bin` at 0x1A9, 4 MB;
+  PCSX2_CAPTURE.md). It gave the same image as the disc window, which showed that the texture data was
+  right and the error was elsewhere.
+- `T4R_STAGE_PICK=x,y`: every stage triangle covering that screen pixel, with its batch state.
+- `T4R_ATLAS_DEBUG=1`: atlas allocations and rejections.

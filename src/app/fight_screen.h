@@ -57,6 +57,7 @@ private:
     std::vector<FightVertex> stage_opaque_, stage_trans_;
     std::vector<FightVertex> stage_ordered_; // every stage batch, in order (gs_blend.md)
     std::vector<GsDraw> stage_draws_;
+    GsVram oracle_vram_;            // T4R_ORACLE_VRAM diagnostic
     std::vector<GsVram> slot_vram_; // the stage's texture slots (stage_geometry.md §1.7)
     std::vector<Fighter> fighters_;
     SceneCamera cam_;

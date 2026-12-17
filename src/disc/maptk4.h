@@ -39,6 +39,9 @@ struct StageStrip { // one batch = one triangle strip (consecutive triples)
     // the GS convention 0x80 = 1.0.
     u64 alpha1 = 0;
     u64 test1 = 0;
+    // q5's GIFtag PRIM (stage_geometry.md §1.4): 0x5C / 0x1C on the disc. Bit 5 (FGE) gates the fog the
+    // VU program computes: with it clear the GS ignores F (gs_blend.md §4).
+    u32 prim = 0;
 };
 
 struct StageModel {

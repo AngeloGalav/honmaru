@@ -19,7 +19,7 @@ namespace t4r {
 
 class TexAtlas {
 public:
-    static constexpr int kWidth = 4096;
+    static constexpr int kWidth = 8192; // stage textures declare large wraps (1024x1024): ~37 M texels a stage
     static constexpr int kMaxHeight = 8192;
     static constexpr int kClutRows = 4096;
 
