@@ -702,6 +702,79 @@ The entry table `0x30E100` (0x1C bytes per entry) holds s16 id at +0, s16 bit at
   `0x36C2B8` (the progress block), `0x1E2FA0(k)` the entry's s16 +0 and `0x1E2F80(k)` its s16 +2.
 - `0x1EC0A0(base, id, mask)`: 1 when u8 (base + id + 0x60) & mask ≠ 0, else 0.
 
+### 9.15 The backdrop video (verified 2026-12-17: listings; the character_select capture)
+
+The select screen (mode 6) and the menu (mode 1) draw a looping video behind the front lists.
+
+**Files.** `0x1FE520`, once u32 `0x35697C` ≥ 2, takes the stream and output buffer from the loaded-file table
+(`0x205CE8(k)` = u32 `0x1B213C0 + 4k`). Mode 1 uses files 0x77 (stream) and 0x78 (buffer); mode 6 uses 0x8A and
+0x8B. It calls `0x226E88(stream, buffer, 0)` and sets `0x35697C` = 3. In the capture: stream 0xE5F740,
+buffer 0xF47B40.
+
+**Container** (the stream file):
+
+- u32 count, then count × (u32 offset, u32 size). Each entry is at stream + offset; the capture has one, at
+  +0x10.
+- The entry starts with u16 mbw, u16 mbh, u16 frames and u16 step. The capture has 15, 11, 0x4B and 0x100:
+  240×176, 75 frames.
+- At entry + 0x10: u32 frames, then frames × (u32 offset, u32 size). Offsets are from that word.
+- Each frame's data is 16-byte aligned.
+
+**Player state.** At `0x1CCAA00`: +4 running, +8 the stream count, +0xC busy (−1), +0x2C the output format (0 =
+RGB32). Stream k's record is `0x1CCAA80 + 0x54k`:
+
+| Offset | Field |
+|---|---|
+| +0x28, +0x2C, +0x30 | mbw·mbh, mbw, mbh |
+| +0x38 | output buffer |
+| +0x3C | entry + 0x10 |
+| +0x40 | position, 8.8 frames |
+| +0x44 | frames << 8 (the start position too) |
+| +0x48 | step |
+| +0x4C, +0x50 | current data pointer, current size |
+
+**Per frame.** `0x1FE668`, once `0x35697C` ≥ 3, calls `0x2272A0(0x80)`, waits on `0x227568` and sets
+`0x35697C` = 4. `0x2272A0(speed)`, for each stream:
+
+- position += (step·speed) >> 8, the shift rounding toward zero; position = 0 when it reaches +0x44.
+- The frame is position >> 8. It reads that frame's (offset, size) and decodes it (`0x226FA8`).
+
+With step 0x100 and speed 0x80 the video shows a new frame every two game frames and loops after 150. The capture
+is at position 0x4A80: frame 74.
+
+**Decode** (`0x226FA8`):
+
+- DMA sends the frame to the IPU. The IPU is reset; the init (`0x291A78`) loaded the MPEG default intra matrix
+  (in zigzag order, from `0x301A40`), a flat non-intra matrix of 16, and thresholds TH0 = TH1 = 0.
+- FDEC peeks 32 bits; FDEC 8 consumes the first byte b, the frame header. IPU_CTRL = (b & 0xFB) << 16:
+  - bits 0–1: intra DC precision
+  - bit 4: alternate scan
+  - bit 5: intra VLC format (table B-15)
+  - bit 6: q_scale_type
+  - bit 7: MPEG-1
+- Then IDEC: command 0x10010000 (RGB32 out, QSC 1), plus bit 24 (DTD, a dct_type bit per macroblock) when
+  b & 4. RGB16 uses 0x18010000; the 0x1C010000 variant adds dither.
+- Every frame of the capture's stream has b = 0x60: B-15, non-linear quantiser scale, zigzag, 8-bit DC,
+  MPEG-2.
+- The output is mbw·mbh macroblocks of 16×16 RGBA32 (1 KiB each, row-major), in macroblock raster order.
+- The capture's buffer holds frame 74 as the IPU decoded it: the reference for the decoder.
+
+**Draw.** `0x250988` (main-loop step 5), in mode 6, calls `0x1FEA70(0x20, 0, 0xF0, 0xB0, 0x140, 0xE0)` and then
+the lists `0x1F76D0`. Mode 1's call is `(0, 0, 0x280, 0x1C0, 0x140, 0xE0)`.
+
+`0x1FEA70(flags, psm, w, h, cx, cy)` returns early unless `0x227568()` = 1 and `0x35697C` ≥ 4. Otherwise:
+
+- `0x1FE8C0` uploads the buffer to the VRAM block `0x2142D0(0xA)` in 16×16 macroblocks, raster order.
+- Then `0x24F758` draws one sprite, textured from that block (TBW (w+63)/64, TW/TH log2 ceil, TCC):
+  - centre (cx, cy)·16, z 0x100.
+  - half sizes (w·16·Gx) >> 9 and (h·16·Gy) >> 9, with Gx = s32 `0x39B118`, Gy = s32 `0x39B11C` (8.8 scales:
+    the level fade sets 0x2AA, ×2.664).
+  - UV 0..w·16−8 and 0..h·16−8. Flags & 8 flips U, & 0x10 flips V.
+  - Flags & 0x20: TEX1 bilinear. Flags & 3 = 0: no alpha blend (PRIM 0x316); otherwise PRIM 0x356 with an
+    ALPHA register.
+  - CLAMP clamp/clamp; TEST 0x5000D.
+  - RGBA: R = G = B = min(s32 `0x39B120`, 0xFF), the level fade's L·128, so the picture fades in from black.
+
 ## 10. Screens not yet mapped
 
 - The old `charsel`/`char2` dumps are attract fights (game kind 10, mode 4); the select screen is §8. The
