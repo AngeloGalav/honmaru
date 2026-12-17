@@ -56,18 +56,19 @@ bool round_closing(std::span<u8> ram) {
     return rec == kRound + 0x8C || rec == kRound + 0xCC;
 }
 
-// The camera directors' shared shape (0x21D868 and 0x21D8D0): the table rows of x and y (the jal
-// 0x21D770, which the original builds in its stack frame), their distance through one of the two
-// distance macros, and the f0 stored at table + off. xz picks the XZ-plane distance 0x21CB58,
-// otherwise the 3D one 0x21CA58; both take the SDK wrapper on a NaN.
-u32 dist_table_pair(std::span<u8> ram, u32 table, u32 x, u32 y, u32 off, bool xz,
+// The camera directors' shared shape (0x21D868, 0x21D8D0 and 0x21D938): the table rows of x and y
+// (the jal 0x21D770, which the original builds in its stack frame), their distance through one of
+// the three distance macros, and the f0 stored at table + off. kind picks the 3D one 0x21CA58, the
+// XZ-plane one 0x21CB58 or the y-lane one 0x21CB00; all take the SDK wrapper on a NaN.
+u32 dist_table_pair(std::span<u8> ram, u32 table, u32 x, u32 y, u32 off, int kind,
                     u32 (*call)(std::span<u8>, u32, const u32*, u32)) {
     const auto row = [&](u32 obj) {
         const s32 idx = s16(rd16(ram, obj + 0x3C));
         return vec::load(ByteSpan(ram), (table + 16 * u32(idx) + 0x10) & ~15u);
     };
     const vec::V4 a = row(x), b = row(y);
-    const u32 f0 = xz ? vec::dist_xz(a, b) : vec::dist_3d(a, b);
+    const u32 f0 = kind == 1 ? vec::dist_xz(a, b)
+                             : kind == 2 ? vec::dist_dy(a, b) : vec::dist_3d(a, b);
     if (ee::compare(f0, f0) != 0) call(ram, 0x298110, nullptr, 0);
     wr32(ram, table + off, f0);
     return f0;
@@ -5606,12 +5607,26 @@ void flow_stage_lines_quad(std::span<u8> ram, u32 out, u32 x, u32 y, u32 z, u32 
 
 u32 flow_set_38_dist_3d(std::span<u8> ram, u32 table, u32 x, u32 y,
                         u32 (*call)(std::span<u8>, u32, const u32*, u32)) {
-    return dist_table_pair(ram, table, x, y, 0x38, false, call);
+    return dist_table_pair(ram, table, x, y, 0x38, 0, call);
 }
 
 u32 flow_set_3c_dist_xz(std::span<u8> ram, u32 table, u32 x, u32 y,
                         u32 (*call)(std::span<u8>, u32, const u32*, u32)) {
-    return dist_table_pair(ram, table, x, y, 0x3C, true, call);
+    return dist_table_pair(ram, table, x, y, 0x3C, 1, call);
+}
+
+u32 flow_dist_dy(std::span<u8> ram, u32 pa, u32 pb,
+                 u32 (*call)(std::span<u8>, u32, const u32*, u32)) {
+    const u32 f0 = vec::dist_dy(vec::load(ByteSpan(ram), pa & ~15u),
+                                vec::load(ByteSpan(ram), pb & ~15u));  // the jal 0x1D4D38/0x1D4D78
+    if (ee::compare(f0, f0) != 0)  // c.eq.s f0, f0 + bc1t: falls through only on NaN
+        call(ram, 0x298110, nullptr, 0);
+    return f0;
+}
+
+u32 flow_set_40_abs_dy(std::span<u8> ram, u32 table, u32 x, u32 y,
+                       u32 (*call)(std::span<u8>, u32, const u32*, u32)) {
+    return dist_table_pair(ram, table, x, y, 0x40, 2, call);
 }
 
 u32 flow_cam_floor_by_side(std::span<u8> ram, u32 cam, u32 f, u32 sp,

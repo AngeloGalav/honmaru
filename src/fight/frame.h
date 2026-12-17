@@ -2549,6 +2549,16 @@ u32 flow_set_38_dist_3d(std::span<u8> ram, u32 table, u32 x, u32 y,
 // u32@(table + 0x3C).
 u32 flow_set_3c_dist_xz(std::span<u8> ram, u32 table, u32 x, u32 y,
                         u32 (*call)(std::span<u8>, u32, const u32*, u32));
+// fn @ 0x21CB00(_, pa, pb, call): the y-lane distance of two quads — the two vec macros square the
+// difference of every lane into the frame, but only the y lane's square (lwc1 0x4($sp)) reaches the
+// hardware sqrt.s, so f0 = |pa.y − pb.y| up to the two roundings. Same NaN path as flow_dist_3d;
+// a0 is unused.
+u32 flow_dist_dy(std::span<u8> ram, u32 pa, u32 pb,
+                 u32 (*call)(std::span<u8>, u32, const u32*, u32));
+// fn @ 0x21D938(table, x, y, call): the third of the family, with the y-lane distance (the jal
+// 0x21CB00) stored at u32@(table + 0x40) — the two rows' height difference.
+u32 flow_set_40_abs_dy(std::span<u8> ram, u32 table, u32 x, u32 y,
+                       u32 (*call)(std::span<u8>, u32, const u32*, u32));
 // fn @ 0x21D788(cam, f): the camera block's per-side floor height (camera.md §6). With
 // side = s16@(f+0x3C): u16@(f+0x168) == 0x73 copies the bone-0 world position to the frame
 // scratch (the jal 0x21D528) and takes the stage floor height under it (the jal 0x189D18,

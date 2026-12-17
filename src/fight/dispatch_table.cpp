@@ -1379,6 +1379,11 @@ const Port kTable[] = {
           c.ram, c.arg(1), c.arg(2), [](std::span<u8> ram, u32 addr, const u32* a, u32 n) {
               return u32(dispatch(ram, addr, a, n).v0);
           })); ),
+    P(0x21CB00, 0, real, "flow_dist_dy",
+      return F(flow_dist_dy(
+          c.ram, c.arg(1), c.arg(2), [](std::span<u8> ram, u32 addr, const u32* a, u32 n) {
+              return u32(dispatch(ram, addr, a, n).v0);
+          })); ),
     P(0x21CB58, 0, real, "flow_dist_xz",
       return F(flow_dist_xz(
           c.ram, c.arg(1), c.arg(2), [](std::span<u8> ram, u32 addr, const u32* a, u32 n) {
@@ -1420,6 +1425,13 @@ const Port kTable[] = {
       return kVoid;),
     P(0x21D8D0, 0, none, "flow_set_3c_dist_xz",
       flow_set_3c_dist_xz(
+          c.ram, c.arg(0), c.arg(1), c.arg(2),
+          [](std::span<u8> ram, u32 addr, const u32* a, u32 n) {
+              return u32(dispatch(ram, addr, a, n).v0);
+          });
+      return kVoid;),
+    P(0x21D938, 0, none, "flow_set_40_abs_dy",
+      flow_set_40_abs_dy(
           c.ram, c.arg(0), c.arg(1), c.arg(2),
           [](std::span<u8> ram, u32 addr, const u32* a, u32 n) {
               return u32(dispatch(ram, addr, a, n).v0);
