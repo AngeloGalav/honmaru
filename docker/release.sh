@@ -48,6 +48,15 @@ You control player 1 (left), and the CPU fights back. The stage, the fighters an
 capture's. In Tekken notation, Square = left punch, Triangle = right punch, Cross = left kick and
 Circle = right kick.
 
+**The ported main menu (early).** `./t4r "<iso>"` alone still boots into the older stand-in menus.
+The menu ported from the game runs from a RAM image of your own save state taken on MODE SELECT:
+
+    ./play-menus.sh "SLUS-20328 (1.00).iso" /path/to/main_menu/ee.bin
+
+Up/down move (rows that need two pads are skipped with one pad), right on ARCADE goes to TIME ATTACK,
+and any face button or Start confirms. The modes it opens (character select, options) are still the
+older screens.
+
 **Read KNOWN_DIFFERENCES.md first.** FMV movies are placeholders, and there is no sound.
 
 The game: https://github.com/AngeloGalav/honmaru — source, docs and the research trail. Tekken is
@@ -65,5 +74,18 @@ shift 2
 T4R_FIGHT_SEED=$SEED T4R_LIVE_DISPATCH=1 exec "$HERE/t4r" "$ISO" --screen fight "$@"
 PLAY
 chmod +x "$STAGE/play-fight.sh"
+cat > "$STAGE/play-menus.sh" <<'PLAY'
+#!/bin/sh
+# The ported main menu, live with the pad, from a RAM image of your main-menu save state
+# (tools/refframes ee.bin of a capture taken on MODE SELECT). See README.md.
+# usage: ./play-menus.sh <disc image> <main menu ee.bin> [t4r options...]
+set -eu
+[ $# -ge 2 ] || { echo "usage: $0 <disc image> <main menu ee.bin> [options]" >&2; exit 2; }
+HERE=$(cd "$(dirname "$0")" && pwd)
+ISO=$1 SEED=$2
+shift 2
+T4R_MENU_SEED=$SEED exec "$HERE/t4r" "$ISO" --screen front "$@"
+PLAY
+chmod +x "$STAGE/play-menus.sh"
 tar -C "$OUT" -czf "$STAGE.tar.gz" "$(basename "$STAGE")"
 echo "wrote $STAGE.tar.gz"

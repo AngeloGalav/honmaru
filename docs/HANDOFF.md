@@ -5216,3 +5216,40 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
   - Debt (D21 rule 5): the tick and the draw are still one call.
   - `docker/release.sh` adds `play-fight.sh`, which starts a live fight from a save-state `ee.bin`.
     README and KNOWN_DIFFERENCES are brought up to date (the pad drives P1, the CPU fights back).
+- 2026-12-17: **The ported main menu runs live with the pad (J8.5).** Angelo asked for the new menus to
+  work with the controller, then planned to clear the chat: this entry is the resume point.
+  - **Ported:** the main menu's frame handler 0x1E0AA0, all ten sub-states (menus.md §2.1, facts first),
+    as `src/fight/main_menu.cpp`, dispatch entry `P(0x1E0AA0, 0x60)`. Diff test `main_menu_handler`
+    (tools/diffharness/diff_main_menu.cpp, run with `T4R_FIGHT_STATE=build/ref/main_menu/ee.bin`):
+    400 samples PASS. 16 of 16 hand mutants are killed (cursor directions, the n − 2 wrap, the
+    two-pad skip, ARCADE ↔ TIME ATTACK, the confirm masks, the timers, OPTIONS/THEATER modes, state 8's
+    Start check).
+  - **App:** `--screen front` with `T4R_MENU_SEED=<main_menu ee.bin>` now runs the menu live
+    (src/app/text_screen.cpp, `FrontScreen`). Each frame it runs `input_frame` (the pad), the ported
+    0x1E0AA0, a stand-in for the sub-state half of the loop tail 0x1978D0 (`swap_submode`; the routine
+    itself, which also has mode-change side effects, is not ported), then the ported draw 0x27D310.
+    - The outside turns 0x1DD7F8(kind) into the old `ModeScreen` (select then fight).
+    - A pending mode 3 (OPTIONS) opens the old `OptionsScreen`.
+    - 0x196F60 (idle → attract) keeps the menu.
+    - When those screens close, the menu restarts from the capture.
+    - `T4R_MENU_STATIC=1` gives the old one-frame view.
+  - **Verified** headless (`--pad`): three presses of down go STORY → ARCADE → TEAM → SURVIVAL (VS BATTLE
+    skipped with one pad); up from STORY wraps to OPTIONS; the preview slides; confirming PRACTICE opens
+    select; confirming OPTIONS opens the options (build/shots/menu/).
+  - **Also this round:**
+    - `Engine::pump_events` now only polls. It used to wait up to 16 ms per frame, which on top of the
+      59.94 Hz pacing would have slowed every screen.
+    - `docker/release.sh` adds `play-menus.sh`.
+  - **Next steps, in order:**
+    1. The select screen live with the pad: port its mode-6 handler (the update that reads the pad and
+       moves the cursors). The draw driver 0x1F7288 is already ported (menus.md §9.13), and
+       `T4R_MENU_RUN` runs it from the character_select capture without input.
+    2. From the main menu's launch, enter the new select instead of `ModeScreen`. That needs the select
+       screen's own setup (or a character_select seed for the stopgap).
+    3. Hand the selection to the live fight (`T4R_FIGHT_SEED` path) instead of the old fight.
+    4. The options menu (mode 3, 0x273788) and the title (mode 1) live.
+    5. Boot from the title without any capture. That needs the front end's resource loading, which
+       ports the mode handlers' state 0 callees (0x250C38, 0x27D7B0, …).
+  - Not ported and stubbed in the app (they print "front: no port for …" once): the step runner
+    0x1E0690/0x1E0630, the menu's exit animations 0x27D888/0x27CF70, and the launch helpers 0x2024A0,
+    0x2028B8 and others.

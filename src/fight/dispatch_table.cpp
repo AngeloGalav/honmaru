@@ -40,6 +40,7 @@
 #include "fight/hud_text.h"
 #include "fight/front_push.h"
 #include "fight/select_draw.h"
+#include "fight/main_menu.h"
 #include "fight/stage_fade.h"
 #include "fight/layout2d.h"
 #include "fight/printer.h"
@@ -927,6 +928,7 @@ const Port kTable[] = {
     P(0x1E05E0, 0x30, integer, "pads_present", return I(pads_present(c.ram, hook_call_f));),
     P(0x1E0A60, 0, integer, "menu_entries", wr32(c.ram, c.arg(0), rd32(c.ram, 0x357894)); return I(0x36C150u);),
     P(0x1E0A90, 0, integer, "menu_cursor", return I(rd32(c.ram, 0x36C288));),
+    P(0x1E0AA0, 0x60, none, "main_menu_frame", main_menu_frame(c.ram, hook_call_f); return kVoid;),
     P(0x1E2050, 0, integer, "options_block_ptr", return I(s32(options_block_ptr()));),
     P(0x1E2248, 0, integer, "flow_get_36c2f1", return I(s32(flow_get_36c2f1(c.ram)));),
     P(0x1E2C80, 0, integer, "select_check_never", return I(0);),

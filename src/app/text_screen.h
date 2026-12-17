@@ -33,6 +33,10 @@ private:
 // With T4R_MENU_RUN=1 the RAM persists instead: the screen is reset to its entrance and the ported
 // select draw driver (0x1F7288, menus.md §9.13) runs every frame. T4R_FRAME_DIR=<dir> writes each
 // frame as <dir>/fNNNN.png.
+// On a main-menu capture (mode 2) the menu runs live: each frame the pad goes through input_frame and
+// the ported handler 0x1E0AA0 (menus.md §2.1) moves the cursor; a confirmed entry opens that mode's
+// screens (the select-then-fight flow, or the options), and the menu comes back when they close.
+// T4R_MENU_STATIC=1 keeps the old one-frame view.
 class FrontScreen : public Screen {
 public:
     bool init(Engine&, std::string& err);
@@ -42,6 +46,8 @@ private:
     Bytes seed_;
     Bytes ram_;          // T4R_MENU_RUN: the persistent RAM the ported driver runs on
     bool run_ = false;
+    bool live_menu_ = false; // the main menu runs with input
+    bool away_ = false;      // a mode's screens are on top; the menu resumes when they close
     int frame_ = 0;
     FrontLists lists_;
     TextPrinter text_; // the fonts 2-5 atlas, for the direct glyph packets (gs_sprites.h)

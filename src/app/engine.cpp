@@ -169,16 +169,15 @@ Engine::~Engine() {
 }
 
 void Engine::pump_events() {
+    // Poll only: run() paces the frames (a wait here would add up to 16 ms to each one).
     SDL_Event ev;
-    if (!SDL_WaitEventTimeout(&ev, 16))
-        return;
-    do {
+    while (SDL_PollEvent(&ev)) {
         if (ev.type == SDL_EVENT_QUIT)
             quit_ = true;
         if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_ESCAPE)
             quit_ = true;
         pad_.feed(ev);
-    } while (SDL_PollEvent(&ev));
+    }
 }
 
 void Engine::render_and_present() {

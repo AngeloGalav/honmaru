@@ -7,10 +7,14 @@
 #include <iterator>
 
 #include "app/engine.h"
+#include "app/mode_screen.h"
+#include "app/options_screen.h"
 #include "app/framebuffer.h"
 #include "app/png.h"
 #include "disc/elf.h"
 #include "fight/dispatch.h"
+#include "fight/input.h"
+#include "input/pad.h"
 #include "fight/layout2d.h"
 #include "scene/gs_sprites.h"
 
@@ -30,6 +34,33 @@ fight::Ret menu_outside(std::span<u8>, u32 addr, const u32*, u32, const u32*, u3
         std::fprintf(stderr, "front: no port for 0x%06X (returns 0)\n", addr);
     }
     return fight::Ret{};
+}
+
+// The live main menu's outside: the launches become requests to the app (menus.md §2.1).
+s32 g_launch = -1;   // 0x1DD7F8's game kind this frame, or -1
+bool g_attract = false; // 0x196F60: the idle return to attract
+
+fight::Ret main_menu_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf, u32 sp) {
+    if (addr == 0x1DD7F8) {
+        g_launch = s32(a[0]);
+        return fight::Ret{};
+    }
+    if (addr == 0x196F60) {
+        g_attract = true;
+        return fight::Ret{};
+    }
+    return menu_outside(ram, addr, a, n, f, nf, sp);
+}
+
+// Stand-in for the sub-state half of the loop tail 0x1978D0 (main_loop.md: the pending sub at
+// 0x357D48 becomes current, the old one previous, sentinel 0x1F). The routine itself is not ported.
+void swap_submode(std::span<u8> ram) {
+    const u32 pending = rd32(ram, 0x357D48);
+    if (pending == 0x1F)
+        return;
+    wr32(ram, 0x357D4C, rd32(ram, 0x357D44));
+    wr32(ram, 0x357D44, pending);
+    wr32(ram, 0x357D48, 0x1F);
 }
 
 // Puts the select screen back to its entrance: the flags, the frame counter and each part's state.
@@ -138,6 +169,10 @@ bool FrontScreen::init(Engine& eng, std::string& err) {
         backdrop_.set_position(rd32(seed_, 0x1CCAA80 + 0x40)); // the capture's own frame (stream 0)
     else
         std::fprintf(stderr, "front: no backdrop video (%s)\n", berr.c_str());
+    if (rd32(seed_, 0x357D38) == 2 && !std::getenv("T4R_MENU_STATIC") && !std::getenv("T4R_MENU_RUN")) {
+        live_menu_ = true;
+        ram_ = seed_;
+    }
     if (std::getenv("T4R_MENU_RUN")) {
         run_ = true;
         ram_ = seed_;
@@ -147,11 +182,51 @@ bool FrontScreen::init(Engine& eng, std::string& err) {
     return true;
 }
 
-void FrontScreen::draw(Engine&, Framebuffer& fb) {
+void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
     fb.clear(rgba(0, 0, 0));
     Bytes once;
     std::span<u8> ram;
-    if (run_) {
+    if (live_menu_) {
+        if (away_) { // back from a mode's screens: the menu as the capture left it, idle
+            ram_ = seed_;
+            away_ = false;
+        }
+        // One frame of the original's loop: the pads, the mode handler, then the loop tail's swap.
+        fight::input_frame(ram_, pad_game_raw(eng.pad_held(), eng.pad_state().lx, eng.pad_state().ly), 0);
+        g_launch = -1;
+        g_attract = false;
+        fight::dispatch_set_outside(main_menu_outside);
+        fight::dispatch_set_sp(0x01FFFF00);
+        fight::dispatch(ram_, 0x1E0AA0, nullptr, 0);
+        swap_submode(ram_);
+        if (g_attract) { // no attract loop yet: stay on the menu
+            wr32(ram_, 0x357D44, 7);
+            wr32(ram_, 0x356008, 0);
+        }
+        const u32 pending_mode = rd32(ram_, 0x357D3C);
+        std::string err;
+        if (g_launch >= 0 && g_launch != 9) { // the select-then-fight flow (TEKKEN FORCE: not yet)
+            auto s = std::make_unique<ModeScreen>();
+            if (s->init(eng, g_launch, err)) {
+                eng.push_screen(std::move(s));
+                away_ = true;
+            } else {
+                std::fprintf(stderr, "front: mode %d: %s\n", g_launch, err.c_str());
+            }
+        } else if (pending_mode == 3) { // OPTIONS
+            wr32(ram_, 0x357D3C, 0xE);
+            auto s = std::make_unique<OptionsScreen>();
+            if (s->init(eng, err)) {
+                eng.push_screen(std::move(s));
+                away_ = true;
+            }
+        } else if (pending_mode != 0xE) { // THEATER and the rest: not reachable yet
+            wr32(ram_, 0x357D3C, 0xE);
+        }
+        if (g_launch == 9)
+            away_ = true; // TEKKEN FORCE is not wired: come back to the menu
+        ram = ram_;
+    } else if (run_) {
         fight::dispatch_set_outside(menu_outside);
         fight::dispatch_set_sp(0x01FFFF00);
         const u32 frames = u32(std::max(0, 60 * 45 - frame_)); // a 45 s select countdown

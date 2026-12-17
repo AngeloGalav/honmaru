@@ -27,6 +27,13 @@ and timer from the ported, diff-tested fight core.
 - **No sound yet in the app.** The decode path (PS-ADPCM banks, music streams) is done and
   verified (J5), but the interactive screens do not mix it yet.
 
+## Front end
+
+- The default boot (`./t4r <iso>`) still uses the older stand-in title, menus and select screen.
+- The main menu ported from the game runs live with the pad only from a main-menu save-state RAM
+  image (`play-menus.sh`). What it opens (character select, options) is still the older screens, and
+  TEKKEN FORCE and THEATER return to the menu. Idling does not start the attract demo.
+
 ## Presentation
 
 - **Text uses a stand-in 8×8 bitmap font**, not the game's font: its text-layout format is

@@ -55,6 +55,61 @@ count at `gp−0x52DC`. Entry: `{char *name, u8 kind, u8 needs two pads, u16 des
 - Leaving the menu idle for **0x1E1 = 481 frames** sets sub-state 9 and calls `fn 0x00196F60(1)`, which returns
   to the attract loop. (verified, Ghidra)
 
+### 2.1 The handler `0x1E0AA0` state by state (verified 2026-12-17: listing; diff test `main_menu_handler`)
+
+Globals:
+- the sub-state s = `0x197A28()` (u32 `0x357D44`); `next(k)` is `0x197A18(k)`, the pending sub-state
+  (u32 `0x357D48`), which the loop tail swaps in;
+- the cursor c (u32 `0x36C288`), "seen once" (u32 `0x36C28C`), the confirming pads' mask (u32 `0x36C290`);
+- the counter t (s32 `0x356008`, gp−0x6B68) and the entry count n (s32 `0x357894`, gp−0x52DC);
+- the pads' words, two ports each: press edges E0/E1 (`0x356028/2C`) and pulses P0/P1 (`0x356030/34`,
+  input.md). D = P0 | P1 gives down − up = bit 14 − bit 12 and right − left = bit 13 − bit 15;
+- `sfx(k)` is `0x2248A0(k, 0, 0x100)`; `wrap(lo, v, hi)` (`0x22B4A8`) gives hi when v < lo, lo when v > hi,
+  else v. An entry's kind is the s8 at `0x36C154 + 0x1C·i`, its "needs two pads" byte the one at `+0x155`.
+
+Unless a state says otherwise, it ends with t += 1.
+
+- **0 (enter):** `0x250C38()`, `0x22A030(0)`, `0x22A980(0)`, `0x224C60(1)`, `0x224B78()`, `0x1AAA40()`,
+  `0x1AC580()`, `0x1BE528()`, `0x231B00()`, `0x1E0688(0x30D600)`, next(1), n = `0x1E0968(0x36C150)`,
+  `0x27D7B0()`, `0x27D800()`, `0x27CF70()`, `0x2702A0(0)`, `0x1AAED0(1)`.
+- **1:** next(2) when `0x231730()` is 0.
+- **2:** nothing more while `0x27D7E0()` is 0. Then `0x27CD50()`. If "seen once" is 0 and `0x1E21A0()` ≠ 0:
+  c = 1, "seen once" = 1, `0x27CE88()`, next(3). Otherwise next(4).
+- **3 (first-boot list):** `0x1E0690()` (the step list). d = down − up of D; c = wrap(0, c + d, 4); sfx(0xB)
+  when d ≠ 0. When (E0 | E1) & 0x8F0: sfx(8), `0x1E2138(c & 0xFF)`, c = 0, next(4).
+- **4:** `0x1E0690()`. If `0x1E2228()` ≠ 0: `0x27CF38()`, `0x27CF78()`, next(5). Otherwise as the end of 6.
+- **5:** `0x1E0690()`. When `0x27CFD0()` ≠ 0 and (E0 | E1) & 0x800 (Start): sfx(8), `0x1E2238()`,
+  `0x231AE8()`, `0x27CFE0()`, t = 0, next(6).
+- **6:** `0x1E0690()`; while t < 0x10, t += 1 and return. Then: `0x36C290` = 0, t = 0, `0x27CEC8()`, next(7).
+- **7 (the menu):**
+  1. `0x1E0690()`; m = `0x1E05E0()` (pads present). d = down − up, h = right − left (of D). Any d or h
+     sets t = 0.
+  2. sfx(0xB) when d ≠ 0, or h > 0 with c = 1, or h < 0 with c = n − 1.
+  3. On a kind-0 entry (ARCADE) with h > 0, c = n − 1 (TIME ATTACK). On a kind-5 entry (TIME ATTACK) with
+     h < 0 or d ≠ 0, c = 1.
+  4. Then repeat: if d ≠ 0, c = wrap(0, c + d, n − 2); stop when m > 1 or the entry's "needs two pads"
+     byte is 0; else, if d is 0, d = 1.
+  5. The confirming pads: 1 when E0 & 0x8F0, else 2 when E1 & 0x8F0, else none. With some, by the
+     entry's kind k (read after step 4), after `0x27D888()` and `0x27CF70()`:
+     - k = 9 (TEKKEN FORCE): when `0x1E2208()` is 0: sfx(0xA), `0x36C290` = the pads, `0x270088(1)`,
+       `0x272990(1)`, `0x27DC28()`, next(8). Otherwise as k < 9.
+     - k = 11 (OPTIONS) / 12 (THEATER): sfx(8), `0x197888(3 / 0xD, 0)`.
+     - k < 9, 10, or above 12 (the launch): sfx(0xA), `0x201D48()`, `0x22A980(0)`, `0x1DE768()`,
+       `0x1DD7F8(k, pads)`, `0x1F0340()`, `0x213C78()`, `0x1FE5B8()`, `0x2024A0(0)`, `0x2024A0(1)`,
+       `0x2028B8()`.
+     - Then t = 0.
+  6. While t < 0x1E1, t += 1 and return. Then `0x250C78(0x3C, 0, 0, 0)`, t = 0, next(9).
+- **8 (TEKKEN FORCE's card check):** nothing more while `0x27DC68()` is 0. Then `0x2702A0(1)`;
+  `0x2735F0()` when `0x2729B0()` is 0. When the edges of the pads in `0x36C290` hold Start (0x800):
+  sfx(0xA), `0x1E2218()`, `0x231AE8()`, then the launch of kind 9 as in 7.5 with `0x36C290` as the pads,
+  then `0x27D888()`.
+- **9 (idle → attract):** `0x1E0690()`; while t < 0x3C, t += 1 and return. Then `0x27D888()`,
+  `0x27CF70()`, `0x196F60(1)`, and return without t += 1.
+
+The app runs this per frame on a main-menu capture's RAM after `input_frame` and before the swap of the
+loop tail (main_loop.md). Its outside turns the launches (`0x1DD7F8`, `0x197888`, `0x196F60`) into
+screen changes.
+
 ## 3. Options (mode 3)
 
 15 pages at `0x002B9DF0`, 0x18 bytes each: `{item *items, u8 count, three u32 of packed u16 pairs (inferred: box position and size, e.g. 0x0032/0x0078), char *title (SJIS)}`. Items
