@@ -119,10 +119,47 @@ bool FightScreen::init(Engine& eng, std::string& err) {
             }
         }
 
-    // Every MAPTK4 container in the record (the beach holds two, stage.md); stray matches that fail to
-    // parse are skipped, as in t4tool.
+    // The slotted layout (stage_geometry.md §1.7): a texture block and a container block, each
+    // `u32 3, {u32 offset, u32 size} × 3`. Container slot k samples texture slot k only: the two sets use
+    // the same disc DBPs at different VRAM bases (A +0x2360, B +0x28C7 on the beach), so one shared
+    // window makes them overwrite each other.
     std::vector<Stage> stages;
-    for (size_t p = 0; p + 8 <= data.size(); p++) {
+    std::vector<const GsVram*> stage_vram; // per stage: its slot's window, or the shared one
+    slot_vram_.assign(3, GsVram{});
+    bool slotted = false;
+    if (auto blocks = block_dir_parse(data, eng.vfs().index()[rec].size); !blocks.empty())
+        for (const BlockDirEntry& b : blocks) {
+            ByteSpan blk = ByteSpan(data).subspan(b.offset, b.size);
+            if (blk.size() < 0x20 || rd32(blk, 0) != 3 || rd32(blk, 4) != 0x20)
+                continue;
+            for (u32 k = 0; k < 3; k++) {
+                const u32 off = rd32(blk, 4 + 8 * k), size = rd32(blk, 8 + 8 * k);
+                if (size == 0 || size_t(off) + size > blk.size())
+                    continue;
+                ByteSpan part = blk.subspan(off, size);
+                if (size >= 8 && std::memcmp(part.data(), "MAPTK4 \x00", 8) == 0) {
+                    Stage stage;
+                    try {
+                        if (!maptk4_parse(part, stage))
+                            continue;
+                    } catch (const std::exception&) {
+                        continue;
+                    }
+                    stages.push_back(std::move(stage));
+                    stage_vram.push_back(&slot_vram_[k]);
+                    slotted = true;
+                } else {
+                    gsvram_load_packets(slot_vram_[k], part, 0, part.size());
+                }
+            }
+        }
+    if (!slotted) {
+        stages.clear();
+        stage_vram.clear();
+    }
+    // Otherwise every MAPTK4 container in the record, all sampling the first texture block; stray
+    // matches that fail to parse are skipped, as in t4tool.
+    for (size_t p = 0; !slotted && p + 8 <= data.size(); p++) {
         if (std::memcmp(data.data() + p, "MAPTK4 \x00", 8) != 0)
             continue;
         Stage stage;
@@ -133,6 +170,7 @@ bool FightScreen::init(Engine& eng, std::string& err) {
             continue;
         }
         stages.push_back(std::move(stage));
+        stage_vram.push_back(have_vram ? &vram : nullptr);
     }
     if (stages.empty()) {
         err = "record " + std::to_string(rec) + " holds no MAPTK4 container";
@@ -206,9 +244,10 @@ bool FightScreen::init(Engine& eng, std::string& err) {
     // One scene per container; the renderer wants [all opaque | all transparent].
     SceneLights lights; // beach rig (stage.md §LIGHT); other stages: open
     size_t tris = 0;
-    for (const Stage& stage : stages) {
+    for (size_t si = 0; si < stages.size(); si++) {
+        const Stage& stage = stages[si];
         StageScene scene;
-        build_stage_scene(stage, cam, lights, have_vram ? &vram : nullptr, scene, &atlas_);
+        build_stage_scene(stage, cam, lights, stage_vram[si], scene, &atlas_);
         stage_opaque_.insert(stage_opaque_.end(), scene.opaque.begin(), scene.opaque.end());
         stage_trans_.insert(stage_trans_.end(), scene.transparent.begin(), scene.transparent.end());
         for (GsDraw d : scene.draws) { // the runs, moved past the earlier containers' vertices

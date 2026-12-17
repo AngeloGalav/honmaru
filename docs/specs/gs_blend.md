@@ -66,7 +66,7 @@ then pixels that fail (the AFAIL writes). The shader applies the test to As afte
   with 0x54 / 0x58 / 0x48 where the header's q1 says otherwise, so the header is not always the register
   value used (**inferred**).
 - As above 0x80 (vertex alpha 140 exists): the target clamps alpha at 1.0.
-- The background batches' textures (sky dome, far backdrop): still vertex colour only.
+- The 88 batches the loader points at the run-time texture 0x3b60 (stage_geometry.md §1.6) keep their disc state.
 - FBA, PABE, DATE and FBMSK.
 
 ## 5. Verification
@@ -82,3 +82,8 @@ then pixels that fail (the AFAIL writes). The shader applies the test to As afte
 
 On the airport, the floor (dark-vertex-colour batches the old "water" rule skipped) and the plane now
 draw. `T4R_LEGACY_BLEND=1` restores the old split for comparison.
+
+Then each container got its own texture slot, and the background batches got their textures
+(stage_geometry.md §1.7; `T4R_NO_BG_TEX=1` turns those off): practice_mode **21.88**, survival **27.74**,
+mid_fight **30.90**. Still different (by eye): the airport floor is lighter and shows markings the
+original's darker floor hides; a few white quads in the airport sky; the beach billboard is missing.

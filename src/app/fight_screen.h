@@ -57,6 +57,7 @@ private:
     std::vector<FightVertex> stage_opaque_, stage_trans_;
     std::vector<FightVertex> stage_ordered_; // every stage batch, in order (gs_blend.md)
     std::vector<GsDraw> stage_draws_;
+    std::vector<GsVram> slot_vram_; // the stage's texture slots (stage_geometry.md §1.7)
     std::vector<Fighter> fighters_;
     SceneCamera cam_;
     std::vector<std::pair<size_t, size_t>> fighter_ranges_; // each fighter's span in verts_

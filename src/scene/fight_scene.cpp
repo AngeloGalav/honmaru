@@ -169,9 +169,12 @@ FightVertex stage_vertex(const StageStrip& strip, const ClipVert& cv, const Scen
     FightVertex fv{0, 0, 0, 0, 0, 0, 0};
     // Background batches (sky dome, far backdrop: q0.w != 0) keep the calibrated vertex-colour path:
     // their textures are not found in the record's packet window yet.
-    const bool per_pixel = atlas && vram && strip.textured && !strip.background &&
-                           atlas->apply(*vram, strip.tex, cv.uv[0], cv.uv[1], fv);
-    if (!per_pixel && vram && strip.textured && !strip.background) {
+    // Background strips (sky, far scenery) sample their textures too, from their own container's slot
+    // (stage_geometry.md §1.7). T4R_NO_BG_TEX keeps them vertex-coloured, as before.
+    static const bool no_bg_tex = std::getenv("T4R_NO_BG_TEX") != nullptr;
+    const bool use_tex = strip.textured && !(no_bg_tex && strip.background);
+    const bool per_pixel = atlas && vram && use_tex && atlas->apply(*vram, strip.tex, cv.uv[0], cv.uv[1], fv);
+    if (!per_pixel && vram && use_tex) {
         const GsTex& t = strip.tex;
         const u32 texel = vram->sample_uv(t.tbp0, t.tbw, t.psm, t.cbp, t.tw, t.th, t.wms, t.wmt, t.minu,
                                           t.maxu, t.minv, t.maxv, cv.uv[0], cv.uv[1]);

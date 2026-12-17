@@ -202,6 +202,30 @@ CLAMP and TEST values are rewritten too, and they use MSCAL 0x37d.
 - **Inferred**: these batches show a texture rendered at run time (a reflection, screen or similar
   effect). Their contents are **unknown**.
 
+
+### 1.7 Texture slots and container slots (verified 2026-12-17)
+
+A stage record holds a **texture block** and a **container block** with the same header:
+`u32 3, {u32 offset, u32 size} × 3` (offsets from the block start; a slot of size 0 is empty). Container slot
+*k* is a MAPTK4 container, and texture slot *k* holds the GIF texture packets (texture_packets.md) that
+this container's batches sample.
+
+| Record | Texture slots (size) | Container slots (size) |
+|---|---|---|
+| 994 (airport) | –, 0x11c5c0, – | –, 0x2ba4c0, – |
+| 1002 | 0x11bd00, –, 0x2100 | 0x2c1c00, –, 0xa40 |
+| 1010 | 0x2c920, 0x11a980, – | 0x5170, 0x2eff10, – |
+| 1014 (beach) | 0x55a60, –, 0xf1200 | 0x516d0, –, 0xca2b0 |
+
+The pairing is verified on 1014 and 994 by finding each packet's payload in the captures' EE RAM and
+reading the DBP the game patched into its BITBLTBUF (scratch `pktbase.py`): beach texture slot 0 got base
+0x2360 (13 packets) and slot 2 got 0x28c7 (88 packets), the bases of containers A and B (§1.1); the airport's
+slot 1 got 0x2360 (114 packets). The two beach slots reuse the same disc DBPs, so loading both into one
+window makes B's packets overwrite A's. A disc-driven renderer keeps one window per slot.
+
+The background batches (sky, far scenery) sample their slot like any other batch. Drawn this way, the beach
+and airport skies match the original (gs_blend.md §5).
+
 ### 1.7 Verification render
 
 Procedure (scratch `build/sg/render2.py`):

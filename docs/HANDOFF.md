@@ -5090,3 +5090,20 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   - Already contained in main, so left as they are: `chars`, `flow`, `sound`, the local `water`, and the
     two `backup/j8.1-*` branches. The trailer backup's tree equals main's 691e010.
   - Qwen's worktree (`qwen/rig-camera`) is now behind main. It should merge main before its next commit.
+- 2026-12-17: **Stage rendering closer to the original (J8).**
+  - The stage is drawn batch by batch in the game's order. Each run gets its own GS ALPHA_1 blend, its
+    TEST_1 alpha test (with AFAIL) and its depth test, into a target with destination alpha
+    (docs/specs/gs_blend.md). Stage triangles crossing the near plane are clipped. Committed in 9b8c65c.
+  - Every container now samples its own texture slot, and the background batches have their textures:
+    the skies and far scenery appear (stage_geometry.md §1.7, verified on recs 994 and 1014 against the
+    captures).
+  - Score, mean absolute difference from the original's screenshot (`build/cmpshot.py`); lower is better:
+    | Capture | Before | Now |
+    | --- | --- | --- |
+    | practice_mode | 37.28 | 21.88 |
+    | survival | 34.49 | 27.74 |
+    | mid_fight | 40.88 | 30.90 |
+  - Still different (by eye): the airport floor is too light and shows markings; there are white quads in
+    the airport sky; the beach billboard is missing; and the 88 run-time-texture batches are not handled.
+    The camera framing is Qwen's (camera directors).
+  - Water note: `0x51809` is ATST EQUAL, not GEQUAL. Corrected in water.md.
