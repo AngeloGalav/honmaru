@@ -5126,7 +5126,15 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   - Ported as `src/fight/stage_fade.cpp`, with dispatch entry 0x181108. `diff_stage_fade` passes 6,000
     synthetic samples, byte-exact over RAM; 8 of 14 mutants are killed and the 6 survivors are argued
     (spec §7).
-  - Next: wire it into the renderer (skip result-0 instances, scale vertex alpha by the fade), then rescore.
+  - Wired in: the fight screen finds each instance's run-time object in the capture's RAM, runs the port
+    under the capture's view, skips result-0 instances and scales vertex alpha by the fade (inferred).
+    The pass-1 test, 0x257C20, is not ported; the app treats it as visible. `T4R_NO_CULL` turns the cull
+    off. On practice_mode 81 instances stay drawn, exactly the 81 models in the capture's draw chain. The
+    airport railing is gone.
+    Scores: practice_mode **15.78** (from 17.09), survival **23.30** (from 24.51), mid_fight **26.83**
+    (from 30.27).
+  - Left: white quads in the airport sky, the floor's light grid, a translucent quad mid-screen, and the
+    fighters' shading (Kazuya's shirt too light and shiny).
 - 2026-12-17: **Decision D21: keep the architecture portable to Vita and 3DS** (plan §7, docs/ARCHITECTURE.md
   §Portability). It applies to all new work and to Qwen's branches at integration. Existing code is
   refactored when touched, starting with the bounded atlas decode.

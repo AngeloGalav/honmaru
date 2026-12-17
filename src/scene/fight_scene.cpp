@@ -222,7 +222,7 @@ void stage_bounds(const Stage& stage, float center[3], float& radius) {
 }
 
 void build_stage_scene(const Stage& stage, const SceneCamera& cam, const SceneLights& lights,
-                       const GsVram* vram, StageScene& out, TexAtlas* atlas) {
+                       const GsVram* vram, StageScene& out, TexAtlas* atlas, const std::vector<float>* inst_fade) {
     out.opaque.clear();
     out.transparent.clear();
     out.ordered.clear();
@@ -237,6 +237,9 @@ void build_stage_scene(const Stage& stage, const SceneCamera& cam, const SceneLi
     for (const StageInstance& inst : stage.instances) {
         inst_i++;
         if (inst.model < 0 || size_t(inst.model) >= stage.models.size())
+            continue;
+        const float fade = inst_fade && size_t(inst_i) < inst_fade->size() ? (*inst_fade)[size_t(inst_i)] : 1.0f;
+        if (fade <= 0.0f)
             continue;
         const float* W = inst.world.data();
         int strip_i = -1;
@@ -280,6 +283,7 @@ void build_stage_scene(const Stage& stage, const SceneCamera& cam, const SceneLi
                     cv.uv[0] = sv.uv[0], cv.uv[1] = sv.uv[1];
                     for (int q = 0; q < 4; q++)
                         cv.c[q] = float(sv.rgba[q]);
+                    cv.c[3] *= fade;
                 }
                 const int np = clip_near(tri, kClipNear, poly);
                 if (np < 3)

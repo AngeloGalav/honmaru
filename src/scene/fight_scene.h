@@ -65,8 +65,10 @@ struct StageScene {
 // pure-black texel falls back to the vertex colour (the upload was not in the window).
 // With an atlas, textured strips are textured per pixel (texture packed into the atlas, UVs + w for
 // perspective) and fog is left to the GPU (after MODULATE); without one, the per-vertex fallback.
+// inst_fade, if given, holds one value per instance from the game's cull and fade (stage_fade.md):
+// <= 0 leaves the instance out, otherwise its vertex alpha is scaled by it (inferred, stage_fade.md §4).
 void build_stage_scene(const Stage&, const SceneCamera&, const SceneLights&, const GsVram* vram,
-                       StageScene& out, TexAtlas* atlas = nullptr);
+                       StageScene& out, TexAtlas* atlas = nullptr, const std::vector<float>* inst_fade = nullptr);
 
 // The scene extent from the instance translations (bbox centre and radius) - enough to place a camera.
 void stage_bounds(const Stage&, float center[3], float& radius);

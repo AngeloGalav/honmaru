@@ -19,6 +19,7 @@
 #include "disc/data_bin.h"
 #include "disc/elf.h"
 #include "disc/skeleton.h"
+#include "fight/stage_fade.h"
 #include "scene/fight_char.h"
 
 namespace t4r {
@@ -200,6 +201,41 @@ bool FightScreen::init(Engine& eng, std::string& err) {
             }
         }
     }
+    // The game's cull and fade per instance (stage_fade.md), from the capture's own run-time objects:
+    // each object (+0x84 = its instance in the container the loader placed in RAM) is updated by the
+    // port of 0x181108 under the capture's view, and an instance whose result is 0 is left out.
+    std::vector<std::vector<float>> inst_fade(stages.size());
+    if (!cap_ram.empty() && !std::getenv("T4R_NO_CULL")) {
+        std::vector<u32> conts;
+        for (size_t a = 0; a + 0x90 <= cap_ram.size() && conts.size() < stages.size(); a += 16)
+            if (std::memcmp(cap_ram.data() + a, "MAPTK4 \x00", 8) == 0 &&
+                rd32(cap_ram, a + 0x7C) == stages[conts.size()].instances.size())
+                conts.push_back(u32(a));
+        if (conts.size() == stages.size()) {
+            Bytes work = cap_ram;
+            fight::StageFadeHooks hooks{[](std::span<u8>, u32, u32) -> u32 { return 1; }}; // 0x257C20 not ported
+            int hidden = 0, partial = 0, objects = 0;
+            for (size_t si = 0; si < stages.size(); si++) {
+                const u32 first = conts[si] + 0x90, n = u32(stages[si].instances.size());
+                inst_fade[si].assign(n, 1.0f);
+                for (size_t a = 0; a + 0xC0 <= work.size(); a += 16) {
+                    const u32 ip = rd32(work, a + 0x84);
+                    if ((ip >> 25) != 0 || ip < first || ip >= first + 0xA0 * n || (ip - first) % 0xA0 != 0)
+                        continue;
+                    const u32 i = (ip - first) / 0xA0;
+                    fight::stage_object_update(work, u32(a), s32(s8(work[a + 0xA5])), hooks);
+                    float fd;
+                    std::memcpy(&fd, work.data() + a + 0x74, 4);
+                    inst_fade[si][i] = work[a + 0xA4] == 0 ? 0.0f : std::min(1.0f, fd);
+                    objects++;
+                    hidden += work[a + 0xA4] == 0;
+                    partial += work[a + 0xA4] != 0 && fd < 1.0f;
+                }
+            }
+            std::fprintf(stderr, "fight: stage cull: %d objects, %d hidden, %d partly faded\n", objects, hidden,
+                         partial);
+        }
+    }
     if (stages.empty()) {
         err = "record " + std::to_string(rec) + " holds no MAPTK4 container";
         return false;
@@ -275,7 +311,8 @@ bool FightScreen::init(Engine& eng, std::string& err) {
     for (size_t si = 0; si < stages.size(); si++) {
         const Stage& stage = stages[si];
         StageScene scene;
-        build_stage_scene(stage, cam, lights, stage_vram[si], scene, &atlas_);
+        build_stage_scene(stage, cam, lights, stage_vram[si], scene, &atlas_,
+                          inst_fade[si].empty() ? nullptr : &inst_fade[si]);
         stage_opaque_.insert(stage_opaque_.end(), scene.opaque.begin(), scene.opaque.end());
         stage_trans_.insert(stage_trans_.end(), scene.transparent.begin(), scene.transparent.end());
         for (GsDraw d : scene.draws) { // the runs, moved past the earlier containers' vertices
