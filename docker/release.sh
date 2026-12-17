@@ -29,15 +29,41 @@ Options: `--width N --height N` (window), `--fullscreen`, `--import-sys Mcd001.p
 memory card's system data), `--export-sys FILE` (write it back), `--screen title|menu|select|
 options|fight|arcade|...` (start at a screen).
 
-**Controls** — any gamepad with SDL's standard mapping (Cross = confirm on the map screen, Circle
-on menus), or the keyboard: arrows = D-pad, Enter = Start, Backspace = Select, Z/X/A/S =
-Cross/Circle/Triangle/Square, Q/W = L1/R1, 1/2 = L2/R2. Esc quits.
+**Controls**
+- Any gamepad SDL knows: DualShock/DualSense, Xbox, Switch Pro, 8BitDo and others. Hot-plugging
+  works.
+- The face buttons follow their position: west = Square (Xbox X), north = Triangle (Xbox Y),
+  south = Cross (Xbox A), east = Circle (Xbox B).
+- The D-pad or the left stick moves; Start is Start; L1/R1, and the triggers act as L2/R2.
+- Keyboard: arrows = D-pad, Enter = Start, Backspace = Select, Z/X/A/S = Cross/Circle/Triangle/Square,
+  Q/W = L1/R1, 1/2 = L2/R2. Esc quits.
 
-**Read KNOWN_DIFFERENCES.md first** — most notably, player input does not drive the fighters in a
-fight yet (the command-recognition port is the next track), and FMV movies are placeholders.
+**A playable fight (early).** A fight entered from the menus doesn't run the live fight core yet. A
+live fight starts from a RAM image of one of your own PS2 save states, captured by the project's
+`tools/refframes` (`ee.bin`):
+
+    ./play-fight.sh "SLUS-20328 (1.00).iso" /path/to/ee.bin
+
+You control player 1 (left), and the CPU fights back. The stage, the fighters and the camera are the
+capture's. In Tekken notation, Square = left punch, Triangle = right punch, Cross = left kick and
+Circle = right kick.
+
+**Read KNOWN_DIFFERENCES.md first.** FMV movies are placeholders, and there is no sound.
 
 The game: https://github.com/AngeloGalav/honmaru — source, docs and the research trail. Tekken is
 a trademark of Bandai Namco Entertainment; this project is not affiliated with or endorsed by it.
 EOF
+cat > "$STAGE/play-fight.sh" <<'PLAY'
+#!/bin/sh
+# A live fight from a RAM image of your own save state (tools/refframes ee.bin). See README.md.
+# usage: ./play-fight.sh <disc image> <ee.bin> [t4r options...]
+set -eu
+[ $# -ge 2 ] || { echo "usage: $0 <disc image> <ee.bin> [options]" >&2; exit 2; }
+HERE=$(cd "$(dirname "$0")" && pwd)
+ISO=$1 SEED=$2
+shift 2
+T4R_FIGHT_SEED=$SEED T4R_LIVE_DISPATCH=1 exec "$HERE/t4r" "$ISO" --screen fight "$@"
+PLAY
+chmod +x "$STAGE/play-fight.sh"
 tar -C "$OUT" -czf "$STAGE.tar.gz" "$(basename "$STAGE")"
 echo "wrote $STAGE.tar.gz"

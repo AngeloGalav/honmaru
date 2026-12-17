@@ -35,10 +35,10 @@ uint32_t gamepad_button(SDL_GamepadButton b) {
     case SDL_GAMEPAD_BUTTON_RIGHT_STICK: return kPadR3;
     case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return kPadL1;
     case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return kPadR1;
-    case SDL_GAMEPAD_BUTTON_WEST: return kPadTriangle;
-    case SDL_GAMEPAD_BUTTON_EAST: return kPadCircle;
-    case SDL_GAMEPAD_BUTTON_SOUTH: return kPadCross;
-    case SDL_GAMEPAD_BUTTON_NORTH: return kPadSquare;
+    case SDL_GAMEPAD_BUTTON_WEST: return kPadSquare;     // PS Square, Xbox X
+    case SDL_GAMEPAD_BUTTON_EAST: return kPadCircle;     // PS Circle, Xbox B
+    case SDL_GAMEPAD_BUTTON_SOUTH: return kPadCross;     // PS Cross, Xbox A
+    case SDL_GAMEPAD_BUTTON_NORTH: return kPadTriangle;  // PS Triangle, Xbox Y
     default: return 0;
     }
 }
@@ -65,10 +65,11 @@ uint32_t pad_game_raw(uint32_t buttons, int16_t lx, int16_t ly) {
 }
 
 void Pad::open() {
+    // The first device SDL knows a gamepad mapping for (a bare joystick has no standard layout).
     int n = 0;
-    SDL_JoystickID* ids = SDL_GetJoysticks(&n);
-    if (ids && n > 0)
-        gamepad_ = SDL_OpenGamepad(ids[0]);
+    SDL_JoystickID* ids = SDL_GetGamepads(&n);
+    for (int i = 0; ids && i < n && !gamepad_; i++)
+        gamepad_ = SDL_OpenGamepad(ids[i]);
     SDL_free(ids);
 }
 
@@ -131,6 +132,7 @@ void Pad::feed(const SDL_Event& ev) {
             SDL_CloseGamepad((SDL_Gamepad*)gamepad_);
             gamepad_ = nullptr;
             cur_ = {};
+            open(); // fall back to another pad that is still connected
         }
         break;
     default:

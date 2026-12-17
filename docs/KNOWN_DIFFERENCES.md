@@ -13,10 +13,12 @@ and timer from the ported, diff-tested fight core.
 
 ## Fights
 
-- **Player input does not drive the fighters yet** (port pending). The command-recognition family
-  (the consumers of the pad words, `fn 0x1ABBD8` and friends) is not ported, so fighters stand
-  until a round times out. The CPU side is seeded inactive, matching the captures the fight core
-  was verified against. This is the next big porting track.
+- **Live fights start only from a save-state RAM image** (`play-fight.sh`, README). There, the pad
+  drives player 1 through the ported fight core, hits connect, and the CPU fights back. A fight
+  entered from the menus still shows the earlier, non-live fight (fighters stand until time out):
+  the original's fighter setup from the menus is not ported yet.
+- About 36 routines in the live fight are still stand-ins (sound, effects, parts of the skeleton
+  and the camera), so some poses and the camera can differ from the original.
 - **Win/entrance poses are not presented** — fighters hold their stance; the win-motion selection
   lives in the per-fighter action machine and is unmapped (`docs/formats/motion_entries.md` §5).
 - **Cameras**: the beach stage uses the calibrated fight camera; every other stage gets an
@@ -31,7 +33,10 @@ and timer from the ported, diff-tested fight core.
   undecoded (decision D12).
 - **FMV movies are placeholders** (decision D14): the arcade/story ending, intros and Theater are
   MPEG-2 MP@ML streams (records 47–74); the decoder is its own milestone (J6.5).
-- Lighting and fog are calibrated for the beach capture; other stages approximate.
+- Stage lighting and fog are calibrated for the beach capture; other stages approximate. With a
+  save-state RAM image, the fighters use the game's own light rig and the stage draws only the
+  objects the game's cull keeps. Without one, the fighters use a stand-in shading and every stage
+  object is drawn.
 
 ## Modes not wired
 

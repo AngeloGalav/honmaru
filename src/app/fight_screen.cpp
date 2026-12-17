@@ -728,9 +728,11 @@ void FightScreen::draw(Engine& eng, Framebuffer& fb) {
         const u32* srow = src + size_t(y * rh_ / fb.height()) * rw_;
         u32* drow = dst + size_t(y) * fb.width();
         for (int x = 0; x < fb.width(); x++)
-            drow[x] = srow[size_t(x) * rw_ / fb.width()];
+            drow[x] = srow[size_t(x) * rw_ / fb.width()] | 0xFF000000u; // alpha = GS dest alpha: drop it
     }
-    fb.text(8, 8, info_, rgba(255, 255, 255));
+    static const bool show_info = std::getenv("T4R_FIGHT_INFO") != nullptr; // developer caption
+    if (show_info)
+        fb.text(8, 8, info_, rgba(255, 255, 255));
 }
 
 void FightScreen::on_pad(Engine&, uint32_t pressed) {

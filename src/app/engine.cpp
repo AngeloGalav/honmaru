@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -196,6 +197,7 @@ void Engine::render_and_present() {
     dst.y = (win->h - dst.h) / 2;
     SDL_Surface* src = SDL_CreateSurfaceFrom(fb_.width(), fb_.height(), SDL_PIXELFORMAT_RGBA32, fb_.pixels(),
                                              int(fb_.pitch()));
+    SDL_SetSurfaceBlendMode(src, SDL_BLENDMODE_NONE); // the frame is opaque; never blend it onto the bars
     SDL_BlitSurfaceScaled(src, nullptr, win, &dst, SDL_SCALEMODE_NEAREST);
     SDL_DestroySurface(src);
     SDL_UpdateWindowSurface((SDL_Window*)window_);
@@ -225,6 +227,14 @@ uint32_t Engine::script_bits(int frame) {
 
 int Engine::run() {
     int frames = 0;
+    // Interactive runs are paced to the PS2's NTSC field rate (59.94 Hz): the screens advance the game
+    // one tick per frame, so an unpaced loop would run the fight as fast as the machine draws. A late
+    // frame starts the next one at once (no catch-up burst). Headless runs (--frames) are not paced.
+    // Debt (D21 rule 5): the tick and the draw are still one call; a fixed-step loop that ticks
+    // independently of the render rate needs them split.
+    constexpr Uint64 kFrameNs = 1001000000ull / 60; // 16.683 ms
+    const bool paced = opt_.frames <= 0 && !std::getenv("T4R_UNPACED");
+    Uint64 next = SDL_GetTicksNS() + kFrameNs;
     while (!quit_) {
         pump_events();
         const uint32_t script = script_bits(frames);
@@ -242,6 +252,15 @@ int Engine::run() {
         audio_.feed_silence(32);
         if (opt_.frames > 0 && ++frames >= opt_.frames)
             quit_ = true;
+        if (paced) {
+            const Uint64 now = SDL_GetTicksNS();
+            if (now < next) {
+                SDL_DelayPrecise(next - now);
+                next += kFrameNs;
+            } else {
+                next = now + kFrameNs;
+            }
+        }
     }
     export_sys();
     return 0;

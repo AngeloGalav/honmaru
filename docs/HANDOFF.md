@@ -5173,6 +5173,8 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
 - ~~Unbounded texture decode~~ **Bounded 2026-12-17** (see the entries below). The atlas now holds 4–6 MB
   for a fight scene. Its shelves are packed by the tallest texture, so some space is still wasted.
 - **No asset cache with lifetimes.** Records are loaded ad hoc per screen.
+- **Tick and draw are one call** (rule 5): the 59.94 Hz pacing in `Engine::run` stands in for a
+  fixed-step loop.
 - **Not measured yet:** the 64 MB fight-scene target (stage, two fighters, HUD).
 - **FMV and audio interfaces:** check against rule 6 when Qwen's FMV branch is integrated.
 - 2026-12-17: **Bounded atlas decode (D21, first item).**
@@ -5197,3 +5199,20 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
     - there is a translucent quad mid-screen;
     - the fighters cast no shadows;
     - the fighter details listed above.
+- 2026-12-17: **The remaining "white sky blocks" and the mid-screen translucent quad were alpha, not
+  colour.**
+  - The fight frame kept the GS destination alpha in its alpha channel. PNG viewers showed low-alpha
+    pixels as white, and the window blit blended them toward the black bars.
+  - Fixed: the presented frame is opaque (fight_screen copy, and the window blit with blending off).
+    Scores are unchanged (cmpshot reads RGB only), but every screenshot and the live window now show the
+    sky and floor correctly.
+  - The developer caption ("stage rec …") now shows only with `T4R_FIGHT_INFO`.
+- 2026-12-17: **Controller and pacing for the Linux preview.**
+  - Gamepad face buttons fixed: SDL's west and north were swapped (west → Triangle). West is now Square
+    (Xbox X) and north Triangle (Xbox Y), so the punches are on the right buttons.
+  - The first *gamepad* is opened, not the first joystick, and unplugging falls back to another pad.
+  - The interactive loop is paced at 59.94 Hz. It was unpaced, so the fight ran as fast as the machine
+    drew. Headless `--frames` runs are not paced, and `T4R_UNPACED` disables pacing.
+  - Debt (D21 rule 5): the tick and the draw are still one call.
+  - `docker/release.sh` adds `play-fight.sh`, which starts a live fight from a save-state `ee.bin`.
+    README and KNOWN_DIFFERENCES are brought up to date (the pad drives P1, the CPU fights back).
