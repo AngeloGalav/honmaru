@@ -5064,3 +5064,35 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
 - **Next:** the fallback census in hit order: `0x253FF0` (30 000), `0x255B38`, `0x253440`,
   `0x297DA8` (SDK libm), `0x1C2B08`, `0x2320E0`, `0x22B6A0`, then the 2401-hit group (camera
   director `0x216928`, view builder `0x216BB8` among them).
+
+## 2026-12-18 — J8.1: the CPU-AI decision tick 0x253FF0 is ported (with its solver cluster)
+
+- **What:** `cpu_ai_tick` (`src/fight/cpu_ai.cpp`) — the per-frame decision of the CPU fighter:
+  position seed (first two ticks copy `f+0..8`, later ticks the camera-cut matrix product
+  `M2·M1` row 3 via VU0), the screen-projection clamps, the demo-gated camera distance `f20`,
+  the solver parameter triple, three avoidance solvers, the state machine dispatch and the turn
+  decision that writes `s16 ai+0x110`. The cluster `0x255000` (opponent avoidance), `0x255318`
+  (roster avoidance) and `0x255570` (wall avoidance) is ported in the same file; `0x1952B0`
+  (wall object list) and `0x2215C0` (screen projection) stay unported and run through
+  `dispatch()`. Facts in `docs/specs/cpu_ai.md`. It was the biggest live fallback (30 000 hits).
+- **Traps (spec §Quirks, all diff-caught):** the §6 gate's second pointer is **P1** — the `bnel`
+  at `0x2543B0` nullifies its `a0 = sp` delay slot, so `lw v1, 4(a0)` reads `[0x2A9424]`, not a
+  stack word (an earlier draft read `[sp+4]` and passed practice_mode only because its fuzz set
+  P0+0x14C ≠ 0); solver 1's first loop advances `s0` by exactly one on **both** `bc1fl` paths
+  (taken runs the delay `addiu`, not-taken runs `0x255100`), so both position slots are always
+  written; the b1 turn inputs are `[P0] − [fp]` — the `(P0+P1)·0.5` midpoint is overwritten and
+  dead; the b2 step clamp is a **maximum** (`movz` fires when `s2 ≥ 0x801`); `f20` is set to 1.0
+  at the solver-1 entry (the caller's value is dead); the main frame is `0x120`. Two constants
+  (`k2500`, `k3500`) were transcribed wrong in the first draft — the capture bytes are the truth.
+- **Verified:**
+  - `cpu_ai_tick` diff test (tools/diffharness/diff_cpu_ai.cpp): PASS 2000 fuzzed samples on
+    practice_mode and mid_fight (gate fields, positions, radii, matrices, counters fuzzed).
+  - Mutation run (build/mut_cpuai.sh): 9/9 mutants killed (gate P1→P0, b1 step polarity, b2
+    clamp, solver-1 max-clamp→min, b1 f21/f22 swap, no doubling, k2500, demo `&&`→`||`,
+    threshold flip).
+  - Full suite 1046/1046 (`build/suite_par.sh 10`); `fight_frame_spine` 600 frames PASS on all
+    nine captures; live 300-frame census — `0x253FF0` and `0x255B38` no longer in the fallback
+    census (top now `0x253440` 4802).
+- **Next:** the fallback census in hit order: `0x253440`, `0x297DA8` (SDK libm asinf),
+  `0x1C2B08`, `0x2320E0`, `0x22B6A0` (text area — Claude's, skip), then the 2401-hit group
+  (`0x1A4DE0`, `0x1A6270`, `0x1BA7A0`, camera director `0x216928`, view builder `0x216BB8`).

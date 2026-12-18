@@ -36,6 +36,7 @@
 #include "fight/push.h"
 #include "fight/skeleton_steps.h"
 #include "fight/chains.h"
+#include "fight/cpu_ai.h"
 #include "fight/hud_fill.h"
 #include "fight/hud_text.h"
 #include "fight/front_push.h"
@@ -1779,6 +1780,8 @@ const Port kTable[] = {
       fighter_step_root_push(c.ram, c.arg(0)); return kVoid;),
     P(0x253F38, 0, integer, "motion_sample_ptr", return I(s32(motion_sample_ptr(c.arg(0))));),
     P(0x253FD0, 0, integer, "scene_transform_addr", return I(s32(scene_transform_addr(c.ram, c.arg(0))));),
+    P(0x253FF0, 0x500, integer, "cpu_ai_tick",
+      return I(s32(cpu_ai_tick(c.ram, c.arg(0), c.arg(1), c.arg(2), c.sp)));),
     P(0x254EB0, 0, integer, "ai_speed_state", return I(s32(ai_speed_state(c.ram, c.arg(0), c.arg(1))));),
     P(0x254F30, 0, integer, "or_f0_and_set_one", return I(s32(or_f0_and_set_one(c.ram, c.arg(0), c.arg(1))));),
     P(0x255DE0, 0, integer, "copy_30f_e60_c0_e78",
