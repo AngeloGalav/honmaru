@@ -5299,3 +5299,19 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
     - 0x273FC8/0x274A68, 0x274E00/0x275518, 0x276708/0x2772C0;
     - 0x2786A8/0x278C20, 0x2759B0/0x275D28, 0x2776A0/0x277B80;
     - the entrance helpers 0x273E40, 0x274C10, 0x276080, 0x279048, 0x275760, 0x277488.
+- 2026-12-18: **Plan to replace the old front-end screens** (asked by Angelo; his choice of first step is
+  open). The ported screens start from captures, so they cannot be the default boot yet. In order:
+  1. **The front end's loading:** each mode's sub 0/1 — the DATA.BIN file loader (0x201AD0 and its
+     queue, 0x201A88 status), the 2D layout builders, and the screens' setups (0x250C38,
+     0x27DCA0/0x27DCF0). This is the main blocker. After it, the title, main menu, select and options
+     boot with no capture.
+  2. **The title** (mode 1, 0x1E0728).
+  3. **The six options sub-pages** (see the entry above).
+  4. **The fight from the select's picks without a capture:** the fight setup, including the rig
+     builder rewrite (D20).
+  5. **The ladders and the screens around the fight:** versus/loading, continue, results.
+
+  Each old screen is deleted once its ported one boots from the disc.
+
+  Offered as a cheap interim step (not started): plain `./t4r <iso>` boots into the ported menus when
+  the captures are found, else the old screens. Ask Angelo which to start with: (1) or the interim boot.
