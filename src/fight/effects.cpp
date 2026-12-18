@@ -19,7 +19,9 @@ constexpr u32 kPi = 0x40490FDB, kTwoPi = 0x40C90FDB, kMinusPi = 0xC0490FDB, k655
 constexpr u32 kOne = 0x3F800000, kTwo = 0x40000000, kInv4096 = 0x39800000;
 constexpr u32 kDirVector = 0x30B9E0; // {0, 0, 1000, 1}, the vector of phase-1 id 0x21
 
-u32 node_base(ByteSpan ram, u32 f) { return rd32(ram, rd32(ram, f + 0xF08) + 0x18C); }
+u32 node_base(ByteSpan ram, u32 f) {
+    return phys(rd32(ram, phys(rd32(ram, f + 0xF08)) + 0x18C));
+}
 
 // The point of a bone index b of fighter f into the staging ints: 0x70 / 0x71 = the vectors at
 // f+0x610 / f+0x620, below 0x70 the skeleton node b (+0x70), anything else leaves them alone.
@@ -456,7 +458,7 @@ void req_effect(std::span<u8> ram, u32 req, u32 f, u32 phase, const EffectHooks&
     case 0x91: {
         if (rd32(ram, f + 0x4C) != 0)
             break;
-        const u32 m = rd32(ram, f + 0xF08);
+        const u32 m = phys(rd32(ram, f + 0xF08)); // the original dereferences this through the interpreter's alias
         if (s32(p) < s32(rd32(ram, m + 0x1E8))) {
             wr32(ram, m + 0x1F0, p);
             wr16(ram, f + 0x320, p);

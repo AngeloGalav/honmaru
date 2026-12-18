@@ -38,6 +38,7 @@
 #include "fight/chains.h"
 #include "fight/cpu_ai.h"
 #include "fight/fighter_state.h"
+#include "fight/record_scan.h"
 #include "fight/hud_fill.h"
 #include "fight/hud_text.h"
 #include "fight/front_push.h"
@@ -320,8 +321,13 @@ const Port kTable[] = {
             return kDecline;
         return kVoid;
     }),
-    P(0x193A90, 0, integer, "scene_mark_via_1bc",
-      return I(s32(scene_mark_via_1bc(c.ram, c.arg(0), c.arg(1))));),
+    // The node pointer at +0x1BC can be a scratchpad address (0x70000000): those writes live in
+    // the interpreter's scratch, outside main RAM, so such calls run as the original.
+    P(0x193A90, 0, integer, "scene_mark_via_1bc", {
+        if (phys(rd32(c.ram, phys(c.arg(0)) + 0x1BC)) >= c.ram.size())
+            return kDecline;
+        return I(s32(scene_mark_via_1bc(c.ram, c.arg(0), c.arg(1))));
+    }),
     P(0x193F50, 0, integer, "grid_cell_test",
       return I(s32(grid_cell_test(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3))));),
     P(0x194FD8, 0, integer, "scene_add_if_5c_bit",
@@ -805,6 +811,10 @@ const Port kTable[] = {
     // The frame covers the original's 0xA0; the out-vector hooks scratch at +0x80.
     P(0x1C1240, 0xA0, none, "req_effect",
       req_effect(c.ram, c.arg(0), c.arg(1), c.arg(2), kEffectDispatchHooks); return kVoid;),
+    P(0x1C27E8, 0x90, none, "record_scan_worker",
+      record_scan_worker(c.ram, c.arg(0), c.arg(1), c.sp, hook_call_f); return kVoid;),
+    P(0x1C2B08, 0x60, none, "record_scan_pump",
+      record_scan_pump(c.ram, c.arg(0), hook_call_f); return kVoid;),
     P(0x1C2C78, 0, integer, "ai_queue_hit_8022_1c2c78",
       return I(s32(ai_queue_hit_8022_1c2c78(c.ram, c.arg(0))));),
     // The original loads the AI block from the global 0x356178 and returns it in v0.

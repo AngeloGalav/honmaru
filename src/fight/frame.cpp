@@ -2455,8 +2455,8 @@ u32 scene_node_mark(std::span<u8> ram, u32 node, u32 v) {
 }
 
 u32 scene_mark_via_1bc(std::span<u8> ram, u32 o, u32 v) {
-    const u32 node = rd32(ram, o + 0x1BC);
-    return node == 0 ? 0 : scene_node_mark(ram, rd32(ram, node + 0x1C), v);
+    const u32 node = rd32(ram, phys(o) + 0x1BC);
+    return node == 0 ? 0 : scene_node_mark(ram, phys(node) + 0x1C, v);
 }
 
 u32 ai_scan_1400_test(ByteSpan ram, u32 entry) {

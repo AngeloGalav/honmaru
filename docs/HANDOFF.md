@@ -5162,3 +5162,71 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   `0x1B9DF8`/`0x1B9E08`/`0x1C1150`), `0x2320E0` (writes VU space at `0x7000xxxx`), `0x22B6A0`
   (text area — Claude's, skip), then the 2401-hit group (`0x1A4DE0`, `0x1A6270`, `0x1BA7A0`,
   `0x216928`, `0x216BB8`, `0x25B330`).
+
+## 2026-12-18 — J8.1: the record-scan pump 0x1C2B08 + worker 0x1C27E8 are ported (one diff iteration class open)
+
+- **What:** `fight::record_scan_pump` / `fight::record_scan_worker` (`src/fight/record_scan.{h,cpp}`)
+  — the per-frame move-record replay the spine calls twice per fight frame (4800 live hits, the
+  biggest fallback after `0x253440`). Facts in `docs/specs/record_scan.md`. Dispatch entries
+  `P(0x1C27E8, 0x90, …)` / `P(0x1C2B08, 0x60, …)`; the pump routes the worker **through the
+  dispatcher** (as the original's `jal` does) so the worker's `0x90` frame is claimed and the
+  `0x23C178` effect-pair parameter block lands at the original's absolute stack addresses.
+- **Shape:** the pump: `fighter_count`, `fighter_at(0)` (the jal delay slot always zeroes `a0`),
+  the `which == 0` fill of the two tracked objects (`[0x2A9420]`/`[0x2A9424]`), then the worker on
+  each tracked object and on each fighter at `fighter_at(0) + k·0xF20`. The worker: the `flag == 0`
+  clear of `f+0x320`; the kind-3/kind-4 `0x23C178` effect pair gated on `f+0x4C`/`f+0x2C8`/
+  `f+0x2CA`/`0x35601C&1` (stage float triples `+0x22C0`/`+0x2B30`, `cvt.w.s`-truncated into the
+  worker's frame); the `u8@f+0x19B` gate; then phase 1 (wide scan: `0x4000` from-frame, `0x2000`
+  until-frame and exact-frame rows over the frame countdown `s16@f+0x94..0x98`) and phase 2 (the
+  `0x8000` rows over `s16@f+0x9C..0x9E`), each pass feeding matching rows to `0x1C1240`
+  (`req_effect`, ported) through the dispatcher.
+- **Supporting fixes (kept):** `bytes.h` gains `phys()` — the EE segment aliasing (kseg0/kseg1 and
+  the uncached mirrors) that a port must apply to pointers read from RAM, matching the
+  interpreter's `host_ptr`; applied in `record_scan.cpp`, `effects.cpp` (`node_base`, `req_effect`
+  case `0x91`) and `frame.cpp` (`scene_mark_via_1bc`, which now also **declines** when the `+0x1BC`
+  node pointer is a scratchpad address — those writes live outside main RAM). The interpreter's
+  `watch` debug aid now reports aliased addresses too (`ee.cpp` load/store + `load128`/`store128`).
+- **Diff test:** `record_scan` (`tools/diffharness/diff_record_scan.cpp`) fuzzes the gates, frame
+  windows and (half the time, via `moveset_record`) the record bank of the tracked objects and
+  both fighter walks. The original's pump/worker/req_effect machine code preserved callee-saved
+  registers (`f21`, the `s` registers, …) that the nested task chain reads back; the C++ ports do
+  not maintain them, so the test snapshots the interpreter's whole register file (GPR/FPR/VU/
+  fcr31/facc/hi/lo + scratchpad + VU0mem) at each task-queue entry `0x21E890` in the original run
+  and restores it at the matching nested call in the port run (the req_effect call sequences are
+  identical, so the k-th entry matches the k-th).
+- **Verified:**
+  - `record_scan` PASS on mid_fight: 266 samples, 0 mismatches (267 iterations skipped — the
+    fuzzed state trapped the original).
+  - Mutation run (`build/mut_recscan.sh`, each test capped at 240 s — the countdown mutant makes
+    the port loop forever): **9/15 killed**. The six survivors are equivalent on this capture:
+    until-frame off-by-one (no `0x2000` row sits on the boundary frame in mid_fight's banks);
+    `0x320` clear on the wrong flag (`f+0x320` is already 0 in the capture — fuzzing it nonzero
+    shifts the RNG stream and surfaces the blocker below); kind-4-alongside-kind-3 (the extra
+    `0x23C178(4)` call is a no-op on this state); the `29C`-pair `which` gate (the tracked
+    objects' `+0x29C` are already −1); the effect-pair truncation and base-order mutants (the
+    stage triples are zero here, so both are value-identical).
+  - `fight_frame_spine` 600 frames PASS on all nine captures; live 300-frame census — `0x1C2B08`
+    no longer in the fallback census (top now `0x2320E0` 4502).
+  - Full suite 1050/1051 — the one FAIL is `record_scan` on practice_mode (blocker below).
+- **Blocker (open): the nested task chain runs `motion_decode` where the original does not.** On
+  practice_mode the diff fails at iterations 125/278: the worker's `req_effect` nests a task
+  chain (`0x21E890 → … → 0x21B4B8 → jal motion_decode 0x1856B8`); in the original run that call
+  executes ~0 callee instructions and leaves the output slots at `[sp+0x10..]` zero, so the store
+  at `0x21BAA8` (`swc1 $f5,0x74($s0)`) writes `7FFFFFFF`; in the port run the same call runs
+  `motion_decode` fully and writes real floats to `0x2CA810..0x2CA834` (8 words). The interpreter
+  state at the task entry is identical (all 64 GPR/FPR, hi/lo, fcr31/facc, VU regs, scratchpad,
+  VU0mem — the snapshot/restore was verified firing with matching values), and the MD-in args and
+  RAM dumps are identical, yet the original's callee body is absent from the executed-PC trace and
+  the original's call stack at `0x21B4B8` is deeper (`0x1C27E8×4 0x1C1240 0x21E890` vs
+  `0x1C27E8×2`): the original's task queue appears to re-enter the worker/`req_effect`
+  recursively, the port's does not. The same divergence surfaces on mid_fight when the fuzz is
+  perturbed (it 373, same 8-word signature), so it is capture-independent. A `t0/t1` argument
+  channel added for `0x21E890` (the req_effect call site passes its 5th/6th args in `t0/t1`) was
+  **removed again**: it broke the ko_match1 spine (the round-flow call sites pass `a4/a5`
+  differently), and the register snapshot/restore already covers the `t` registers in the diff
+  test. **Next step:** trace the original's chain from the `0x21E890` entry onward (not just the
+  MD window) and diff the task-queue RAM (`0x2CA540` region) after each `req_effect` between the
+  runs — the queue contents at the flush must differ.
+- **Next:** census in hit order: `0x2320E0` (writes VU space at `0x7000xxxx`), `0x22B6A0` (text
+  area — Claude's, skip), then the 2401-hit group (`0x1A4DE0`, `0x1A6270`, `0x1BA7A0`, `0x216928`,
+  `0x216BB8`, `0x25B330`).
