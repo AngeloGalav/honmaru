@@ -62,6 +62,7 @@
 #include "fight/view.h"
 #include "fight/yaw.h"
 #include "sdk/acos.h"
+#include "sdk/asin.h"
 #include "sdk/atan2.h"
 #include "sdk/cvt.h"
 #include "sdk/fmod.h"
@@ -1961,6 +1962,7 @@ const Port kTable[] = {
       const auto m = sdk::modff(c.farg(0)); wr32(c.ram, c.arg(0), m.second); return F(m.first);),
     P(0x297B30, 0, real, "sdk::sinf", return F(sdk::sinf(c.farg(0)));),
     P(0x297CA8, 0, real, "sdk::acosf_errno", return F(sdk::acosf_errno(c.ram, c.farg(0)));),
+    P(0x297DA8, 0, real, "sdk::asinf_errno", return F(sdk::asinf_errno(c.ram, c.farg(0)));),
     P(0x297EA8, 0, real, "sdk::atan2f", return F(sdk::atan2f(c.farg(0), c.farg(1)));),
     P(0x297FD0, 0x80, real, "fmodf", {
         const auto r = sdk::fmodf(c.ram, c.farg(0), c.farg(1));

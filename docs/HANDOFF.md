@@ -5096,3 +5096,32 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
 - **Next:** the fallback census in hit order: `0x253440`, `0x297DA8` (SDK libm asinf),
   `0x1C2B08`, `0x2320E0`, `0x22B6A0` (text area — Claude's, skip), then the 2401-hit group
   (`0x1A4DE0`, `0x1A6270`, `0x1BA7A0`, camera director `0x216928`, view builder `0x216BB8`).
+
+## 2026-12-18 — J8.1: the SDK libm asinf 0x297DA8 is ported
+
+- **What:** `sdk::asinf_errno` / `ieee754_asinf` (`src/sdk/asin.cpp`) — the wrapper `0x297DA8`
+  and its kernel `0x298658`. The head aim (`headaim.cpp`) calls it every frame for the pitch
+  target; it was the second-biggest live fallback (4802 hits). Facts appended to
+  `docs/specs/sdk_libm.md`.
+- **Shape:** structurally the acosf chain — the same version-word/isnanf/`1.0 < fabsf` wrapper
+  gates (EDOM 33, +0.0f on the error path; the `b` at `0x297E80` skips the kernel-result
+  return, same as acosf), the **same A/B polynomial chains** as the acos kernel, and the libm
+  `sqrtf` (`0x299310`, not `sqrt.s`) on the large band. Bands: `|x| == 1` → `x·pio2_hi +
+  x·pio2_lo`; `|x| > 1` → `(x−x)/(x−x)`; `|x| ≤ 0.5` → `x + x·(z·A(z)/B(z))` (tiny `|x| ≤
+  0x31FFFFFF` returns `x` — the FORCE_EVAL add/compare is provably true); `0.5 < |x| < 1` →
+  `t = (1−|x|)·0.5`, `s = sqrtf(t)`, split at 0.975 (`0x3F799999`): `pio2_hi − (2(s+sr) −
+  pio2_lo)` above, the π/4 split path with `s_hi = s & 0xFFFFF000` below; sign fixup by
+  `bgtz` on the raw bits.
+- **Verified:**
+  - Diff tests `sdk_ieee754_asinf`, `sdk_asinf`, `sdk_asinf_errno` (band edges ±1/0.5/0.975/
+    2^-28, subnormals, uniform per band, |x| > 1, Inf/NaN, errno word compared): PASS, 0
+    mismatches, first try.
+  - Mutation run (`build/mut_asin.sh`): 10/10 killed (sign flip, π/2 lo-term, tiny cutoff,
+    0.975 split, s_hi mask, missing ×x, no halving, hardware-sqrt swap, fabsf drop, poly_a
+    constant).
+  - Full suite 1049/1049; `fight_frame_spine` 600 frames PASS on all nine captures; live
+    300-frame census — `0x297DA8` no longer in the fallback census (top now `0x253440` 4802).
+- **Next:** census in hit order: `0x253440` (fighter state helper, calls `0x1A8F70`/`0x2532F0`/
+  `0x253650`), `0x1C2B08` (roster loop over `0x2A9420`, calls `0x1B9DF8`/`0x1B9E08`/`0x1C1150`),
+  `0x2320E0` (writes VU space at `0x7000xxxx`), `0x22B6A0` (text area — Claude's, skip), then
+  the 2401-hit group (`0x1A4DE0`, `0x1A6270`, `0x1BA7A0`, `0x216928`, `0x216BB8`, `0x25B330`).

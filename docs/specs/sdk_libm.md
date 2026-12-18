@@ -248,3 +248,44 @@ Ported as `t4r::sdk::acosf/ieee754_acosf` (`src/sdk/acos.cpp`) and
 `t4r::sdk::ieee754_sqrtf` (`src/sdk/sqrt.cpp`); diff tests `sdk_acosf`, `sdk_ieee754_acosf`,
 `sdk_ieee754_sqrtf` (band edges +-1/0.5/2^-122, subnormals, exact squares, negatives,
 inf/NaN).
+
+## asinf (`0x297DA8`) and its kernel (`0x298658`)
+
+Verified 2026-12-18 from the raw disassembly. The head aim (`docs/specs/head_aim.md`) asks for
+`asin(±pitch)`; the fight's live fallback census shows `0x297DA8` at 4802 hits.
+
+Wrapper `0x297DA8`: `r = __ieee754_asinf(x)`, structurally identical to the acosf wrapper above —
+it returns `r` unchanged when the library version word `[0x353D2C]` is -1, when `x` is a NaN bit
+pattern (`0x29A3A0`), or when not `1.0 < fabsf(x)` (the FPU compare, so Inf takes the error path).
+Otherwise the same POSIX error record is built (`0x29F210` widens x to double), `matherr`
+(`0x29A290`) runs unless the version word is 2, `*(u32@0x304B94) = 33` (EDOM), and the branch at
+`0x297E80` skips the `mov.s f0, f21` return — the result is the record's double 0 narrowed:
+**+0.0f** for both signs (same as acosf, same callees).
+
+Kernel `0x298658`: `ix = |x|` as bits (integer AND).
+* `ix == 0x3F800000` (`|x| == 1`): result `= x·pio2_hi + x·pio2_lo` (two muls, one add — the
+  signed ±π/2, `0x298690`–`0x2986B4`).
+* `ix > 0x3F800000` (>1, inf, NaN): `(x - x) / (x - x)` → NaN.
+* `ix <= 0x3EFFFFFF` (small):
+  - `ix <= 0x31FFFFFF` (tiny, `0x298700`–`0x298728`): FORCE_EVAL — `f = x + 0x7149F2CA`
+    (≈4.08e29), and since `1.0 < f` always holds for these magnitudes the original returns `x`.
+    The `bc1f` fallthrough into the polynomial is unreachable (and would run with the `bnel`
+    delay-slot `z = x·x` nullified — the compiler knew it was dead).
+  - else (`0x29872C`): `z = x·x`, `r = (z·A(z))/B(z)` — **the same two chains A/B as the acos
+    kernel** — and result `= x + x·r`.
+* `0x3EFFFFFF < ix < 1` (large, `0x298810`): `t = (1 - |x|)·0.5` (`fabsf 0x297A70`, then
+  `sub`/`mul` by 0.5), `s = sqrtf(t)` (the libm `0x299310`, not `sqrt.s`), `r = (t·A(t))/B(t)`
+  (the A chain's last `mul` is the `jal sqrtf` delay slot). Then two sub-bands on `0x3F799999`
+  (0.975):
+  - `ix > 0x3F799999`: result `= pio2_hi - (2·(s + s·r) - pio2_lo)`.
+  - `ix <= 0x3F799999`: `s_hi = bits(s) & 0xFFFFF000`, `corr = (t - s_hi·s_hi)/(s + s_hi)`,
+    `pi4 = 0x3F490FDB` (full π/4, not split), and
+    `result = pi4 - ((2·s·r - (pio2_lo - 2·corr)) - (pi4 - 2·s_hi))`.
+  - sign fixup at `0x2989C8`: `bgtz` on the raw bits of x — positive keeps the value, else
+    negate (both paths share the delay slot `mov.s f0, f20`).
+
+`pio2_hi = 0x3FC90FDA`, `pio2_lo = 0x33A22168` (the same split π/2 words as acosf).
+
+Ported as `t4r::sdk::asinf/ieee754_asinf/asinf_errno` (`src/sdk/asin.cpp`); diff tests
+`sdk_ieee754_asinf`, `sdk_asinf`, `sdk_asinf_errno` (band edges ±1/0.5/0.975/2^-28, subnormals,
+uniform values per band, negatives, |x| > 1, inf/NaN, errno word compared).
