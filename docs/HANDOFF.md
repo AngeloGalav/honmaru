@@ -5315,3 +5315,46 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
 
   Offered as a cheap interim step (not started): plain `./t4r <iso>` boots into the ported menus when
   the captures are found, else the old screens. Ask Angelo which to start with: (1) or the interim boot.
+- 2026-12-18: **The resource loader is ported (J8.5, step 1 of the plan above, chosen by Angelo).**
+  - **Spec:** `docs/specs/loader.md`. It covers:
+    - the 120 resource slots at 0x2C1148 and their routines 0x2019A0–0x202130;
+    - the boot init 0x203A50;
+    - the record resolver 0x196F98 and the read cap 0x205C10;
+    - the servicer 0x203E00 and the post-load hooks 0x202D78 / 0x203978 (kind table);
+    - the read queue at 0x1CC8800 (0x214958, 0x214A70, 0x2152E0, 0x215358, 0x214B50, 0x214BA8) and its
+      pump 0x214CB8, with the 4 KiB decode and the checksum.
+  - **Port:** `src/fight/loader.{h,cpp}`, about 30 routines in the dispatcher. The post-load hook declines
+    the fighter kinds (9, 0x12–0x19, 0x1E, 0x20); the original runs for those.
+  - **Not ported, on purpose:** the IOP calls under the pump. These are the sector read 0x223360, its
+    done poll 0x228E50, and 0x228E60, 0x280620, 0x228EA0, 0x2227F8 and 0x223400. The engine will answer
+    0x223360 with the record's raw sectors and report the IOP done (loader.md §4.4). The ported pump then
+    decodes and checks them like the original.
+  - **Also ported (loader.md §5, `src/fight/front_setup.{h,cpp}`):**
+    - the 2D layout record builder 0x248298 with its camera 0x2480C8, its relocation 0x235850 and its
+      object build 0x236EE8;
+    - options page 6's list builder 0x277F10;
+    - the screens' requests 0x27D7B0, 0x27DCA0, 0x27DCF0 and the check 0x27DDB0;
+    - the setters 0x27D800, 0x250C38 / 0x251690, 0x27CF70, 0x197550 and 0x22A980.
+  - **Verified:**
+    - the seven `loader_*` diff tests pass on the main_menu capture, and `loader_hooks` on five captures;
+    - `front_layout_build` (layout records read from the disc) and `front_requests` pass on the main_menu
+      and options_menu captures;
+    - mutants: 12 of 12 killed for the loader (`build/scratch/mut_loader.py`) and 12 of 13 for the front
+      setup (`build/scratch/mut_front.py`). The survivor cannot show with the game's records
+      (loader.md §5);
+    - the full suite with the loader ports gave 1070 of 1071. The one failure was `loader_hooks` on
+      practice_mode, a test-setup problem, now fixed;
+    - the 70 menu, options, select, layout, loader and front tests pass again with the front-setup ports;
+    - `0x309760`'s read types and `0x39B248`'s block map were checked against the capture.
+  - **Next (step 1 continued):** the app does not use the loader yet. To boot options from the main menu
+    without the options capture, the next steps are:
+    - run 0x203E00 and 0x214CB8 each frame in `FrontScreen`, with the disc behind 0x223360;
+    - port the mode transition 0x205B48(new, old). For the front-end modes it calls 0x2048E0 (seven
+      slot and buffer release calls, 0x2046F0 … 0x2048A8) and 0x2050C0 (0x204D08(0x77C0C0), which lays
+      out the buffers, then 0x202B28). Without it, a mode switch keeps the old mode's slots. In the
+      main_menu capture, options' slots 100–0x6A are already loaded, so options would enter without
+      reading anything.
+    - then enter options from the live menu by the mode switch rather than the options capture.
+
+    After that: the boot inits 0x229B60 / 0x229B90, for a capture-free start. `tanf` (0x297C20 with
+    its kernel 0x299FF8) is called once by 0x2480C8 when the cache flag is 0, and is not ported yet.
