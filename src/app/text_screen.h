@@ -50,7 +50,7 @@ private:
     Bytes ram_;          // T4R_MENU_RUN: the persistent RAM the ported driver runs on
     bool run_ = false;
     bool enter(const Bytes& seed); // makes `seed` the live RAM: the backdrop and the screen's entrance
-    Bytes menu_seed_, select_seed_; // the live captures: main menu (mode 2) and select (mode 6)
+    Bytes menu_seed_, select_seed_, options_seed_; // the live captures: modes 2, 6 and 3
     bool live_menu_ = false; // a mode's handler runs with input
     bool away_ = false;      // a mode's screens are on top; the menu resumes when they close
     int frame_ = 0;

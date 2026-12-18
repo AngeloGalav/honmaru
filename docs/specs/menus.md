@@ -203,7 +203,7 @@ Item (0x18 bytes): +0 u8 *target, +4 on-change routine (or 0), +8 default / argu
 `0x1E1710(page, I, d)`: v = *target; when d ≠ 0, v = w(0, v + d, s8 I+0x11 − 1) (low byte). When v ≠ *target:
 sfx 0xB, *target = v, the routine with v; returns 1. Else 0.
 `0x1E15D0(page)`: for each item with a target: type 9 → +6 = +7 = 0; else *target = u8 I+8 and the routine (if
-any) is called (with no argument set).
+any) is called with (u8 I+8, target).
 
 `0x1E1468(page)`: for each item u (count re-read each pass):
 1. On the cursor's row: `0x2738F0(u)`, `0x273F70(c)`, `0x274D68(c)`, `0x2775E0(c)`. Each is the same
@@ -281,6 +281,22 @@ The entrance helpers:
 1. `0x2700C0(K, 5, 7, 0x1E34920)`: the 0x50-byte record at K, passed by value.
 2. Every object of L: +0x52 = 0.
 3. `0x1E2B30`.
+
+**The port** (src/fight/options_menu.cpp, verified 2026-12-18). The diff tests use
+`T4R_FIGHT_STATE=build/ref/options_menu/ee.bin` and all pass with 0 mismatches:
+
+| Test | Routine | Samples |
+|---|---|---|
+| `options_handler` | `0x1E1A20`, all subs; the sub-pages' own routines run as the originals | 300 |
+| `options_navigate` | `0x1E17B0`, pages 0, 1, 2, 6, the option bytes across their range | 400 |
+| `options_reset_pages` | `0x279130` | 30 |
+| `layout_options_page0` | `0x273C98`, RAM and the GS stream compared | 240 |
+
+Hand-made mutants: 17 of 18 are killed. The survivor is the bound of the row-colour loop (200 … 0xCE): it
+re-applies the colour each object already has, so it cannot be seen unless an object's colour was disturbed.
+
+`options_navigate` caught one wrong fact on its first run. `0x1E15D0` calls the on-change routine with
+(default, target), not with no arguments: the volume routines index their tables with a0.
 
 ## 4. Front-end resources (resource slots 57–119)
 

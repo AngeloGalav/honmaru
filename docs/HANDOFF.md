@@ -5278,3 +5278,24 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
     - the fight that follows (the older non-capture FightScreen, whose camera is far off);
     - the arcade/story ladders (ModeScreen's, not the game's 0x1E8950 family);
     - the options screen. Its hub facts are written (menus.md §3.2–3.4), and the port is in progress.
+- 2026-12-18: **The options hub is ported and runs live (J8.5).**
+  - **Ported:** menus.md §3.2–3.4, as `src/fight/options_menu.cpp`:
+    - the mode-3 handler 0x1E1A20 (all subs);
+    - the page navigator 0x1E17B0 with its slider, choice and defaults helpers;
+    - the row bookkeeping 0x1E1468;
+    - page 0's update 0x273998, draw 0x273C98, reset and entrance (0x2791B0 and its helpers);
+    - the reset of all pages 0x279130.
+
+    Four diff tests pass; 17 of 18 mutants are killed.
+  - **App:** OPTIONS on the live main menu enters the options capture (`T4R_OPTIONS_SEED`, by default
+    `options_menu/ee.bin` next to the menu capture's folder).
+    - Page 0 runs live: cursor, sounds, help text.
+    - EXIT goes back to the main menu.
+    - The six sub-pages (GAME, SOUND, CONTROLLER, RECORDS, DISPLAY, MEMORY CARD) still open the older
+      `OptionsScreen` at that page (`open_page`). Its EXIT returns to the ported page 0. Its values live
+      in the engine's block, not the game RAM the ported page reads.
+  - **Next:** port the sub-pages. Each has an update, a draw and an entrance helper, about 2,400 lines of
+    original code in total, listed in menus.md §3.2's table:
+    - 0x273FC8/0x274A68, 0x274E00/0x275518, 0x276708/0x2772C0;
+    - 0x2786A8/0x278C20, 0x2759B0/0x275D28, 0x2776A0/0x277B80;
+    - the entrance helpers 0x273E40, 0x274C10, 0x276080, 0x279048, 0x275760, 0x277488.

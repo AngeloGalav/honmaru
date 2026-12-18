@@ -19,6 +19,11 @@ public:
     bool init(Engine&, std::string& err);
     void draw(Engine&, Framebuffer&) override;
     void on_pad(Engine&, uint32_t pressed) override;
+    // Opens straight on page p (1-6, a sub-page of OPTIONS); EXIT then closes the screen.
+    void open_page(int p) {
+        page_ = p;
+        cursor_ = 0;
+    }
 
 private:
     struct Item {

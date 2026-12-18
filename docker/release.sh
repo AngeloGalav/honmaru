@@ -48,14 +48,17 @@ You control player 1 (left), and the CPU fights back. The stage, the fighters an
 capture's. In Tekken notation, Square = left punch, Triangle = right punch, Cross = left kick and
 Circle = right kick.
 
-**The ported main menu (early).** `./t4r "<iso>"` alone still boots into the older stand-in menus.
-The menu ported from the game runs from a RAM image of your own save state taken on MODE SELECT:
+**The ported menus (early).** `./t4r "<iso>"` alone still boots into the older stand-in menus. The
+main menu, character select and options page ported from the game run from RAM images of your own save
+states, taken on MODE SELECT, CHOOSE YOUR FIGHTER and OPTIONS. Put the three ee.bin files in sibling
+folders named main_menu, character_select and options_menu, then:
 
     ./play-menus.sh "SLUS-20328 (1.00).iso" /path/to/main_menu/ee.bin
 
-Up/down move (rows that need two pads are skipped with one pad), right on ARCADE goes to TIME ATTACK,
-and any face button or Start confirms. The modes it opens (character select, options) are still the
-older screens.
+- Main menu: up/down move, right on ARCADE goes to TIME ATTACK, any face button or Start confirms.
+- Fight modes open the ported select: move, pick a costume with a face button, then (PRACTICE) the
+  partner and the stage. The fight that follows is still the older one.
+- OPTIONS opens the ported page; its sub-pages are still the older screens.
 
 **Read KNOWN_DIFFERENCES.md first.** FMV movies are placeholders, and there is no sound.
 

@@ -30,9 +30,12 @@ and timer from the ported, diff-tested fight core.
 ## Front end
 
 - The default boot (`./t4r <iso>`) still uses the older stand-in title, menus and select screen.
-- The main menu ported from the game runs live with the pad only from a main-menu save-state RAM
-  image (`play-menus.sh`). What it opens (character select, options) is still the older screens, and
-  TEKKEN FORCE and THEATER return to the menu. Idling does not start the attract demo.
+- The ported main menu, character select and options page run live with the pad only from your own
+  save-state RAM images (`play-menus.sh`: main_menu, with character_select and options_menu beside it).
+- After the select, the ladders (arcade, story) and the fight are still the older screens. The fight
+  view has no capture there, so its camera is far off.
+- The options sub-pages are the older screens, and their settings are kept apart from the ported page.
+- TEKKEN FORCE and THEATER return to the menu. Idling does not start the attract demo.
 
 ## Presentation
 

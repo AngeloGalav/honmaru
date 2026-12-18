@@ -274,6 +274,29 @@ DIFF_TEST(layout_main_menu, "fn_0027D310 (the main menu) vs t4r::fight::menu_mai
     });
 }
 
+DIFF_TEST(layout_options_page0, "fn_00273C98 (the options page 0) vs t4r::fight::options_page0_draw (options capture)") {
+    { // page 0's layout holds live objects only on the options screen (mode 3)
+        std::vector<u8> st;
+        if (!load_fight_state(ctx, st))
+            return;
+        if (rd32(ByteSpan(st), 0x357D38) != 3) {
+            ctx.note("skipped: the capture is not the options screen (mode 3)");
+            return;
+        }
+    }
+    run_gs(ctx, 0x273C98, 120, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        shake_globals(ram, r);
+        ram[0x1E34C29] = u8(r.chance(0.85) ? 1 : 0); // the draw flag
+        if (r.chance(0.4))
+            wr32(ram, 0x3576A8, u32(r.range(0, 1))); // the entrance done: the help panel
+        const u32 L = rd32(ram, 0x1E34C24);
+        for (u32 i = 0; i < rd32(ram, L + 0x28); i++)
+            if (r.chance(0.15))
+                shake_object(ram, r, rd32(ram, L + 0x30 + 4 * i));
+        return {{}, {}};
+    });
+}
+
 DIFF_TEST(layout_preview, "fn_0027C550 (a menu entry's preview) vs t4r::fight::menu_preview (menu capture)") {
     { // the records only hold live objects while the main menu is the screen (mode 2)
         std::vector<u8> st;
