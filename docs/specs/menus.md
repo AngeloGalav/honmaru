@@ -152,6 +152,136 @@ The bytes the options pages edit. `ko_match1` holds the defaults. (verified, `t4
   MEMORY CARD (PS2) and EXIT. Page 6 (MEMORY CARD) holds LOAD (`fn 0x001E2C60`), SAVE (`fn 0x001E2C40`) and
   AUTO SAVE. (verified)
 
+### 3.2 The handler `0x1E1A20` (mode 3) state by state (verified 2026-12-18: Ghidra, listing)
+
+E = edges of both ports OR'd (u32 `0x356028` | `0x35602C`), Pu = pulses OR'd (`0x356030` | `0x356034`). The
+current page index is u8 `0x357898` (gp − 0x52D8, "pg" below). First `0x273780(sub)`: u32 `0x3576AC` (gp −
+0x54C4) = the sub-state (`0x273788` reads it back; the draw entry `0x27FDE8` picks the page's draw by it, table
+`0x32DC80`: sub 2 → `0x273C98`, 3 → `0x274A68`, 4 → `0x275518`, 5 → `0x2772C0`, 6 → `0x278C20`, 7 → `0x275D28`,
+8 → `0x277B80`). Then by sub-state:
+
+| Sub | Work |
+|---|---|
+| 0 | `0x27DCA0` (resource 100), `0x27DCF0` (resources 0x65–0x6A); sub 1 |
+| 1 | when `0x27DCD0()` (resource 100 loaded, `0x201A88(100)`: u32 `0x2C1164 + 0x54·r` = 3) and `0x27DDB0()` (0x65–0x6A all loaded): `0x197550(0)`, `0x279130`, `0x22A980(0)`, pg = 0, sub 2 |
+| 2 | pg = 0; `0x1E17B0(0x2B9DF0, E, Pu)`; `0x273998`; `0x273920(1)`; `0x278160(0)` |
+| 3 | pg = 1; `0x1E17B0(0x2B9E08, E, Pu)`; `0x273FC8` with the seven target bytes of page 1's items 0–6; `0x273FA0(1)` |
+| 4 | pg = 2; `0x1E17B0(0x2B9E20, E, Pu)`; `0x274E00` with page 2's items 0–3 target bytes; `0x274D98(1)` |
+| 5 | pg = 3; when `0x1E2970(0x2B9E38)` = 0: sfx 8, `0x279130`, sub 2; then `0x276708(0x36C2B8)`, `0x276648(1)` |
+| 6 | pg = 4; when E & 0x90: sfx 8, sub 2; `0x278160(1)`, `0x2786A8`, `0x277F00(1)` |
+| 7 | pg = 5; `0x1E22B8(0x2B9E68, E, Pu)`; `0x2759B0`; `0x275988(1)` |
+| 8 | pg = 6; `0x1E17B0(0x2B9E80, E, Pu)`; `0x2776A0(0, 0, u8 at page 6 item 2's target)`; `0x277610(1)` |
+| 9 | `0x196F60(2)`, and nothing more |
+| other | — |
+
+Then (all subs but 9): `0x1E1468(page pg)` (page pg is at `0x2B9DF0 + 0x18·pg`), and on pg = 3 the controller
+pages' per-port pass (below, not ported).
+
+### 3.3 The page navigator `0x1E17B0(page, E, Pu)` and its helpers
+
+Page record (0x18 bytes, §3): +0 items, u8 +4 count, u8 +5 cursor, u8 +6 / +7 the DEFAULT row's "asked" / "yes".
+Item (0x18 bytes): +0 u8 *target, +4 on-change routine (or 0), +8 default / argument byte, +0x10 s8 type,
++0x11 s8 number of choices.
+
+1. Nothing when u8 `0x1CD58C1` ≠ 0 (`0x231730`).
+2. d = bit 13 − bit 15 of Pu (right − left). c' = `0x22B4A8(0, c + (bit 14 − bit 12 of Pu), count − 1)`:
+   the wrap of §2, w(lo, v, hi) = v < lo ? hi : v > hi ? lo : v. The cursor byte = c'; when it changed: sfx 0xB,
+   +6 = +7 = 0.
+3. I = the item at the cursor. Type 4 (slider): `0x1E1680(page, I, d)`. Type 3 (choice): `0x1E1710(page, I, d)`,
+   then as type 9. Type 9 (DEFAULT): when +6 ≠ 0, `0x1E1680(page, I, −d)`. Other types: nothing here.
+4. When E & 0xF0 and 1 ≤ type ≤ 10, by type (jump table `0x30D800`):
+   - 1 (submenu): sfx 8, `0x197A18(u8 I+8)`, `0x279130`.
+   - 2: sfx 8, *target = u8 I+8.
+   - 5: sfx 8, the on-change routine with 0.
+   - 9 (DEFAULT): +6 = 0 → sfx 0xB, +6 = 1. +6 ≠ 0 and +7 = 0 → sfx 0xB, +6 = 0. +6 ≠ 0 and +7 ≠ 0 → sfx 8,
+     `0x1E15D0(page)`.
+   - 10 (EXIT): sfx 8, `0x197A18(u8 I+8)`, the cursor = 0.
+   - 3, 4, 6, 7, 8: nothing.
+
+`0x1E1680(page, I, d)`: v = *target + d; v < 0 → 0; v ≥ s8 I+0x11 → s8 I+0x11 − 1. When v ≠ *target: sfx 0xB,
+*target = v, the on-change routine (if any) with v; returns 1. Else 0. (On type 9, target is +7, the yes/no.)
+`0x1E1710(page, I, d)`: v = *target; when d ≠ 0, v = w(0, v + d, s8 I+0x11 − 1) (low byte). When v ≠ *target:
+sfx 0xB, *target = v, the routine with v; returns 1. Else 0.
+`0x1E15D0(page)`: for each item with a target: type 9 → +6 = +7 = 0; else *target = u8 I+8 and the routine (if
+any) is called (with no argument set).
+
+`0x1E1468(page)`: for each item u (count re-read each pass):
+1. On the cursor's row: `0x2738F0(u)`, `0x273F70(c)`, `0x274D68(c)`, `0x2775E0(c)`. Each is the same
+   "current row" setter for a page block. With B = `0x1E34C2D` / `0x1E34C7D` / `0x1E34CCD` / `0x1E34DBD`:
+   u8 B+2 = u8 B+1, u8 B+1 = the row, u8 B = (B+2 ≠ row).
+2. By the item's type:
+   - 6: `0x2756B0(+6 = 0 ? 1 : 0)`.
+   - 9: with +6 = 0, `0x276528(0)`, `0x274C08(0)`, `0x273E38(0)`. With +6 ≠ 0, the same with 1, then by +7:
+     `0x276540(v)`, `0x274C00(v)`, `0x273E30(v)`, where v = (+7 ≠ 0).
+
+The setters:
+- `0x273E30(v)`: u32 `0x357C3C` = v. `0x273E38(v)`: u32 `0x357C38` = v.
+- `0x273920(v)`: u8 `0x1E34C29` = v.
+- `0x278160(v)` = `0x278118(v)`: s16 +0x52 (shown) = v on each object of the layout `0x1E34E2C`
+  (u32 `0x1E34E28` objects, pointers from `0x1E34E30`).
+
+### 3.4 Page 0: its update `0x273998` and draw `0x273C98`
+
+Block K = `0x1E34C20`:
+- u32 K+4 is the page's layout L (objects: u32 L+0x28, pointers at L+0x30);
+- u8 K+9 the "draw" flag (`0x273920`), u8 K+0xD "row changed", u8 K+0xE the row, u8 K+0xF the previous row;
+- s16 K+0x10 the help text shown.
+
+`0x273998`:
+1. Nothing until `0x201A88(100)`; nothing while `0x2791B0(K)` ≠ 0 (the entrance runs).
+2. Every object of L: s16 +0x52 = 1.
+3. o = object 0x6E (`0x2358F8(L, id)`), r = the object with the id at `0x32D6F0 + 4·row`: f32 o+0x44 = r+0x44 −
+   6.0; u32 o+0x5C = `0x2481F8(K+0xD)`.
+4. Objects 200–206: `0x2368E8(obj, 0x2E1EF0)`; the row's object: `0x2368E8(obj, 0x2E1EE0)`.
+5. Objects 400 … 0x196: for each id from 400 to 0x196, `0x2368E8(obj, 0x2E1F00)` then
+   `0x2368E8(object 0x196, 0x2E1F20)`.
+6. The row's object (id at `0x32D730 + 4·row`): `0x2368E8(obj, 0x2E1F10)`; when that id is 0x196, also
+   `0x2368E8(object 0x196, 0x2E1F30)`.
+7. The help id h = 0x13 + row (rows 0–6; u32 `0x35769C`, gp − 0x54D4, keeps it). When h ≠ s16 K+0x10:
+   `0x248750(h, 0)` and K+0x10 = h.
+8. `0x248758(h, buf)` (a 0x400-byte buffer on the stack), then `0x234710(0x1E34900, buf, 6, 7)` (the help box
+   text, font 6, colour 7).
+
+`0x273C98`, when u8 K+9 = 1 and `0x201A88(100)`:
+1. `0x24CC60(1.0)`.
+2. `0x24CD40(1.0, R, i)` for (R, i) = (`0x1E34A60`, 2), (`0x1E349E0`, 3), (`0x1E34A20`, 4), and, when u32
+   `0x3576A8` (gp − 0x54C8) = 1, (`0x1E349A0`, 6). `0x24CD40` sets the panel list `0x1CE5ED0` (`0x248160`,
+   `0x248170` → `0x235610`; `0x24CA18`; `0x235968(1.0, 0x1CE5ED0)`) and draws its object i with
+   `0x2367E8(obj, R)`.
+3. Object 900 of L, when it exists: s16 +0x52 = 0.
+4. Each object of L: id (u32 +0x54) 5 → `0x2367E8(obj, 0x1E34920)`, 7 → `0x2367E8(obj, 0x1E34960)`, else
+   `0x236EB8(obj)`.
+5. K+9 = 0.
+
+`0x2791B0(K)` (the entrance, for every page; page 0's branch):
+1. When u32 K+0x30 = 1: `0x279130`, u32 `0x357700` (gp − 0x5470, "t") = 0, K+0x30 = 0.
+2. When t > 0x10: u32 `0x3576A8` = 1, return 0.
+3. Page 0 (sub 2), when `0x201A88(100)`:
+   - f32 `0x1E34994` = −168.0;
+   - `0x272EF0(−68.0, −204.0, 0, 6, t, 5, L, 0x1E34920)`;
+   - `0x273220(8.0, 0, 6, t, 7, L, 0x1E34920)`;
+   - `0x273790(6, 0x10, t)`.
+4. Then t += 1, u32 `0x3576A8` = 0, return 1.
+
+The entrance helpers:
+- `0x272EF0(a, b; lo, hi, t, id, L, R)`: when object id exists, its +0x52 = 1, and when lo ≤ t ≤ hi (unsigned),
+  f32 R+0x30 = ((a − b) / (hi − lo))·(t − lo) + b (each integer converted as a signed int).
+- `0x273220(a; lo, hi, t, id, L, R)`: object id's +0x52 = 1. When lo ≤ t ≤ hi, with u = t − lo and w = hi − lo
+  (converted as unsigned): f32 R+0x54 = a·u / w; R+0xD4 = R+0x114 = R+0x154 = u / w.
+- `0x273790(lo, hi, t)`: when lo ≤ t ≤ hi, with i = ((t − lo)·6) / (hi − lo):
+  - objects 5 and 7 of L: +0x52 = 1;
+  - the objects with ids at `0x32D6D0 + 4(i + 1)` and at `0x32D6B0 + 4i`: +0x52 = 1.
+
+`0x279130` resets every page:
+1. For each page block: K+0x30 = 1 and its reset routine: `0x273858`, `0x273EE0`, `0x274CD8`, `0x276418`,
+   `0x2756B8`, `0x277550`, `0x277D98`.
+2. Then `0x197660(0xF)`.
+
+`0x273858`, page 0's reset, when `0x201A88(100)`:
+1. `0x2700C0(K, 5, 7, 0x1E34920)`: the 0x50-byte record at K, passed by value.
+2. Every object of L: +0x52 = 0.
+3. `0x1E2B30`.
+
 ## 4. Front-end resources (resource slots 57–119)
 
 The slot table `0x002C1148` (120 × 0x54) binds a slot to a resolver kind (`+2`) and a file number (`+0x14`). For
@@ -291,6 +421,190 @@ neighbouring cells, wrapping at the edges. Slot 21 is **RANDOM**.
 - On decide, the game kind's ladder builder runs (`fn 0x001E4070`): Arcade `fn 0x001E8950`, Story `fn
   0x001E9438`, and others (`fn 0x001E8E10`, `0x001E98E8`, `0x001E9728`). The countdown (27 in the screenshot) is
   drawn with the digit strip of record 1096 (inferred from the strip's glyphs).
+
+### 8.1 The handler `0x1E4A68` state by state (verified 2026-12-18: Ghidra, listing)
+
+Records: P = `0x36C340` (`0x1E4FD8`), the two players at P and P+0x68 (Q₀, Q₁); S = `0x36C410` (`0x1E4FE8`). Kind
+k = u32 `0x2A8BF8`. Pad words of port c: edges u32 `0x356028 + 4c`, pulses u32 `0x356030 + 4c` (input.md).
+Nothing happens while `0x1DE0E8()` ≠ 0. Otherwise, by sub-state `0x197A28()`:
+
+| Sub | Work |
+|---|---|
+| 0 | `0x1A8F30`; S+0x90 = 0 when `0x1978A0()` = 6, else 1; when k = 4, u8 `0x2A8C06` = 0; `0x221DD0`, `0x250C38`, `0x26BD18`. Stop here when `0x201BA0()` = 0 or `0x222938()` ≠ 0. Then `0x22A030(0)`, `0x1E47A0(S, P)`, `0x1E36B8(S, P, 1)`, `0x1F7410`, `0x1FE3C8`, `0x225348(k)`, `0x224C60(1)`, `0x224B58(2)`, sub 1 |
+| 1 | when `0x1F74D8()`, then `0x1FE498()`, then `0x2253C8(k)` are all non-zero (each asked only if the one before was): `0x1F7538`, `0x1F6B88`, `0x1FE520`, `0x197660(0x24)`, sub 2, S+0xC = 0x2D, `0x225418(k)`; when S+0x8C = 0, `0x222F60(0)` and `0x222EF0(0)`; `0x1E4FB0(0)` |
+| 2 | r = `0x1E4680(S, P)`. r = 0: S+8 decreases by 1 while > 0 (signed). r ≠ 0: sub 3 when `0x2025C0(0)` and then `0x2025C0(1)` are non-zero. Then `0x1E36B8(S, P, 0)`, `0x1F7288(P, P+0x68, S+8)`, `0x1FE668` |
+| 3 | `0x1F7288(P, P+0x68, S+8)`, `0x1FE668`; S+0xC decreases by 1; below 0 → sub 4 |
+| 4 | `0x1E48A0(S, P)`, `0x1F7670`, `0x1FE5B8`, `0x222F80(−1, 0x78, 0)`, `0x197888(4, 0)` |
+
+After the switch: when `0x197A28()` > 1 (signed), `0x1E30D8(S, P)` (an empty routine), and when u8 `0x2A8BFD` ≠ 0,
+`0x1E30E0()`. S+8 is the select countdown in frames (0x708 at the start, 30 s; the draw driver gets it).
+
+### 8.2 The players' frame `0x1E4680(S, P)` and its helpers
+
+1. For each Q: u8 Q+0x20 = u8 Q+0x21 (the state requested last frame becomes current; `0x1E3810`).
+2. For i = 0, 1: u8 Qᵢ+0x22 = low byte of `0x1E4070(S, Qᵢ, Q₁₋ᵢ)` (§8.3).
+3. For each Q: `0x1E3C68(Q)`: with s = s8 Q+0x20, Q+0x28 / +0x2C / +0x30 = the bytes at `0x30EF20 + 3s` + 0 / 1 / 2.
+4. `0x1E34F8(S, P, 0)`, `0x1E34F8(S, P+0x68, 1)`.
+5. Returns 1 when u8 Q₀+0x22 ≠ 0 and u8 Q₁+0x22 ≠ 0.
+
+`0x1E34F8(S, Q, c)`, the fighter file stream of port c, by u32 Q+0x1C:
+- 0: f = Q+0x10; when f ≠ Q+0x14: `0x1E34A0(c, f)`, `0x2024A0(c)`, `0x202608(c)`, f = Q+0x10 again, Q+0x1C = 1,
+  Q+0x18 = f. Then when f ≥ 0, Q+0x14 = f.
+- 1: when Q+0x10 = Q+0x18: if `0x2025C0(c)` ≠ 0, u32 S+0x9C+4c = Q+0x18 and Q+0x1C = 0. Otherwise
+  `0x202598(c)`, Q+0x1C = 2.
+- 2: when `0x2025E0(c)` ≠ 0: Q+0x1C = 0, Q+0x14 = −1.
+
+`0x1E34A0(c, f)`: R = u32 `0x2A9420 + 4c`; s16 R+0x48 = f; s16 R+0x42 = s16 at `0x30E100 + 0x1C·f` (`0x1E2DE8`);
+u32 R+0x44 = u32 at `0x30E10C + 0x1C·f` (`0x1E2E40`); s16 R+0x40 = (R+0x42 = 0x12 ? s16 R+0x40 : u32 at
+`0x30E108 + 0x1C·f`) (`0x1E2E08`), in that order. (f is read back as s16 R+0x48.)
+
+`0x1E36B8(S, P, force)`, the preload rotation. With t = s32 u32 `0x356018` (the frame counter, `0x197C90`), for
+i = 0, 1 (Q = Qᵢ): when (t + i) mod 3 = 0 or force: repeat { Q+4 += 1, wrapped: < 0 → 20, > 20 → 0 } until bit
+(Q+4) of Q+0x24 is set and `0x1E2DD8(Q+4)` ≠ 0. Then when (t + 2) mod 3 = 0 or force: S+0x10 += 1, wrapped: < 0 →
+S+0x88 − 2, > S+0x88 − 2 → 0. (mod is C's truncating remainder.)
+
+`0x1E2DD8(slot)` = bit (slot & 31) of u32 `0x35789C` (the unlocked select slots).
+
+`0x1E47A0(S, P)` (sub 0): m = number of slots 0–20 with `0x1E2DD8` ≠ 0; mask = OR of 1 << (u16 slot & 31) over
+the 20 grid cells whose slot is not 0x15; S+0x94 = 0; for i = 0, 1: s8 Qᵢ+0x23 = i, u8 Qᵢ+0x20 = u8 Qᵢ+0x21 = 0,
+Qᵢ+4 = `0x20E038(m)`, Qᵢ+0x64 = (i ≠ 0), Qᵢ+0x24 = mask.
+
+`0x1E48A0(S, P)` (sub 4), for i = 0, 1 with Q = Qᵢ, k re-read each time:
+- when `0x197BF0(i)` ≠ 0: u32 `0x357D7C + 4i` = 0 (`0x197BA8`), u8 `0x36C2EB + i` = low byte of Q+0 (`0x1E22A0`);
+- k = 3: u16 `0x2A8C3E + 4i` = u16 Q+0x60, then as the next row;
+- k ∈ {0, 1, 2, 3, 5, 6, 9, 10}: when `0x197BF0(i)` ≠ 0, u32 `0x3578A0 + 4i` = Q+0x40 (`0x1E50A0`); u8 `0x2A8C06` = 1;
+- k = 4: with b = `0x2A8C61 + 13i`: u8 b+9 = 0, u8 b+0xA = u8 Q+0x38, u8 b+0xC = u8 Q+0x34, u8 b+j = u8
+  Q+0x40+4j for j = 0..7;
+- k ∈ {7, 8}: u32 `0x3578A0 + 4i` = Q+0x40, u32 `0x3578A8 + 4i` = 0 (`0x1E50B8`), u8 `0x2A8C06` = 1.
+
+### 8.3 One player's step `0x1E4070(S, Q, O)`
+
+c = s8 Q+0x23 (the port), e / p = its edges / pulses. The state is s8 Q+0x20; as unsigned ≥ 16 → return 0.
+"→ n" sets u8 Q+0x21 = n (next frame's state). The return value is 0 unless stated.
+
+| State | Work |
+|---|---|
+| 0 | u8 Q+0x22 = 0; Q+0x40..0x5C = −1; `0x1E3820(S)` (S+8 = 0x708). By k: 0, 1, 2, 10: by `0x1E5030(c)` (bit 0 `0x1E4FF8(c)`, bit 1 `0x197BF0(c)`): 2 → 3, 0 or 1 → 0xB, 3 → 0xE, then `0x1E3840(Q)`; other values, `0x1E3840` only. 3: → 3, `0x1E3850(Q, c)`. 4: → 1 if `0x197BF0(c)` else 0xC, `0x1E38A0(Q, c)`. 5, 6, 9: → 3 if `0x197BF0(c)` else 0xD, `0x1E3840`. 7, 8: → 3 if `0x197BF0(c)` else 9, `0x1E3840`. Then Q+0x1C = 0, Q+0xC = Q+0x14 = Q+0x18 = −1. When `0x1E4FF8(c)` = 0 and the cell's slot (u16 at `0x30F078 + 6·Q+0`) ≠ 0x15: Q+8 = that slot, Q+0x10 = `0x1E2F50(slot, 0)`. Otherwise Q+8 = `0x1E2FA0(0x1E5070(c))`, Q+0x10 = `0x1E5070(c)` |
+| 1 | `0x1E3A28(Q, p)`; when e & 0x8F0: sfx 9, → 2 |
+| 2, 3 | `0x1E3928(S, Q, e)`. In state 2: e & 0x800 (Start): sfx 9, then "decided" below; else when e & 0x100 and `0x1E3BA8(Q)` ≠ 0: → 1, return 0; else "decide". In state 3, "decide". **Decide**: `0x1E3CA8(S, Q, e, O)`; 0 → return 0. **Decided**: when u8 `0x2A8C06` = 0, with f = Q+0x10, by k: 0 and 5: `0x1E8950(0x2A8BF8, f)`; 2: `0x1E9438(0x2A8BF8, f)`; for those three, then `0x1E3C28(O, 0x1E7AF8(f, 0))`. 3: `0x1E8E10(0x2A8BF8)`. 6: `0x1E98E8(0x2A8BF8)`. 9: `0x1E9728(0x2A8BF8, f)`. Then for k < 11 (unsigned): k = 4 → 0xD; k ∈ {0, 2, 5, 9} → 5; k = 3 → 4; else → 0xE (the jump table at `0x30F000`) |
+| 4 | `0x1E3AB0(Q, e, p)`; e & 0x100: `0x1E3BA8(Q)`, → 3; else e & 0xF0: sfx 9, → 5 |
+| 5 | when c = s8 of `0x197AF8()` (u32 `0x357D64`): `0x1E3618(S)`, → 7, S+0x98 = c, return 0. Else S+0xA4 = 0, → 0xE |
+| 6 | `0x1E3618(S)`, S+0x98 = c, → 7 |
+| 7 | S+0x94 = 1; when `0x1E3140(S, Q, c)` ≠ 0: S+0x94 = 2, → 0xE |
+| 8 | when `0x1E3348(S, Q, e)` ≠ 0: → 0xE; else return 0 |
+| 9 | when u8 O+0x20 = 0xE: Q+0 = O+0, → 10; else return 0 |
+| 10 | with c' = s8 O+0x23: `0x1E3928(S, Q, pulses of c')`; e' = edges of c'; e' & 0x100: `0x1E3BA8(O)`, Q → 9, O → 3. Else when `0x1E3CA8(S, Q, e', O)` ≠ 0: Q → 0xF, O → 6 |
+| 12 | Q+0x34 = O+0x34, then as 11 |
+| 11 | when `0x1DE450(c, 1)` = 0 return 1. Else → 0; S+4 \|= 1 << c when that bit was clear; sfx 8 |
+| 13–15 | return 1 |
+
+sfx n is `0x2248A0(n, 0, 0x100)`.
+
+Helpers:
+- `0x1E3820(S)`: S+8 = 0x708. `0x1E3830(S)`: S+8 < 0x3C (signed): the countdown's last second.
+- `0x1E3840(Q)`: Q+0x38 = 0, Q+0x34 = 1. `0x1E3850(Q, c)`: `0x1E3840`, then Q+0x60 = u16 `0x2A8C3E + 4c`.
+- `0x1E38A0(Q, c)`: Q+0x38 = 0, Q+0x34 = u8 `0x2A8C6D + 13c`, Q+0x40..0x5C = −1.
+- `0x1E38F8(Q)`: Q+0 = 8 (RANDOM) ? Q+4 : u16 at `0x30F078 + 6·Q+0`.
+- `0x1E4FF8(c)` = 1 − bit c of u32 S+4. `0x1E5030(c)` = `0x1E4FF8(c)` \| `0x197BF0(c)` << 1.
+- `0x197BF0(c)` = u32 `0x357D84 + 4c` (the port is playing). `0x197AF8()` = u32 `0x357D64`.
+- `0x1E2F10(slot)` = s16 at `0x2BA626 + 0xC·slot` (the costume count). `0x1E2C90(n)` = u16 at `0x30ED80 + 8n`.
+- `0x1E4FB0(v)`: S+0x8C = v.
+- `0x1E3928(S, Q, e)`, the cursor move: nothing unless e & 0xF000. Direction d (index into the cell's {up,
+  down, left, right} bytes at +2): when S+0x90 = 0, right (0x2000) → 3, else left (0x8000) → 2, else up (0x1000) →
+  0, else down (0x4000) → 1; when S+0x90 ≠ 0, right → 1, else left → 0, else up → 3, else down → 2, else 0.
+  n = byte at `0x30F078 + 6·Q+0 + 2 + d`. When `0x1E2DD8(u16 slot of cell n)` ≠ 0, or n = 8: Q+0 = n and sfx 8.
+- `0x1E3A28(Q, p)`, the pick count: d = bit 13 − bit 15 of p; v = Q+0x34; v' = v + d when d ≠ 0 and v + d < 9
+  (unsigned), else v; then v' > 8 → 8, v' = 0 → 1; sfx 8 when v' ≠ v; Q+0x34 = v'.
+- `0x1E3AB0(Q, e, p)`, the handicap: d = bit 13 − bit 15 of p; when d ≠ 0: d = −d when Q+0x64 = 0; d ×4 when
+  e & 0xA000 = 0; v' = v + d clamped to [1, 150] (signed); sfx 8 when changed; Q+0x60 = v'.
+- `0x1E3BA8(Q)`, take back the last pick: with n = Q+0x38 (signed) ≥ 1: f = Q+0x3C+4n, that word = −1,
+  Q+0x38 = n − 1, Q+0x24 \|= 1 << (`0x1E2FA0(f)` & 31), sfx 9. Returns n < 1.
+- `0x1E3B48(Q, f)`, record a pick: word Q+0x40+4·Q+0x38 = f, Q+0x24 &= ~(1 << (`0x1E2FA0(f)` & 31)),
+  Q+0x38 += 1.
+- `0x1E3C28(Q, v)`: Q+0x10 = v when `0x197BF0(s8 Q+0x23)` = 0.
+- `0x1E4D98(slot, i, step)`, the next unlocked costume: n = `0x1E2F10(slot)`; n < 1 → returns
+  `0x1E2F50(slot, 0)` (a file, not an index); else i' = (i + step) mod n (truncating), and while
+  `0x1E2DA0(0x1E2F50(slot, i'))` = 0 it recurses with (slot, i', 1). Returns i'.
+- `0x1E7AF8(f, j)`: (a, b) = the u32 pair at `0x36C5A0 + 8j`; when `0x1E2F50(a, b)` = f, b = `0x1E4D98(a, b, 1)`;
+  returns `0x1E2F50(a, b)`.
+
+### 8.4 The decision `0x1E3CA8(S, Q, e, O)` and the stage pick
+
+The decision:
+1. slot = `0x1E38F8(Q)`; Q+8 = slot; when Q+0 ≠ 8, Q+0x10 = `0x1E2F50(slot, 0)`.
+2. n = `0x1E2F10(slot)`.
+3. The costume j:
+   - When `0x1E3830(S)` = 0: return 0 unless e & 0xF0. The four bytes B are `0x30EF50` (n ≤ 2),
+     `0x30EF54` (n = 3) or `0x30EF58` (n ≥ 4), values `00 00 01 01 | 00 02 01 01 | 00 02 01 03`. j = B[0] for
+     e & 0x80, else B[1] for 0x10, else B[2] for 0x40, else B[3] for 0x20.
+   - When the countdown runs out, j = `0x20E038(n)`.
+4. slot = 15 with n = 4: j ^= 2.
+5. When `0x1E2DA0(0x1E2F50(slot, j))` = 0: j = `0x1E4D98(slot, j, 1)`.
+6. For each of O's picks (u = 0 .. O+0x38 − 1, the bound re-read each pass): when the word O+0x40+4u equals
+   `0x1E2F50(slot, j)`, step j. Below, "step j" means: slot < 7, or 9 ≤ slot ≠ 15: j = (j + 1) & 1; slot 7–8:
+   2 → 0, else j ^ 1; slot 15: j ^= 1.
+7. f = `0x1E2F50(slot, j)`; Q+8 = slot, Q+0x10 = Q+0xC = f.
+8. sfx 9, sfx 1, then the voice `0x224A48(0, 0x1E2C90(0x1E2FF8(f)), 1, 0x100)`.
+9. When u8 `0x2A8C06` ≠ 0 and exactly one of `0x197BF0(0)`, `0x197BF0(1)` is non-zero: g = `0x1E5070(u8
+   0x2A8C22)`; s' = `0x1E2FA0(g)`, j' = `0x1E2F80(g)`; step j' against f as in step 6 (with s'); O+0x10 =
+   `0x1E2F50(s', j')`.
+10. `0x1E3B48(Q, f)`.
+11. Returns Q+0x34 ≤ Q+0x38 (unsigned): all of this player's picks are made.
+
+`0x1E3618(S)`, the stage list:
+1. S+0x88 = 0.
+2. For stage t = 0..25, when the unlock test at u32 `0x2BC398 + 0xC·t` (called with no arguments) is
+   non-zero: S+0x14+4·S+0x88 = t, S+0x88 += 1. The tests are `0x1E9E98` (returns 1: stages 0–9) and
+   `0x1E9EA0` (returns 0: 11–15, 17–25), and for stage 10 `0x1E9EA8` → `0x1EC428`, for stage 16 `0x1E9EC8` →
+   `0x1EC3D8`.
+3. Then the list ends with 0x1A (RANDOM): S+0x84 = 0, S+0x80 = S+0x88 (the cursor starts on RANDOM),
+   S+0x88 += 1.
+
+`0x1E3140(S, Q, c)`, the stage pick, with p / e the port's pulses / edges:
+1. a = bit 13 − bit 15 of p.
+2. t = (u8 Q+0x22 ≠ 0 ? `0x197A98()` (u32 `0x357D5C`) : S+0x14+4·S+0x80).
+3. When t ≠ 0x1A, with v = u32 `0x2BC390 + 0xC·t` (`0x1E9EE8`, the stage's variants):
+   - b = 0 when v < 2, else bit 14 − bit 12 of p.
+   - S+0x84 += b. When b ≠ 0: below 0 → S+0x84 = 0 and b = 0; then S+0x84 ≥ v → S+0x84 = v − 1 and b = 0.
+   - When t = 0x1A, b = 0.
+4. sfx 8 when a or b ≠ 0.
+5. S+0x80 += a, wrapped to [0, S+0x88 − 1].
+6. When e & 0xF0 = 0 and `0x1E3830(S)` = 0: S+0x84 = 0 when a ≠ 0; return 0.
+7. Otherwise:
+   - sfx 9; i = S+0x80.
+   - When the entry i is 0x1A: i = S+0x10, and S+0x84 = 0 when v' < 2, else `0x20E038(v')`, where v' =
+     `0x1E9EE8` of the entry S+0x10.
+   - `0x197A88(entry i)` (u32 `0x357D5C` = the stage); return 1.
+
+Not ported, called as they are:
+- `0x1E3348` (state 8);
+- `0x1E30E0` (the join prompts);
+- the ladder builders `0x1E8950`, `0x1E8E10`, `0x1E9438`, `0x1E9728`, `0x1E98E8`;
+- the stream calls `0x2024A0`, `0x202598`, `0x2025C0`, `0x2025E0`, `0x202608`;
+- the unlock checks `0x1EC428`, `0x1EC3D8`;
+- the sub 0/1/4 resource calls.
+
+**The port** (src/fight/select_input.cpp, verified 2026-12-18). The diff tests (tools/diffharness/diff_select_input.cpp,
+`T4R_FIGHT_STATE=build/ref/character_select/ee.bin`) all pass, with 0 mismatches:
+
+| Test | Routine | Samples |
+|---|---|---|
+| `select_handler` | `0x1E4A68` | 300 |
+| `select_player_step` | `0x1E4070` | 1200 |
+| `select_player_init` | `0x1E4070`, state 0 under every kind | 600 |
+| `select_preload` | `0x1E36B8` | 300 |
+| `select_finish` | `0x1E48A0` | 200 |
+| `select_setup` | `0x1E47A0` | 100 |
+| `select_stage_list` | `0x1E3618` | 50 |
+
+The handler test stubs three routines in both runs:
+- `0x227568` and `0x28A910`, the spins of the frame recipe;
+- `0x1FE668`, the video tick, which stamps a hardware time into its IOP request.
+
+Hand-made mutants: 21 of 25 are killed. The 4 survivors cannot be told apart with this disc's data:
+- the 3-costume table, slot 15's j ^= 2, and slot 7–8's "j = 2": every slot has 0 or 2 costumes;
+- the cursor move's "else 0" after down: some direction bit is always set by then.
+
 
 ## 9. How the select screen draws: the quad queue (verified 2026-12-16)
 

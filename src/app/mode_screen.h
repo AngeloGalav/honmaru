@@ -20,11 +20,19 @@ namespace t4r {
 class ModeScreen : public Screen {
 public:
     bool init(Engine&, int kind, std::string& err);
+    // The picks of the ported select (menus.md §8): each player's slot and files.
+    struct Picks {
+        int slot0 = -1, file0 = -1, slot1 = -1, file1 = -1;
+        std::vector<int> team0, team1;
+        int stage = -1; // the stage picked on the select, or -1
+    };
+    // Starts after the select: the kind's ladder and fights with these picks (its own select skipped).
+    bool init_preselected(Engine&, int kind, const Picks&, std::string& err);
     void draw(Engine&, Framebuffer&) override;
     void on_pad(Engine&, uint32_t pressed) override;
 
 private:
-    enum Phase { SELECT_P1, SELECT_P2, FIGHTING, CONTINUE, ENDING, RESULTS, DONE };
+    enum Phase { SELECT_P1, SELECT_P2, PRESELECTED, FIGHTING, CONTINUE, ENDING, RESULTS, DONE };
 
     void build_ladder(Engine&);
     void build_arcade();
@@ -53,6 +61,7 @@ private:
     int fight_result_ = 0; // written by the fight screen: 0 not over, 1 P0 won, 2 P1 won, 3 tie
     int used_[22] = {};    // select slots already fought (ladders do not repeat opponents)
     int excluded_[22] = {}; // story ladder excluded slots (modes.md §5.3)
+    int pick_stage_ = -1; // the ported select's stage pick (init_preselected)
     std::string err_;
 };
 

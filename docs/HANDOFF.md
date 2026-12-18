@@ -5253,3 +5253,28 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
   - Not ported and stubbed in the app (they print "front: no port for …" once): the step runner
     0x1E0690/0x1E0630, the menu's exit animations 0x27D888/0x27CF70, and the launch helpers 0x2024A0,
     0x2028B8 and others.
+- 2026-12-18: **The ported character select runs live with the pad, chained from the main menu (J8.5).**
+  - **Ported:** the select's handler 0x1E4A68 and its tree (menus.md §8.1–8.4, facts first), as
+    `src/fight/select_input.cpp`. That covers:
+    - the players' frame 0x1E4680 and step machine 0x1E4070 (all 16 states);
+    - the cursor move, the decision with its costume rules, take-back, pick count and handicap;
+    - the fighter-file stream, the preload rotation, the setup 0x1E47A0 and the finish 0x1E48A0;
+    - the stage list and stage pick 0x1E3618 and 0x1E3140, and the small getters.
+
+    Seven diff tests pass with 0 mismatches. 21 of 25 hand mutants are killed; the 4 survivors are
+    argued in §8.4.
+  - **App:** `--screen front` runs whichever handler matches the capture's mode (2 or 6).
+    - A fight mode confirmed on the main menu loads the select capture (`T4R_SELECT_SEED`, by default
+      `<menu capture>/../character_select/ee.bin`). It sets the kind and the playing ports as 0x1DD7F8
+      would, and puts both players back to state 0.
+    - When the select finishes (0x197888(4)), the picks and the stage go to
+      `ModeScreen::init_preselected`: the old ladder, continue logic and fight screen.
+    - The select's outside reports the fighter files ready, no-ops the ladder builders and stage unlock
+      checks, and ticks the backdrop video.
+  - **Verified** headless: menu → PRACTICE → cursor right, right, down → CHRISTIE → partner KAZUYA picked
+    with P1's pad (state 10) → stage AIRPORT → `mode 7: fight 1 file 33 vs 57 stage 0`
+    (build/shots/menu/sel3.png, pf3.png).
+  - **Still stand-ins:**
+    - the fight that follows (the older non-capture FightScreen, whose camera is far off);
+    - the arcade/story ladders (ModeScreen's, not the game's 0x1E8950 family);
+    - the options screen. Its hub facts are written (menus.md §3.2–3.4), and the port is in progress.

@@ -4,6 +4,7 @@
 // whole-frame test fight_frame_spine, so an entry is verified once that test passes with it.
 // Adding a port: docs/dev/PORTING_CHECKLIST.md.
 
+#include <array>
 #include "fight/dispatch.h"
 
 #include "disc/lz.h"
@@ -41,6 +42,7 @@
 #include "fight/front_push.h"
 #include "fight/select_draw.h"
 #include "fight/main_menu.h"
+#include "fight/select_input.h"
 #include "fight/stage_fade.h"
 #include "fight/layout2d.h"
 #include "fight/printer.h"
@@ -360,12 +362,15 @@ const Port kTable[] = {
     P(0x197A58, 0, none, "flow_set_play", flow_set_play(c.ram, c.arg(0)); return kVoid;),
     P(0x197A68, 0, none, "global_357D58_set", global_357D58_set(c.ram, c.arg(0)); return kVoid;),
     P(0x197A78, 0, integer, "global_357D58_get", return I(s32(global_357D58_get(c.ram)));),
+    P(0x197A88, 0, none, "flow_set_357d5c", wr32(c.ram, 0x357D5C, c.arg(0)); return kVoid;),
     P(0x197A98, 0, integer, "flow_get_357d5c", return I(s32(flow_get_357d5c(c.ram)));),
     P(0x197AD8, 0, integer, "flow_get_357d60", return I(s32(flow_get_357d60(c.ram)));),
+    P(0x197AF8, 0, integer, "flow_get_357d64", return I(s32(rd32(c.ram, 0x357D64)));),
     P(0x197B18, 0, integer, "flow_get_357d68", return I(s32(flow_get_357d68(c.ram)));),
     P(0x197B38, 0, integer, "flow_get_357d6c", return I(s32(flow_get_357d6c(c.ram)));),
     P(0x197B78, 0, integer, "flow_rounds_to_win", return I(s32(flow_rounds_to_win(c.ram)));),
     P(0x197B98, 0, integer, "flow_round_limit", return I(s32(flow_round_limit(c.ram)));),
+    P(0x197BA8, 0, none, "flow_set_357d7c", wr32(c.ram, 0x357D7C + 4 * c.arg(0), c.arg(1)); return kVoid;),
     P(0x197BD8, 0, none, "pad_active_set", pad_active_set(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x197BF0, 0, integer, "pad_active", return I(s32(pad_active(c.ram, c.arg(0))));),
     P(0x197C90, 0, integer, "frame_counter", return I(s32(frame_counter(c.ram)));),
@@ -931,19 +936,55 @@ const Port kTable[] = {
     P(0x1E0AA0, 0x60, none, "main_menu_frame", main_menu_frame(c.ram, hook_call_f); return kVoid;),
     P(0x1E2050, 0, integer, "options_block_ptr", return I(s32(options_block_ptr()));),
     P(0x1E2248, 0, integer, "flow_get_36c2f1", return I(s32(flow_get_36c2f1(c.ram)));),
+    P(0x1E22A0, 0, none, "select_set_cell_byte", c.ram[0x36C2EB + c.arg(0)] = u8(c.arg(1)); return kVoid;),
     P(0x1E2C80, 0, integer, "select_check_never", return I(0);),
     P(0x1E2C88, 0, integer, "select_check_always", return I(1);),
+    P(0x1E2C90, 0, integer, "select_voice_id", return I(s32(rd16(c.ram, 0x30ED80 + 8 * c.arg(0))));),
     P(0x1E2DA0, 0x10, integer, "select_entry_call", return I(s32(select_entry_call(c.ram, c.a, c.sp, hook_call_f)));),
+    P(0x1E2DD8, 0, integer, "select_slot_unlocked", return I(s32((rd32(c.ram, 0x35789C) >> (c.arg(0) & 31)) & 1));),
     P(0x1E2E60, 0, integer, "file_id_10", return I(s32(file_id_10(c.ram, c.arg(0))));),
+    P(0x1E2F10, 0, integer, "select_costume_count", return I(s32(s16(rd16(c.ram, 0x2BA626 + 0xC * c.arg(0)))));),
     P(0x1E2F50, 0, integer, "select_table_word", return I(s32(select_table_word(c.ram, c.arg(0), c.arg(1))));),
     P(0x1E2F80, 0, integer, "select_entry_bit", return I(s32(s16(rd16(c.ram, 0x30E100 + 0x1C * c.arg(0) + 2))));),
     P(0x1E2FA0, 0, integer, "file_char_id", return I(file_char_id(ByteSpan(c.ram), c.arg(0)));),
     P(0x1E2FC0, 0, integer, "select_entry_by_id", return I(s32(select_entry_by_id(c.ram, c.arg(0))));),
     P(0x1E2FF8, 0, integer, "file_entry_word4", return I(s32(file_entry_word4(c.ram, c.arg(0))));),
     P(0x1E30B8, 0, integer, "select_cell", return I(s32(0x30F078 + 6 * c.arg(0)));),
+    P(0x1E30D8, 0, none, "select_tail_empty", return kVoid;),
+    P(0x1E3140, 0x70, integer, "select_stage_step", return I(s32(select_stage_step(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2))));),
+    P(0x1E34A0, 0x20, none, "select_set_fighter", select_set_fighter(c.ram, hook_call_f, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x1E34F8, 0x50, none, "select_stream", select_stream(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
+    P(0x1E3618, 0x40, none, "select_stage_list", select_stage_list(c.ram, hook_call_f, c.arg(0)); return kVoid;),
+    P(0x1E36B8, 0x80, none, "select_preload", select_preload(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
+    P(0x1E3810, 0, none, "select_take_state", c.ram[c.arg(0) + 0x20] = c.ram[c.arg(0) + 0x21]; return kVoid;),
+    P(0x1E3820, 0, none, "select_reset_countdown", wr32(c.ram, c.arg(0) + 8, 0x708); return kVoid;),
+    P(0x1E3830, 0, integer, "select_countdown_low", return I(s32(rd32(c.ram, c.arg(0) + 8)) < 0x3C ? 1 : 0);),
+    P(0x1E3840, 0, none, "select_one_pick", wr32(c.ram, c.arg(0) + 0x38, 0); wr32(c.ram, c.arg(0) + 0x34, 1); return kVoid;),
+    P(0x1E3850, 0x40, none, "select_one_pick_handicap", wr32(c.ram, c.arg(0) + 0x38, 0); wr32(c.ram, c.arg(0) + 0x34, 1); wr32(c.ram, c.arg(0) + 0x60, rd16(c.ram, 0x2A8C3E + 4 * c.arg(1))); return kVoid;),
+    P(0x1E38A0, 0, none, "select_team_picks", wr32(c.ram, c.arg(0) + 0x38, 0); wr32(c.ram, c.arg(0) + 0x34, c.ram[0x2A8C6D + 13 * c.arg(1)]); for (u32 i = 0; i < 8; i++) wr32(c.ram, c.arg(0) + 0x40 + 4 * i, 0xFFFFFFFFu); return kVoid;),
+    P(0x1E38F8, 0, integer, "select_cursor_slot", return I(s32(rd32(c.ram, c.arg(0)) == 8 ? rd32(c.ram, c.arg(0) + 4) : rd16(c.ram, 0x30F078 + 6 * rd32(c.ram, c.arg(0)))));),
+    P(0x1E3928, 0x30, none, "select_move_cursor", select_move_cursor(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
+    P(0x1E3A28, 0x30, none, "select_pick_count", select_pick_count(c.ram, hook_call_f, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x1E3AB0, 0x30, none, "select_handicap", select_handicap(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
+    P(0x1E3B48, 0x20, none, "select_record_pick", select_record_pick(c.ram, hook_call_f, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x1E3BA8, 0x20, integer, "select_take_back", return I(s32(select_take_back(c.ram, hook_call_f, c.arg(0))));),
+    P(0x1E3C28, 0x30, none, "select_set_partner_file", if (hook_call_f(c.ram, 0x197BF0, std::array<u32, 1>{u32(s32(s8(c.ram[c.arg(0) + 0x23])))}.data(), 1, nullptr, 0) == 0) wr32(c.ram, c.arg(0) + 0x10, c.arg(1)); return kVoid;),
+    P(0x1E3C68, 0, none, "select_state_bytes", select_state_bytes(c.ram, c.arg(0)); return kVoid;),
+    P(0x1E3CA8, 0xB0, integer, "select_decide", return I(s32(select_decide(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2), c.arg(3))));),
+    P(0x1E4070, 0x90, integer, "select_player_step", return I(s32(select_player_step(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2))));),
+    P(0x1E4680, 0x80, integer, "select_players_frame", return I(s32(select_players_frame(c.ram, hook_call_f, c.arg(0), c.arg(1))));),
+    P(0x1E47A0, 0x70, none, "select_setup_players", select_setup_players(c.ram, hook_call_f, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x1E48A0, 0xA0, none, "select_finish", select_finish(c.ram, hook_call_f, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x1E4A68, 0x40, none, "select_mode_frame", select_mode_frame(c.ram, hook_call_f); return kVoid;),
+    P(0x1E4D98, 0x40, integer, "select_next_costume", return I(s32(select_next_costume(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2))));),
+    P(0x1E4FB0, 0x20, none, "select_set_8c", wr32(c.ram, 0x36C410 + 0x8C, c.arg(0)); return kVoid;),
     P(0x1E4FD8, 0, integer, "select_players", return I(0x36C340);),
     P(0x1E4FE8, 0, integer, "select_record", return I(0x36C410);),
+    P(0x1E4FF8, 0x20, integer, "select_port_absent", return I(s32(((rd32(c.ram, 0x36C410 + 4) >> (c.arg(0) & 31)) ^ 1) & 1));),
+    P(0x1E5030, 0x30, integer, "select_port_status", return I(s32((((rd32(c.ram, 0x36C410 + 4) >> (c.arg(0) & 31)) ^ 1) & 1) | (rd32(c.ram, 0x357D84 + 4 * c.arg(0)) << 1)));),
     P(0x1E5070, 0, integer, "flow_player_file", return I(s32(flow_player_file(c.ram, c.arg(0))));),
+    P(0x1E50A0, 0, none, "select_set_3578a0", wr32(c.ram, 0x3578A0 + 4 * c.arg(0), c.arg(1)); return kVoid;),
+    P(0x1E50B8, 0, none, "select_set_3578a8", wr32(c.ram, 0x3578A8 + 4 * c.arg(0), c.arg(1)); return kVoid;),
     P(0x1E50D0, 0x10, integer, "select_rec_80", return I(s32(rd32(c.ram, 0x36C410 + 0x80)));),
     P(0x1E50F0, 0x40, integer, "select_stage_pick", return I(s32(select_stage_pick(c.ram, hook_call_f)));),
     P(0x1E51A0, 0x10, integer, "select_rec_88", return I(s32(rd32(c.ram, 0x36C410 + 0x88)));),
@@ -951,6 +992,7 @@ const Port kTable[] = {
     P(0x1E51E0, 0x10, integer, "select_rec_10", return I(s32(rd32(c.ram, 0x36C410 + 0x10)));),
     P(0x1E5200, 0x10, integer, "select_rec_98", return I(s32(rd32(c.ram, 0x36C410 + 0x98)));),
     P(0x1E5220, 0x10, integer, "select_rec_94", return I(s32(rd32(c.ram, 0x36C410 + 0x94)));),
+    P(0x1E7AF8, 0x40, integer, "select_ladder_pair", return I(s32(select_ladder_pair(c.ram, hook_call_f, c.arg(0), c.arg(1))));),
     P(0x1E8870, 0, none, "flow_clear_3578b4", flow_clear_3578b4(c.ram); return kVoid;),
     P(0x1E8930, 0, integer, "flow_get_3578b4_if", return I(flow_get_3578b4_if(c.ram, c.arg(0)));),
     P(0x1E8B08, 0, none, "flow_round_end_entry0",
@@ -969,6 +1011,9 @@ const Port kTable[] = {
     P(0x1E9D18, 0x50, none, "hud_coin_prompt",
       hud_coin_prompt(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), hook_call_f); return kVoid;),
     P(0x1E9E20, 0, integer, "flow_get_356710", return I(s32(flow_get_356710(c.ram)));),
+    P(0x1E9E60, 0x10, integer, "select_stage_unlock", return I(s32(hook_call_f(c.ram, rd32(c.ram, 0x2BC398 + 12 * c.arg(0)), nullptr, 0, nullptr, 0)));),
+    P(0x1E9E98, 0, integer, "stage_always", return I(1);),
+    P(0x1E9EA0, 0, integer, "stage_never", return I(0);),
     P(0x1E9EE8, 0, integer, "select_table_2bc390", return I(s32(rd32(c.ram, 0x2BC390 + 12 * c.arg(0))));),
     P(0x1EAA48, 0, none, "flow_bump_36ee5c",
       flow_bump_36ee5c(c.ram, c.arg(0), c.arg(1), [](std::span<u8> ram, u32 addr, const u32*, u32) {

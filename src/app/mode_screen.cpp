@@ -1,5 +1,6 @@
 #include "app/mode_screen.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -38,6 +39,21 @@ bool ModeScreen::init(Engine& eng, int kind, std::string& err) {
         return false;
     if ((kind_ == 3 || kind_ == 4) && !select2_.init(eng, sel2_, err))
         return false;
+    return true;
+}
+
+bool ModeScreen::init_preselected(Engine& eng, int kind, const Picks& pk, std::string& err) {
+    if (!init(eng, kind, err))
+        return false;
+    sel1_ = {true, pk.slot0, pk.file0};
+    sel2_ = {true, pk.slot1, pk.file1};
+    team1_ = pk.team0;
+    team2_ = pk.team1;
+    pick_stage_ = pk.stage;
+    if (kind_ == 4 && team2_.empty()) // the CPU team: random fighters, as many as the player's
+        for (size_t i = 0; i < std::max<size_t>(team1_.size(), 1); i++)
+            team2_.push_back(random_opponent());
+    phase_ = PRESELECTED;
     return true;
 }
 
@@ -130,11 +146,16 @@ void ModeScreen::build_ladder(Engine& eng) {
         build_story(eng);
         break;
     case 3:
-        fights_.push_back({sel2_.file, random_stage()}); // VS: one fight, the pair as chosen
+        fights_.push_back({sel2_.file, pick_stage_ >= 0 ? pick_stage_ : random_stage()}); // VS: the pair as chosen
         break;
-    case 6: // Survival: random fights until a loss, the first one here
-    case 7:
+    case 7: // Practice and Training: the partner and stage picked on the ported select, if any
     case 8:
+        if (sel2_.file >= 0) {
+            fights_.push_back({sel2_.file, pick_stage_ >= 0 ? pick_stage_ : random_stage()});
+            break;
+        }
+        [[fallthrough]];
+    case 6: // Survival: random fights until a loss, the first one here
         fights_.push_back({random_opponent(), random_stage()});
         break;
     }
@@ -257,6 +278,14 @@ void ModeScreen::draw(Engine& eng, Framebuffer& fb) {
             }
         }
         break;
+    case PRESELECTED: // the ported select has chosen: straight to the fights
+        if (kind_ == 4)
+            push_team_fight(eng);
+        else {
+            build_ladder(eng);
+            push_fight(eng, fights_[0].first, fights_[0].second);
+        }
+        break;
     case SELECT_P2:
         select2_.draw(eng, fb);
         if (select2_.quit_requested) {
@@ -281,7 +310,7 @@ void ModeScreen::draw(Engine& eng, Framebuffer& fb) {
                 team_i2_++;
             else
                 team_i1_++;
-            if (team_i1_ >= 3 || team_i2_ >= 3) {
+            if (team_i1_ >= int(team1_.size()) || team_i2_ >= int(team2_.size())) {
                 phase_ = DONE;
                 quit_requested = true;
             } else
