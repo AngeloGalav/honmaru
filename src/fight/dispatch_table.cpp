@@ -1613,6 +1613,10 @@ const Port kTable[] = {
     P(0x22C798, 0, integer, "text_queue_rewind", return I(s32(text_queue_rewind(c.ram, c.arg(0))));),
     P(0x22C7A8, 0, integer, "text_queue_terminate", return I(s32(text_queue_terminate(c.ram, c.arg(0))));),
     P(0x231AE8, 0, integer, "flow_set_1cd58c3_1", return I(s32(flow_set_1cd58c3_1(c.ram)));),
+    // The scratchpad bump allocator: it writes only the scratchpad header (outside main RAM,
+    // unread by the ported flow) and returns the block base; the hook word at scratch+0x38 is
+    // never set in any flow the engine runs. Facts: docs/specs/scratch_alloc.md.
+    P(0x2320E0, 0, integer, "scratch_alloc", return I(0x70000050);),
     P(0x2332E8, 0, none, "flow_clear_node_pool", flow_clear_node_pool(c.ram); return kVoid;),
     P(0x233328, 0, integer, "flow_set_357278_1", return I(s32(flow_set_357278_1(c.ram)));),
     P(0x233510, 0, integer, "flow_calc_356000_gaps", return I(flow_calc_356000_gaps(c.ram));),

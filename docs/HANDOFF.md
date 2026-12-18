@@ -5230,3 +5230,26 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
 - **Next:** census in hit order: `0x2320E0` (writes VU space at `0x7000xxxx`), `0x22B6A0` (text
   area — Claude's, skip), then the 2401-hit group (`0x1A4DE0`, `0x1A6270`, `0x1BA7A0`, `0x216928`,
   `0x216BB8`, `0x25B330`).
+
+## 2026-12-18 — J8.1: the scratchpad allocator 0x2320E0 is ported
+
+- **What:** `P(0x2320E0, 0, integer, "scratch_alloc", …)` — the EE-scratchpad block allocator the
+  ported chains call (`kAlloc`, 4502 live hits). Facts in `docs/specs/scratch_alloc.md`. The
+  original writes only the scratchpad control block (`+0x20..+0x2E`, outside main RAM — the engine
+  models main RAM only), spin-waits on the VU0 hook word at `scratch+0x38` (never set in any flow
+  the engine runs), and returns the constant block base `0x70000050`. Nothing outside the call
+  reads the block (chains.md §0), so the port returns the base and writes nothing; the spec lists
+  the known limit (a future flow that sets the hook word from ported code would need the original).
+- **Verified:**
+  - Diff test `scratch_alloc` (tools/diffharness/diff_scratch_alloc.cpp): PASS 4000 samples — for
+    every mode (0–3 plus out-of-range) and size (0, tiny, 0x150, the `0x3FB0` boundary ±2, random
+    up to 0x7FFFFFFF) the original leaves a noise-filled main-RAM window untouched and the port
+    matches `v0`. No save state needed.
+  - Mutation run (`build/mut_scratchalloc.sh`): 6/6 killed (return 0, base+1, the size, base+size,
+    a main-RAM write, decline).
+  - Full suite 1051/1052 — the one FAIL is still `record_scan` on practice_mode (blocker in the
+    entry above); `fight_frame_spine` 600 frames PASS on all nine captures; live 300-frame census
+    — `0x2320E0` no longer in the fallback census (top now `0x22B6A0` 3204, Claude's text area —
+    skip — then the 2401-hit group).
+- **Next:** census in hit order: `0x22B6A0` (text area — Claude's, skip), then the 2401-hit group
+  (`0x1A4DE0`, `0x1A6270`, `0x1BA7A0`, `0x216928`, `0x216BB8`, `0x25B330`), then the 2400 group.
