@@ -5125,3 +5125,40 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   `0x253650`), `0x1C2B08` (roster loop over `0x2A9420`, calls `0x1B9DF8`/`0x1B9E08`/`0x1C1150`),
   `0x2320E0` (writes VU space at `0x7000xxxx`), `0x22B6A0` (text area — Claude's, skip), then
   the 2401-hit group (`0x1A4DE0`, `0x1A6270`, `0x1BA7A0`, `0x216928`, `0x216BB8`, `0x25B330`).
+
+## 2026-12-18 — J8.1: the fighter animation state machine 0x253440 is ported
+
+- **What:** `fight::fighter_state_pump` / `fight::anim_apply` (`src/fight/fighter_state.cpp`) —
+  the per-fighter animation pump the spine calls every frame (4802 live hits, the biggest
+  fallback) and its sampler `0x2538A0`. The cluster's six small members were already ported in
+  `frame.cpp` (`copy_30f_e60_c0_e78`, `fighter_stage_motion_bones`, `fighter_arm_root_push`,
+  `fighter_set_e6c_e70_e74_window`, `fighter_set_e6c_e70_e74`, `fighter_step_root_push`) and are
+  called directly. Facts in `docs/specs/fighter_state.md`; `quat_matrix_words_to` (yaw.h) is the
+  word form of `quat_matrix` for callers whose matrix sits in the original's stack.
+- **Shape:** the pump: `flow_paused` early-out; the `0x356088` **countdown** (the `sw` in the
+  reset `jal`'s delay slot stores flag−1 *before* the callee runs — not the reset's v0, which is
+  what the first port draft wrongly stored); the `a1`/`s1` likely-branch gate chain over
+  `rec+0x28` bits 0/1, `rec+0x30/0x31` vs `s16@f+0x94`, `u8@f+0x173/0x330/0x257/0x261`,
+  `s16@f+0x15A`; the state dispatch on `u32@f+0xE74` (1: `E98 ≤ 0` or `a1` ends the anim, 2/3:
+  `E98 < E90` keeps it, `s1` ends it early); try-start → reaction → extend; tail apply (`0x2538A0`)
+  vs advance (`0x253D50`) on `u8@f+0x26E`, then the snapshot. The apply: state blocks fill
+  `E9C…EA8` (record pair + frame pair), then one-buffer (state 1) or two-buffer (2/3) motion
+  sampling into the flat scratch `0x2D9020`/`0x2D9190`, root rotated by the node matrix / the
+  first quaternion's matrix, root delta to `f+0xE7C`, `body_write` into the node scratch, and the
+  22×4 `sub4_to` node-difference loop into `[[f+0xF08]+0x1AC]`.
+- **Verified:**
+  - Diff test `fighter_state_pump` (tools/diffharness/diff_fighter_state.cpp): PASS 2000 fuzzed
+    samples on practice_mode and mid_fight (gates, state words, counters, record window bytes,
+    root floats, the `keyframe_scale` factors `f+0x100/0xDB4/0xDB8`, and half the time a random
+    real move record via `moveset_record` — the capture's stance has zero root motion, which
+    made the root rotation blind in the first fuzz). Iterations where the fuzzed state traps the
+    original are skipped.
+  - Mutation run (`build/mut_fstate.sh`): 12/12 killed (reset countdown→0, `st≤0` route, `0x257`
+    a1, `rec+0x31` gate, L5CC `s1` skip, EA4/E98 off-by-one, one-buffer root f4/f3 swap,
+    two-buffer delta swap, EA8 −1, tail apply/advance swap, EA4 delay-slot zero).
+  - Full suite 1050/1050; `fight_frame_spine` 600 frames PASS on all nine captures; live
+    300-frame census — `0x253440` no longer in the fallback census (top now `0x1C2B08` 4800).
+- **Next:** census in hit order: `0x1C2B08` (roster loop over `0x2A9420`, calls
+  `0x1B9DF8`/`0x1B9E08`/`0x1C1150`), `0x2320E0` (writes VU space at `0x7000xxxx`), `0x22B6A0`
+  (text area — Claude's, skip), then the 2401-hit group (`0x1A4DE0`, `0x1A6270`, `0x1BA7A0`,
+  `0x216928`, `0x216BB8`, `0x25B330`).

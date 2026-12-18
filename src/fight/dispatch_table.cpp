@@ -37,6 +37,7 @@
 #include "fight/skeleton_steps.h"
 #include "fight/chains.h"
 #include "fight/cpu_ai.h"
+#include "fight/fighter_state.h"
 #include "fight/hud_fill.h"
 #include "fight/hud_text.h"
 #include "fight/front_push.h"
@@ -1771,12 +1772,15 @@ const Port kTable[] = {
       fighters_stage_bones_20_356088(c.ram); return kVoid;),
     P(0x253400, 0, none, "fighter_stage_bones_20_356088",
       fighter_stage_bones_20_356088(c.ram, c.arg(0)); return kVoid;),
+    P(0x253440, 0, none, "fighter_state_pump",
+      fighter_state_pump(c.ram, c.arg(0)); return kVoid;),
     P(0x253650, 0, integer, "fighter_arm_root_push",
       return I(s32(fighter_arm_root_push(c.ram, c.arg(0))));),
     P(0x253728, 0, integer, "fighter_set_e6c_e70_e74_window",
       return I(s32(fighter_set_e6c_e70_e74_window(c.ram, c.arg(0))));),
     P(0x253840, 0, integer, "fighter_set_e6c_e70_e74",
       return I(s32(fighter_set_e6c_e70_e74(c.ram, c.arg(0))));),
+    P(0x2538A0, 0, none, "anim_apply", anim_apply(c.ram, c.arg(0)); return kVoid;),
     P(0x253D50, 0, none, "fighter_step_root_push",
       fighter_step_root_push(c.ram, c.arg(0)); return kVoid;),
     P(0x253F38, 0, integer, "motion_sample_ptr", return I(s32(motion_sample_ptr(c.arg(0))));),
