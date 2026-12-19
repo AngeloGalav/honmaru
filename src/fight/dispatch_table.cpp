@@ -11,6 +11,7 @@
 #include "fight/bones.h"
 #include "fight/body.h"
 #include "fight/body_pose.h"
+#include "fight/camera_focus.h"
 #include "fight/conditions.h"
 #include "fight/demo.h"
 #include "fight/dist_update.h"
@@ -787,6 +788,10 @@ const Port kTable[] = {
                       FighterInitHooks{hook_call}); return kVoid;),
     P(0x1BA508, 0, integer, "round_extra_fighters_reset",
       return I(s32(round_extra_fighters_reset(c.ram, RoundHooks{hook_call})));),
+    P(0x1BA7A0, 0xC0, none, "camera_focus_update",
+      if (!camera_focus_update(c.ram, c.sp))
+          return kDecline;
+      return kVoid;),
     P(0x1BAE50, 0, real, "flow_get_357814", return F(flow_get_357814(c.ram));),
     P(0x1BAE58, 0, real, "flow_get_357818", return F(flow_get_357818(c.ram));),
     P(0x1BAE60, 0, none, "fighter_extra_pos_copy", fighter_extra_pos_copy(c.ram); return kVoid;),

@@ -5310,3 +5310,26 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     2401 group).
 - **Next:** `0x1BA7A0` camera focus slots (spec `docs/specs/camera_focus.md`), then `0x216928`,
   `0x216BB8`, `0x25B330`, then the 2400 group.
+- **2026-12-19: camera focus pass 0x1BA7A0 ported.**
+  - Spec `docs/specs/camera_focus.md`: the per-frame focus assignment (2401 live hits) — four
+    loops over the fighters (view probe, count focused, clear stale, assign new) with the
+    normal/demo passes, the flow-8 raised probe (height 2000.0, `y + hbase` then `+200.0` in
+    that order), the limit break whose store sits in the limit test's delay slot, the always-set
+    view gate 0x3560F0 (delay slot of the count-0 return), and the `0x7FFFFFFF` variant
+    (`0x1BA670`: equality shortcut, mode-6 gate, `lq f+0xE00` projection, no limit). Ghidra's
+    dataflow was wrong twice (inverted `bc1f` sense on `slot+0x08`; the demo-gate return's
+    delay-slot `ra` restore) — the raw disassembly rules.
+  - Port `src/fight/camera_focus.{h,cpp}` (`camera_focus_update(ram, sp)`), dispatch entry
+    `P(0x1BA7A0, 0xC0, …)`; the probe quad, projected point and view_point_test scratch live on
+    the dispatcher's frame at sp+0x00/0x10/0x20, as on the original's stack.
+  - **Verified:** diff test `camera_focus` PASS 1200 samples (mid_fight; fuzzes modes, slot
+    flags, both limits, the gates, height bases, threshold, equality constant, flow word, demo
+    mode; count shrunk to 0 sometimes). Mutants 11/13 killed; two equivalent survivors: loop
+    2's `slot+0x04`/`slot+0x08` tests are interchangeable (loop 1 just made them equal) and
+    loop 4's limit `break` is redundant behind the top-of-loop `c < limit` continue.
+  - Full suite 1054/1055 (the one FAIL is still `record_scan` on practice_mode, blocker above);
+    `fight_frame_spine` 600 frames PASS on all captures; live 300-frame census — `0x1BA7A0` no
+    longer in the fallback census (top `0x22B6A0` 3204 — Claude's text area, skip — then the
+    2401 group `0x216928`, `0x216BB8`, `0x25B330`).
+- **Next:** `0x216928` (camera director), `0x216BB8` (view builder), `0x25B330`, then the 2400
+  group.
