@@ -4954,3 +4954,35 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   - **Superseded list (kept):** 0x1F6800 (with 0x1EFBB0, the
     countdown), 0x1F6A40, 0x1F3970, then the driver 0x1F7288. After that, run the select screen live
     from its own state.
+
+## 2026-12-19 — J6.5: the FMVs play through FFmpeg
+
+- **D14 revised (Angelo, 2026-12-17):** J6.5 plays the movies through **FFmpeg**, LGPL build
+  (`--disable-gpl`), **dynamically linked**; the clean-room MPEG-2 decoder is not needed.
+  Recorded in the plan §7.
+- **Facts** (docs/formats/mpeg2_fmv.md, verified against the disc): movie `m` is raw DATA.BIN
+  **record 47+m** (`m = 0..27`, `id_hi = 0xFFFF`), every non-empty one starts with `00 00 01 B3`;
+  record 59 (movie 12) is empty. The streams are MPEG-2 MP@ML **640×448 4:3 29.97 fps,
+  interlaced top-field-first**, no audio in the records. The movie parameter table at `0x31D690`
+  is still **not decoded** — standalone playback does not need it.
+- **New code:**
+  - `Disc::read_record_range` (src/disc): decoded byte range of a record, flip-aware, so the
+    18–179 MB movies stream instead of being slurped.
+  - `src/video/fmv.{h,cpp}` — `FmvPlayer`: 512 KiB parser window fed from 64 KiB disc reads,
+    `av_parser_parse2` → `avcodec_send_packet` → `avcodec_receive_frame` → `sws_scale` to RGBA8.
+    AUs the decoder rejects are dropped and playback continues: the streams carry damaged data,
+    and movie 1 has one AU (record offset 3668968) that `avcodec_send_packet` answers with
+    `AVERROR_INVALIDDATA` although the bytes are exactly the disc's (mpeg2_fmv.md §3).
+  - `src/app/movie_screen.{h,cpp}` + `--screen movie --movie N` (engine/main): one movie per
+    run, Start quits, the stream end holds the last frame.
+  - FFmpeg n7.1 built `--disable-gpl --enable-shared --disable-everything
+    --enable-parser=mpegvideo --enable-decoder=mpeg2video` (+swscale) in `docker/dev.Dockerfile`;
+    CMake finds it via pkg-config; THIRD-PARTY-NOTICES has the FFmpeg row. `docker/common.sh`
+    learned `EXTRA_MOUNTS` (as on main) so linked worktrees can run the hook.
+- **Verified:** movie 1 (record 48) decodes continuously — 300 frames in a row in the standalone
+  player test, and headless `--screen movie --movie 1 --frames 240` writes 241 frame PNGs whose
+  content changes (build/movie_out/f0200.png is real video, 417 KB; a black frame is 2.3 KB).
+  check_tree, check_program_code and the interpreter self-tests pass on the FFmpeg image.
+- **Open:** FMV audio (not in these records; location unknown), the `0x31D690` table, and wiring
+  the player into the mode-8 ending flow (which movie, when) — that is the J6 ending integration,
+  not J6.5's playback.
