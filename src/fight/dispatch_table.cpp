@@ -13,6 +13,7 @@
 #include "fight/body_pose.h"
 #include "fight/conditions.h"
 #include "fight/demo.h"
+#include "fight/dist_update.h"
 #include "fight/damage.h"
 #include "fight/effects.h"
 #include "fight/facing.h"
@@ -543,6 +544,13 @@ const Port kTable[] = {
     P(0x1A4CD0, 0, none, "flow_set_1000_triple", flow_set_1000_triple(c.ram, c.arg(0)); return kVoid;),
     P(0x1A4CE8, 0x30, integer, "flow_fighter_distance",
       return I(flow_fighter_distance(c.ram, FlowDistanceHooks{hook_call_f}));),
+    // The per-frame distance pass: distance globals, arena midpoint, far-fighter snap and the
+    // per-fighter distance fields. Facts: docs/specs/dist_update.md.
+    P(0x1A4DE0, 0, none, "dist_update", {
+        if (!dist_update(c.ram))
+            return kDecline;
+        return kVoid;
+    }),
     P(0x1A54A0, 0, none, "facing_update", facing_update(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x1A5720, 0, none, "fighters_clear_25c_25e", fighters_clear_25c_25e(c.ram); return kVoid;),
     P(0x1A57E0, 0x30, none, "body_push", body_push(c.ram, c.sp, hook_call_f); return kVoid;),

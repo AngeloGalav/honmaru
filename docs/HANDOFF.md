@@ -5253,3 +5253,28 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     skip — then the 2401-hit group).
 - **Next:** census in hit order: `0x22B6A0` (text area — Claude's, skip), then the 2401-hit group
   (`0x1A4DE0`, `0x1A6270`, `0x1BA7A0`, `0x216928`, `0x216BB8`, `0x25B330`), then the 2400 group.
+
+## 2026-12-19 — J8.1: the fighter distance pass 0x1A4DE0 is ported
+
+- **What:** `P(0x1A4DE0, 0, none, "dist_update", …)` — the per-frame distance pass (2401 live
+  hits): publishes the tracked pair's ground distance (`f32@0x356060`), keeps the arena midpoint
+  (`0x358090`), snaps fighters more than 3712 from that midpoint back onto its ring (θ =
+  wrap(−atan2), the `0x1D6918` Y-rotation matrix with row 3 patched to the midpoint, `r = C +
+  3712·(c,0,−s)`), and fills every fighter's distance fields `+0x1C4..+0x210` (stance discount,
+  FLT_MAX sentinel, demo/pad swap). Facts in `docs/specs/dist_update.md`; port in
+  `src/fight/dist_update.cpp`. It declines when a fighter/opponent pointer resolves outside main
+  RAM. Known limit: the original's sqrt-NaN path calls `sqrtf` (errno write) — not modeled; no
+  engine flow produces NaN positions.
+- **Verified:**
+  - Diff test `dist_update` (tools/diffharness/diff_dist_update.cpp): PASS 1200 samples (mid_fight)
+    — fuzzes positions, stance `+0x42`, input source `+0x19D`, opponent pointers, flow state (the
+    {4,5,6,14,15,16} gate both ways), demo mode, the midpoint, and fighter count 1..15.
+  - Mutation run (`build/mut_distupdate.sh`): 14/14 killed. The last to fall was "no demo 7424":
+    the demo loop writes `q+0x1CC+4i` for i < count, which covers `q+0x20C` when count ≥ 16 — the
+    7424.0 override is invisible at the capture's count 20. The fuzz now shrinks `u32@0x3560E0`
+    and points the recorder base `0x357468` so the opponent is the demo fighter (spec §3).
+  - Full suite 1052/1053 — the one FAIL is still `record_scan` on practice_mode (blocker above);
+    `fight_frame_spine` 600 frames PASS on all nine captures; live 300-frame census — `0x1A4DE0`
+    no longer in the fallback census (37 entries; top `0x22B6A0` 3204 — Claude's text area, skip).
+- **Next:** census in hit order: the rest of the 2401 group (`0x1A6270` — spec and port drafted,
+  pending verification — `0x1BA7A0`, `0x216928`, `0x216BB8`, `0x25B330`), then the 2400 group.
