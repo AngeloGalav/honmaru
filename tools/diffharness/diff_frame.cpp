@@ -2740,7 +2740,7 @@ DIFF_TEST(obj_pack_descriptor_table, "fn_001EF298 vs t4r::fight::obj_pack_descri
         ctx.ee.reset();
         Ee& ee = ctx.ee;
         Rng& r = ctx.rng;
-        ee.w32(0x2C2A60, u32(r.chance(0.7) ? 3 : r.range(0, 5)));  // slot_1c_eq3(0x4B)
+        ee.w32(0x2C2A00, u32(r.chance(0.7) ? 3 : r.range(0, 5)));  // slot 0x4B +0x1C, its status
         ee.w32(0x371000, u32(r.chance(0.7) ? r.range(1, 4) : 0));  // the block count
         const u32 blk = 0x340000 + 4 * u32(r.range(0, 0x100));
         ee.w32(0x371004, blk - 0x371000);  // the block offset

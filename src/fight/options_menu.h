@@ -21,6 +21,15 @@ void options_page0_draw(std::span<u8> ram, StepCall call);                     /
 void options_page0_reset(std::span<u8> ram, StepCall call);                    // 0x273858
 u32 options_entrance(std::span<u8> ram, StepCall call, u32 K);                 // 0x2791B0
 void options_reset_pages(std::span<u8> ram, StepCall call);                    // 0x279130
+// The other pages' resets (§3.5), each when its layout slot is loaded.
+void options_page_reset(std::span<u8> ram, StepCall call, u32 slot, u32 K); // 0x273EE0 / 0x274CD8 / 0x277550
+void options_page3_reset(std::span<u8> ram, StepCall call);                 // 0x276418
+void options_page4_reset(std::span<u8> ram, StepCall call);                 // 0x2756B8
+void options_page6_reset(std::span<u8> ram, StepCall call);                 // 0x277D98
+void options_pads_reset(std::span<u8> ram, StepCall call);                  // 0x1E2B30
+// 0x2700C0: the six matrices at R from the page's objects a and b and the panel's objects 6, 3, 4, 2.
+void options_take_matrices(std::span<u8> ram, StepCall call, u32 K, u32 a, u32 b, u32 R);
+void options_panel_matrix(std::span<u8> ram, StepCall call, u32 id, u32 to); // 0x24CF90 and its three siblings
 // The entrance helpers (§3.4); a and b are float bits.
 void options_slide(std::span<u8> ram, StepCall call, u32 a, u32 b, u32 lo, u32 hi, u32 t, u32 id, u32 L, u32 R);
 void options_grow(std::span<u8> ram, StepCall call, u32 a, u32 lo, u32 hi, u32 t, u32 id, u32 L, u32 R);

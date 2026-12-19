@@ -3,6 +3,8 @@
 
 #include "state_run.h"
 
+#include "base/ee_float.h"
+
 namespace t4r::diff {
 
 namespace {
@@ -103,6 +105,48 @@ DIFF_TEST(options_reset_pages, "fn_00279130 (every page's reset) vs t4r::fight::
     run_state(ctx, 0x279130, 30, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
         shake(ram, r);
         return {};
+    });
+}
+
+DIFF_TEST(options_page_resets, "each page's reset 0x273858 ... 0x277D98, 0x1E2B30 and the matrix copy 0x2700C0 vs t4r::fight (options capture)") {
+    if (!options_capture(ctx))
+        return;
+    // The matrices, the shown flags and the words the resets write, all disturbed first.
+    const auto disturb = [](std::span<u8> ram, Rng& r) {
+        shake(ram, r);
+        for (u32 a = 0x1E34920; a < 0x1E34C20; a += 4)
+            wr32(ram, a, r.u32_());
+        wr32(ram, 0x1E34AD8, ee::from_host(r.uniform(-300.f, 300.f)));
+        for (u32 a = 0x3576CC; a <= 0x3576E0; a += 4)
+            wr32(ram, a, r.u32_());
+        wr32(ram, 0x3576C8, u32(r.range(0, 5)));
+        wr32(ram, 0x357C84, r.u32_());
+        wr32(ram, 0x357680, r.u32_());
+        wr32(ram, 0x357684, r.u32_());
+        for (u32 pg = 0; pg < 15; pg++)
+            ram[kPages + 0x18 * pg + 5] = u8(r.range(1, 5));
+        for (u32 K : {0x1E34C20u, 0x1E34C70u, 0x1E34CC0u, 0x1E34D10u, 0x1E34D60u, 0x1E34DB0u, 0x1E36B98u})
+            if (const u32 L = rd32(ram, K + 4); L != 0 && L < 0x1F00000)
+                for (u32 i = 0, n = rd32(ram, L + 0x28); i < n && i < 400; i++)
+                    if (const u32 o = rd32(ram, L + 0x30 + 4 * i); o != 0 && o < 0x1F00000) {
+                        wr16(ram, o + 0x52, u16(r.range(0, 1)));
+                        wr32(ram, o + 0x44, ee::from_host(r.uniform(-300.f, 300.f))); // its height
+                        // The colour of its first primitive (group 0, at o+0x60).
+                        if (const u32 q = rd32(ram, o + 0x68); rd32(ram, o + 0xC) && rd32(ram, o + 0x60) && q < 0x1F00000)
+                            for (u32 c = 0; c < 4; c++)
+                                wr32(ram, (q & ~15u) + 0x20 + 4 * c, ee::from_host(r.uniform(0.f, 128.f)));
+                    }
+        if (r.chance(0.1)) // now and then one slot is not loaded
+            wr32(ram, 0x2C1148 + 0x54 * u32(r.range(100, 0x6A)) + 0x1C, 1);
+    };
+    for (u32 addr : {0x273858u, 0x273EE0u, 0x274CD8u, 0x276418u, 0x2756B8u, 0x277550u, 0x277D98u, 0x1E2B30u})
+        run_state(ctx, addr, 30, [&](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+            disturb(ram, r);
+            return {};
+        });
+    run_state(ctx, 0x2700C0, 30, [&](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        disturb(ram, r);
+        return {kK, u32(r.range(100, 106)), u32(r.range(200, 206)), r.chance(0.5) ? 0x1E34920u : 0x1E34AA0u};
     });
 }
 

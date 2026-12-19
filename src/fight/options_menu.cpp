@@ -466,6 +466,86 @@ u32 options_entrance(std::span<u8> ram, StepCall call, u32 K) {
     return 1;
 }
 
+void options_panel_matrix(std::span<u8> ram, StepCall call, u32 id, u32 to) {
+    const Out out{ram, call};
+    out(0x1D5990, {to, obj(out, 0x1CE5ED0, id) + 0x10});
+}
+
+void options_take_matrices(std::span<u8> ram, StepCall call, u32 K, u32 a, u32 b, u32 R) {
+    const Out out{ram, call};
+    const u32 L = rd32(ram, K + 4);
+    out(0x1D5990, {R, obj(out, L, a) + 0x10});
+    out(0x1D5990, {R + 0x40, obj(out, L, b) + 0x10});
+    out(0x24CF90, {R + 0x80});
+    out(0x24CFD0, {R + 0xC0});
+    out(0x24D010, {R + 0x100});
+    out(0x24D050, {R + 0x140});
+}
+
+namespace {
+void hide_all(std::span<u8> ram, u32 K) {
+    const u32 L = rd32(ram, K + 4);
+    for (u32 i = 0; i < rd32(ram, L + 0x28); i++)
+        show(ram, rd32(ram, L + 0x30 + 4 * i), 0);
+}
+} // namespace
+
+void options_page_reset(std::span<u8> ram, StepCall call, u32 slot, u32 K) {
+    const Out out{ram, call};
+    if (out(0x201A88, {slot}) == 0)
+        return;
+    out(0x2700C0, {K, 5, 7, 0x1E34920});
+    hide_all(ram, K);
+}
+
+void options_page3_reset(std::span<u8> ram, StepCall call) {
+    constexpr u32 K = 0x1E34D60;
+    const Out out{ram, call};
+    if (out(0x201A88, {0x67}) == 0)
+        return;
+    out(0x2700C0, {K, 0x3ED, 0x3EF, 0x1E34920});
+    if (out(0x201A88, {0x67}) != 0)
+        hide_all(ram, K);
+    for (u32 id : {0x4B0u, 0x4B1u, 0x4B3u})
+        out(0x2368E8, {obj(out, rd32(ram, K + 4), id), 0x2E1EF0});
+    wr32(ram, 0x1E34994, 0xC3280000); // -168.0
+}
+
+void options_page4_reset(std::span<u8> ram, StepCall call) {
+    const Out out{ram, call};
+    if (out(0x201A88, {0x68}) == 0)
+        return;
+    out(0x2700C0, {0x1E34D10, 5, 7, 0x1E34920});
+    hide_all(ram, 0x1E34D10);
+    out(0x248750, {0x90, 0});
+    out(0x248750, {0x44, 0});
+}
+
+void options_page6_reset(std::span<u8> ram, StepCall call) {
+    constexpr u32 K = 0x1E36B98, R = 0x1E34AA0, kView = 0x3576C8;
+    static const u32 kTitles[5] = {0xC355, 0x9C45, 0x7535, 0x4E25, 5}; // the title object of each view
+    const Out out{ram, call};
+    if (out(0x201A88, {0x6A}) == 0)
+        return;
+    if (const u32 view = rd32(ram, kView); view < 5)
+        out(0x2700C0, {K, kTitles[view], 7, R});
+    wr32(ram, R + 0x38, ee::add(rd32(ram, R + 0x38), 0x40800000)); // + 4.0
+    hide_all(ram, K);
+    wr32(ram, kView, 4);
+    wr32(ram, 0x357C84, 1);
+    for (u32 a = 0x3576CC; a <= 0x3576E0; a += 4)
+        wr32(ram, a, 0);
+}
+
+void options_pads_reset(std::span<u8> ram, StepCall call) {
+    const Out out{ram, call};
+    const u32 set = out(0x197558);
+    for (u32 p = 0; p < 2; p++) {
+        ram[page_at(out(0x1E2950, {p, set})) + 5] = 0;
+        out(0x26FF80, {p, 0});
+    }
+}
+
 void options_reset_pages(std::span<u8> ram, StepCall call) {
     const Out out{ram, call};
     static const u32 kBlocks[7] = {0x1E34C50, 0x1E34CA0, 0x1E34CF0, 0x1E34D90, 0x1E34D40, 0x1E34DE0, 0x1E36BC8};

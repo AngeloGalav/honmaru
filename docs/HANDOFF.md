@@ -5358,3 +5358,37 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
 
     After that: the boot inits 0x229B60 / 0x229B90, for a capture-free start. `tanf` (0x297C20 with
     its kernel 0x299FF8) is called once by 0x2480C8 when the cache flag is 0, and is not ported yet.
+- 2026-12-19: **Options now loads from the disc through the game's own mode switch (J8.5, step 1 continued).**
+  - **Spec:** loader.md §7 (the mode switch), menus.md §2.2 (the menu's setup and preloader) and the other
+    pages' resets in §3.4.
+  - **Port:**
+    - `src/fight/mode_switch.{h,cpp}`: the loop tail 0x1978D0, 0x205B48 for the front-end modes (it
+      declines the fight-side modes 4, 7, 8, 9, 0xB, 0xD), the way back 0x196F60, the slot releases, the
+      allocator areas, the buffer tables and the film object's reset;
+    - `src/fight/menu_setup.{h,cpp}`: the background preloader 0x1E0630 with its requests and checks, the
+      menu's state-0 helpers, and the front end's fades;
+    - `src/fight/options_menu.cpp`: the six other pages' resets, 0x1E2B30 and the matrix copy 0x2700C0.
+  - **App:** in the main menu and options, `FrontScreen` runs the game's servicer 0x203E00, the mode's handler,
+    0x1978D0 and the read pump 0x214CB8 each frame, with the disc behind 0x223360. OPTIONS and its EXIT are the
+    game's own switch. The options capture and `T4R_OPTIONS_SEED` are gone. `T4R_MENU_RELOAD=1` empties the front
+    layouts' slots and buffers first, so that they can only come from the disc.
+  - **Still a stand-in:** the main_menu capture is still needed to start; the six options sub-pages open the
+    older `OptionsScreen`; the select still enters from its own capture; title and THEATER are not reachable.
+    Sound and memory-card calls are silent.
+  - **Old bug found:** the port of 0x1EF298 masked the wrong bits, and its test never reached that code because
+    it marked the wrong slot word as loaded. Both are fixed (loader.md §7.6).
+  - **Verified:**
+    - the full suite on practice_mode: 1080 of 1080 (`build/scratch/final.sh`);
+    - `fight_frame_spine`, 200 frames each on stance_a, mid_swing, ko_match1 and timeout_match3: 0 mismatches;
+    - the 66 front-end tests on the title, main_menu, options_menu and character_select captures: 262 of 264
+      runs pass. `layout_draw` and `layout_small` crash on character_select (a division by zero in the
+      harness). They are written for the menu capture; the likely cause (inferred, not debugged) is their
+      random pick from a menu layout that the select does not have;
+    - mutants: 53 of 54 killed (mode switch 23 of 23, menu setup 18 of 19, page resets 12 of 12). The survivor
+      changes only an argument of 0x248750, which does nothing;
+    - in the app (scripted pad, headless), the menu and the options page are byte-identical with and without
+      `T4R_MENU_RELOAD=1`. Against a render from the options capture, the page differs only in the selected
+      row's pulsing bar (y 94–101). EXIT returns to the main menu. Not tested by hand yet, nor in the
+      packaged build.
+  - **Next:** the boot inits 0x229B60 / 0x229B90, for a start without a capture; then the title (mode 1,
+    0x1E0728), the six options sub-pages, and the select by the real mode switch.

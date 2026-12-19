@@ -310,7 +310,7 @@ one group to the next. It cannot show with the game's records, which give every 
 with sub-blocks (checked on the options_menu capture), so the walk's result is never used. The records'
 parent indices are all −1; the test gives some objects parents.
 
-## 6. Tests
+## 6. Tests of §1–§5
 
 `tools/diffharness/diff_loader.cpp`, any capture (`T4R_FIGHT_STATE`; run on main_menu):
 
@@ -325,3 +325,116 @@ parent indices are all −1; the test gives some objects parents.
 | `loader_hooks` | `0x202D78`, `0x203978` for every handled kind, their callees logged by stubs |
 | `front_layout_build` | `0x248298`, `0x235850`, `0x2480C8`, `0x277F10` (§5) |
 | `front_requests` | §5.2–5.3's requests and setters |
+
+## 7. The mode switch (loop tail `0x1978D0`)
+
+Status: **verified** 2026-12-19 (listings; diff tests `mode_release`, `mode_areas`, `mode_film`,
+`mode_switch` on the title, main menu, options and select captures). Port: `src/fight/mode_switch.{h,cpp}`.
+
+### 7.1 `0x1978D0`, once per frame after the mode's handler
+
+1. Pending mode p = u32 `0x357D3C`. When p ≠ 0xE: the pending word = 0xE, previous (`0x357D40`) = current,
+   current (`0x357D38`) = p, then in order:
+   - `0x205B48(p, the old mode)` (§7.2);
+   - `0x25DB70()` when the game kind (u32 `0x2A8BF8`) is 9 and the mode is 4;
+   - the film object's reset (§7.6): `0x2674B0(0x2DFCDC, 0, 0)`, `0x267690(0x2DFCB4, 0x2DFCDC, 1, 0, 0)`,
+     `0x268400(0x2DFBB8, 0x2DFCB4)`;
+   - `0x24F078()`, `0x1EFCE8()`, `0x214610(mode)` (§7.6), `0x233548()`.
+2. Pending sub-state s = u32 `0x357D48`. When s ≠ 0x1F: the pending word = 0x1F, previous (`0x357D4C`) =
+   current, current (`0x357D44`) = s; then `0x2686A0(0x2DFBB8)`, unless s is 0x10 or 0x11 and the mode is 4.
+3. u32 `0x357D8C` = u32 `0x357D90`.
+
+`0x196F60(mode)` is the front end's way back: `0x1DDDE8()`, `0x22A980(0)`, `0x197888(mode, 0)`.
+
+### 7.2 `0x205B48(new, old)`
+
+| New mode | Calls |
+| --- | --- |
+| 1, 2, 3, 5 | `0x2048E0()`, `0x2050C0()` |
+| 6 | `0x204930()` when old = 4, else `0x2048E0()`; then `0x205390()` |
+| 4, 9 / 7 / 8 / 0xB / 0xD | `0x205540` / `0x205630` / `0x205688` / `0x2056F0` / `0x205788`: **not ported**, the port declines |
+| other | nothing |
+
+### 7.3 Release
+
+`0x2048E0` (everything): `0x2046F0(0)`, `0x204738`, `0x2047A8`, `0x204818`, `0x2047F8`, `0x204868`, `0x2048A8`.
+`0x204930` (keeps the fighters): `0x2046F0(2)`, `0x204818`, `0x2047F8`, `0x204868`, `0x2048A8`.
+
+- `0x2046F0(keep)`: buffer id i (0–0x9E) is zeroed when u8 `0x312220 + i` & (keep | 1) = 0.
+- `0x215528(slot)` flags a slot for release: u32 `0x1CC9060 + 4·slot` = 1. `0x202060(list, base)` flags a list.
+- `0x2024A0(i)`: list `0x311898` + 13i, u32 `0x3579E8 + 4i` = 1, u32 `0x3569A0 + 4i` = 0.
+- `0x202400`: list `0x3118D8`. `0x202B28`: list `0x3118C0` + 13i for both players. `0x2047F8`: slot 0x6E.
+- `0x2028B8`: lists `0x311900`, `0x311910`, `0x3569B0`, `0x311948`, `0x3569B8`; u32 `0x356BFC` = 1,
+  u32 `0x356C00` = 1, u32 `0x3569A8` = 0.
+- The other five flag their slots, then recompute one allocator area (§7.4) and store it:
+  `0x204738` areas 0 and 1 (after `0x2024A0(i)`), `0x2047A8` area 4 (after `0x202400`), `0x204818` area 2
+  (after `0x2028B8`), `0x204868` area 3, `0x2048A8` area 5.
+
+A flag does not empty the slot: the options' layouts stay loaded on the main menu, and the request that finds
+its record in place completes without a read (§3).
+
+### 7.4 The allocator areas
+
+`0x1B3D6C0 + 12·area`: +0 end, +4 start, +8 cursor. `0x213F60(area, start, end)` stores the pair;
+`0x213E08(area)` puts the cursor at the end in modes 4, 6, 7, 9, 0xB, 0xD. Each routine below returns the start
+and writes the end at its first argument; 0 and 0 outside the modes listed.
+
+| Routine | Area | Modes | Start by game kind | Size |
+| --- | --- | --- | --- | --- |
+| `0x204388(out, i, kind)` | 0, 1 | 4, 6, 7 | 7, 9: `0x881800 + 0x145780·i`; 0–6, 8, 10: `0x909A40 + 0x1CD9C0·i`; other: 0 | 0x40000 |
+| `0x204480(out, kind)` | 4 | 4, 6, 7 | 7: `0xA93380`; other: none (0, 0) | 0xCCCC |
+| `0x204510(out, kind)` | 2 | 4, 6, 7, 0xB | 7: `0xF89B80`; 9: `0xE84B00`; 0–6, 8, 10 and mode 0xB: `0xFFF7C0`; other: 0 | 0x2DCAE0 |
+| `0x2045F0(out, kind)` | 3 | 4, 6, 7, 0xD | 2: `0xEB4C40`; mode 0xD: `0x119DB40`; other: none | 0x100000 |
+| `0x204698(out)` | 5 | 0xD | `0xDC0340` | 0x40000 |
+
+### 7.5 The buffer table (`0x1B213C0 + 4·id`)
+
+`0x2050C0` (modes 1, 2, 3, 5) = `0x204D08(0x77C0C0)`, `0x202B28()`. With b the base:
+
+| Ids | Address |
+| --- | --- |
+| 0x4C–0x54 | b + 0x47E2C0, 0x4F2340, 0x4FD640, 0x513100, 0x51F140, 0x53E840, 0x545B00, 0x54F900, 0x5DD980 |
+| 0x74–0x78 | b + 0, 0x47E100, 0x47E180, 0x5100, 0x366100 |
+| 0x98 | f = b + 0x60A700 |
+| 0x13, 0x14, 0x15 | s = f + 0x79B80, s + 0x200000, s + 0x39C000 |
+| 0x71, 0x72, 0x73 | e = b + 0x132E640, e + 0x74040, e + 0x744C0 |
+
+`0x205390` (mode 6), by game kind (nothing above 10): two fighter blocks of size z from b = 0x77C0C0, ids
+0x18 + i at b + z·i and 0x30 + i at the block's end − 0x40, then `0x204E28(c)`:
+
+| Kind | z | c |
+| --- | --- | --- |
+| 0–6, 8, 10 | 0x1CD9C0 | b + 2z |
+| 7 | 0x145780 | b + 0x325740 |
+| 9 | 0x145780 | b + 2z |
+
+`0x204E28(c)`: ids 0x79–0x8B at c + 0, 0x459B00, 0x45AC00, 0x45AE80, 0x45B100, 0x41000, 0x459D00, 0x45D900,
+0x50000, 0x45A000, 0x45DB80, 0x256800, 0x45A380, 0x45E080, 0x270100, 0x45A700, 0x45FE80, 0x348300, 0x430700.
+
+### 7.6 What else the switch resets
+
+The film object at `0x2DFBB8` is a `HiFilmStopMode` (the replay's stopped mode) with one film (`0x2DFCB4`)
+and one track (`0x2DFCDC`).
+
+- `0x2674B0(track, start, size)` = `0x268D30`, `0x268D08`. `0x268D30`: a = start rounded up to 16; +0x44 =
+  +0x48 = a; +0x4C = size − (a − start). `0x268CD8`: the 16 words from +4 = 0, +0x48 = +0x44. `0x268D08`:
+  `0x268CD8`, then +0 = 0.
+- `0x267690(film, tracks, n, start, size)`: +8 = tracks, +0xC = 0, +0 = n; n tracks (0x50 bytes apart) of
+  size / n each from start; `0x268C80(film)`.
+- `0x268C80(film)`: the 8 bytes at `0x3575A8` to +0x18 and +0x20. `0x268C20(object)`: the 8 bytes at
+  `0x3575C0` to +0x174 and +0x17C.
+- `0x268400(object, film)`: +0 = film, +0xF8 = 0, `0x2686A0(object)`.
+- `0x2686A0(object)`: m = object + 8, +4 = m; calls entry 1 of m's virtual table (u32 m+0x28: s16 +8 this
+  adjustment, u32 +0xC routine; `0x267988` here) with (m + adjustment, object); then the film's marks as
+  `0x268C80`, and `0x268C20(object)`.
+- `0x267988(m, object)`: m+0 = film = u32 [object]; +0xC, +0x10, +0x20 = 1; +0x14, +0x1C = 1.0; +0x18, +0x24
+  = 0; the film's marks; `0x268C20(object)`.
+
+`0x214610(mode)`, the picture memory by mode: 1, 2, 5, 10 → `0x214548(1)`; 4, 6, 7, 9 → `0x214548(0)`; 0xD →
+`0x214548(4)`. `0x214548(k)`: `0x214290()`; by k `0x2143A0`, `0x214428`, `0x214460`, `0x2144C8`, `0x214508`
+(k > 4 none); `0x1EF298()`; a = `0x2142D0(0xC)`, a ≠ −1 → `0x1DC508(a, 0x100)` (GS packets, not ported);
+`0x257158()`.
+
+**Corrected 2026-12-19:** `0x1EF298` keeps every descriptor bit but 37–50 (mask `0xFFF8001FFFFFFFFF`). The
+older port masked with `0xFFFF00000000FFFF`; its test marked the wrong slot word as loaded, so the body never
+ran. Both are fixed.

@@ -106,9 +106,63 @@ Unless a state says otherwise, it ends with t += 1.
 - **9 (idle → attract):** `0x1E0690()`; while t < 0x3C, t += 1 and return. Then `0x27D888()`,
   `0x27CF70()`, `0x196F60(1)`, and return without t += 1.
 
-The app runs this per frame on a main-menu capture's RAM after `input_frame` and before the swap of the
-loop tail (main_loop.md). Its outside turns the launches (`0x1DD7F8`, `0x197888`, `0x196F60`) into
-screen changes.
+The app runs this per frame on a main-menu capture's RAM, after `input_frame` and the servicer `0x203E00`, then the
+loop tail's `0x1978D0` and `0x214CB8` (loader.md §7). OPTIONS is entered by that switch. The launches
+(`0x1DD7F8`) become screen changes; a switch to the title or THEATER is cancelled for now.
+
+### 2.2 The menu's setup and its preloader (verified 2026-12-19: listings; diff tests `menu_preload`, `menu_setup`)
+
+Port: `src/fight/menu_setup.{h,cpp}`.
+
+**The preloader.** u32 `0x3564C0` points into a list of {check, request} routine pairs ended by 0.
+`0x1E0688(list)` starts it, `0x1E0690()` = [`0x3564C0`] = `0x1E0630([0x3564C0])`. `0x1E0630(p)`: while the check
+at p exists and returns non-zero, p += 8 and the pair's request runs; returns p. So each resource is requested
+once the one before it has loaded, in the background of the menu. The menu's list, `0x30D600`:
+
+| Check | Then request |
+| --- | --- |
+| `0x27D7E0` (slot 99, the menu's layout) | `0x27DCA0` (slot 100, the options hub) |
+| `0x27DCD0` (slot 100) | `0x213C30` (the sound list `0x356BD0`, file 3) |
+| `0x213C58` (that list loaded) | `0x27DC28` (slot 0x6B, Tekken Force's card page, unless u8 `0x36C2EF`) |
+| `0x27DC68` (slot 0x6B, or the same byte set) | `0x27DCF0` (slots 0x65–0x6A, the options pages) |
+| `0x27DDB0` (all six) | `0x1F0258` (slot 0x4C, the title) |
+| `0x1F02A0` (slot 0x4C) | `0x1FE3C8` (the backdrop video) |
+| `0x1FE498` (the video) | `0x1E0680` (nothing) |
+
+The title's list `0x30D408` starts with the title, then the menu's layout.
+
+- `0x27DC28`: `0x201AD0(0x6B, 1, 1, buffer 0x54)`. `0x1F0258`: `0x201AD0(0x4C, 0, 0, 0x205FC0(0))`,
+  `0x24F080()` (u32 `0x357AFC` = 1), words `0x35689C`, `0x3568A0` = 0. `0x205FC0(o)` = `0x71E300 + o`.
+- `0x1FE3C8`: in modes 1, 2, 5 slot 0x5D to buffer 0x77, file 1 when `0x1EC558()` (the low nine bits of
+  u32 +0x50 of the block `0x1E2050()` all set), else 0; in mode 6 slot 0x5E, file 0, to buffer 0x8A; then u32
+  `0x35697C` = 1. Other modes: nothing. `0x1FE498`: the same slot loaded → `0x35697C` = 2, returns 1; else 0.
+- `0x1F0340` (leaving the front end): `0x215528` on slots 0x4C and 99–0x6B, `0x24F078()`, words `0x35689C`,
+  `0x3568A0` = 0. `0x213C78`: words `0x3579D0`, `0x3579D4` = 0, the sound list flagged.
+
+**State 0's and the panels' helpers.**
+
+- `0x1E0968(to)`: copies the program's 11 entries (`0x30D4C8`, 0x1C bytes each) to `to`, without the kind-0xC
+  entry (THEATER) while `0x1EC490()` is 0; returns how many.
+- `0x27CD50`: per entry, a 0xB0-byte panel at `0x1E36CE0`: +0, +4 = 0, +8 = the entry's object id (+0x18),
+  +0xC = the layout (block `0x27FBB0()` +0x14), +0x10 = `0x27FBC0(layout, id)`, +0x80, +0x90–0x9C = 1.0,
+  +0xA0 = 0.
+- `0x27CE18`: the 11 entrance timers `0x1E37470 + 4i` = 2i.
+- What is shown, u32 `0x357724`: `0x27CE88` (the first-boot list) `0x24CDD8`, `0x197660(0xF)`, `0x27CE18`,
+  `0x248750(0xC, 0)`, = 1. `0x27CEC8` (the menu) the same with the cursor entry's text (+8) and
+  `0x2481F8(1)`, = 2. `0x27CF38` (the notice) `0x24CDD8`, `0x248750(0x10, 0)`, `0x197660(0xF)`, = 3.
+- The notice box at `0x1E374A0`: `0x27CF78` opens it (+0, +4, +0x10, +0x14 = 0x8000; +0x20, +0x24 = 0x6E00,
+  0x7840; +0x30, +0x34 = 0x9200, 0x8C40; +0x40, +0x44, +0x4C = 0; +0x48 = 0x10). `0x27CFE0` closes it (+0x40 =
+  2, +0x44 = 0, +0x48 = 0x10). `0x27CFD0` = +0x4C.
+- Bytes of the options block: `0x36C2EE` first-boot choice made (`0x1E21A0` = not yet), `0x36C2EF` Tekken
+  Force's card checked, `0x36C2F0` the notice is pending. `0x1E2138(c)`: unless made, c = min(u8 c, 4),
+  `0x197B08(c)` (u32 `0x357D68`), u8 `0x36C2B8` = c, made = 1.
+- `0x1AAED0(force)`: with force, words `0x2AE630`, `0x2AE62C` = 0 and `0x24A690(i, 1)` for both players.
+  Without, the same per player only when the fighter's file (s16 f+0x40) is not s16 `0x2AE634 + 2i`, which then
+  takes it. `0x24A690(i, full)`: r = `0x1CE5D20 + 0x50i`; full: +0, +4, +8, +0xC, +0x10, +0x14, +0x18 = 0; else +0 =
+  +4 and +0xC, +0x10, +0x14 = 0; then `0x24CDD8()` (u32 `0x3573D8` = 6).
+- The fade block `0x1CE6610`: `0x250D40(f12 level, r, g, b)` holds a colour (level clamped to 0–128; +0 = 1, +4 =
+  level, +8 = 0, +0xC = 0, +0x10 = 1). `0x250CD8(n, r, g, b)` fades in over n frames (+4 = 128, +8 = −(128 / n),
+  +0x10 = n); n = 0 does nothing.
 
 ## 3. Options (mode 3)
 
@@ -281,6 +335,27 @@ The entrance helpers:
 1. `0x2700C0(K, 5, 7, 0x1E34920)`: the 0x50-byte record at K, passed by value.
 2. Every object of L: +0x52 = 0.
 3. `0x1E2B30`.
+
+The other pages' resets (2026-12-19; listings and the diff test `options_page_resets`). Each does nothing until
+its slot is loaded:
+
+| Page | Reset | Slot | Block K | `0x2700C0(K, a, b, R)` | Also |
+|---|---|---|---|---|---|
+| 1 | `0x273EE0` | 0x65 | `0x1E34C70` | 5, 7, `0x1E34920` | |
+| 2 | `0x274CD8` | 0x66 | `0x1E34CC0` | 5, 7, `0x1E34920` | |
+| 3 | `0x276418` | 0x67 | `0x1E34D60` | 0x3ED, 0x3EF, `0x1E34920` | objects 0x4B0, 0x4B1, 0x4B3: `0x2368E8(obj, 0x2E1EF0)`; f32 `0x1E34994` = −168.0 |
+| 4 | `0x2756B8` | 0x68 | `0x1E34D10` | 5, 7, `0x1E34920` | `0x248750(0x90, 0)`, `0x248750(0x44, 0)` |
+| 5 | `0x277550` | 0x69 | `0x1E34DB0` | 5, 7, `0x1E34920` | |
+| 6 | `0x277D98` | 0x6A | `0x1E36B98` | by u32 `0x3576C8`: 0xC355, 0x9C45, 0x7535, 0x4E25, 5 (above 4: no call); 7; `0x1E34AA0` | f32 `0x1E34AD8` += 4.0; `0x3576C8` = 4, `0x357C84` = 1, words `0x3576CC`–`0x3576E0` = 0 |
+
+All of them then put s16 +0x52 = 0 on every object of their layout (u32 K+4).
+
+- `0x2700C0(K, a, b, R)`: six 4×4 matrices at R, each copied by `0x1D5990(to, from)` from an object's +0x10: +0
+  object a and +0x40 object b of K's layout; +0x80, +0xC0, +0x100, +0x140 objects 6, 3, 4, 2 of the panel list
+  `0x1CE5ED0` (`0x24CF90`, `0x24CFD0`, `0x24D010`, `0x24D050`). The header and the help box are drawn with these, so
+  without them they are invisible.
+- `0x1E2B30`: for p = 0, 1: the row (u8 +5) of page `0x1E2950(p, 0x197558())` = 0 and u32 `0x357680 + 4p` = 0
+  (`0x26FF80`).
 
 **The port** (src/fight/options_menu.cpp, verified 2026-12-18). The diff tests use
 `T4R_FIGHT_STATE=build/ref/options_menu/ee.bin` and all pass with 0 mismatches:

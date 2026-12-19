@@ -475,7 +475,7 @@ u64 obj_pack_descriptor_table(std::span<u8> ram) {
     u64 s0 = obj_pack_descriptor(ByteSpan(ram), obj, 0, 1, 0, 0, 0, 1);  // the jal 0x1EE580
     const u32 buf = u32(managed_buffer_base(ByteSpan(ram), 0xA));  // the jal 0x2142D0
     s0 = (s0 & 0xFFFFFFFFFFFFC000ull) | (buf & 0x3FFF);  // the low 14 bits come from the buffer
-    const u64 a2 = s0 & 0xFFFF00000000FFFFull;           // the lui/dsll/ori mask
+    const u64 a2 = s0 & 0xFFF8001FFFFFFFFFull;           // all but bits 37-50, the entry's own field
     u64 last = 0;
     for (u32 i = 0; i < 25; i++) {  // the loop at 0x1EF350 (plain bnez: the sd always runs)
         last = a2 | (u64(rd32(ram, 0x3926C8 + 4 * i) & 0x3FFF) << 37);  // the dsll32 5 / and

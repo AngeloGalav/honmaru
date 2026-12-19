@@ -38,8 +38,10 @@ private:
 // A fight mode confirmed on the main menu opens the ported select from the select capture
 // (T4R_SELECT_SEED, by default character_select/ee.bin next to the menu capture's folder) set to that
 // kind; without one, the older select-then-fight screens. When the select finishes, its picks go to
-// the mode's ladder and fights (ModeScreen), and the menu comes back when they end. OPTIONS opens the
-// options screens. T4R_MENU_STATIC=1 keeps the old one-frame view.
+// the mode's ladder and fights (ModeScreen), and the menu comes back when they end. OPTIONS is
+// entered by the game's own mode switch: the ported loader reads its layouts from the disc, and EXIT comes
+// back the same way. T4R_MENU_STATIC=1 keeps the old one-frame view; T4R_MENU_RELOAD=1 empties the menu's and
+// the options' layouts first, so that both come from the disc.
 class FrontScreen : public Screen {
 public:
     bool init(Engine&, std::string& err);
@@ -50,7 +52,7 @@ private:
     Bytes ram_;          // T4R_MENU_RUN: the persistent RAM the ported driver runs on
     bool run_ = false;
     bool enter(const Bytes& seed); // makes `seed` the live RAM: the backdrop and the screen's entrance
-    Bytes menu_seed_, select_seed_, options_seed_; // the live captures: modes 2, 6 and 3
+    Bytes menu_seed_, select_seed_; // the live captures: modes 2 and 6
     bool live_menu_ = false; // a mode's handler runs with input
     bool away_ = false;      // a mode's screens are on top; the menu resumes when they close
     int frame_ = 0;
