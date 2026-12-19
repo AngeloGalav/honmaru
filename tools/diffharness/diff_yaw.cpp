@@ -331,8 +331,9 @@ DIFF_TEST(fight_yaw_params, "fn_00184A98 vs t4r::fight::yaw_params") {
 
 DIFF_TEST(fight_reaction_yaw, "fn_001A0D40 vs t4r::fight::reaction_yaw") {
     ctx.iterations = std::min(ctx.iterations, 400);
-    // Must cover the row scratch at 0x2D96A0 (the original's fixed global).
-    constexpr u32 kBig = 0x2E0000;
+    // Must cover the row scratch at 0x2D96A0 (the original's fixed global) and the flow-state
+    // global at 0x357830 that reaction_yaw's speed_smooth call reads.
+    constexpr u32 kBig = 0x358000;
     for (int it = 0; it < ctx.iterations; ++it) {
         ctx.ee.reset();
         Ee& ee = ctx.ee;
@@ -340,6 +341,10 @@ DIFF_TEST(fight_reaction_yaw, "fn_001A0D40 vs t4r::fight::reaction_yaw") {
         seed_table(ee, ctx, src);
         write_floats(ee, fighter, ctx, 0x80, modest_float);
         ee.w32(fighter + 0x4C, u32(ctx.rng.range(0, 2) == 0 ? ctx.rng.range(0, 6) : 7));
+        // reaction_yaw calls speed_smooth (the jal 0x1A0D7C). Its blend paths dereference
+        // f+0x64 / f+0xC0, which this synthetic fighter holds as fuzz floats; force the plain
+        // lerp (s16 f+0x14C == 0) so both sides stay inside the test buffer.
+        ee.w16(fighter + 0x14C, 0);
         const u32 live[] = {0u, 0x2DFC44u, 0x2DFC84u};
         ee.w32(0x2DFBBC, live[ctx.rng.range(0, 2)]);
         const u32 t = blend_time(ctx);
@@ -362,6 +367,8 @@ DIFF_TEST(fight_reaction_yaw, "fn_001A0D40 vs t4r::fight::reaction_yaw") {
             ctx.expect_eq(u64(ostack[0x20 + i]), u64(port[frame + 0x20 + i]),
                           [&] { return "quat @" + std::to_string(i); });
         expect_window(ctx, orig, port, 0x2D96A0, 0x2D96B2);
+        // speed_smooth's plain-lerp writes (+0xDB4 = +0xDB0, +0xDB8 = the lerp).
+        expect_window(ctx, orig, port, fighter + 0xDB0, fighter + 0xDC4);
     }
 }
 

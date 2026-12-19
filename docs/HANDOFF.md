@@ -5278,3 +5278,35 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     no longer in the fallback census (37 entries; top `0x22B6A0` 3204 — Claude's text area, skip).
 - **Next:** census in hit order: the rest of the 2401 group (`0x1A6270` — spec and port drafted,
   pending verification — `0x1BA7A0`, `0x216928`, `0x216BB8`, `0x25B330`), then the 2400 group.
+
+## 2026-12-19 — J8.1: the transition pump 0x1A6270 is ported (and reaction_yaw's speed_smooth)
+
+- **What:** `P(0x1A6270, 0x70, none, "transition_pump_76", …)` — the per-frame transition pump
+  (2401 live hits): per fighter it reads the transition state and drives move_setup, the
+  record-scan worker 0, fighter movement and root_motion_step in the original's order. Facts in
+  `docs/specs/transition_pump.md`; port `transition_pump_76` in `src/fight/transitions.{h,cpp}`.
+  Two thunk entries join the table so the callee frames sit at the original absolute stack
+  addresses: `P(0x1B0C90, 0x10, …, "fighter_movement_thunk")` and
+  `P(0x1C2C18, 0x10, …, "record_scan_worker0_thunk")`.
+- **Latent bug found and fixed:** the ported `reaction_yaw` (`src/fight/yaw.cpp`, 0x1A0D40) had
+  omitted the original's `speed_smooth` call (the jal 0x1A0D7C) — an old comment claimed it was
+  a pure state query, which is false: `speed_smooth` writes `f+0xDB4/DB8/DC0/DBC`. The call is
+  now made after the mode gate, as in the original. `diff_yaw.cpp` forces the plain-lerp path
+  (s16 `f+0x14C` = 0, so the blend paths' `f+0x64`/`f+0xC0` derefs stay out of the synthetic
+  fighter), raises the window to 0x358000 (speed_smooth reads the flow global at 0x357830) and
+  compares `f+0xDB0..0xDC4`.
+- **Verified:**
+  - Diff test `transition_pump` (tools/diffharness/diff_transition_pump.cpp): PASS 1200 samples
+    — fuzzes the transition state, the demo mask 0x3579E0 bits 6/7 (forced set *and* clear),
+    movement slots and root-motion fields.
+  - `fight_reaction_yaw`: PASS 7200 samples after the fix.
+  - Mutation run (`build/mut_transitionpump.sh`): 10/13 killed. The three survivors — "f+0x60
+    not re-read for move_setup", "slot not re-read for movement", "slot not re-read for root
+    motion" — are fields the fuzz cannot vary mid-call (they are constant across one call), so
+    no sample can distinguish the mutant; documented, not fixed.
+  - Full suite 254/255 — the one FAIL is still `record_scan` on practice_mode (blocker above);
+    `fight_frame_spine` 600 frames PASS on all captures; live 300-frame census — `0x1A6270` no
+    longer in the fallback census (top `0x22B6A0` 3204 — Claude's text area, skip — then the
+    2401 group).
+- **Next:** `0x1BA7A0` camera focus slots (spec `docs/specs/camera_focus.md`), then `0x216928`,
+  `0x216BB8`, `0x25B330`, then the 2400 group.

@@ -9,6 +9,7 @@
 
 #include "base/ee_float.h"
 #include "fight/keyframe.h"
+#include "fight/speed.h"
 #include "fight/vec4.h"
 #include "sdk/acos.h"
 #include "sdk/atan2.h"
@@ -232,8 +233,10 @@ u32 reaction_yaw(std::span<u8> ram, u32 fighter, u32 source, u32 t, u32 frame) {
     const u32 mode = rd32(ram, fighter + 0x4C);
     if (mode != 0 && mode != 6)
         return kZero; // the original returns +0.0f
-    // The original calls fn @ 0x182820 here and discards the result; it is a pure state query
-    // (fn @ 0x1BB590 reads one global), so the call is omitted.
+    // The original's jal 0x182820 (the jal delay slot loads a0 = fighter). speed_smooth is not
+    // a query: it writes +0xDB4/+0xDB8 (and +0xDC0/+0xDBC on the blend paths), so the call is
+    // required here, after the mode gate and before the blend (move_setup.md §fn @ 0x1A0D40).
+    speed_smooth(ram, fighter);
     const u32 blend = ee::compare(t, kZero) <= 0 ? kZero : ee::sub(t, kOne);
     yaw_params(ram, source, frame, fighter, blend);
     return quat_yaw(ram, frame + 0x20);
