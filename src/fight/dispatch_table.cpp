@@ -11,6 +11,7 @@
 #include "fight/bones.h"
 #include "fight/body.h"
 #include "fight/body_pose.h"
+#include "fight/camera_director.h"
 #include "fight/camera_focus.h"
 #include "fight/conditions.h"
 #include "fight/demo.h"
@@ -1398,6 +1399,8 @@ const Port kTable[] = {
       return I(flow_submode_13_or_1cc9620_lt4(c.ram, [](std::span<u8> ram, u32 addr, const u32*, u32) {
           return u32(dispatch(ram, addr, nullptr, 0).v0);
       }));),
+    P(0x216928, 0x90, none, "camera_director",
+      camera_director(c.ram, c.arg(0), c.arg(1), c.sp, hook_call); return kVoid;),
     P(0x216FA0, 0, integer, "flow_set_1cc98fc_1", return I(s32(flow_set_1cc98fc_1(c.ram)));),
     P(0x216FB0, 0, integer, "flow_set_1cc9900_5", return I(s32(flow_set_1cc9900_5(c.ram)));),
     P(0x216FC0, 0, none, "flow_clear_1cc98fc", flow_clear_1cc98fc(c.ram); return kVoid;),

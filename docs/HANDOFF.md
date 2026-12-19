@@ -5333,3 +5333,33 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     2401 group `0x216928`, `0x216BB8`, `0x25B330`).
 - **Next:** `0x216928` (camera director), `0x216BB8` (view builder), `0x25B330`, then the 2400
   group.
+- **2026-12-19: camera director 0x216928 ported (hooked-callee pattern).**
+  - Spec `docs/specs/camera_director.md`: the per-frame director (2401 live hits, frame 0x90,
+    callers `0x199A84`/`0x19A614`) — prologue (flow_cam_floor_by_side ×2, flow_cam_record_write
+    ×2, the three distance setters, all ported callees called directly); shot selection only for
+    `0 ≤ s3 ≤ 10` (`s3 = flow_mode()==6 ? 1 : s32@0x2A8BF8`; `s3 < 0` runs the tail, no trap —
+    the `bltzl` delay slot is a plain `lw`), gated by `g = flow_get_1cc9620()`: `g ∈ {0,1,2}` →
+    `0x216880`, `0x21F500(tbl,0)`, `flow_set_1cc9620(g+1)`, `0x2172E0(A,B,1)`, `0x21E678`;
+    `g == 3` → `0x2172E0(A,B,0)` when pad-2 active, then `0x21E678`. The tail overwrites the
+    camera position `0x1CC9660` through a flag nest on `w = u32@collision_off_addr()`, the table
+    fields `m = u32@(tbl+0x270)`/`q = u32@(tbl+0x274)` and `F = flow_get_357d5c()` — ported
+    literally (the nest does not reduce: the raw word at 0x216B2C is `bne`, and Ghidra-style
+    text and two of my own reductions were wrong; the interpreter trace settled it).
+  - Port `src/fight/camera_director.{h,cpp}` (`camera_director(ram, a, b, sp, call)`), dispatch
+    entry `P(0x216928, 0x90, none, …)`; the four unported callees (`0x216880`, `0x2172E0` shot
+    selector, `0x21E678`, `0x21DDA8`) go through the dispatcher `hook_call` — they are the new
+    census entries.
+  - **Verified:** diff test `camera_director` PASS 1200 samples on mid_fight **and**
+    practice_mode — fuzzes the demo word (incl. negative), mode word, `0x1CC9620`, pad-2,
+    collision-off, flow word and the table fields; the hook callees run as original code in the
+    interpreter (`call_nested`). Mutants 13/14 killed; the survivor "m ≠ 7 write ignores F win"
+    needs `F ∈ {12..15}` *and* a non-sentinel `0x21DDA8` getter result — the same flow word
+    gates both, so no fuzz sample separates it; documented.
+  - Full suite 1055/1056 (the one FAIL is still `record_scan` on practice_mode, blocker above);
+    `fight_frame_spine` 600 frames PASS on all captures; live 300-frame census — `0x216928` no
+    longer in the fallback census (top `0x22B6A0` 3204 — Claude's text area, skip — then
+    `0x216BB8`, `0x25B330` 2401, the new hooks `0x2172E0/0x21DDA8/0x21E678` 2401, the 2400
+    group).
+- **Next:** `0x216BB8` (view builder), `0x25B330`, then the 2400 group (`0x19C1B0`, `0x1A9100`,
+  `0x1A9ED0`, `0x1AEC50`); the shot-selector trio `0x2172E0`/`0x21E678`/`0x21DDA8` are now
+  census entries in their own right.
