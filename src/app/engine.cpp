@@ -14,6 +14,7 @@
 #include "app/mode_screen.h"
 #include "app/fight_screen.h"
 #include "app/menu_screen.h"
+#include "app/movie_screen.h"
 #include "app/title_screen.h"
 #include "app/options_screen.h"
 #include "app/png.h"
@@ -103,6 +104,12 @@ bool Engine::init(const Options& opt, std::string& err) {
     else if (opt.screen == "text") {
         auto s = std::make_unique<TextScreen>();
         if (!s->init(*this, err))
+            return false;
+        push_screen(std::move(s));
+    }
+    else if (opt.screen == "movie") {
+        auto s = std::make_unique<MovieScreen>();
+        if (!s->init(*this, opt.movie, err))
             return false;
         push_screen(std::move(s));
     }

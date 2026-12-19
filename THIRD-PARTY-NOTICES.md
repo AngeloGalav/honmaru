@@ -3,7 +3,10 @@
 Tools downloaded at image build time (not in this repository): Ghidra (Apache-2.0) and
 ghidra-emotionengine-reloaded (Apache-2.0), pinned in `docker/ghidra.Dockerfile`; decompdecomp, pinned in
 `docker/decompdecomp.Dockerfile`; rabbitizer (MIT), pinned in `docker/dev.Dockerfile`; SDL3
-(zlib-libraries license), pinned and built from source in `docker/dev.Dockerfile`.
+(zlib-libraries license), pinned and built from source in `docker/dev.Dockerfile`; FFmpeg
+(LGPL-2.1-or-later, `--disable-gpl`), pinned and built from source in `docker/dev.Dockerfile` and
+**dynamically linked** by the engine for FMV playback (J6.5, decision D14) — no FFmpeg code is
+copied into this repository, and the build configuration and version pin live in the Dockerfile.
 
 ## font8x8
 
