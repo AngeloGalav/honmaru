@@ -574,6 +574,9 @@ const Port kTable[] = {
                   dispatch(ram, 0x1C1240, args, 3);
               }});
       return kVoid;),
+    // The 0x76 transition pump for the two tracked fighters. Facts: docs/specs/transition_pump.md.
+    P(0x1A6270, 0x70, none, "transition_pump_76",
+      transition_pump_76(c.ram, hook_call_f); return kVoid;),
     P(0x1A67B0, 0, none, "transition_phase",
       transition_phase(c.ram, TransitionHooks{
                          [](std::span<u8> ram, u32 req, u32 a, u32 b) -> bool {
@@ -677,6 +680,13 @@ const Port kTable[] = {
     P(0x1AF168, 0xF0, none, "fighter_movement",
       fighter_movement(c.ram, c.arg(0), MovementHooks{hook_call_f}); return kVoid;),
     P(0x1B0C00, 0x50, none, "fighter_step", fighter_step(c.ram, hook_call_f); return kVoid;),
+    // The 0x10-frame thunk of fighter_movement (0x1AF168): its own entry so the callee's frame
+    // lands at the original's absolute stack address (docs/specs/transition_pump.md §2).
+    P(0x1B0C90, 0x10, none, "fighter_movement_thunk", {
+        const u32 x[1] = {c.arg(0)};
+        hook_call_f(c.ram, 0x1AF168, x, 1, nullptr, 0);
+        return kVoid;
+    }),
     P(0x1B0CB0, 0, none, "fighter_copy_e00_630_pos_674",
       fighter_copy_e00_630_pos_674(c.ram, c.arg(0)); return kVoid;),
     P(0x1B0CD8, 0, none, "fighter_pos_delta_640",
@@ -823,6 +833,14 @@ const Port kTable[] = {
       record_scan_worker(c.ram, c.arg(0), c.arg(1), c.sp, hook_call_f); return kVoid;),
     P(0x1C2B08, 0x60, none, "record_scan_pump",
       record_scan_pump(c.ram, c.arg(0), hook_call_f); return kVoid;),
+    // The 0x10-frame thunk of record_scan_worker with flag 0 (docs/specs/transition_pump.md §2).
+    // (No brace-init commas here: the P macro would read them as argument separators.)
+    P(0x1C2C18, 0x10, none, "record_scan_worker0_thunk", {
+        u32 x[2] = {c.arg(0)};
+        x[1] = 0;
+        hook_call_f(c.ram, 0x1C27E8, x, 2, nullptr, 0);
+        return kVoid;
+    }),
     P(0x1C2C78, 0, integer, "ai_queue_hit_8022_1c2c78",
       return I(s32(ai_queue_hit_8022_1c2c78(c.ram, c.arg(0))));),
     // The original loads the AI block from the global 0x356178 and returns it in v0.
