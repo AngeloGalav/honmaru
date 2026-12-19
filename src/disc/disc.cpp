@@ -88,6 +88,22 @@ Bytes Disc::read_record_head(int i, size_t n) const {
     return data;
 }
 
+Bytes Disc::read_record_range(int i, u64 off, size_t n) const {
+    const DataBinRecord& r = index_[i];
+    if (off >= r.size)
+        return {};
+    size_t take = std::min<size_t>(n, size_t(r.size - off));
+    Bytes data(take);
+    iso_.read_at((u64(data_bin_.lba) + r.lba) * kSector + off, data.data(), take);
+    // The flip covers the record's first min(size/4, 1024) words; apply it to the range's
+    // overlap. `off` is word-aligned (callers stream in whole blocks).
+    const u64 flip_end = std::min<u64>(r.size / 4, 1024) * 4;
+    if (off < flip_end)
+        data_bin_flip(reinterpret_cast<u32*>(data.data()),
+                      std::min<size_t>(take / 4, size_t((flip_end - off) / 4)), r.id_hi);
+    return data;
+}
+
 Bytes Disc::read_record_decompressed(int i) const {
     Bytes data = read_record_decoded(i);
     if (is_ff_tim2(data) || is_d5_stream(data)) {
