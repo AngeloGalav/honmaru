@@ -5698,6 +5698,21 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     Mutants 8/9 killed (`build/mut_fs.sh`); the survivor (P1 read order) is provably
     equivalent — watch probe: `0x2A9424` is read-only during the run. Full suite 1070/1071
     (only `record_scan` FAIL, blocker above); `fight_frame_spine` PASS.
-- **Next:** the 2400 group (`0x1BC090`, `0x220D00`, `0x222420`,
+- Spec `docs/specs/round_loss_pause.md` + port `0x1BC090` (J8.1, 2400-group, done 2026-12-20):
+  the round-loss pause driver — called from `0x1BE1D0` (head step 4) when `round_human_lost`
+  (`0x357828`) ≠ 0; returns when `0x35606C < 2 && flow_state == 4`; per player: `0x1E8878(s0,0)`
+  countdown diff, `0x1DE450(s0,0)` gate (needs the slot word `0x357870+s0·4` ≠ 0 and an active
+  UI slot via `0x201BA0`), sub-mode request `0x357D48 = 0x10`, `s1 = (u8@0x2A8BFE == 0) ?
+  1<<s0 : 3` (movz delay slot), `0x1E4F68`/`0x1E4EE8` on the s2 sign, `0x1E4F68(s0^1)`,
+  `0x1E4D70(s1)`, **pause master `0x3580A0 = 1`**, clear `u8@(0x2A8C0D+s0)`. Pure accessors
+  `0x1BB6C8`/`0x1BB590`/`0x197A18`/`0x1A8FA0` inlined; the five helpers (not census) behind
+  the hook.
+  - **Verified:** diff test `round_loss_pause` PASS 1200 samples on all 26 captures (fuzzes
+    all gates + the `0x1E4F68`/`0x1E4EE8` input bytes; full-RAM restore). Mutants 20/20
+    killed (`build/mut_rlp.sh`) — the s2-path swap needed the `0x36C2EB/EC` fuzz (the capture
+    holds 9/0xA there, the same constants `0x1E4EE8` writes — probe-verified via `ee.watch`
+    on `0x36C340`). Full suite 1071/1072 (only `record_scan` FAIL, blocker above);
+    `fight_frame_spine` PASS.
+- **Next:** the 2400 group (`0x220D00`, `0x222420`,
   `0x222420`, `0x242040`), then the 900 group (`0x19E7C8`, `0x1AD968`, `0x20DE20`),
   `0x1FA9E0`; `0x2161A8` joins when its gate fires in the live run.

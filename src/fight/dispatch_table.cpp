@@ -54,6 +54,7 @@
 #include "fight/pause_control.h"
 #include "fight/replay_progress_pump.h"
 #include "fight/fighter_sweep.h"
+#include "fight/round_loss_pause.h"
 #include "fight/hud_fill.h"
 #include "fight/hud_text.h"
 #include "fight/front_push.h"
@@ -833,6 +834,7 @@ const Port kTable[] = {
     P(0x1BBB28, 0, none, "round_match_result", round_match_result(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x1BBC08, 0, integer, "round_tie_break", return I(s32(round_tie_break(c.ram)));),
     P(0x1BBE70, 0, none, "round_score", round_score(c.ram, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x1BC090, 0x70, none, "round_loss_pause", round_loss_pause(c.ram, hook_call); return kVoid;),
     P(0x1BC808, 0, none, "round_state3", round_state3(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x1BCB08, 0, none, "round_live",
       round_live(c.ram, c.arg(0), c.arg(1), RoundHooks{hook_call}); return kVoid;),
