@@ -5481,3 +5481,27 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
 - **Next:** `0x2172E0` (shot selector, 1113 insns), `0x21DDA8`, `0x21E678`, `0x25B330`, then
   the 2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`,
   `0x222420`, `0x242040`); `0x2161A8` joins when its gate fires in the live run.
+- **2026-12-20: camera height clamp family 0x21DDA8 (+ 0x21D118/0x21D2B8) ported.**
+  - Spec `docs/specs/camera_height.md`. `0x21DDA8(tbl, quad)` keeps the camera quad's y inside
+    the stage: it stores `ceiling − 200` when that is below y (`bc1tl` min), then **always**
+    stores `floor + 200` when the floor is not the −max sentinel (the second `bc1f`-style
+    branch keeps its store on both paths — verified by probing the interpreter). The first
+    argument (the camera table `0x2CA540`) is dead everywhere.
+  - `0x21D118` (floor) and `0x21D2B8` (ceiling) switch on the ground-state code `u32@0x357D5C`
+    with 18-entry jump tables: raw stage heights (cases 1, 12–17 floor), clamped heights
+    (`max(h,400)`, `+500`, `max(h,4100)`), fixed floats read from RAM, and two
+    `flow_curve_lookup` curves. Traps found while porting: the ceiling's collision-off gate
+    branches to the **+max load** (`0x21D3B8`, `lui v0,0x35` sits in the branch delay slot)
+    while the `state >= 0x12` gate lands one instruction later on `mov.s f0, f20` → **0.0**;
+    and rabbitizer prints those COP1 branches correctly (`bc1t` is rt=1, `bc1fl` rt=3 — a
+    hand-decode nearly inverted them).
+  - Port `camera_floor_height` / `camera_ceiling_height` / `camera_quad_clamp` in
+    `src/fight/camera_height.{h,cpp}`; dispatch entry `P(0x21DDA8, 0x30, none, …)` — the
+    director's existing hook now resolves to the port. All five callees were already ported.
+  - **Verified:** diff test `camera_quad_clamp` PASS 900 samples on mid_fight **and**
+    practice_mode (fuzzes the quad, collision flag, all 18 state codes, the gp floats, the
+    curve pairs and the sentinels; y sometimes ±max). Mutants 20/20 killed.
+  - Full suite 1062/1063 (the one FAIL is still `record_scan`, blocker above); spine PASS all.
+- **Next:** `0x21E678` (133 insns), `0x2172E0` (shot selector, 1113 insns), `0x25B330`, then
+  the 2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`,
+  `0x222420`, `0x242040`); `0x2161A8` joins when its gate fires in the live run.

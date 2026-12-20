@@ -57,7 +57,7 @@ The meaning of `m`/`q` (the table fields `tbl + 0x270` / `tbl + 0x274`) is **unk
 | `0x216880` | `(A, B)` | 164 B | pre-shot touch (unknown) |
 | `0x2172E0` | `(A, B, flag)` | 4452 B | the shot selector (camera.md §2: `fn_00218xxx` family) |
 | `0x21E678` | `(tbl, A, B)` | 532 B | post-shot record (unknown) |
-| `0x21DDA8` | `(tbl, quad)` | 180 B | camera position quad adjuster (unknown) |
+| `0x21DDA8` | `(tbl, quad)` | 180 B | camera height clamp (`docs/specs/camera_height.md`) |
 
 ## 5. Port and verification
 

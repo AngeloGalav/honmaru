@@ -13,6 +13,7 @@
 #include "fight/body_pose.h"
 #include "fight/camera_director.h"
 #include "fight/camera_focus.h"
+#include "fight/camera_height.h"
 #include "fight/camera_record.h"
 #include "fight/camera_render.h"
 #include "fight/camera_view.h"
@@ -1497,6 +1498,8 @@ const Port kTable[] = {
       return kVoid;),
     P(0x21D9A0, 0, integer, "atan2_turn_16",
       return I(s32(atan2_turn_16(c.ram, c.farg(0), c.farg(1))));),
+    P(0x21DDA8, 0x30, none, "camera_quad_clamp",
+      camera_quad_clamp(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x21E040, 0, none, "flow_copy_pair_and_clamp_968",
       flow_copy_pair_and_clamp_968(c.ram, c.arg(1), c.arg(2), c.arg(4 + 0), c.arg(4 + 1), c.arg(4 + 2),
                                    c.arg(4 + 3));
