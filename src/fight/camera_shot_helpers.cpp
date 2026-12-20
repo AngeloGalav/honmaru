@@ -62,8 +62,20 @@ u32 camera_shot_blend(std::span<u8> ram, u32 sp, u32 out_a, u32 out_b, u32 px, u
     wr32(ram, out_b + 0xC, kOne);
     if (flag == 0)
         return ret;
-    const u32 d0 = flow_dist_3d(ram, px, py, call); // the jal 0x21CA58 (a0 = 0x2CA540 ignored)
-    const u32 d1 = flow_dist_3d(ram, pz, pw, call);
+    // The two jal 0x21DAE8/0x21DAFC to fn_0021CA58 leave its frame bytes behind at [sp-0x20]:
+    // the squared difference quad (the 0x1D4D38/0x1D4D78 temps) and the saved return address
+    // at [sp-0x10]. fn_0021B4B8 (unported) later reads those slots as stale inputs, so the
+    // port has to leave the same bytes there.
+    auto dist_jal = [&](u32 pa, u32 pb, u32 ra) {
+        for (u32 k = 0; k < 4; k++) {
+            const u32 d = ee::sub(rd32(ram, (pa & ~15u) + 4 * k), rd32(ram, (pb & ~15u) + 4 * k));
+            wr32(ram, sp - 0x20 + 4 * k, ee::mul(d, d));
+        }
+        wr32(ram, sp - 0x10, ra);
+        return flow_dist_3d(ram, pa, pb, call);
+    };
+    const u32 d0 = dist_jal(px, py, 0x21DAF0); // the jal 0x21CA58 (a0 = 0x2CA540 ignored)
+    const u32 d1 = dist_jal(pz, pw, 0x21DB04); // the second jal 0x21CA58
     const u32 d = ee::add(ee::mul(d0, w), ee::mul(d1, u));
     vec::sub4_to(ram, sp, out_a, out_b);
     vec::normalize3_to(ram, sp, sp);

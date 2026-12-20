@@ -53,6 +53,16 @@ With `u = 1.0 − w` (`f22`, `0x21DA30`):
 So with the flag the blended first point is placed at exactly the blended distance `d`
 from the blended second point, along the line between them.
 
+**Frame side effects (stale-stack contract).** The prologue saves `f20..f24` at
+`[base+0x70..0x90]` and `s0..s4`/`ra` at `[base+0x10..0x60]` (base = caller sp − 0xA0); the
+two `jal fn_0021CA58` (frame 0x20) leave the squared-difference quad at `[base−0x20..−0x14]`
+and the saved-ra pair 0x21DAF0/0x21DB04 at `[base−0x10]`. `fn_0021B4B8` (unported, called
+later from the shot record's tail) reads some of these slots back as float inputs — see
+`docs/specs/camera_shot_select.md` §7.1. The port reproduces the `fn_0021CA58` frame bytes
+(the `dist_jal` lambda in `camera_shot_blend`); the caller's f23/f24 saves are written by
+the selector port at its call site. Verified by `camera_director` (full-stack restore, all
+captures): without them the director test NaNs at 0x2CA818.
+
 ## 3. `0x21E310` — the shot distance metric (172 insns, frame 0x140)
 
 Callers: `0x2172E0`, `0x219858`, `0x21A190`, `0x21AE20`.

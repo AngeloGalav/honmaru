@@ -18,6 +18,7 @@
 #include "fight/camera_record.h"
 #include "fight/camera_render.h"
 #include "fight/camera_shot_helpers.h"
+#include "fight/camera_shot_select.h"
 #include "fight/camera_shot_record.h"
 #include "fight/camera_view.h"
 #include "fight/conditions.h"
@@ -1426,6 +1427,8 @@ const Port kTable[] = {
     P(0x217020, 0, none, "flow_copy_1cc98c0", flow_copy_1cc98c0(c.ram, c.arg(0)); return kVoid;),
     P(0x217038, 0, none, "flow_copy_1cc98d0", flow_copy_1cc98d0(c.ram, c.arg(0)); return kVoid;),
     P(0x217050, 0, real, "flow_get_f_1cc98e0", return F(flow_get_f_1cc98e0(c.ram));),
+    P(0x2172E0, 0x1C0, none, "camera_shot_select",
+      camera_shot_select(c.ram, c.arg(0), c.arg(1), c.arg(2), c.sp, hook_call); return kVoid;),
     P(0x2184E8, 0, integer, "copy_38_3c_from_14c_swap",
       return I(copy_38_3c_from_14c_swap(c.ram, c.arg(0), c.arg(1), c.arg(2)));),
     P(0x218518, 0, integer, "obj_sign_pair_14c",
