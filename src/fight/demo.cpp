@@ -1,4 +1,5 @@
 #include "fight/demo.h"
+#include "fight/frame.h"
 
 namespace t4r::fight {
 
@@ -58,6 +59,32 @@ void demo_throw_link(std::span<u8> ram, u32 fighter, u32 other) {
     wr32(ram, 0x357800, 0);
     if (demo_fighter(ram, rd32(ram, fighter + 0x68)))
         wr32(ram, fighter + 0x68, other);
+}
+
+u32 demo_replay_gate(ByteSpan ram) {
+    if (flow_test_1d83e28(ram) != 0)
+        return 0;
+    const u32 b = rd32(ram, kRecBase);
+    if (rd32(ram, b + 0x1758) == 0)
+        return 0;
+    if (rd8(ram, rd32(ram, b + 0x1754) + 0x19B) == 0)
+        return 0;
+    return rd32(ram, b + 0x1DB0) == 0 ? 1u : 0u;
+}
+
+u32 demo_pad_fighters(std::span<u8> ram) {
+    const u32 a = rd32(ram, 0x2A9420);
+    if (rd8(ByteSpan(ram), a + 0x19D) == 0) {
+        const u32 g = rd32(ram, kRecBase);
+        wr32(ram, g + 0x7A8, a);
+        wr32(ram, g + 0x1754, rd32(ram, 0x2A9424)); // read after the store, like the original
+    } else {
+        const u32 b = rd32(ram, 0x2A9424);
+        const u32 g = rd32(ram, kRecBase);
+        wr32(ram, g + 0x7A8, b);
+        wr32(ram, g + 0x1754, rd32(ram, 0x2A9420)); // re-read after the store
+    }
+    return rd32(ram, rd32(ram, kRecBase) + 0x7A8);
 }
 
 } // namespace t4r::fight

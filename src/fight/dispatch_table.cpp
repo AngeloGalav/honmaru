@@ -13,6 +13,7 @@
 #include "fight/body_pose.h"
 #include "fight/camera_director.h"
 #include "fight/camera_focus.h"
+#include "fight/camera_record.h"
 #include "fight/camera_render.h"
 #include "fight/camera_view.h"
 #include "fight/conditions.h"
@@ -222,6 +223,8 @@ const MoveSetupHooks kMoveSetupHooks{
 #define P(addr, frame, res, name, body) {addr, frame, Result::res, [](Frame& c) -> Ret { body }, name}
 
 const Port kTable[] = {
+    P(0x180498, 0xE0, integer, "camera_view_record_build",
+      return I(camera_view_record_build(c.ram, c.arg(0), c.sp));),
     P(0x1827F8, 0, integer, "opponent_context_ptr", return I(s32(opponent_context_ptr(c.ram, c.arg(0))));),
     P(0x182820, 0, none, "speed_smooth", speed_smooth(c.ram, c.arg(0)); return kVoid;),
     P(0x182A28, 0, none, "rig_compose_world_22",
@@ -1895,8 +1898,10 @@ const Port kTable[] = {
     P(0x25BFD0, 0, none, "self_rel_relocate_pair",
       self_rel_relocate_pair(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
     P(0x25C028, 0, integer, "demo_active", return I(demo_active(c.ram) ? 1 : 0);),
+    P(0x25C068, 0, integer, "demo_pad_fighters", return I(demo_pad_fighters(c.ram));),
     P(0x25C0C0, 0, integer, "fighter_list_base", return I(s32(fighter_list_base(c.ram)));),
     P(0x25C0F0, 0, integer, "demo_fighter", return I(s32(demo_fighter(c.ram, c.arg(0))));),
+    P(0x25C5A0, 0, integer, "demo_replay_gate", return I(demo_replay_gate(c.ram));),
     P(0x25DAB0, 0, none, "flow_set_357468_8_flag",
       flow_set_357468_8_flag(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x25DAD8, 0, integer, "self_rel_pair_finalize",
@@ -1905,6 +1910,7 @@ const Port kTable[] = {
     P(0x2623C8, 0, none, "block_2dcdd0_find4", block_2dcdd0_find4(c.ram, c.arg(0)); return kVoid;),
     P(0x262470, 0, none, "block_2dcdd0_find1_demo",
       block_2dcdd0_find1_demo(c.ram, c.arg(0)); return kVoid;),
+    P(0x2632B0, 0, integer, "flow_test_1d83e28", return I(flow_test_1d83e28(c.ram));),
     P(0x266908, 0, none, "flow_fill_1d83e90", flow_fill_1d83e90(c.ram, c.arg(0)); return kVoid;),
     P(0x267458, 0, integer, "flow_addr_357598", return I(s32(flow_addr_357598()));),
     P(0x267488, 0, integer, "flow_addr_3575a4", return I(s32(flow_addr_3575a4()));),

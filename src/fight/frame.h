@@ -1128,6 +1128,9 @@ u32 block_2c7a40_ptr();
 u32 flow_test_3579e0(ByteSpan ram, u32 mask);
 // fn @ 0x215E78(mask): 1 when u32@0x3579E4 & mask ≠ 0, else 0 (main_loop.md; load-poll flag).
 u32 flow_test_3579e4(ByteSpan ram, u32 mask);
+
+// The original's 0x2632B0: is the demo replay switch at 0x1D83E28 set?
+u32 flow_test_1d83e28(ByteSpan ram);
 // fn @ 0x216528(): clears u32@0x3579F0 and u32@0x3579F4 (round_flow.md §7; meaning unknown).
 void flow_clear_3579f0_pair(std::span<u8> ram);
 // fn @ 0x216538(i): the sound-effect request of requirements 0x01..0x04 (requirements.md):

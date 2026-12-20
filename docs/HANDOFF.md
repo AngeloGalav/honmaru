@@ -5454,3 +5454,30 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   `0x21DDA8`, `0x21E678`, `0x25B330`, then the 2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`,
   `0x1AEC50`, `0x1BC090`, `0x220D00`, `0x222420`, `0x242040`); `0x2161A8` joins when its gate
   fires in the live run.
+- **2026-12-20: camera view record build 0x180498 ported.**
+  - Spec `docs/specs/camera_record.md`. Record A (`0x2C66A0`) gets the input quads, the focal
+    products, the view record and one demo fighter entry; the non-demo path fills record B
+    (`0x2C6890`) with one 0x30-byte entry per demo-bit port and the max of the fighters'
+    `+0x168` floats into `A+0x1D4`; the tail always returns `0x2E0000` and divides `1.0` by
+    `A+0x1D4`. The demo path runs only when `demo_replay_gate` (new, `0x25C5A0`) is 0.
+  - The VU0 shuffle is the **transpose** of the slot matrix's first three columns plus a
+    fourth row of negated dot products with `m3.xyz`. Two spec drafts were wrong: the first
+    mixed up `pextlw`/`pextuw` lanes, and `pcpyld d,S,T = (T.w0, T.w1, S.w0, S.w1)` /
+    `pcpyud d,S,T = (S.w2, S.w3, T.w2, T.w3)` (verified against the interpreter,
+    `ee_mmi.cpp`). `vf0` is 0: no EE code in the program ever writes it.
+  - The flow word `0x357988`: the set-to-1 store at `0x18082C` is on the demo-bit-**fail**
+    path only, and the clear at `0x180854` sits in a `bgtzl s3` **delay slot** — it runs only
+    when `flow_test_3579e4(0x10) != 0` **and** at least one port passed (`s3 > 0`); the likely
+    branch nullifies it otherwise. Found by probing the original instruction by instruction.
+  - Ports: `camera_view_record_build` (`0x180498`, frame 0xE0), `demo_replay_gate`
+    (`0x25C5A0`), `demo_pad_fighters` (`0x25C068`), `flow_test_1d83e28` (`0x2632B0`) — all
+    four dispatch entries. `t4r_fight` now links `t4r_disc` (frame.cpp calls
+    `namco_lz_decompress_ram`), which also fixed a latent link-order failure in `t4r_posecmp`.
+  - **Verified:** diff test `camera_view_record` PASS 1600 samples on mid_fight **and**
+    practice_mode (fuzzes mode/submode/recorder block/switch/mask/pair/flag words; 166
+    iterations take the demo path). Mutants 20/20 killed.
+  - Full suite 1061/1062 (the one FAIL is still `record_scan` on practice_mode, blocker
+    above); spine PASS on all captures.
+- **Next:** `0x2172E0` (shot selector, 1113 insns), `0x21DDA8`, `0x21E678`, `0x25B330`, then
+  the 2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`,
+  `0x222420`, `0x242040`); `0x2161A8` joins when its gate fires in the live run.

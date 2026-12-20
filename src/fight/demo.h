@@ -28,4 +28,14 @@ bool demo_fighter(ByteSpan ram, u32 ptr);
 // replaces it with other. Called when a throw-type reaction is picked.
 void demo_throw_link(std::span<u8> ram, u32 fighter, u32 other);
 
+// The original's 0x25C5A0: is a demo replay being gated? 0 while the 0x1D83E28 switch is set;
+// else with the recorder block b = *(u32)0x357468: 0 unless [b+0x1758] and the byte
+// lbu([b+0x1754]+0x19B) are set, and then while [b+0x1DB0] is still 0.
+u32 demo_replay_gate(ByteSpan ram);
+
+// The original's 0x25C068: pick the pad fighter into the recorder block — with a = u32@0x2B9420,
+// b = u32@0x2B9424 and g = *(u32)0x357468, [g+0x7A8] = a and [g+0x1754] = b when lbu(a+0x19D)
+// is 0, the other way round otherwise; returns the [g+0x7A8] just written.
+u32 demo_pad_fighters(std::span<u8> ram);
+
 } // namespace t4r::fight

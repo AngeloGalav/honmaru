@@ -2476,6 +2476,8 @@ u32 flow_test_3579e0(ByteSpan ram, u32 mask) { return (rd32(ram, 0x3579E0) & mas
 
 u32 flow_test_3579e4(ByteSpan ram, u32 mask) { return (rd32(ram, 0x3579E4) & mask) != 0 ? 1 : 0; }
 
+u32 flow_test_1d83e28(ByteSpan ram) { return rd32(ram, 0x1D83E28) != 0 ? 1u : 0u; }
+
 void flow_clear_3579f0_pair(std::span<u8> ram) {
     wr32(ram, 0x3579F0, 0);
     wr32(ram, 0x3579F4, 0);
