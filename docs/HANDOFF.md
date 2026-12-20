@@ -5418,3 +5418,21 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   1113 insns), `0x21DDA8`, `0x21E678`, `0x25B330`, then the 2400 group (`0x19C1B0`, `0x1A9100`,
   `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`, `0x222420`, `0x242040`); `0x2161A8` joins when
   its gate fires in the live run.
+- **2026-12-20: camera render record 0x18D3A0 ported.**
+  - Spec `docs/specs/camera_render.md`: fills the record at `0x2DB530` (six constants/gp floats,
+    a0 zeroed at entry) and calls `0x258DB0(focal, 320, 240, 2040, gp-0x6DD0, block+0x7C,
+    block+0x80)` — the delay-slot subtlety: `daddu s0, v0, zero` runs *before* `0x216800`, so
+    `f17` reads `block+0x7C` (the previous callee's pointer) while `f18` reads `block+0x80`.
+  - Port `src/fight/camera_render.{h,cpp}` (`camera_render_setup`), dispatch entry
+    `P(0x18D3A0, 0x30, none, …)`; the three small callees (`0x216688`, `0x2167E0`, `0x216800`)
+    are ported and called directly; `0x258DB0` (224 insns) goes through the hook — the new
+    census entry.
+  - **Verified:** diff test `camera_render` PASS 1200 samples on mid_fight **and**
+    practice_mode — fuzzes the four gp floats, the focal, block+0x7C/0x80 and the record words
+    (the capture already holds the routine's own writes, so garbage there makes every store
+    observable). Mutants 12/12 killed.
+  - Full suite 1059/1060 (the one FAIL is still `record_scan` on practice_mode, blocker above).
+- **Next:** `0x258DB0` (render-config consumer, 224 insns, the new hook), `0x180498` (view
+  record build), `0x2172E0` (shot selector, 1113 insns), `0x21DDA8`, `0x21E678`, `0x25B330`,
+  then the 2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`,
+  `0x222420`, `0x242040`); `0x2161A8` joins when its gate fires in the live run.

@@ -13,6 +13,7 @@
 #include "fight/body_pose.h"
 #include "fight/camera_director.h"
 #include "fight/camera_focus.h"
+#include "fight/camera_render.h"
 #include "fight/camera_view.h"
 #include "fight/conditions.h"
 #include "fight/demo.h"
@@ -290,6 +291,7 @@ const Port kTable[] = {
       return I(s32(head_aim_set_bone2(c.ram, c.arg(0), c.arg(1), c.farg(0), c.farg(1), c.sp)));),
     // The head aim keeps a track flag in its stack frame between frames: it runs at the original's frame.
     P(0x18B5E8, 0x270, none, "head_aim", head_aim(c.ram, c.arg(0), c.sp, HeadAimHooks{hook_call_f}); return kVoid;),
+    P(0x18D3A0, 0x30, none, "camera_render_setup", camera_render_setup(c.ram, hook_call_f); return kVoid;),
     // Pointers outside main RAM (the original 0x18E1E0 works in the scratchpad, 0x70000000) run as
     // the original.
     P(0x18D9E0, 0, none, "euler_matrix", {
