@@ -5732,6 +5732,19 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     init value — overwritten before first read; step-4 port gate — re-checked inside
     `flow_record_kind_for_players`). Full suite 1072/1073 (only `record_scan` FAIL, blocker
     above); `fight_frame_spine` PASS.
-- **Next:** the 2400 group (`0x222420`,
-  `0x242040`), then the 900 group (`0x19E7C8`, `0x1AD968`, `0x20DE20`),
+- Spec `docs/specs/record_slot_pump.md` + port `0x222420` (J8.1, 2400-group, done 2026-12-20):
+  the record slot pump — `fn_0019A3E8`'s call with `a0`/`a1` = P0/P1 records (delay slot):
+  store `0x1CC9CC0/CC4`, zero `0x1CC9CB8` (jal delay slot), `0x2155C0` returns
+  `collision_off_addr()` and the caller derefs it — `flow_set_f_2cc7ac(0.0f)` when
+  `u32@0x356C08 == 1` else `1.0f`; then 8 slots at `0x1CC9D30+i·0x40`: `jalr u32@(rec+0x38)`
+  with `a0 = rec` when non-zero, then **re-read** `s32 u32@(rec+0x30)` and decrement when
+  `> 0` (signed); finally `jal 0x221700` (six 16-byte records at `0x1CC9CC8`, not census).
+  Capture: slot fns `0x2225F8/0x2225B0/0x221A08/0x221A58` (slot 3 counter `0x106`), four
+  empty. Pure callees inlined; the jalr targets and `0x221700` behind the hook (frame 0x30).
+  - **Verified:** diff test `record_slot_pump` PASS 1200 samples on all 26 captures (fuzzes
+    the collision word, slot fn ptrs/counters, the stored words, the six `0x221700` records,
+    slot 8's counter; full-RAM restore). Mutants 22/22 killed (`build/mut_rsp.sh`) — the
+    store mutants needed the fuzz to dirty the capture's already-equal words. Full suite
+    1073/1074 (only `record_scan` FAIL, blocker above); `fight_frame_spine` PASS.
+- **Next:** `0x242040` (2400-group), then the 900 group (`0x19E7C8`, `0x1AD968`, `0x20DE20`),
   `0x1FA9E0`; `0x2161A8` joins when its gate fires in the live run.

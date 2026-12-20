@@ -56,6 +56,7 @@
 #include "fight/fighter_sweep.h"
 #include "fight/round_loss_pause.h"
 #include "fight/status_flag_scan.h"
+#include "fight/record_slot_pump.h"
 #include "fight/hud_fill.h"
 #include "fight/hud_text.h"
 #include "fight/front_push.h"
@@ -1577,6 +1578,8 @@ const Port kTable[] = {
     P(0x221938, 0x40, real, "flow_dist_point_line",
       return F(flow_dist_point_line(c.ram, c.arg(0), c.arg(1), c.arg(2), c.sp));),
     P(0x222408, 0, none, "flow_clear_1cc9cb4_pair", flow_clear_1cc9cb4_pair(c.ram); return kVoid;),
+    P(0x222420, 0x30, none, "record_slot_pump",
+      record_slot_pump(c.ram, c.arg(0), c.arg(1), hook_call); return kVoid;),
     P(0x2224E8, 0x80, none, "sound_channels_fade_line_dist",
       sound_channels_fade_line_dist(c.ram, c.arg(0), c.sp); return kVoid;),
     P(0x2225F8, 0, none, "sound_channels_queue_at",
