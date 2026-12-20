@@ -5529,3 +5529,33 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
 - **Next:** `0x25B330` (641 insns), `0x2172E0` (shot selector, 1113 insns), then
   the 2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`,
   `0x222420`, `0x242040`); `0x2161A8` joins when its gate fires in the live run.
+- **2026-12-20: camera focus weight 0x25B330 ported.**
+  - Spec `docs/specs/camera_focus_weight.md`. The per-frame task refreshing every fighter's view
+    state `slot = u32 f+0xF0C`: the focus weight `f32 slot+0x4C`, the move short `u16 slot+0x16`
+    (via the gate `0x25ABA0`) and the `slot+0x48`/`slot+0x10` clears. Entry: `s4 = flow_paused()`
+    (its `daddu` is the next jal's delay slot), early return unless `357784` or `3579E0&0x800`;
+    demo branch = two unrolled loops (submode `0x13`: 1000/500, else `f32@355E04`/1000); else
+    block 3 (`357D5C == 8`: char-id jump table `0x32A5A0[id−2]`, case A angle-wrap/approach,
+    case B the same weight at the 0.125 rate) or block 4 (stage-table height ramp:
+    `f20 = 357818·0.25 + 357814·0.75`, `h = [[slot+0x28]+0x50C]`, approach or
+    `max(0, 1−(h−f20)/(f22−f20))` clamped to 1).
+  - Traps: the "stale registers" of an earlier decode were **plain-branch delay slots**, which
+    always run — `s0 = slot+0x4C` (beqz delay, both jump-table cases), `s3 = slot+0x4C` (bc1f
+    delay, every path), `a0 = 0` (bc1f delay, both approach calls). And the demo anchor vec is
+    a **triple** dereference, `[[[0x2A9420]+0xF08]+0x18C]+0x7C0` — the missing deref showed up
+    only as a `f21` mismatch in the diff test (orig 4078.7 vs port 0). The gate's
+    `sh v0, 0x16(slot)` is the jal's delay slot: the PRE-call `v0` (move id), not the return.
+  - Gate `0x25ABA0` (309 insns) hooked — reads only a0/a1 (verified: no register read before
+    definition except a0/a1/sp/gp); it is a new census entry, as are its callees' paths. The
+    approach helper `0x25B2E0` was already ported (`approach_clamp`, frame.cpp).
+  - Port `camera_focus_weight` in `src/fight/camera_focus_weight.{h,cpp}`, dispatch entry
+    `P(0x25B330, 0xD0, none, …)`.
+  - **Verified:** diff test `camera_focus_weight` PASS 1200 samples on mid_fight, practice_mode,
+    survival, ko_match1, mid_fight2 and 504 on attract_demo (fuzzes the flow words, the gp
+    floats, the camera matrix (zero/identity/random), the demo anchor chain, the `slot+0x28`
+    height table, char ids of both cases, and an explicit "s3 == 0" scenario so the approach
+    rates are observable). Mutants 36/36 killed.
+  - Full suite 1064/1065 (the one FAIL is still `record_scan`, blocker above); spine PASS all.
+- **Next:** `0x2172E0` (shot selector, 1113 insns), then the 2400 group (`0x19C1B0`,
+  `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`, `0x222420`, `0x242040`);
+  `0x2161A8` joins when its gate fires in the live run.

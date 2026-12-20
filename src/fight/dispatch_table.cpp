@@ -13,6 +13,7 @@
 #include "fight/body_pose.h"
 #include "fight/camera_director.h"
 #include "fight/camera_focus.h"
+#include "fight/camera_focus_weight.h"
 #include "fight/camera_height.h"
 #include "fight/camera_record.h"
 #include "fight/camera_render.h"
@@ -1897,6 +1898,8 @@ const Port kTable[] = {
       fighters_reset_rig_matrices(c.ram); return kVoid;),
     P(0x25B2E0, 0, real, "approach_clamp",
       return F(approach_clamp(c.arg(0), c.arg(1), c.farg(0), c.farg(1), c.farg(2)));),
+    P(0x25B330, 0xD0, none, "camera_focus_weight",
+      camera_focus_weight(c.ram, c.sp, hook_call); return kVoid;),
     P(0x25BEA8, 0, none, "self_rel_lists_relocate",
       self_rel_lists_relocate(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
     P(0x25BF40, 0, none, "self_rel_relocate_walk",
