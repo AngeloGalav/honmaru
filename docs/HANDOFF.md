@@ -5559,3 +5559,36 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
 - **Next:** `0x2172E0` (shot selector, 1113 insns), then the 2400 group (`0x19C1B0`,
   `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`, `0x222420`, `0x242040`);
   `0x2161A8` joins when its gate fires in the live run.
+- **2026-12-20: camera shot helpers 0x215E88 / 0x21D9E0 / 0x21E310 ported.**
+  - Spec `docs/specs/camera_shot_helpers.md`. The three internal helpers the shot selector
+    `0x2172E0` runs below it (none is a census entry itself — they run only through callers):
+    the FOV look-at builder `0x215E88(dst, eye, target, fov)` (half-angle `tanf` computed and
+    **discarded**, up quad `0x317A60`, eye `lq` from `eye & ~15`, `flow_lookat_matrix`);
+    the shot-pair blend and push-out `0x21D9E0(outA, outB, X, Y, Z, W, flag, f12, f13, w)`
+    (`outA = X·w + Z·(1−w)`, return `f12·w + f13·(1−w)`; with flag, `outA` is placed at the
+    blended `flow_dist_3d` distance from `outB` along the normalized difference — the final
+    add bases on `outB`, not the just-written `outA`); the shot distance metric
+    `0x21E310(M, P, obj1, obj2, fov)` (shot-table rows via `flow_copy16_by_3c`, each pushed
+    500.0 **horizontally** (`v.y = 0` after the sub) from `P`; the look-at matrix lands at
+    `sp+0x00` — its `daddu $a0, $sp` is the jal's delay slot — and **both** rows are projected
+    by that matrix; `|Δint(q/16)|` grid diffs → `fx = |Δx|·4000/270 + 1120`, `fy = |Δy|·4000/100`,
+    max, floor 4000, cap `f32@0x355780`).
+  - Traps: an earlier decode called the `0x21E310` projection matrix "stale stack" — it is the
+    look-at matrix itself (three delay-slot `daddu $a1/$a0, $sp`), and the first `quad_scale3`
+    scales by 500.0, not the entry `f12` (the `mov.s $f12, $f20` at `0x21E3CC` is that jal's
+    delay slot, which runs **before** the callee). Both were caught by the diff test, not the
+    disassembly read.
+  - Ports `camera_lookat_fov` / `camera_shot_blend` / `camera_shot_distance` in
+    `src/fight/camera_shot_helpers.{h,cpp}`, dispatch entries `P(0x215E88, 0x70, none, …)`,
+    `P(0x21D9E0, 0xA0, real, …)`, `P(0x21E310, 0x140, real, …)` (both `real` entries added to
+    `kFloatResults`).
+  - **Verified:** diff test `camera_shot_helpers` PASS 1100 samples on mid_fight, attract_demo,
+    practice_mode, ko_match1, story_battle (fuzzes the shot table, row indices incl. negatives,
+    the blend inputs and `w` incl. 0/1, the look-at eye unaligned by 4, the fov, the gp
+    constants, the cap word). Mutants 25/25 killed; 3 provably **equivalent** mutants removed
+    from the battery (π-address — feeds only the discarded `tanf`; dir-w — `flow_lookat_matrix`
+    never reads `dir[3]`; copy16 row swap — the metric is symmetric under it).
+  - Full suite 1065/1066 (the one FAIL is still `record_scan`, blocker above); spine PASS all.
+- **Next:** `0x2172E0` (shot selector, 1113 insns — all 31 callees are now ported), then the
+  2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`,
+  `0x222420`, `0x242040`); `0x2161A8` joins when its gate fires in the live run.

@@ -17,6 +17,7 @@
 #include "fight/camera_height.h"
 #include "fight/camera_record.h"
 #include "fight/camera_render.h"
+#include "fight/camera_shot_helpers.h"
 #include "fight/camera_shot_record.h"
 #include "fight/camera_view.h"
 #include "fight/conditions.h"
@@ -1373,6 +1374,8 @@ const Port kTable[] = {
     P(0x215E50, 0, integer, "flow_test_3579e0", return I(s32(flow_test_3579e0(c.ram, c.arg(0))));),
     P(0x215E60, 0, integer, "demo_bit", return I(demo_bit(c.ram, c.arg(0), s32(c.arg(1))) ? 1 : 0);),
     P(0x215E78, 0, integer, "flow_test_3579e4", return I(s32(flow_test_3579e4(c.ram, c.arg(0))));),
+    P(0x215E88, 0x70, none, "camera_lookat_fov",
+      camera_lookat_fov(c.ram, c.sp, c.arg(0), c.arg(1), c.arg(2), c.farg(0)); return kVoid;),
     P(0x2162A8, 0, none, "flow_angle16_rot_matrix",
       flow_angle16_rot_matrix(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x2163A8, 0xE0, none, "flow_rot_offset_xyz",
@@ -1500,6 +1503,10 @@ const Port kTable[] = {
       return kVoid;),
     P(0x21D9A0, 0, integer, "atan2_turn_16",
       return I(s32(atan2_turn_16(c.ram, c.farg(0), c.farg(1))));),
+    P(0x21D9E0, 0xA0, real, "camera_shot_blend",
+      return F(camera_shot_blend(c.ram, c.sp, c.arg(1), c.arg(2), c.arg(3), c.arg(4 + 0),
+                                 c.arg(4 + 1), c.arg(4 + 2), c.arg(4 + 3), c.farg(0), c.farg(1),
+                                 c.farg(2), hook_call));),
     P(0x21DDA8, 0x30, none, "camera_quad_clamp",
       camera_quad_clamp(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x21E040, 0, none, "flow_copy_pair_and_clamp_968",
@@ -1516,6 +1523,9 @@ const Port kTable[] = {
     P(0x21E280, 0, none, "flow_midpoint_pair",
       flow_midpoint_pair(c.ram, c.arg(1), c.arg(2), c.arg(3), c.arg(4 + 0), c.arg(4 + 1));
       return kVoid;),
+    P(0x21E310, 0x140, real, "camera_shot_distance",
+      return F(camera_shot_distance(c.ram, c.sp, c.arg(1), c.arg(2), c.arg(3), c.arg(4 + 0),
+                                    c.farg(0)));),
     P(0x21E630, 0, none, "flow_reset_block_group",
       flow_reset_block_group(c.ram, c.arg(0)); return kVoid;),
     P(0x21E678, 0x90, none, "camera_shot_record",
