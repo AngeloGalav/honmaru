@@ -53,6 +53,7 @@
 #include "fight/replay_director.h"
 #include "fight/pause_control.h"
 #include "fight/replay_progress_pump.h"
+#include "fight/fighter_sweep.h"
 #include "fight/hud_fill.h"
 #include "fight/hud_text.h"
 #include "fight/front_push.h"
@@ -693,6 +694,7 @@ const Port kTable[] = {
     P(0x1AE4A0, 0, none, "flow_phase7_end_pose", flow_phase7_end_pose(c.ram); return kVoid;),
     P(0x1AEB38, 0, none, "fighter_reset_3a8_pairs",
       fighter_reset_3a8_pairs(c.ram, c.arg(0)); return kVoid;),
+    P(0x1AEC50, 0x50, none, "fighter_sweep", fighter_sweep(c.ram, hook_call); return kVoid;),
     P(0x1AECD8, 0, integer, "turn_clamp", return I(turn_clamp(s32(c.arg(0)), s32(c.arg(1))));),
     P(0x1AED10, 0, integer, "turn_overshoot",
       return I(turn_overshoot(s32(c.arg(0)), s32(c.arg(1)), s32(c.arg(2))));),

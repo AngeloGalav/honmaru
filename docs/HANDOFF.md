@@ -5687,6 +5687,17 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     restore). Mutants 11/11 killed (`build/mut_rpp.sh`) — the `0x1A9450` call mutant survived
     until the fuzz learned `0x3580D4 > 0` (the capture value takes the `blez` epilogue jump).
     Full suite 1069/1070 (only `record_scan` FAIL, blocker above); `fight_frame_spine` PASS.
-- **Next:** the 2400 group (`0x1AEC50`, `0x1BC090`, `0x220D00`, `0x222420`,
+- Spec `docs/specs/fighter_sweep.md` + port `0x1AEC50` (J8.1, 2400-group, done 2026-12-20):
+  the fighter sweep driver — hit phase §5.3.3's fifth call: `0x1AE5F8` over P0, P1 (pointers
+  `0x2A9420/24`, P1 read in the jal delay slot after the P0 call) then the `u32@0x3560E0`
+  extra fighters at `u32@0x2A9428 + i·0xF20` (the `blez` gate runs after the two fighter
+  calls). `0x1AE5F8` (per-fighter hit-phase routine, single caller, not census) stays behind
+  the hook; `0x1B9DF8`/`0x1B9E08` are the pure `fighter_count`/`fighter_at` getters.
+  - **Verified:** diff test `fighter_sweep` PASS 1200 samples on all 26 captures (fuzzes the
+    count/base, the fighter `+0x4C` gate and the `+0x4C0..` copy targets; full-RAM restore).
+    Mutants 8/9 killed (`build/mut_fs.sh`); the survivor (P1 read order) is provably
+    equivalent — watch probe: `0x2A9424` is read-only during the run. Full suite 1070/1071
+    (only `record_scan` FAIL, blocker above); `fight_frame_spine` PASS.
+- **Next:** the 2400 group (`0x1BC090`, `0x220D00`, `0x222420`,
   `0x222420`, `0x242040`), then the 900 group (`0x19E7C8`, `0x1AD968`, `0x20DE20`),
   `0x1FA9E0`; `0x2161A8` joins when its gate fires in the live run.
