@@ -52,3 +52,54 @@ overwrites v0 right after).
 `flow_addr_1cc969c/1cc96a0` — pure reads/constants, called directly); `0x258DB0` (224 insns,
 the render-config consumer) goes through the dispatcher hook and is the new census entry.
 Diff test `camera_render` fuzzes the four gp floats, the focal (block+0x70) and block+0x7C/0x80.
+
+# Camera projection setup `fn @ 0x258DB0` (verified, 2026-12-20)
+
+`0x258DB0(f12 = focal, f13 = 320.0, f14 = 240.0, f15 = 2040.0, f16 = f32@0x355DA0, f17 =
+block+0x7C, f18 = block+0x80)` — frame 0xA0, callee-saved `s0/s1/s2` and `f20..f29` on the
+stack. Disassembly `build/dis_258DB0.txt`. It fills four 0x40-byte records:
+
+## 1. Two normalized column matrices (0x1D4E90 = vec::normalize3_to, dst = src = sp)
+
+Each column: write `(x, y, z, 0)` at `sp+0`, `normalize3_to(sp, sp)`, then store `sp[0..3]` to
+`mat+0x00/0x10/0x20/0x30 + 4·col` (row-major 4×4, one column per call). With `f = focal`,
+`nf = −focal` (`neg.s` once, kept in `f24`):
+
+| call | matrix | col | vector |
+|---|---|---|---|
+| 1 | 0x2DB4F0 | 0 | (f, 0, 320) |
+| 2 | 0x2DB4F0 | 1 | (nf, 0, 320) |
+| 3 | 0x2DB4F0 | 2 | (0, f, 240) |
+| 4 | 0x2DB4F0 | 3 | (0, nf, 240) |
+| 5 | 0x2DB4B0 | 0 | (f, 0, 2040) |
+| 6 | 0x2DB4B0 | 1 | (nf, 0, 2040) |
+| 7 | 0x2DB4B0 | 2 | (0, f, f32@0x355DA0) |
+| 8 | 0x2DB4B0 | 3 | (0, nf, f32@0x355DA0) |
+
+(`normalize3_to` sets w = 0, so row 3 of both matrices is all zeros.)
+
+## 2. Two projection matrices (0x1D59D8 = vec::identity_to first, then six stores each)
+
+With `n = f17` (block+0x7C, near), `fa = f18` (block+0x80, far), `g = f32@0x355D90` (gp−0x6DE0,
+1.01):
+
+```
+identity_to(0x2DB610)
+0x2DB610+0x00 = f / 320          +0x14 = f / 240
+             +0x3C = 0.0         +0x2C = 1.0
+             +0x28 = (fa + n) / (fa − n)
+             +0x38 = −2·(fa·n) / (fa − n)      // (fa·n)·(−2.0f), two muls
+identity_to(0x2DB5D0)
+n' = n · g                        // computed AFTER the first block used n raw
+0x2DB5D0+0x00 = f / 2040         +0x14 = f / f32@0x355DA0
+             +0x3C = 0.0         +0x2C = 1.0
+             +0x28 = (fa + n') / (fa − n')
+             +0x38 = −2·(fa·n') / (fa − n')
+```
+The `−2.0f` is `lui 0xC000` (`f24` — `0xC0000000`, not `−1.0`), `1.0f` is `f25`; the second
+block reuses `f22/f23/f0/f1` after the `n·g` overwrite at `0x259070`, so `n'` (not `n`) scales
+the second matrix.
+
+Ported as `t4r::fight::camera_projection(ram, sp, f12..f18)` (`src/fight/camera_render.cpp`),
+dispatch entry `P(0x258DB0, 0xA0, none, …)`; both callees are ported, so no hook is needed.
+Diff test `camera_projection` fuzzes the focal, near, far and the two gp floats.

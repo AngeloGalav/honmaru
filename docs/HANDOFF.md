@@ -5436,3 +5436,21 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   record build), `0x2172E0` (shot selector, 1113 insns), `0x21DDA8`, `0x21E678`, `0x25B330`,
   then the 2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`,
   `0x222420`, `0x242040`); `0x2161A8` joins when its gate fires in the live run.
+- **2026-12-20: camera projection setup 0x258DB0 ported.**
+  - Spec section in `docs/specs/camera_render.md`: fills four 0x40-byte records — two
+    normalized column matrices at `0x2DB4F0`/`0x2DB4B0` (eight `vec::normalize3_to(sp, sp)`
+    columns, plus the prologue's raw near at `0x2DB4A8`) and two projection matrices at
+    `0x2DB610`/`0x2DB5D0` (`identity_to` then six stores each; the second scales the near
+    plane by `gp−0x6DE0` = 1.01 only after the first block consumed the raw near). The
+    `lui 0xC000` constant is **−2.0f**, not −1.0 — the `+0x38` term is `−2·(fa·n)/(fa−n)`.
+  - Port `camera_projection` in `src/fight/camera_render.{h,cpp}`, dispatch entry
+    `P(0x258DB0, 0xA0, none, …)`; both callees (`0x1D4E90`, `0x1D59D8`) were already ported,
+    so no hook remains in this routine.
+  - **Verified:** diff test `camera_projection` PASS 1200 samples on mid_fight **and**
+    practice_mode — fuzzes the focal, near, far, both gp floats and the four records, with a
+    10% far==near edge (divide-by-zero). Mutants 14/14 killed. `camera_render` and
+    `camera_view` re-pass with the ported callee chain.
+- **Next:** `0x180498` (view record build), `0x2172E0` (shot selector, 1113 insns),
+  `0x21DDA8`, `0x21E678`, `0x25B330`, then the 2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`,
+  `0x1AEC50`, `0x1BC090`, `0x220D00`, `0x222420`, `0x242040`); `0x2161A8` joins when its gate
+  fires in the live run.

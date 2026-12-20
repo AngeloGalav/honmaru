@@ -13,4 +13,10 @@ namespace t4r::fight {
 void camera_render_setup(std::span<u8> ram,
                          u32 (*call)(std::span<u8>, u32, const u32*, u32, const u32*, u32));
 
+// fn @ 0x258DB0(f12..f18): the projection setup — two normalized column matrices (0x2DB4F0,
+// 0x2DB4B0) and two projection matrices (0x2DB610, 0x2DB5D0). `sp` is the port's frame base
+// (the original uses sp+0..0xC as the normalize scratch). Raw float bits, f12..f18 order.
+void camera_projection(std::span<u8> ram, u32 sp, u32 focal, u32 w320, u32 w240, u32 w2040,
+                       u32 wide, u32 near, u32 far);
+
 } // namespace t4r::fight

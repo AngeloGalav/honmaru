@@ -1869,6 +1869,10 @@ const Port kTable[] = {
     P(0x2586A8, 0x110, none, "costume_nodes", costume_nodes(c.ram, c.arg(0), c.sp, hook_call_f); return kVoid;),
     P(0x258D50, 0, none, "rig_compose_extras_tail",
       rig_compose_extras_tail(c.ram, c.arg(0)); return kVoid;),
+    P(0x258DB0, 0xA0, none, "camera_projection",
+      camera_projection(c.ram, c.sp, c.farg(0), c.farg(1), c.farg(2), c.farg(3), c.farg(4),
+                        c.farg(5), c.farg(6));
+      return kVoid;),
     P(0x2598E8, 0, none, "flow_clear_357460_pair", flow_clear_357460_pair(c.ram); return kVoid;),
     P(0x259C88, 0, none, "table_357bf8_sample",
       table_357bf8_sample(c.ram, c.arg(0), c.arg(1), c.arg(2), c.farg(0)); return kVoid;),
