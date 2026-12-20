@@ -55,6 +55,7 @@
 #include "fight/replay_progress_pump.h"
 #include "fight/fighter_sweep.h"
 #include "fight/round_loss_pause.h"
+#include "fight/status_flag_scan.h"
 #include "fight/hud_fill.h"
 #include "fight/hud_text.h"
 #include "fight/front_push.h"
@@ -1564,6 +1565,7 @@ const Port kTable[] = {
       flow_record_kind_for_players(c.ram, s32(c.arg(0)), c.arg(1)); return kVoid;),
     P(0x220BA0, 0, integer, "flow_record_fighter_flag_kinds",
       return I(s32(flow_record_fighter_flag_kinds(c.ram, c.arg(0), s32(c.arg(1)))));),
+    P(0x220D00, 0, none, "status_flag_scan", status_flag_scan(c.ram); return kVoid;),
     P(0x220EF0, 0, none, "flow_record_all_players",
       flow_record_all_players(c.ram, c.arg(0)); return kVoid;),
     P(0x220F38, 0, none, "flow_record_kinds_by_case",

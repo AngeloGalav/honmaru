@@ -5713,6 +5713,25 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     holds 9/0xA there, the same constants `0x1E4EE8` writes — probe-verified via `ee.watch`
     on `0x36C340`). Full suite 1071/1072 (only `record_scan` FAIL, blocker above);
     `fight_frame_spine` PASS.
-- **Next:** the 2400 group (`0x220D00`, `0x222420`,
-  `0x222420`, `0x242040`), then the 900 group (`0x19E7C8`, `0x1AD968`, `0x20DE20`),
+- Spec `docs/specs/status_flag_scan.md` + port `0x220D00` (J8.1, 2400-group, done 2026-12-20):
+  the movement phase tail — the fight step driver's `0x19A67C` call: memset two local words,
+  `local[1−i] = 0x220BA0(fighter i, i)` for i=0,1 (the store index `s2−i` is computed before
+  `i++` — a cross), then only when `u32@0x2A8BF8 == 9` the extra-slot loop (`count =
+  u32@0x3560E0`, **signed** slt, `0x220BA0(0x1B9E08(i), 2)` ORed into **both** locals), then
+  per player `s1`: gated on `0x220600(s1)`, dispatch `local[s1]` bits through
+  `0x2206C8(s1, flag)` with table `0x40→0x1B, 1→4, 2→5, 4→6, 8→8, 0x10→9, 0x20→7`. Every
+  callee was already ported (`flow_record_fighter_flag_kinds`, `flow_port_is_player`,
+  `flow_record_kind_for_players` in `frame.cpp`), so the port is pure C++, dispatch entry
+  frame 0. The `0x40`/`0x20` arms are dead in the original (the mask only ever holds
+  0x1|0x2|0x4|0x8|0x10 — `0x220BA0`'s only mask writes are ori with those five).
+  - **Verified:** diff test `status_flag_scan` PASS 1200 samples on all 26 captures (fuzzes
+    the mode gate, count incl. `0xFFFFFFFF`, extra-slot pointers, flag bytes, `+0x29A`,
+    player marker, gate inputs incl. pad actives, and dirties the record slot states
+    `0x31A1E8+16k+8` so every `record_kind_slot_set` write is visible; full-RAM restore).
+    Mutants 23/23 killed (`build/mut_sfs.sh`); two removed as provably equivalent (local
+    init value — overwritten before first read; step-4 port gate — re-checked inside
+    `flow_record_kind_for_players`). Full suite 1072/1073 (only `record_scan` FAIL, blocker
+    above); `fight_frame_spine` PASS.
+- **Next:** the 2400 group (`0x222420`,
+  `0x242040`), then the 900 group (`0x19E7C8`, `0x1AD968`, `0x20DE20`),
   `0x1FA9E0`; `0x2161A8` joins when its gate fires in the live run.
