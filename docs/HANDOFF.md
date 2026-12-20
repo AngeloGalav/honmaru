@@ -5630,6 +5630,31 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     carries the director-chain caveat). Full suite 1066/1067 (the one FAIL is still
     `record_scan`, blocker above); `fight_frame_spine` 600 frames PASS on all captures and 300
     on the punch.
-- **Next:** the 2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`,
-  `0x220D00`, `0x222420`, `0x242040`), then the 900 group (`0x19E7C8`, `0x1AD968`, `0x20DE20`),
+- Spec `docs/specs/replay_director.md` + port `0x19C1B0` (J8.1, 2400-group, done 2026-12-20):
+  the replay/record director — §1 mode gate (1 = record: `*(*0x3577C0+0x1C)++`; 2 = replay over
+  2 fighters stride 0xF20, stream at `f+0xD80` fields [0]=cnt [4]=idx [8]=count [0xC]=frame
+  array); §2 frame loop — five store paths, every one stores `base+idx·4` at `0x3577D0+i·4`;
+  §3 post-replay (state 2→3 countdown 8, kind-7 starter `19BE08(0,1)` clears the mode word);
+  §4 apply block — the `AA060` gate then the delay-slot argument chain (`98DD0(0x19)`,
+  `A9050(1)`, `AD730(f0/f1)`, `AEB38(f0/f1)`, `AA0D0(0)`; each callee sees the **post-delay-slot**
+  `a0`) and then **returns** (the `b` at `0x19C400` skips the tail); §5 tail (`AABD8`, gates
+  `s8@0x3564B8`/`u32@0x2AC868`/`0x356054&0x8F0`, `BB590` called ≤5× vs {1,2,0xB,0x17,0x1A},
+  tick≥3 → `9AAE8(0)`,`DE050(0)`,`DFFD8(0)`,`DFFE0`,`DFFE8`→`97888(v0,v1)` — the DFFE8 jal's
+  delay slot copies DFFE0's return). Port `replay_director(ram, call)` with dispatch entry
+  `P(0x19C1B0, 0xA0, none, …)`; all callees go through the hook (10 already ported).
+  - **Two real bugs found by the diff:** (a) the apply chain returns instead of falling into the
+    tail (first version ran the tail — caught at `0x2AC868`/`0x357D3C`); (b) the pre-existing
+    `scene_mark_via_1bc` port (`0x193A90`, reached via `round_action`) wrote at the `node+0x1C`
+    slot instead of **through** the pointer stored there (the jal's delay slot `lw a0, 0x1C(v0)`)
+    — its old test copied RAM *after* the original ran, so the byte checks were vacuous; test
+    fixed to copy before. The `0x198DD0` dispatch entry now declares frame `0xA0` (the
+    original's) so hook callees run below the right frame base.
+  - **Verified:** diff test `replay_director` PASS on all 26 captures (fuzzes mode/flag/state/
+    countdown/tail gates/tick/kind/getter globals/stream fields; full-RAM restore between runs).
+    Mutants 19/20 killed; the survivor (drop tail `DFFD8`) is masked — `DE050(0)` also clears
+    `0x3564B8` (`0x1E00AC`) in every tail-firing state, probe-verified; proof in the spec.
+    Full suite 1067/1068 (only `record_scan` FAIL, blocker above); `fight_frame_spine` PASS
+    600 frames on all captures + 300 on the punch.
+- **Next:** the 2400 group (`0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`,
+  `0x222420`, `0x242040`), then the 900 group (`0x19E7C8`, `0x1AD968`, `0x20DE20`),
   `0x1FA9E0`; `0x2161A8` joins when its gate fires in the live run.

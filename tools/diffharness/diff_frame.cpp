@@ -8866,10 +8866,10 @@ DIFF_TEST(scene_mark_via_1bc, "fn_00193A90 vs t4r::fight::scene_mark_via_1bc") {
         if (node) ee.w32(node + 0x1C, node2);
         ee.w8(node2, u8(ctx.rng.range(0, 0xFF)));
         ee.w8(node2 + 1, u8(ctx.rng.range(0, 0xFF)));
+        std::vector<u8> ram(0x359000);
+        ee.read_bytes(0, ram.data(), ram.size()); // pristine: the port must not see the original's writes
         const u64 orig = ctx.ee.call(0x00193A90, {Arg::integer(o), Arg::integer(v)}).v0.lo;
         const u64 orig_a = ee.r8(node2), orig_b = ee.r8(node2 + 1);
-        std::vector<u8> ram(0x359000);
-        ee.read_bytes(0, ram.data(), ram.size());
         const u32 port = fight::scene_mark_via_1bc(ram, o, v);
         ctx.sample();
         ctx.expect_eq(orig, u64(port), [&] { return "result"; });

@@ -50,6 +50,7 @@
 #include "fight/cpu_ai.h"
 #include "fight/fighter_state.h"
 #include "fight/record_scan.h"
+#include "fight/replay_director.h"
 #include "fight/hud_fill.h"
 #include "fight/hud_text.h"
 #include "fight/front_push.h"
@@ -335,10 +336,13 @@ const Port kTable[] = {
             return kDecline;
         return kVoid;
     }),
-    // The node pointer at +0x1BC can be a scratchpad address (0x70000000): those writes live in
-    // the interpreter's scratch, outside main RAM, so such calls run as the original.
+    // The node pointer at +0x1BC, or the mark pointer at +(node)0x1C it leads to, can be a
+    // scratchpad address (0x70000000): those accesses live in the interpreter's scratch, outside
+    // main RAM, so such calls run as the original.
     P(0x193A90, 0, integer, "scene_mark_via_1bc", {
-        if (phys(rd32(c.ram, phys(c.arg(0)) + 0x1BC)) >= c.ram.size())
+        const u32 node = rd32(c.ram, phys(c.arg(0)) + 0x1BC);
+        if (phys(node) >= c.ram.size() ||
+            (node != 0 && phys(rd32(c.ram, phys(node) + 0x1C)) >= c.ram.size()))
             return kDecline;
         return I(s32(scene_mark_via_1bc(c.ram, c.arg(0), c.arg(1))));
     }),
@@ -386,7 +390,7 @@ const Port kTable[] = {
     P(0x1989C0, 0, integer, "round_move_done", return I(s32(round_move_done(c.ram, c.arg(0))));),
     P(0x198A00, 0, integer, "round_move_done_any",
       return I(s32(round_move_done_any(c.ram, c.arg(0), c.arg(1))));),
-    P(0x198DD0, 0, none, "round_action",
+    P(0x198DD0, 0xA0, none, "round_action", // frame 0xA0: the original's addiu (its hook callees run below it)
       round_action(c.ram, c.arg(0), RoundHooks{hook_call}); return kVoid;),
     P(0x199C78, 0, none, "round_set_6d0", round_set_6d0(c.ram, c.arg(0)); return kVoid;),
     P(0x199D08, 0, none, "fighters_set_6d0", fighters_set_6d0(c.ram, c.arg(0)); return kVoid;),
@@ -416,6 +420,7 @@ const Port kTable[] = {
       return I(s32(flow_record_push_19bed0(c.ram, c.arg(0), c.arg(1), c.arg(2))));),
     P(0x19BF80, 0, integer, "flow_record_run_push_19bf80",
       return I(s32(flow_record_run_push_19bf80(c.ram, c.arg(0), c.arg(1), c.arg(2))));),
+    P(0x19C1B0, 0xA0, none, "replay_director", replay_director(c.ram, hook_call); return kVoid;),
     P(0x19C8F8, 0, integer, "round_prompt_shown", return I(s32(round_prompt_shown(c.ram)));),
     P(0x19D838, 0, none, "input_rings_clear", input_rings_clear(c.ram, c.arg(0)); return kVoid;),
     P(0x19D8D8, 0, integer, "input_history_record",
