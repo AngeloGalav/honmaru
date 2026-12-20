@@ -3,13 +3,23 @@
 // The demo mode word, the mode word, the shot gate 0x1CC9620, the pad-2 word, the collision-off
 // word, the flow word and the tail gates (the camera flow table fields +0x270/+0x274) are
 // randomized so the shot-selection cases, the pad-2 branch and the position overwrite all fire
-// (facts: docs/specs/camera_director.md). The four unported callees (0x216880, 0x2172E0, 0x21E678,
-// 0x21DDA8) run as original code in the interpreter through the outside hook, in both the
-// original and the port run.
+// (facts: docs/specs/camera_director.md). The still-unported callees (0x216880 and everything it
+// and the ported shot selector/record jal) run as original code in the interpreter through the
+// outside hook, in both the original and the port run.
+//
+// The stack above kCompareEnd is zeroed at the start of every iteration and restored in full
+// between the two runs, so both runs start from the identical guest stack. That is deliberate:
+// the unported machine code below the director (fn_0021B4B8 above all) reads stale guest-stack
+// slots as float inputs — slots the original's own callees filled with their prologue register
+// saves — so the ports must reproduce those frame side effects byte for byte (the stale-stack
+// contract, docs/specs/camera_shot_select.md §7). A partial restore would let the port run
+// inherit the original run's dirty stack and hide a missing save.
 
 #include "harness.h"
 #include "state_run.h"
 
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 #include <string>
@@ -45,7 +55,7 @@ DIFF_TEST(camera_director, "fn_00216928 vs t4r::fight::camera_director (randomiz
     if (!load_fight_state(ctx, state))
         return;
     ctx.iterations = std::min(ctx.iterations, 400);
-    std::vector<u8> orig(kCompareEnd), base(kCompareEnd);
+    std::vector<u8> orig(kCompareEnd), base(Ee::kRamSize);
     int skipped = 0;
     s_ee = &ctx.ee;
     for (int it = 0; it < ctx.iterations; ++it) {
@@ -77,7 +87,7 @@ DIFF_TEST(camera_director, "fn_00216928 vs t4r::fight::camera_director (randomiz
                                   14u, 15u, 16u, 17u, rd32(ram, 0x357D5C)}));
         wr32(ram, 0x2CA7B0, pick({0u, 6u, 7u, 8u, 9u, 10u, 11u, rd32(ram, 0x2CA7B0)}));
         wr32(ram, 0x2CA7B4, pick({0u, 1u, 7u, rd32(ram, 0x2CA7B4)}));
-        std::memcpy(base.data(), ram.data(), kCompareEnd);
+        std::memcpy(base.data(), ram.data(), Ee::kRamSize); // full, incl. the zeroed stack
 
         std::string what_orig;
         ee.call_stack.clear();
@@ -92,7 +102,7 @@ DIFF_TEST(camera_director, "fn_00216928 vs t4r::fight::camera_director (randomiz
             continue;
         }
         std::memcpy(orig.data(), ram.data(), kCompareEnd);
-        std::memcpy(ram.data(), base.data(), kCompareEnd);
+        std::memcpy(ram.data(), base.data(), Ee::kRamSize); // full restore — see the header note
         const u32 args[2] = {a0, a1};
         fight::dispatch_set_outside(nested_outside);
         const fight::Ret r = fight::dispatch(ram, 0x00216928, args, 2);

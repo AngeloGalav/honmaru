@@ -50,22 +50,38 @@ When writing: `camera_slot_660_copy(sp, 0)` (copies `0x1CC9660` → `sp`); `0x21
 (modifies the quad at `sp`); then the `lq`/`sq` pair copies `sp[0..16)` → `0x1CC9660`.
 The meaning of `m`/`q` (the table fields `tbl + 0x270` / `tbl + 0x274`) is **unknown**.
 
-## 4. Unported callees (hooked through the dispatcher)
+## 4. Callees through the hook
 
 | addr | args | size | role |
 | --- | --- | --- | --- |
-| `0x216880` | `(A, B)` | 164 B | pre-shot touch (unknown) |
-| `0x2172E0` | `(A, B, flag)` | 4452 B | the shot selector (camera.md §2: `fn_00218xxx` family) |
-| `0x21E678` | `(tbl, A, B)` | 532 B | camera shot record (`docs/specs/camera_shot_record.md`) |
-| `0x21DDA8` | `(tbl, quad)` | 180 B | camera height clamp (`docs/specs/camera_height.md`) |
+| `0x216880` | `(A, B)` | 164 B | pre-shot touch (unknown) — still unported |
+| `0x2172E0` | `(A, B, flag)` | 4452 B | the shot selector — ported (`docs/specs/camera_shot_select.md`) |
+| `0x21E678` | `(tbl, A, B)` | 532 B | camera shot record — ported (`docs/specs/camera_shot_record.md`) |
+| `0x21DDA8` | `(tbl, quad)` | 180 B | camera height clamp — ported (`docs/specs/camera_height.md`) |
+
+The ported ones dispatch to their ports; everything still unported below them (0x216880,
+`fn_002187B0`, `fn_0021B4B8`, `fn_0021F050`, `fn_002185D0`, …) runs as original code through
+the same hook.
 
 ## 5. Port and verification
 
 `t4r::fight::camera_director(ram, a, b, sp, call)` (`src/fight/camera_director.cpp`), dispatch
 entry `P(0x216928, 0x90, none, …)`. The ported callees are called
 directly (`flow_cam_floor_by_side` gets `sp − 0x40`, its original frame below the director's);
-the four unported ones go through the `call` hook. Diff test `camera_director`
-(`tools/diffharness/diff_camera_director.cpp`): the original vs the port on the mid_fight capture
-with the demo word, mode word, `0x1CC9620`, pad-2 word, collision-off word, flow word and the
-table fields `+0x270/+0x274`
-randomized; the hook callees run as original code in the interpreter (`call_nested`).
+the unported ones go through the `call` hook. Diff test `camera_director`
+(`tools/diffharness/diff_camera_director.cpp`): the original vs the port on the user's fight
+captures with the demo word, mode word, `0x1CC9620`, pad-2 word, collision-off word, flow word
+and the table fields `+0x270/+0x274` randomized; the hook callees run as original code in the
+interpreter (`call_nested`). The test restores the **full** RAM (stack included) between the
+two runs, so the port cannot inherit the original run's dirty guest stack — the stale-stack
+contract of `docs/specs/camera_shot_select.md` §7.1 is part of what this test verifies.
+
+- **2026-12-20 fix:** the first port dropped the §2 `0x21F500(tbl, 0)` call (it was listed in
+  §2 but never emitted). Invisible on captures where `tbl+0` is already 0; `tekken_force`
+  enters with `tbl+0 = 2`, and the shot record's `mode == 0` tail gate depends on the clear
+  (without it the record skips its tail and 8 table words diverge). The port now calls
+  `obj_store_0_call_218460_gate(ram, kTbl, 0, call)` between `0x216880` and
+  `flow_set_1cc9620`, matching the original's order (the jal 0x216A40).
+- **Verified 2026-12-20:** PASS 1200 samples on every capture (all 19 fight captures plus the
+  menu captures at 0 samples), including `tekken_force` after the two stale-stack frame-save
+  reproductions in the selector port (`fn_002185D0`'s f21 slot, the blend's f23/f24 slots).

@@ -42,6 +42,11 @@ void camera_director(std::span<u8> ram, u32 a, u32 b, u32 sp,
         if (g == 0 || g == 1 || g == 2) {
             const u32 ab[2] = {a, b};
             call(ram, 0x00216880, ab, 2);
+            // The 0x21F500(tbl, 0) the original jal's here (spec §2): it clears the camera mode
+            // word tbl+0 (and runs the two 0x1CC98FC/0x1CC9900 clearers). Invisible on captures
+            // where tbl+0 is already 0; tekken_force enters with 2 and the shot record's own
+            // mode==0 tail gate depends on the clear.
+            obj_store_0_call_218460_gate(ram, kTbl, 0, call);
             flow_set_1cc9620(ram, u32(g) + 1);
             const u32 ab1[3] = {a, b, 1};
             call(ram, 0x002172E0, ab1, 3);

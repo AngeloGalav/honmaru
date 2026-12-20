@@ -5592,3 +5592,44 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
 - **Next:** `0x2172E0` (shot selector, 1113 insns — all 31 callees are now ported), then the
   2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`,
   `0x222420`, `0x242040`); `0x2161A8` joins when its gate fires in the live run.
+- **2026-12-20: camera shot selector 0x2172E0 ported (J8.1 census).**
+  - Spec `docs/specs/camera_shot_select.md`: the selector the director runs to place the camera
+    around the two fighters (frame 0x1C0, 1113 insns) — entry gates (§1: `flow_copy16_by_3c`
+    rows, atan2 yaw delta, demo/flow gates); simple path (§2) and full path (§3: normalize +
+    dot pair, cos15 gates with the flip test, the move-19 reload riding **both** bc1 delay
+    slots so the caller's `a3` is provably dead); §4 merge on `flag = sp+0xA8`; §5/§6 placement
+    (`f21` initial distance from `TBL[0x38]`, two refinement passes through
+    `flow_lerp_pair_by_dist` + `camera_shot_distance`, yaw placement via SDK sinf/cosf); §7
+    common tail (floor via `stage_max_height_floor_1_4`, pitch `atan2f` capped at 0xAAA by the
+    `movz` — a cap, not a floor; `flow_rot_offset_xyz`, ceiling/layer counters, rise terms
+    f23/f24, yaw-diff energy, blend, final stores). Traps: the EE multiply is operand-order
+    asymmetric (the gate-equality scenarios need `v = cos15 + 1ulp`); the G-block fields written
+    are enumerated.
+  - **Stale-stack contract found (§7.1).** The unported `fn_0021B4B8` (reached from the shot
+    record's tail through `fn_002187B0`) reads the selector's frame bytes back as float
+    inputs: `fn_002185D0`'s f21 prologue save (the floor callee, the jal 0x217D14) → `f15`,
+    the blend's f24 save → `f13`, and the `fn_0021CA58` frame the blend's two jal leave at
+    `[base−0x20]`. A missing save reads a stale 0 → divide-by-zero → NaN at 0x2CA818/0x2CA848/
+    0x1CC9668. The ports reproduce all of them (the selector writes the save slots at the
+    floor/blend call sites; `camera_shot_blend` reproduces the `fn_0021CA58` frame via
+    `dist_jal`). General rule recorded in `docs/REVERSE_ENGINEERING.md`.
+  - Port `camera_shot_select(ram, a, b, flag, sp, call)` in
+    `src/fight/camera_shot_select.{h,cpp}`, dispatch entry `P(0x2172E0, 0x1C0, none, …)`; all
+    callees ported.
+  - **camera_director fixes (regression this port exposed):** the director port had dropped the
+    spec §2 `0x21F500(tbl, 0)` clear — invisible while `tbl+0` was already 0, but tekken_force
+    enters with 2 and the shot record's `mode == 0` tail gate depends on the clear (214
+    mismatching iterations). The director diff test now restores the **full** RAM (zeroed
+    stack included) between the two runs, so the port cannot inherit the original run's dirty
+    stack — the §7.1 contract is enforced by the test, not by luck.
+  - **Verified:** diff test `camera_shot_select` PASS 900 samples on all 17 fight captures
+    (fuzzes the gate words, the shot table, the G counters, the flow words; boundary scen
+    1–6); `camera_director` PASS 1200 samples on all 19 fight captures incl. tekken_force;
+    `camera_shot_helpers` PASS 1100 and `camera_shot_record` PASS 1200 on the same sweep.
+    Mutants 30/34 killed, 4 provably equivalent (m13, m29, m30, m33 — proofs in the spec; m33
+    carries the director-chain caveat). Full suite 1066/1067 (the one FAIL is still
+    `record_scan`, blocker above); `fight_frame_spine` 600 frames PASS on all captures and 300
+    on the punch.
+- **Next:** the 2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`,
+  `0x220D00`, `0x222420`, `0x242040`), then the 900 group (`0x19E7C8`, `0x1AD968`, `0x20DE20`),
+  `0x1FA9E0`; `0x2161A8` joins when its gate fires in the live run.
