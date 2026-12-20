@@ -1,6 +1,7 @@
-// Differential tests: the SDK libm sinf/cosf family port (src/sdk/trig.cpp) against the
-// originals — cosf 0x297988, sinf 0x297B30, the range reducer 0x298F30 and the kernels
-// 0x299448 / 0x299EF0 (docs/specs/sdk_libm.md). Random bit patterns aimed at every band the
+// Differential tests: the SDK libm sinf/cosf/tanf family port (src/sdk/trig.cpp) against the
+// originals — cosf 0x297988, sinf 0x297B30, tanf 0x297C20, the range reducer 0x298F30 and the
+// kernels 0x299448 / 0x299EF0 / 0x299FF8 (docs/specs/sdk_libm.md). Random bit patterns aimed at
+// every band the
 // reducer branches on. The Payne-Hanek band (finite |x| > 201.060546875) is not ported and is
 // not generated here. Facts only.
 
@@ -54,7 +55,8 @@ u32 trig_arg(Rng& rng) {
         static const u32 kEdge[] = {0x3F490FD8u, 0x3F490FD9u, 0x4016CBE3u, 0x4016CBE4u,
                                     0x43490F7Fu, 0x43490F80u, 0x3E999999u, 0x3E99999Au,
                                     0x3F480000u, 0x3F480001u, 0x31FFFFFFu, 0x32000000u,
-                                    0x3FC90FD0u, 0x3FC90FDFu, 0x3F000000u, 0x3F800000u};
+                                    0x3FC90FD0u, 0x3FC90FDFu, 0x3F000000u, 0x3F800000u,
+                                    0x3F490FDAu, 0x3F490FDBu, 0x3F2CA13Fu, 0x3F2CA140u};
         mag = kEdge[size_t(rng.range(0, int(sizeof(kEdge) / sizeof(kEdge[0])) - 1))];
         break;
     }
@@ -163,6 +165,33 @@ DIFF_TEST(sdk_sinf, "fn_00297B30 vs t4r::sdk::sinf") {
         ctx.ee.call(0x00297B30, {Arg::fbits(x)});
         const u32 ours = sdk::sinf(x);
         ctx.expect_eq(u64(ctx.ee.fpr[0]), u64(ours), [&] { return "sin(" + hexf(x) + ")"; });
+    }
+}
+
+DIFF_TEST(sdk_kernel_tan, "fn_00299FF8 vs t4r::sdk::kernel_tanf") {
+    ctx.iterations = std::min(ctx.iterations, 2000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        // ±0 sometimes: the π/2 pole path (ix == 0 with n = -1) is otherwise unreachable.
+        const u32 x = ctx.rng.chance(0.05) ? (ctx.rng.chance(0.5) ? 0u : 0x80000000u)
+                                           : trig_arg(ctx.rng);
+        const u32 y = correction(ctx.rng);
+        const int flag = ctx.rng.chance(0.5) ? 1 : -1;
+        ctx.ee.reset();
+        ctx.ee.call(0x00299FF8, {Arg::fbits(x), Arg::fbits(y), Arg::integer(flag)});
+        const u32 ours = sdk::kernel_tanf(x, y, flag);
+        ctx.expect_eq(u64(ctx.ee.fpr[0]), u64(ours),
+                      [&] { return "ktan(" + hexf(x) + ", " + hexf(y) + ", " + std::to_string(flag) + ")"; });
+    }
+}
+
+DIFF_TEST(sdk_tanf, "fn_00297C20 vs t4r::sdk::tanf") {
+    ctx.iterations = std::min(ctx.iterations, 2000);
+    for (int it = 0; it < ctx.iterations; ++it) {
+        const u32 x = trig_arg(ctx.rng);
+        ctx.ee.reset();
+        ctx.ee.call(0x00297C20, {Arg::fbits(x)});
+        const u32 ours = sdk::tanf(x);
+        ctx.expect_eq(u64(ctx.ee.fpr[0]), u64(ours), [&] { return "tan(" + hexf(x) + ")"; });
     }
 }
 

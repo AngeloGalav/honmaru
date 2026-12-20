@@ -2016,6 +2016,7 @@ const Port kTable[] = {
     P(0x297A90, 0, real, "sdk::modff",
       const auto m = sdk::modff(c.farg(0)); wr32(c.ram, c.arg(0), m.second); return F(m.first);),
     P(0x297B30, 0, real, "sdk::sinf", return F(sdk::sinf(c.farg(0)));),
+    P(0x297C20, 0, real, "sdk::tanf", return F(sdk::tanf(c.farg(0)));),
     P(0x297CA8, 0, real, "sdk::acosf_errno", return F(sdk::acosf_errno(c.ram, c.farg(0)));),
     P(0x297DA8, 0, real, "sdk::asinf_errno", return F(sdk::asinf_errno(c.ram, c.farg(0)));),
     P(0x297EA8, 0, real, "sdk::atan2f", return F(sdk::atan2f(c.farg(0), c.farg(1)));),

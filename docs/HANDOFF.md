@@ -5398,3 +5398,23 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
   2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`, `0x222420`,
   `0x242040`); the view-builder hooks `0x2161A8`/`0x18D3A0`/`0x180498` join the queue when their
   gates fire in the live run.
+- **2026-12-20: SDK tanf 0x297C20 ported** (the view builder's biggest hook, 2423 live hits).
+  - Spec `docs/specs/sdk_libm.md` §tanf: wrapper `0x297C20` (direct kernel for `|x| ≤ 0x3F490FDA`,
+    NaN for inf/NaN, else `rem_pio2f` + `kernel_tanf(r, c, ±1)` by quadrant parity) and fdlibm
+    `__kernel_tanf 0x299FF8` (π/2 pole `1/|x|`, the π/4 fold with `pio4_hw = 0x3F490FDA` /
+    `pio4lo_hw = 0x33222168`, the 13-coefficient table at `0x353CF8` in the original's exact
+    Estrin order, the small-band hi/lo reciprocal for n = −1, the upper-band `(n−u)/(n+u)` form
+    with the sign restore).
+  - Port `t4r::sdk::tanf/kernel_tanf` (`src/sdk/trig.cpp`), dispatch entry `P(0x297C20, 0, real,
+    "sdk::tanf", …)`; the reducer `0x298F30` was already ported for sinf/cosf.
+  - **Verified:** diff tests `sdk_tanf` + `sdk_kernel_tan` PASS 1000 samples (the `trig_arg`
+    bands, both `n = ±1`, ±0 pole, the wrapper/fold threshold edges added to `kEdge`). Mutants
+    13/16 killed; three documented equivalent survivors: the wrapper threshold ±1 ulp
+    (`rem_pio2f` is the identity below its own threshold, so the edge words take the same kernel
+    path), dropping the inf/NaN guard (the kernel's own chain also lands on the default NaN),
+    and the hi-split mask `0xFFFFF000 → 0xFFFFE000` (the extra bit is below the final rounding).
+  - Full suite 1058/1059 (the one FAIL is still `record_scan` on practice_mode, blocker above).
+- **Next:** the 2401 group `0x180498` (view record build), `0x18D3A0`, `0x2172E0` (shot selector,
+  1113 insns), `0x21DDA8`, `0x21E678`, `0x25B330`, then the 2400 group (`0x19C1B0`, `0x1A9100`,
+  `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`, `0x222420`, `0x242040`); `0x2161A8` joins when
+  its gate fires in the live run.
