@@ -59,6 +59,7 @@
 #include "fight/record_slot_pump.h"
 #include "fight/hud_fill.h"
 #include "fight/hud_text.h"
+#include "fight/juggle_wall_tick.h"
 #include "fight/front_push.h"
 #include "fight/select_draw.h"
 #include "fight/printer.h"
@@ -1756,18 +1757,20 @@ const Port kTable[] = {
       return I(s32(fighter_record_31fc40(c.ram, c.arg(0))));),
     P(0x23F580, 0, integer, "flow_addr_320180", return I(s32(flow_addr_320180(c.arg(0))));),
     P(0x23F660, 0, none, "flow_clear_357338_pair", flow_clear_357338_pair(c.ram); return kVoid;),
+    P(0x242040, 0x160, integer, "juggle_wall_tick",
+      return I(s32(juggle_wall_tick(c.ram, c.sp, hook_call)));),
     P(0x2433C0, 0, integer, "flow_request_2409f0", return I(s32(flow_request_2409f0(c.ram)));),
-    P(0x2433E8, 0, integer, "block_2d3630_reset_tick",
+    P(0x2433E8, 0x70, integer, "block_2d3630_reset_tick",
       return I(s32(block_2d3630_reset_tick(c.ram,
           [](std::span<u8> ram, u32 addr, const u32* a, u32 n) {
               return u32(dispatch(ram, addr, a, n).v0);
           })));),
-    P(0x243568, 0, integer, "block_2d3c50_reset_tick",
+    P(0x243568, 0x70, integer, "block_2d3c50_reset_tick",
       return I(s32(block_2d3c50_reset_tick(c.ram,
           [](std::span<u8> ram, u32 addr, const u32* a, u32 n) {
               return u32(dispatch(ram, addr, a, n).v0);
           })));),
-    P(0x2436E8, 0, integer, "obj_call_30_gate_20",
+    P(0x2436E8, 0x10, integer, "obj_call_30_gate_20",
       return I(s32(obj_call_30_gate_20(c.ram, c.arg(0),
           [](std::span<u8> ram, u32 addr, const u32* a, u32 n) {
               return u32(dispatch(ram, addr, a, n).v0);

@@ -1505,10 +1505,14 @@ u32 block_2d3630_reset_tick(std::span<u8> ram,
         return zero_2d3630_blocks(ram);
     }
     // The tick: two passes, s1 = 0 and 0x310 (the addiu at 0x24350C overwrites the caller's s2
-    // with v1 + 1 before the first check, so the loop runs v1 = 0 then 1 and stops).
+    // with v1 + 1 before the first check, so the loop runs v1 = 0 then 1 and stops). The gate
+    // runs through the dispatcher so its 0x10 frame shifts the nested handler's sp, as the
+    // original's jalr did.
     for (const u32 s1 : {0u, 0x310u})
-        for (u32 i = 0; i < 7; i++)
-            obj_call_30_gate_20(ram, 0x2D3630 + s1 + 0x70 * i, call);
+        for (u32 i = 0; i < 7; i++) {
+            const u32 o = 0x2D3630 + s1 + 0x70 * i;
+            call(ram, 0x2436E8, &o, 1);
+        }
     return 0;  // the slti residue
 }
 
@@ -1519,8 +1523,10 @@ u32 block_2d3c50_reset_tick(std::span<u8> ram,
         return zero_2d3630_blocks(ram);
     }
     for (const u32 s1 : {0u, 0x310u})
-        for (u32 i = 0; i < 7; i++)
-            obj_call_30_gate_20(ram, 0x2D3C50 + s1 + 0x70 * i, call);
+        for (u32 i = 0; i < 7; i++) {
+            const u32 o = 0x2D3C50 + s1 + 0x70 * i;
+            call(ram, 0x2436E8, &o, 1);
+        }
     return 0;
 }
 

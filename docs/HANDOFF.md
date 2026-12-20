@@ -5746,5 +5746,33 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     slot 8's counter; full-RAM restore). Mutants 22/22 killed (`build/mut_rsp.sh`) — the
     store mutants needed the fuzz to dirty the capture's already-equal words. Full suite
     1073/1074 (only `record_scan` FAIL, blocker above); `fight_frame_spine` PASS.
-- **Next:** `0x242040` (2400-group), then the 900 group (`0x19E7C8`, `0x1AD968`, `0x20DE20`),
-  `0x1FA9E0`; `0x2161A8` joins when its gate fires in the live run.
+- Spec `docs/specs/juggle_wall_tick.md` + port `0x242040` (J8.1, 2400-group, done 2026-12-21):
+  the juggle-wall per-frame processor — prologue counters (`0x357AB4/AB8/ABC`, the `0x35735C`
+  phase sum with the `1.0` wrap), per-player loop (bone counter loop writing the height diff at
+  `+0x68` of both blocks, demo gate, state loop with the arm630/record-builder arms, ceiling
+  gained/lost loops, the big loop with the rand gate/lerps/atan2, the tail's `0x73` move-record
+  call), epilogue `s32@0x35734C += 1` **returned in $v0** (the frame's caller reads it — the entry
+  is `integer`, not `none`). Record loop at 0x242570 runs exactly once (the `bgtzl` after the call
+  is always taken). Reset ticks `0x243568`/`0x2433E8` and `0x2436E8` now declare their real frames
+  (0x70/0x70/0x10) in the table and are called **through the dispatcher** so nested machine code
+  starts at the original's sp (the record builder copies uninitialized stack bytes).
+  - **Verified:** diff test `juggle_wall_tick` PASS 2700 samples on all 26 captures (fuzzes the
+    masks, gates, state, counters, entry fields, timers, skeleton quads, demo bit; arms the 630
+    entries so the reset-tick chain runs; skips menu captures' null skeleton chains). The original
+    carries live callee-saved registers into its nested calls (`$fp` = the side's object block,
+    the reset ticks' loop residues) and the record builder `0x23BA70` saves them into the records
+    — the test replays them: probes at the tick's hook-boundary jal sites snapshot `s0–s7/fp/f20–f31`
+    in the original run, `nested_outside` pops them in call order. Mutants 11/12 killed
+    (`build/mut_jwt.sh`; `cgained skip 2->1` live — gate not hit by the fuzz). Full suite
+    1074/1075 (only `record_scan` FAIL, blocker above); `fight_frame_spine` PASS.
+  - **Blocker (dispatcher register fidelity):** the tick reads its callers' stale `f0`/`s0` (the
+    gate-miss store `swc1 f0, 0(s0)` at 0x2432D8) and leaves `f0`/`v1`/`LO` modified for its
+    caller; the C++ frame chain carries no guest register context, so with the port enabled the
+    spine diverges on captures where the tick runs (attract_demo frame 0: the caller's stale `f0`
+    = 7000.0f leaks into the next routine). The spine therefore excludes `0x242040` from its leaf
+    installs (runs as machine code there, like an unported routine) until the dispatcher can carry
+    caller registers into ports; the port is verified by its own test meanwhile. Same root cause as
+    the `$fp` record divergence the test's register replay works around.
+- **Next:** census order continues: `0x19E7C8`, `0x1AD968`, `0x20DE20`, `0x1FA9E0`, `0x226BE8`,
+  `0x253E28`, `0x23C178`, `0x1A16F8`, `0x1A7F58`, `0x2256B0`, `0x241AD8`, `0x182430`, then the
+  1-hit entries.
