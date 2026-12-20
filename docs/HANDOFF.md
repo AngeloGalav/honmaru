@@ -5655,6 +5655,26 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     `0x3564B8` (`0x1E00AC`) in every tail-firing state, probe-verified; proof in the spec.
     Full suite 1067/1068 (only `record_scan` FAIL, blocker above); `fight_frame_spine` PASS
     600 frames on all captures + 300 on the punch.
-- **Next:** the 2400 group (`0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`,
+- Spec `docs/specs/pause_control.md` + port `0x1A9100` (J8.1, 2400-group, done 2026-12-20):
+  the pause control driver — the frame-spine head's step 1, the per-frame manager of the pause
+  control block `0x3580A0`. §1 entry (`0x3580E0 = 0` delay slot); §2 the demo gate
+  `u8@0x2A8BFC` (the replay-active byte, **not** `+8` — an early arithmetic slip, caught by the
+  diff at the sound queue `0x1CCA040`), the per-player enable words `0x357D84/88` gating the
+  pad bits `0x356028/2C & 0x800`, the per-state pause-allow table `0x30A288[state·4]`, reason
+  select `s2 ? 4 : s5 ? 2 : s6 ? 1` with `s2 = 0x3580D0` read then cleared (delay slot);
+  §3 the `0x3580A4` request cancel; §4 dispatch on `0x3580A8` vs `0x3580B0`; §5 unpause edge
+  (sound `0x80`, clears, `0x2155E8(i,1)`×2, kind-8 → `0x2B61F4 = 1`); §6 pause edge (`B4 = 0xFF`
+  delay slot, the three s2 paths with the `0x1AC8F8` nine-word clear and the `BC = 1` delay
+  slot, the quiet gate kind ∈ {9} ∪ states {0x1C, 0xA, 0x18} ∪ (kind 7 && `0x2AF140`), then the
+  sound — it plays **unless** kind 8 && `C8 != 0`, and always with id `0x20`: the `0x1A9348`
+  delay slot overwrites `a0` on both paths (first port played id 1 on the kind-8 path — caught
+  by the diff at the sound queue)); §7 tail (`B0 = AC = A8`, `AC` re-cleared when `0x35606C = 0`).
+  Pure accessor callees inlined (spec table); the two sound routines go through the hook.
+  - **Verified:** diff test `pause_control` PASS 1200 samples on all 26 captures (fuzzes the
+    control block, demo byte, enables, pad bits, state table, kind, `0x35606C`, `0x2AF140`,
+    the cleared words; full-RAM restore). Mutants 26/26 killed (`build/mut_pc.sh`). Full suite
+    1068/1069 (only `record_scan` FAIL, blocker above); `fight_frame_spine` PASS 600 frames on
+    all captures + 300 on the punch.
+- **Next:** the 2400 group (`0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`, `0x222420`,
   `0x222420`, `0x242040`), then the 900 group (`0x19E7C8`, `0x1AD968`, `0x20DE20`),
   `0x1FA9E0`; `0x2161A8` joins when its gate fires in the live run.
