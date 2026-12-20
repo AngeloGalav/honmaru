@@ -5675,6 +5675,18 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
     the cleared words; full-RAM restore). Mutants 26/26 killed (`build/mut_pc.sh`). Full suite
     1068/1069 (only `record_scan` FAIL, blocker above); `fight_frame_spine` PASS 600 frames on
     all captures + 300 on the punch.
-- **Next:** the 2400 group (`0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`, `0x222420`,
+- Spec `docs/specs/replay_progress_pump.md` + port `0x1A9ED0` (J8.1, 2400-group, done 2026-12-20):
+  the replay progress pump — the hit phase's closing-path call (`frame_spine.md` §5.4, arg `a0`
+  ignored). Early return when `0x3580BC` (replay pause sub-state) or `0x3580C0` (pause-edge
+  marker) is set; kind 7 → `0x26D640(0x10)` (pure slot poke) and **return**; else
+  `0x270518(0x10)` (progress float → `0x357C34`) + `0x1A9450(0,0)` (the replay UI driver — not
+  a census entry, stays behind the hook; its `a0=a1=0` body runs off `s32@0x3580D4` and the
+  slot-107 state). Callees `0x26D640`/`0x270518`/`0x201A88` already ported.
+  - **Verified:** diff test `replay_progress_pump` PASS 1200 samples on all 26 captures
+    (fuzzes the gates, kind, the `0x270518` inputs, slot-107 state, `0x3580D4/DC`; full-RAM
+    restore). Mutants 11/11 killed (`build/mut_rpp.sh`) — the `0x1A9450` call mutant survived
+    until the fuzz learned `0x3580D4 > 0` (the capture value takes the `blez` epilogue jump).
+    Full suite 1069/1070 (only `record_scan` FAIL, blocker above); `fight_frame_spine` PASS.
+- **Next:** the 2400 group (`0x1AEC50`, `0x1BC090`, `0x220D00`, `0x222420`,
   `0x222420`, `0x242040`), then the 900 group (`0x19E7C8`, `0x1AD968`, `0x20DE20`),
   `0x1FA9E0`; `0x2161A8` joins when its gate fires in the live run.

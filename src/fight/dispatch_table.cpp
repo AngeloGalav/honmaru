@@ -52,6 +52,7 @@
 #include "fight/record_scan.h"
 #include "fight/replay_director.h"
 #include "fight/pause_control.h"
+#include "fight/replay_progress_pump.h"
 #include "fight/hud_fill.h"
 #include "fight/hud_text.h"
 #include "fight/front_push.h"
@@ -653,6 +654,7 @@ const Port kTable[] = {
           u64(0x30A288) + u64(rd32(c.ram, 0x357830)) * 4 + 4 > c.ram.size())
           return kDecline;
       pause_control(c.ram, hook_call); return kVoid;),
+    P(0x1A9ED0, 0x10, none, "replay_progress_pump", replay_progress_pump(c.ram, hook_call); return kVoid;),
     P(0x1A9F40, 0, integer, "flow_dec_3577f4_if_3577f0_1_or_3",
       return I(flow_dec_3577f4_if_3577f0_1_or_3(c.ram));),
     P(0x1AA008, 0, integer, "flow_3577f0_gate_call_250cd8",
