@@ -16,6 +16,7 @@
 #include "fight/camera_height.h"
 #include "fight/camera_record.h"
 #include "fight/camera_render.h"
+#include "fight/camera_shot_record.h"
 #include "fight/camera_view.h"
 #include "fight/conditions.h"
 #include "fight/demo.h"
@@ -1516,6 +1517,8 @@ const Port kTable[] = {
       return kVoid;),
     P(0x21E630, 0, none, "flow_reset_block_group",
       flow_reset_block_group(c.ram, c.arg(0)); return kVoid;),
+    P(0x21E678, 0x90, none, "camera_shot_record",
+      camera_shot_record(c.ram, c.arg(0), c.arg(1), c.arg(2), hook_call); return kVoid;),
     P(0x21F500, 0, none, "obj_store_0_call_218460_gate",
       obj_store_0_call_218460_gate(c.ram, c.arg(0), c.arg(1),
           [](std::span<u8> ram, u32 addr, const u32* a, u32 n) {

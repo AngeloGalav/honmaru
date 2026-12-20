@@ -5505,3 +5505,27 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
 - **Next:** `0x21E678` (133 insns), `0x2172E0` (shot selector, 1113 insns), `0x25B330`, then
   the 2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`,
   `0x222420`, `0x242040`); `0x2161A8` joins when its gate fires in the live run.
+- **2026-12-20: camera shot record 0x21E678 ported.**
+  - Spec `docs/specs/camera_shot_record.md`. `0x21E678(tbl, A, B)` (the director's post-shot
+    call): early return unless pad 2; `flow_state() == 0xC` inits the `tbl + 0x270` sub-record
+    via `0x21C6C8`; then the tail (three `0x2187B0` sub-record calls + `0x21F050` unless a
+    `+0x1C` gate skips) or the mode switch (`1`: `0x21BD78`; `2`: `0x21BFF8`, args swapped at
+    flow `0x15`); finally `u32@(tbl+4) = 0` when flow is 8.
+  - Trap: the three `lui 0x2D` constants are `0x2CA540`/`0x2CA544`/`0x2CA7B0` (= tbl+0, tbl+4,
+    tbl+0x270) — a hand-decode wrote `0x2AA5xx`/`0x2AA7xx` and the interpreter caught it only
+    via register probes at the gate (`a1 = 0` where the decode demanded 1). Facts, not eyes.
+  - Nested-state facts (new for this routine): the callees inherit registers (all zero below
+    v0/v1/a0-a2 in the original) and some read **uninitialized stack** (`0x2186E8` copies 16 B
+    of its frame into the record; `func_218888`/`func_21B4B8` read frame locals — FLT_MAX vs
+    0.5 writes). The diff test's hook zeroes caller-saved regs before `call_nested`, starts
+    callees at `kStackTop − 0x90`, and snapshots/restores RAM above the compare end.
+  - Port `camera_shot_record` in `src/fight/camera_shot_record.{h,cpp}`, dispatch entry
+    `P(0x21E678, 0x90, none, …)`. Five callees became new census entries: `0x21C6C8`,
+    `0x21BD78`, `0x21BFF8`, `0x2187B0` (13-entry jump table at `0x317AF0`), `0x21F050`.
+  - **Verified:** diff test `camera_shot_record` PASS 1200 samples on mid_fight **and**
+    practice_mode (249 tail + 70 switch paths per capture). Mutants 20/20 killed (m10 needed
+    the sub-record words fuzzed into real jump-table cases 2/10/11 — indices 0/1 are no-ops).
+  - Full suite 1063/1064 (the one FAIL is still `record_scan`, blocker above); spine PASS all.
+- **Next:** `0x25B330` (641 insns), `0x2172E0` (shot selector, 1113 insns), then
+  the 2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`,
+  `0x222420`, `0x242040`); `0x2161A8` joins when its gate fires in the live run.
