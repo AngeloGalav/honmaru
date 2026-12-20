@@ -13,6 +13,7 @@
 #include "fight/body_pose.h"
 #include "fight/camera_director.h"
 #include "fight/camera_focus.h"
+#include "fight/camera_view.h"
 #include "fight/conditions.h"
 #include "fight/demo.h"
 #include "fight/dist_update.h"
@@ -1401,6 +1402,8 @@ const Port kTable[] = {
       }));),
     P(0x216928, 0x90, none, "camera_director",
       camera_director(c.ram, c.arg(0), c.arg(1), c.sp, hook_call); return kVoid;),
+    P(0x216BB8, 0xF0, integer, "camera_view_build",
+      return I(s32(camera_view_build(c.ram, c.sp, hook_call_f)));),
     P(0x216FA0, 0, integer, "flow_set_1cc98fc_1", return I(s32(flow_set_1cc98fc_1(c.ram)));),
     P(0x216FB0, 0, integer, "flow_set_1cc9900_5", return I(s32(flow_set_1cc9900_5(c.ram)));),
     P(0x216FC0, 0, none, "flow_clear_1cc98fc", flow_clear_1cc98fc(c.ram); return kVoid;),

@@ -5363,3 +5363,38 @@ Angelo asked for the live wiring to be made iterative, so that a smaller model c
 - **Next:** `0x216BB8` (view builder), `0x25B330`, then the 2400 group (`0x19C1B0`, `0x1A9100`,
   `0x1A9ED0`, `0x1AEC50`); the shot-selector trio `0x2172E0`/`0x21E678`/`0x21DDA8` are now
   census entries in their own right.
+- **2026-12-20: view builder 0x216BB8 ported (hooked-callee pattern).**
+  - Spec `docs/specs/camera_view.md`: the per-frame view builder (2401 live hits, no arguments,
+    frame 0xF0, works on the camera block `0x1CC9620`) — §1 staging (fov/eye/look copies, the
+    up-quad copy from `0x317A60`, `0x216768`); §2 focal `320/tanf(fov·π/360)` → `s2+0x70`;
+    §3.1 roll (gate `u32@s2+0x74`): `dist = sqrt(dx²+dz²)` (NaN → the `0x298110` wrapper),
+    `dy` re-aimed through `tanf(atanf(dy/dist) + roll)` where the roll angle is the **u16** at
+    `s2+0x74`, and the negative path is `float(v1 − 65536)` (lui 0xFFFF + addu — the first port
+    had `v1 − 1`, which tan's π-period hid as a few-ulp diff; the interpreter settled it);
+    §3.2 matrix rotation of the diff quad (`0x2161A8` + `vec_mat_to`, gate `u32@s2+0x78`);
+    §3.3 the up vector: straight-down guard (`eye.x==dx && eye.z==dz` keeps the `0x317A60` copy),
+    else rotate `(sin ang, up.z)` by `f21 = float(−(trunc(atan2(dx,dz)·10430.3779) & 0xFFFF))·
+    2π/65536` — the ×10430.3779 before the trunc is **required** (the first port truncated the
+    raw atan2); §4 obj-init `0x1D5EE0` (stack arg at `sp+0` from the delay slot), look-at
+    `0x1D5DF0`, product `0x1D57C0`; §5 the `0x150`-byte backup copy gated by `u32@0x356C20`,
+    then `0x18D3A0`, `0x200ED8`, and the mode≠6 tail `0x216640` → `0x180498` (its v0 returns).
+  - Port `src/fight/camera_view.{h,cpp}` (`camera_view_build(ram, sp, call)`), dispatch entry
+    `P(0x216BB8, 0xF0, integer, …)`; **all** callees go through the dispatcher hook so ported
+    ones run as ports and the five unported ones (`0x297C20` SDK tanf — added to `kFloatResults`,
+    `0x298110`, `0x2161A8`, `0x18D3A0`, `0x180498`) run as original code. gp constants are read
+    from RAM, not literals.
+  - **Verified:** diff test `camera_view` PASS 1200 samples on mid_fight **and** practice_mode
+    (+ extra seeds) — fuzzes eye/look (incl. the straight-down and half-equal guard cases), the
+    yaw/fov/roll/matrix words, the up source and the backup gate. Mutants 16/18 killed; two
+    documented equivalent survivors: dropping the `sp+0` delay-slot store (the hook passes args
+    in registers, so the callee's stack arg is unobservable through the hook) and passing
+    `s2+0x140` instead of `u32@(s2+0x140)` to `0x18D3A0` (it zeroes its a0 at entry).
+  - Full suite 1056/1057 (the one FAIL is still `record_scan` on practice_mode, blocker above);
+    `fight_frame_spine` 600 frames PASS on all captures; live 300-frame census — `0x216BB8` no
+    longer in the fallback census (top `0x22B6A0` 3204 — Claude's text area, skip — then the
+    2401 group `0x2172E0`, `0x21DDA8`, `0x21E678`, `0x25B330`, the new hooks `0x297C20` 2423,
+    `0x180498`/`0x18D3A0` 2401, the 2400 group).
+- **Next:** `0x2172E0` (shot selector, 1113 insns), `0x21E678`, `0x21DDA8`, `0x25B330`, then the
+  2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`, `0x222420`,
+  `0x242040`); the view-builder hooks `0x2161A8`/`0x18D3A0`/`0x180498` join the queue when their
+  gates fire in the live run.
