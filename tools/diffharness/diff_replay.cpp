@@ -974,6 +974,162 @@ DIFF_TEST(force_targets, "Tekken Force's targets 0x1B4198, pushes 0x1C0870 and 0
     b.close();
 }
 
+DIFF_TEST(force_waves, "Tekken Force's waves, events, items and doors 0x2602C0 vs the ports, over some frames") {
+    Bench b{ctx, {}, {}, {}, {}};
+    b.zeroed_all = true;
+    if (!b.open({}, {0x25CC60u, 0x25E7A8u, 0x25ECC0u, 0x25D050u, 0x2614D8u, 0x1B74D0u, 0x1B7678u, 0x1B74F8u, 0x25C6C8u, 0x25C610u, 0x25C668u, 0x25EBB8u,
+                     0x262E48u, 0x262FF8u, 0x22B1C0u, 0x259EC0u, 0x19A248u, 0x1D3948u, 0x2248D0u, 0x206408u, 0x25E208u, 0x25E240u, 0x25E328u, 0x25E490u,
+                     0x25E548u, 0x25E5B8u, 0x25E678u, 0x25CB48u, 0x25CBD0u, 0x25CFE0u, 0x25CF78u, 0x25D670u, 0x25D608u, 0x2529D0u, 0x182430u}))
+        return;
+    auto& rng = ctx.rng;
+    auto& s = b.start;
+    const u32 force = rd32(b.state, 0x357468);
+    if (force == 0 || force >= kCompareEnd || rd32(b.state, 0x3560E0) == 0 || rd32(b.state, 0x3560E0) > 16) {
+        ctx.note("not a Tekken Force state");
+        return;
+    }
+    const u32 player = rd32(b.state, force + 0x7A8), partner = rd32(b.state, force + 0x1754), marker = force + 0x7E0;
+    const auto odds = [&](s32 n) { return rng.range(0, n - 1) == 0; };
+    const auto some = [&](s32 low, s32 high) { return u32(rng.range(low, high)); };
+    std::vector<u32> zones, enemies;
+    s32 outside = 0;
+    for (u32 z = rd32(b.state, rd32(b.state, force + 4) + 4); z != 0; z = rd32(b.state, z))
+        if (rd32(b.state, z + 4) != 0 && rd32(b.state, z + 8) != 0)
+            zones.push_back(z);
+    for (u32 head : {0x1B0u, 0x1ACu}) // those out first: they have a source
+        for (u32 e = rd32(b.state, force + head); e != 0; e = rd32(b.state, e + 12))
+            enemies.push_back(e), outside += head == 0x1B0;
+    const auto by = [&](u32 to, u32 from, s32 reach) { // beside a place
+        for (u32 k : {0u, 8u})
+            wr32(s, to + k, (ee::F::raw(rd32(b.state, from + k)) + ee::int_to_f(rng.range(-reach, reach))).bits);
+    };
+    const u32 parts = 0x1B21640, many_parts = (rd32(b.state, parts) - (parts + 4)) / 8;
+    const auto part_id = [&] { return u32(rd16(b.state, rd32(b.state, parts + 4 + 8 * some(0, s32(many_parts) - 1)) + 0x48)); };
+    const u32 source = rd32(b.state, enemies[0]);
+    constexpr u32 kActs[] = {1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 23, 24};
+    for (int it = 0; it < 60; it++) {
+        const std::string name = "waves " + std::to_string(it);
+        s = b.state;
+        const u32 zone = zones[size_t(some(0, s32(zones.size()) - 1))];
+        by(player + 0xE00, rd32(b.state, zone + 4), 300);
+        wr16(s, player + 0x7E, u16(some(0, 0xFFFF)));
+        wr32(s, force + 0x1758, odds(2)); // the partner is in
+        wr32(s, partner + 0x6BC, odds(3) ? 0 : 0x640000);
+        for (u32 who : {player, partner}) {
+            wr16(s, who + 0x27E, u16(some(0, 3)));
+            s[who + 0x257] = odds(3);
+        }
+        s[player + 0x260] = odds(4);
+        wr32(s, player + 0x140, odds(3) ? 0 : marker + 0x700); // a move with a name
+        wr32(s, marker + 0x704, source + 0x1A);
+        wr32(s, force + 0x1DD4, some(0, 6));
+        wr32(s, force + 0x1DD8, odds(2) ? some(1, 300) : 0);
+        wr32(s, force + 0x1DB0, some(-1, 2));
+        wr32(s, force + 0x1DB4, some(-1, 2));
+        wr32(s, force + 0x1DFC, ee::int_to_f(rng.range(-3, 3)).bits);
+        wr32(s, force + 0x1780, odds(4) ? 999990 : some(0, 5000));
+        wr32(s, force + 0x798, some(0, 400));
+        wr32(s, force + 0x1B58, some(0, 9));
+        wr16(s, force + 0x1DE0, u16(some(0, 14)));
+        wr16(s, force + 0x1DE4, u16(some(-30, 30)));
+        wr16(s, force + 0x1DE6, u16(some(0, 10)));
+        wr32(s, 0x356064, some(0, 6200));
+        wr32(s, 0x357D68, some(0, 4));
+        for (u32 k = 0; k < 4; k++) {
+            wr16(s, force + 0x1DE8 + 4 * k, u16(part_id()));
+            wr16(s, force + 0x1DEA + 4 * k, u16(some(0, 3)));
+        }
+        for (u32 k = 0; k < many_parts; k++) {
+            const u32 part = rd32(s, parts + 4 + 8 * k);
+            s[part + 0x5D] = u8(some(0, 3));
+        }
+        if (odds(3)) // the stage, for the doors' sounds
+            wr32(s, 0x357D5C, some(12, 15));
+        for (u32 e : enemies) {
+            const u32 who = rd32(s, e + 4);
+            by(who + 0xE00, player + 0xE00, odds(2) ? 900 : 4000);
+            s[who + 0x19B] = !odds(3);
+            s[who + 0x257] = odds(3);
+            wr16(s, who + 0x27E, u16(some(0, 90)));
+            wr32(s, who + 0x6BC, odds(2) ? 0 : 0x320000);
+            wr32(s, who + 0x144, odds(2) ? 0 : marker + 0x700);
+            wr16(s, e + 0x12, u16(some(0, 1)));
+            wr16(s, e + 0x14, u16(odds(2) ? some(0, 2) : some(178, 181)));
+            wr16(s, e + 0x16, u16(some(0, 200)));
+            wr16(s, e + 0x18, u16(some(0, 200)));
+            wr16(s, e + 0x1A, 0);
+            wr16(s, e + 0x1E, u16(some(-1, 20)));
+        }
+        // The zone's own script, with other conditions and actions in it.
+        const u32 place = rd32(b.state, source);
+        for (u32 event = rd32(s, zone + 8); event != 0; event = rd32(s, event)) {
+            wr16(s, event + 12, u16(some(0, 1)));
+            wr16(s, event + 14, u16(some(0, 2)));
+            for (u32 test = rd32(s, event + 4); test != 0; test = rd32(s, test)) {
+                const u32 kind = some(0, 8);
+                wr16(s, test + 12, u16(kind));
+                wr16(s, test + 4, u16(some(0, kind == 3 || kind == 7 ? 3 : 6)));
+                wr16(s, test + 6, u16(kind == 3 ? rd16(s, rd32(s, enemies[some(0, outside - 1)]) + 6) : some(0, 6)));
+                wr16(s, test + 8, u16(kind == 5 ? part_id() : some(0, 200)));
+                wr16(s, test + 10, u16(some(0, 6)));
+            }
+            if (it % 4 == 0)
+                wr32(s, event + 4, 0);
+            for (u32 act = rd32(s, event + 8); act != 0; act = rd32(s, act)) {
+                if (odds(3))
+                    continue;
+                const u32 kind = kActs[some(0, s32(std::size(kActs)) - 1)];
+                wr16(s, act + 0x40, u16(kind));
+                if (kind == 1 || kind == 2 || kind == 3 || kind == 4 || kind == 8 || kind == 9) {
+                    wr32(s, act + 4, kind != 1 && odds(8) ? 0 : place);
+                    wr16(s, act + 10, u16(some(0, 2)));
+                    wr16(s, act + 12, u16(kind == 4 ? some(0, 4) : some(20, 120)));
+                    wr16(s, act + 14, u16(some(0, 900)));
+                    wr16(s, act + 16, u16(kind == 4 ? some(1, 4) : some(0, 1)));
+                    wr16(s, act + 18, u16(some(0, 1)));
+                    if (kind == 2)
+                        wr16(s, act + 12, rd16(b.state, source + 8)); // the fighter
+                    wr16(s, act + 0x18, u16(some(0, 9)));
+                    wr16(s, act + 0x1A, u16(some(0, 1)));
+                } else {
+                    wr16(s, act + 4, u16(kind == 10 || kind == 16 || kind == 17 || kind == 22 ? some(0, 90) : part_id()));
+                    wr16(s, act + 6, u16(some(0, 2)));
+                }
+            }
+        }
+        b.run(0x25ECC0, {rd32(s, zone + 8)}, name + " event");
+        for (int frame = 0; frame < 6; frame++) {
+            s = b.orig;
+            std::memset(s.data() + kCompareEnd, 0, s.size() - kCompareEnd);
+            wr32(s, 0x1CD07A0, 0x1CD07A8);
+            for (u32 at : {0x1D40E80u, 0x1D40E84u, 0x1D40E88u})
+                wr32(s, at, rd32(b.state, at));
+            if (const u32 item = rd32(s, force + 0x764); item != 0 && frame % 2 == 1) { // onto an item
+                wr32(s, player + 0xE00, rd32(s, item + 0x60));
+                wr32(s, player + 0xE08, rd32(s, item + 0x68));
+                wr32(s, player + 0x6BC, 0x100000);
+                wr16(s, item + 0x82, u16(some(1, 3)));
+            }
+            b.run(0x2602C0, {player}, name + " frame " + std::to_string(frame));
+        }
+        // An item thrown at the walls near a way point.
+        s = b.orig;
+        std::memset(s.data() + kCompareEnd, 0, s.size() - kCompareEnd);
+        const u32 at = marker + 0x800, last = marker + 0x810, speed = marker + 0x820;
+        const u32 near_point = force + 0x1B5C + 16 * some(0, s32(rd32(b.state, force + 0x1D5C)) - 1);
+        for (int k = 0; k < 8; k++) {
+            by(at, near_point, 1500);
+            by(last, near_point, 1500);
+            for (u32 c : {0u, 8u})
+                wr32(s, speed + c, ee::int_to_f(rng.range(-90, 90)).bits);
+            b.floats = {ee::int_to_f(rng.range(50, 300)).bits};
+            b.run(0x2614D8, {at, last, speed}, name + " wall", true);
+            b.floats.clear();
+        }
+    }
+    b.close();
+}
+
 // Main mode 12 on a capture of the mode whose results it shows: its layout file is loaded and its nodes found.
 DIFF_TEST(results_frames, "main mode 12, the results of a team battle, a time attack and a survival, with their drawing, vs the ports") {
     Bench b{ctx, {}, {}, {}, {}};

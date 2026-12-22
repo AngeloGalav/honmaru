@@ -6343,6 +6343,19 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
 - **Not seen in the app yet.** No round has been played to its end there.
 - **Next:** `0x1A8A78` (at a KO), the end of a match (`0x1DC508`, `0x2227F8`), practice (`0x20DE20`, `0x1AD968`, `0x19E7C8`), Tekken Force.
 
+## 2026-12-22 — J8.5: Tekken Force's waves, in progress (branch `integrate/qwen`, not on `main`)
+
+`0x2602C0` and its 35 callees (waves, event scripts, items, doors, notes) are written: `src/fight/force_waves.*`, test `force_waves` on
+`tekken_force`. **The test still fails**: 1416 samples, 36 mismatches. The ones printed are all in iteration 8, where an event brings the partner
+in (`0x19A248`, `0x182430`, `0x1833D0`, `0x182B08`): partner +0x78, +0x600, +0x608, +0xE04, carried into the next frames. Cause unknown.
+
+- Next: `T4R_MODE4_WATCH=2AA548` with `force_waves` names the port that writes +0x78; fix; then write `docs/specs/tekken_force.md` §5 (the
+  facts are only in the code so far); then the drawing `0x260A20`.
+- Quirks found: an entering enemy looks for room only against the first other standing enemy of the list; the next item is read before the
+  item's own routine runs.
+- Full suite on 8bf0d82: **stopped early, not a result** (about 190 of 1507 jobs). `mode4_challenger` on `practice_mode` had failed with 0
+  mismatches in 24 samples; not looked into. Run the suite again.
+
 ## 2026-12-22 — J8.5: results, the quick character select, Tekken Force's targets and camera
 
 Ported and matched against the original, 0 mismatches:
