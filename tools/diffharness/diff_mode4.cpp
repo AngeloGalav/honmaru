@@ -6,6 +6,7 @@
 //   T4R_MODE4_PAD=<frame>:<raw>[,...]   the first pad's raw word (hex) from that frame on
 //   T4R_MODE4_WATCH=<addr>              the ports that change this word (hex), as they do
 //   T4R_MODE4_PROBE=<addr>              the original's calls of this routine: the return address, $sp, $a0..$a2
+//   T4R_MODE4_TRACE=1                   the fighters' moves, health and buttons as they change
 //   T4R_MODE4_TO=<file>                 writes the last frame's RAM
 //   T4R_MODE4_ORIG, T4R_MODE4_OURS=<file>  each frame's results, the last one stays
 
@@ -42,9 +43,8 @@ fight::Ret nested_logged(std::span<u8>, u32 addr, const u32* a, u32 n, const u32
     return fight::Ret{r.v0.lo, r.f0, false};
 }
 
-} // namespace
-
-DIFF_TEST(mode4_frames, "0x1DEB40 and 0x1978D0, whole frames of mode 4 from a RAM image vs the ports") {
+// `from`: the state to start in, -1 the image's. `frames`: how many, T4R_FIGHT_FRAMES says otherwise.
+void run_mode4(DiffContext& ctx, int from, int frames) {
     std::vector<u8> state;
     if (!load_fight_state(ctx, state))
         return;
@@ -52,8 +52,8 @@ DIFF_TEST(mode4_frames, "0x1DEB40 and 0x1978D0, whole frames of mode 4 from a RA
         ctx.note("skipped: the image is not in mode 4");
         return;
     }
-    const char* nf = std::getenv("T4R_FIGHT_FRAMES");
-    const int frames = nf ? std::atoi(nf) : 20;
+    if (const char* nf = std::getenv("T4R_FIGHT_FRAMES"))
+        frames = std::atoi(nf);
     std::map<int, u32> pads;
     if (const char* s = std::getenv("T4R_MODE4_SKIP"))
         fight::dispatch_skip(u32(std::strtoul(s, nullptr, 16)));
@@ -74,7 +74,7 @@ DIFF_TEST(mode4_frames, "0x1DEB40 and 0x1978D0, whole frames of mode 4 from a RA
     std::span<u8> ram(ee.host_ptr(0, Ee::kRamSize), Ee::kRamSize);
     std::vector<u8> orig(Ee::kRamSize);
     // Records on the stack with bytes nobody writes read as zero, as in fight_frame_spine.
-    for (u32 at : {0x1A4510u, 0x1A5DA8u, 0x1F1628u, 0x241AD8u, 0x24E268u, 0x23BA70u, 0x23BFF8u, 0x269180u, 0x269248u, 0x241640u, 0x241448u, 0x241278u, 0x240F30u, 0x23EA40u}) {
+    for (u32 at : kStaleFrames) {
         u32 frame = 0;
         for (u32 k = 0; k < 16 && !frame; k++)
             if (const u32 w = rd32(state, at + 4 * k); (w >> 16) == 0x27BD && s16(w) < 0)
@@ -85,6 +85,12 @@ DIFF_TEST(mode4_frames, "0x1DEB40 and 0x1978D0, whole frames of mode 4 from a RA
         ee.probe(u32(std::strtoul(w, nullptr, 16)), [](Ee& e) {
             std::fprintf(stderr, "  probe: ra %X sp %X a0 %X a1 %X a2 %X\n", e.g32(31), e.g32(29), e.g32(4), e.g32(5), e.g32(6));
         });
+    if (const char* st = std::getenv("T4R_MODE4_STATE"))
+        from = std::atoi(st);
+    if (from >= 0) {
+        wr32(state, 0x357D44, u32(from));
+        wr32(state, 0x357D48, 0x1F);
+    }
     u32 pad = 0;
     std::string states;
     u32 shown = ~0u;
@@ -103,6 +109,15 @@ DIFF_TEST(mode4_frames, "0x1DEB40 and 0x1978D0, whole frames of mode 4 from a RA
         ee.call(0x1DEB40, {}, 2'000'000'000);
         ee.call(0x1978D0, {}, 2'000'000'000);
         std::memcpy(orig.data(), ram.data(), orig.size());
+        if (std::getenv("T4R_MODE4_TRACE")) // each fighter's move, health and buttons, when they change
+            for (u32 i = 0; i < 2; i++) {
+                const u32 f = rd32(orig, 0x2A9420 + 4 * i), w = rd32(state, 0x2A9420 + 4 * i);
+                const u32 now[3] = {rd16(orig, rd32(orig, f + 0xC0) + 0x14), rd32(orig, f + 0x6BC), rd32(orig, f + 0x6D4)};
+                const u32 was[3] = {rd16(state, rd32(state, w + 0xC0) + 0x14), rd32(state, w + 0x6BC), rd32(state, w + 0x6D4)};
+                if (std::memcmp(now, was, sizeof now) != 0)
+                    std::fprintf(stderr, "  %d P%u move %X health %d buttons %X wait %d\n", fr, i + 1, now[0], s32(now[1]), now[2],
+                                 s32(rd32(orig, 0x361060 + 0x480 * i + 0x8C)));
+            }
         if (const char* d = std::getenv("T4R_MODE4_ORIG")) // the original's result of this frame
             if (FILE* f = std::fopen(d, "wb")) {
                 std::fwrite(orig.data(), 1, orig.size(), f);
@@ -150,5 +165,12 @@ DIFF_TEST(mode4_frames, "0x1DEB40 and 0x1978D0, whole frames of mode 4 from a RA
         }
     s_missing = nullptr;
 }
+
+} // namespace
+
+DIFF_TEST(mode4_frames, "0x1DEB40 and 0x1978D0, whole frames of mode 4 from a RAM image vs the ports") { run_mode4(ctx, -1, 20); }
+DIFF_TEST(mode4_game_over, "mode 4 from state 14: game over, then the title's mode") { run_mode4(ctx, 14, 240); }
+DIFF_TEST(mode4_challenger, "mode 4 from state 16: a challenger, then the select screen's mode") { run_mode4(ctx, 16, 240); }
+DIFF_TEST(mode4_continue, "mode 4 from state 18: the continue countdown") { run_mode4(ctx, 18, 240); }
 
 } // namespace t4r::diff

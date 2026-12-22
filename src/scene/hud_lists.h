@@ -50,12 +50,15 @@ public:
     // The title screen's overlay 0x1F03B8 (menus.md §9.16): count u32 0x35689C sprites of 0x28 bytes in
     // file 0x76, pictures from file 0x75, each drawn as 0x24F450 does. Resets the count.
     void draw_title_and_reset(std::span<u8> ram, u32* px, int w, int h);
+    void draw_ending_and_reset(std::span<u8> ram, u32* px, int w, int h); // 0x1FE308: the champion's screen
+    void draw_records_and_reset(std::span<u8> ram, u32* px, int w, int h); // 0x1FB780: the records' pages
 
     // The VS screen before a fight (0x1FA4E0, fight_states.md §4): the deep sprites 0x68, the portrait panels 0x6D,
     // the flat sprites 0x67 and the teams' tinted ones 0x86. Lets the next frame be made; resets the counts.
     void draw_vs_and_reset(std::span<u8> ram, u32* px, int w, int h);
 
 private:
+    void faces(std::span<u8> ram, u32 count_at, u32* px, int w, int h);
     // 0x250438: a list of 0xA0-byte quads, pictures from the table at `tab`.
     void quads(std::span<u8> ram, u32 list, u32 count_at, u32 tab, u32* px, int w, int h);
     void sprites(std::span<u8> ram, u32 list, u32 count_at, u32 tab, u32* px, int w, int h);

@@ -18,6 +18,7 @@
 #include "fight/boot.h"
 #include "fight/dispatch.h"
 #include "fight/input.h"
+#include "fight/main_loop.h"
 #include "input/pad.h"
 #include "fight/layout2d.h"
 #include "scene/gs_sprites.h"
@@ -126,8 +127,7 @@ fight::Ret select_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, cons
 // The loop tail (main_loop.md step 11) as far as the front end needs it: the mode and sub-state switch, then
 // the read queue's pump.
 void loop_tail(std::span<u8> ram) {
-    fight::dispatch(ram, 0x1978D0, nullptr, 0);
-    fight::dispatch(ram, 0x214CB8, nullptr, 0);
+    fight::main_loop_tail(ram, fight::hook_call_f);
 }
 
 // Mode 4 (fight_states.md).
@@ -287,19 +287,8 @@ bool FrontScreen::init(Engine& eng, std::string& err) {
     }
     const char* path = std::getenv("T4R_MENU_SEED");
     if (!path) { // no capture: the game's own start, then the main menu, all from the disc
-        seed_.assign(0x2000000, 0);
-        g_disc = &eng.vfs().disc();
-        fight::dispatch_set_outside(main_menu_outside);
-        fight::dispatch_set_sp(0x01FFFF00);
-        if (!fight::boot_ram(seed_, eng.vfs().disc().boot_elf(), fight::hook_call_f, 2, err))
+        if (!boot(eng, err))
             return false;
-        // The memory card's part (saves.md §5.2): an imported card's options, applied as after a load.
-        if (eng.progress_imported()) {
-            std::copy_n(eng.progress(), 0x88, seed_.begin() + 0x36C2B8);
-            fight::dispatch(seed_, 0x1E1F98, nullptr, 0);
-        }
-        seed_[0x36C2EE] = 1; // the first-run difficulty choice counts as made: its screen isn't drawn yet
-        loop_tail(seed_); // takes the pending mode
         live_menu_ = true;
         menu_seed_ = seed_;
         return enter(seed_);
@@ -335,6 +324,24 @@ bool FrontScreen::init(Engine& eng, std::string& err) {
         reset_select_entrance(ram_);
         backdrop_.start(); // the player starts over with the screen
     }
+    return true;
+}
+
+// The game's own start, then the main menu, all from the disc.
+bool FrontScreen::boot(Engine& eng, std::string& err) {
+    seed_.assign(0x2000000, 0);
+    g_disc = &eng.vfs().disc();
+    fight::dispatch_set_outside(main_menu_outside);
+    fight::dispatch_set_sp(0x01FFFF00);
+    if (!fight::boot_ram(seed_, eng.vfs().disc().boot_elf(), fight::hook_call_f, 2, err))
+        return false;
+    // The memory card's part (saves.md §5.2): an imported card's options, applied as after a load.
+    if (eng.progress_imported()) {
+        std::copy_n(eng.progress(), 0x88, seed_.begin() + 0x36C2B8);
+        fight::dispatch(seed_, 0x1E1F98, nullptr, 0);
+    }
+    seed_[0x36C2EE] = 1; // the first-run difficulty choice counts as made: its screen isn't drawn yet
+    loop_tail(seed_); // takes the pending mode
     return true;
 }
 
@@ -397,6 +404,21 @@ ModeScreen::Picks fight_picks(std::span<u8> ram) {
     return pk;
 }
 
+// The stage and whoever stands on it.
+void FrontScreen::draw_scene(Engine& eng, std::span<u8> ram, u32* px) {
+    std::string ferr;
+    if (!fight_ || !fight_->matches(ram)) {
+        fight_ = std::make_unique<LiveFight>();
+        fight::dispatch_set_outside(fight_outside);
+        if (!fight_->load(eng.vfs(), ram, ferr))
+            std::fprintf(stderr, "front: fight: %s\n", ferr.c_str());
+    }
+    if (!fight_->draw(ram, px, 640, 448, ferr) && !fight_failed_) {
+        fight_failed_ = true;
+        std::fprintf(stderr, "front: fight: %s\n", ferr.c_str());
+    }
+}
+
 void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
     fb.clear(rgba(0, 0, 0));
     Bytes once;
@@ -409,12 +431,21 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
                 enter(menu_seed_);
                 if (menu)
                     std::copy(options.begin(), options.end(), ram_.begin() + 0x36C2B8); // changed ones stay
-            } else
+            } else if (!select_seed_.empty()) {
                 enter(select_seed_);
+            } else { // a fight's capture alone
+                std::string err;
+                g_disc = &eng.vfs().disc();
+                if (boot(eng, err))
+                    menu_seed_ = seed_;
+                else
+                    std::fprintf(stderr, "front: no main menu to go back to (%s)\n", err.c_str());
+                enter(seed_);
+            }
             away_ = false;
         }
         // One frame of the original's loop: the pads, the mode's handler, then the loop tail's swap.
-        fight::input_frame(ram_, pad_game_raw(eng.pad_held(), eng.pad_state().lx, eng.pad_state().ly), 0);
+        const u32 pad = pad_game_raw(eng.pad_held(), eng.pad_state().lx, eng.pad_state().ly);
         fight::dispatch_set_sp(0x01FFFF00);
         std::string err;
         g_disc = &eng.vfs().disc();
@@ -428,15 +459,13 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
             if (mode != 6)
                 backdrop_ = BackdropVideo{};
         }
-        { // the resource servicer (main_loop.md step 9)
+        { // the loop's steps before the mode's handler, with the resource servicer (main_loop.md)
             if (!layouts_settled(ram_)) { // the pictures at those addresses are about to change
                 lists_ = FrontLists{};
                 layout_ = LayoutRaster{};
             }
             fight::dispatch_set_outside(main_menu_outside);
-            fight::dispatch(ram_, 0x202638, nullptr, 0); // the picked fighters' files
-            fight::dispatch(ram_, 0x202948, nullptr, 0); // the stage's
-            fight::dispatch(ram_, 0x203E00, nullptr, 0);
+            fight::main_loop_head(ram_, fight::hook_call_f, pad, 0);
         }
         // T4R_FRONT_DUMP_AT=<frame>:<file> (developer aid): the RAM as the mode's handler is about to get it.
         if (const char* at = std::getenv("T4R_FRONT_DUMP_AT"))
@@ -468,13 +497,29 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
         } else if (mode == 4) {
             wr32(ram_, 0x1CD07A0, 0x1CD07A8); // the text queue
             fight::dispatch_set_outside(fight_outside);
-            fight::dispatch(ram_, 0x1DEB40, nullptr, 0);
+            const u32 st = rd32(ram_, 0x357D44);
+            fight::main_loop_mode(ram_, fight::hook_call_f);
             if (rd32(ram_, 0x357D44) == 28 && rd32(ram_, 0x2D6CE4) == 3) // no sound yet (J8.7): a story voice is over at once
                 wr32(ram_, 0x1CCA8F0, rd32(ram_, 0x1CCA8F0) | 0x2000);
-            if (const u32 st = rd32(ram_, 0x357D44); std::getenv("T4R_FIGHT_DEBUG") && st >= 9)
-                std::fprintf(stderr, "f%d state %u -> %u round %u timer %d\n", frame_, st, rd32(ram_, 0x357D48), rd32(ram_, 0x357830),
-                             s32(rd32(ram_, 0x356064)));
+            if (std::getenv("T4R_FIGHT_DEBUG") && st >= 9) {
+                const u32 p1 = rd32(ram_, 0x2A9420), p2 = rd32(ram_, 0x2A9424);
+                std::fprintf(stderr, "f%d state %u -> %u round %u timer %d health %d %d moves %X %X\n", frame_, st, rd32(ram_, 0x357D44),
+                             rd32(ram_, 0x357830), s32(rd32(ram_, 0x356064)), s32(rd32(ram_, p1 + 0x6BC)), s32(rd32(ram_, p2 + 0x6BC)),
+                             rd32(ram_, p1 + 0x15C), rd32(ram_, p2 + 0x15C));
+            }
             loop_tail(ram_);
+        } else if (mode == 1 || mode == 5 || mode == 9 || mode == 11) { // the logo, the notice, the end of the game, the records
+            g_backdrop = &backdrop_;
+            wr32(ram_, 0x1CD07A0, 0x1CD07A8); // the text queue
+            wr32(ram_, kPacketPtr1, kPacketStart1);
+            fight::dispatch_set_outside(select_outside);
+            fight::main_loop_mode(ram_, fight::hook_call_f);
+            g_backdrop = nullptr;
+            fight::dispatch_set_outside(main_menu_outside);
+            loop_tail(ram_);
+        } else if (mode != 2) { // the films (8), the results (12): no port yet, so back to the menu
+            std::fprintf(stderr, "front: main mode %u has no port yet\n", mode);
+            away_ = true;
         } else {
             fight::dispatch(ram_, 0x1E0AA0, nullptr, 0);
             // The game's own switch enters the options (3) and the select (6). The fights that skip the select
@@ -554,27 +599,25 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
                 draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
             lists_.draw_vs_and_reset(ram, px.data(), 640, 448);
         } else if (live_menu_ && state >= 10) {
-            std::string ferr;
-            if (!fight_ || !fight_->matches(ram)) {
-                fight_ = std::make_unique<LiveFight>();
-                fight::dispatch_set_outside(fight_outside);
-                if (!fight_->load(eng.vfs(), ram, ferr))
-                    std::fprintf(stderr, "front: fight: %s\n", ferr.c_str());
-            }
-            if (!fight_->draw(ram, px.data(), 640, 448, ferr) && !fight_failed_) {
-                fight_failed_ = true;
-                std::fprintf(stderr, "front: fight: %s\n", ferr.c_str());
-            }
+            draw_scene(eng, ram, px.data());
             if (have_text_)
                 draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
         }
+    } else if (mode_now == 11) { // the records over their stage
+        if (state >= 2 && state < 5 && live_menu_)
+            draw_scene(eng, ram, px.data());
+        if (have_text_)
+            draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
+        lists_.draw_records_and_reset(ram, px.data(), 640, 448);
     } else if (rd32(ram, 0x357D38) == 1)
         lists_.draw_title_and_reset(ram, px.data(), 640, 448);
+    else if (mode_now == 9)
+        lists_.draw_ending_and_reset(ram, px.data(), 640, 448);
     else
         lists_.draw_and_reset(ram, px.data(), 640, 448);
     // The direct glyph packets (the timer digits) go over the lists. The static view draws the
     // capture's own buffer; the run, what the ported code wrote this frame.
-    if (have_text_ && menu) // what the menu printed this frame
+    if (have_text_ && (menu || (live_menu_ && (mode_now == 1 || mode_now == 5 || mode_now == 9)))) // what the menu printed this frame
         draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
     else if (have_text_ && !run_ && !live_menu_) // the static view: the capture's queued text (the printer's draw, 0x22B6A0)
         draw_text_queue(ram, text_, px.data(), 640, 448);

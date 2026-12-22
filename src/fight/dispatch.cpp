@@ -106,8 +106,9 @@ u32 hook_call_from(std::span<u8> ram, u32 from, u32 addr, const u32* a, u32 n) {
     if (from == t_port)
         return hook_call(ram, addr, a, n);
     const u32 saved = t_sp;
-    if (t_port == 0x1DFE80) // 0x1DFE80 -> 0x19AA48 (0x20) -> these
-        t_sp -= from == 0x19AA48 ? 0x20 : from == 0x19A460 ? 0xA0 : from == 0x19A3E8 ? 0x60 : from == 0x19A7B0 ? 0x70 : 0;
+    if (t_port == 0x1DFE80 || t_port == 0x19AA48) // 0x1DFE80 -> 0x19AA48 (0x20) -> these
+        t_sp -= (t_port == 0x1DFE80 ? 0x20 : 0) +
+                (from == 0x19A460 ? 0x80 : from == 0x19A3E8 ? 0x40 : from == 0x19A7B0 ? 0x50 : from == 0x19A790 ? 0x10 : 0);
     const u32 r = hook_call(ram, addr, a, n);
     t_sp = saved;
     return r;

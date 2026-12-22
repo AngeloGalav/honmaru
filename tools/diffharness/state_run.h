@@ -31,4 +31,10 @@ bool load_fight_state(DiffContext& ctx, std::vector<u8>& state);
 // Makes the port's unported callees run as the originals on `ee`, nested at the port's sp.
 void use_nested_outside(Ee& ee);
 
+// Routines that build a record on the stack and leave bytes of it unwritten: the tests zero their frame on entry.
+inline constexpr u32 kStaleFrames[] = {
+    0x1A4510, 0x1A5DA8, 0x1C1240, 0x1C27E8, 0x1F1628, 0x20CEA8, 0x238AA0, 0x23BA70, 0x23BFF8, 0x23EA40, 0x23F100, 0x240650,
+    0x240F30, 0x241278, 0x241448, 0x241640, 0x241938, 0x241AD8, 0x241CA8, 0x242040, 0x24E268, 0x25BD38, 0x261460, 0x269180,
+    0x269248, 0x269CE8};
+
 } // namespace t4r::diff

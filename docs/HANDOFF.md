@@ -6342,3 +6342,45 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
   `replay_motion` (200 random moments), `cloth_normals` (4 captures with a cloth), `stage_debris` (all captures; pieces appear in 6).
 - **Not seen in the app yet.** No round has been played to its end there.
 - **Next:** `0x1A8A78` (at a KO), the end of a match (`0x1DC508`, `0x2227F8`), practice (`0x20DE20`, `0x1AD968`, `0x19E7C8`), Tekken Force.
+
+## 2026-12-22 — J8.5: the end of the game, the screens before the title and the records
+
+Ported and matched against the original (specs `ending.md`, `opening.md`, `records_screen.md`):
+
+- main mode 9, the champion's screen and the staff's names; modes 1 and 5, the logo and the notice (test `ending_frames`);
+- main mode 11, the records' pages and the entry of a name, and the start of the save (test `records_frames`).
+
+The app runs these modes on the live RAM (`src/app/text_screen.cpp`) and draws them. Seen in test images forced into those modes: the
+champion's screen, the names, CONTINUE?, GAME OVER and a time attack page. **Not proven**: a whole arcade or story run from the menu to
+the names, and the records' drawing against a capture (none exists).
+
+The records' test found a bug in the camera's shots: at the end of its time, only type 9 starts again and only type 8 is cleared
+(`0x21B4B8`); every other type was put back to frame 0. Fixed; the camera's tests, `mode4_*` and 200 whole frames pass again.
+
+Full suite on the build before these ports: 1499 jobs, 1496 pass; the three known failures (`record_scan` on practice_mode,
+`layout_small` and `layout_draw` on character_select). The new tests ran on their own.
+
+Still without a port: the results (mode 12, in progress), modes 7, 8 (films' player in the app) and 13, the options' sub-pages, practice,
+Tekken Force; `0x1DC508`, `0x2227F8`, `0x1A6348`, `0x24CCD0`. A mode without a port goes back to the main menu.
+
+## 2026-12-22 — J8.5: whole matches play in the app; the states after a fight
+
+- **A fight now plays in the app** (`--screen front`, Arcade): the two fighters move, hit and are hit, rounds end by KO or time, the replay cuts between its
+  cameras, a won match goes on to the next opponent. Before this, nobody moved: the pass over the live parts (`0x2157D8`) never ran, because the app
+  called only mode 4's handler and not the rest of the main loop.
+- **Ported:**
+  - `src/fight/main_loop`: the main loop's pass around the mode's handler ([specs/main_loop.md](specs/main_loop.md)). The app runs its head, the mode, its tail.
+  - `src/fight/film_modes`, `src/fight/effect_nodes`: the replay film's five modes; what sparks, dust and the sun's flare do each frame.
+  - `src/fight/stage_scene`: the stage's moving objects ([specs/stage_scene.md](specs/stage_scene.md)).
+  - `src/fight/fight_moments`: the wall and balcony changes at a KO, throws, jumps, wall sparks, the continue scene ([specs/fight_moments.md](specs/fight_moments.md)).
+  - `src/fight/fight_end`: states 14 to 24, 29 and 30, the end of a match in every mode, the record tables ([specs/fight_end.md](specs/fight_end.md)).
+- **Verified** by differential tests, 0 mismatches: `main_loop_frames` (the whole pass, 60 a capture, all captures; it leaves out the kernel's timer words and
+  the backdrop video's reader), `film_modes`, `effect_nodes`, `motion_file_frame`, `stage_scene`, `fight_moments`, `fight_end`.
+- **Older ports fixed on the way:** the winner's camera read the winner (`0x2A8C24`) as a word where the original reads a byte, in two places of
+  `src/fight/camera_shots.cpp`; the stack place of `0x19AA48`'s inner calls outside state 13.
+- **Verified over whole frames** (`mode4_game_over`, `mode4_challenger`, `mode4_continue`): continue, game over and the challenger, 1,300 frames each from
+  `ko_match1` and `survival`, 0 mismatches, up to the change of main mode.
+- **`0x22B6A0` stays without a port on purpose:** the app and the tests catch it there to draw the text queue.
+- **Known glitch:** the hangar's and the airport's background shows torn white patches in the app. Not looked into.
+- **Without a port still:** Tekken Force's `0x260A20`, `0x2602C0`, `0x21BFF8`, `0x1C0870`, `0x1B90B8`, `0x1B4198`, `0x1B3D18`; practice's `0x20DE20`,
+  `0x1AD968`, `0x19E7C8`; the results pages (main mode 12), the endings (9), the title and name entry (11).

@@ -333,6 +333,28 @@ void FrontLists::draw_and_reset(std::span<u8> ram, u32* px, int w, int h) {
     sprites(ram, 0x7C, 0x3568BC, 0x7A, px, w, h);
 }
 
+// List 0x86, the characters' faces.
+void FrontLists::faces(std::span<u8> ram, u32 count_at, u32* px, int w, int h) {
+    const u32 base = table(ram, 0x86), pictures = table(ram, 0x85);
+    for (s32 i = 0; i < s32(rd32(ram, count_at)); i++) {
+        const u32 r = base + 0x28 * u32(i), pic = rd32(ram, r), flags = rd32(ram, r + 4);
+        const RamPicture& p = picture(ram, rd32(ram, pictures + 0x20 * pic + 0x18));
+        // 0x24FD40: a face, 48 x 50 pixels of its picture in the entry's colour; the frame 0x1A as 0x24F450.
+        const bool frame = pic == 0x1A;
+        const int tw = frame ? p.w * 16 : 0x300, th = frame ? p.h * 16 : 800;
+        const int hx = int(u32(tw) * rd32(ram, r + 0x14) >> 9), hy = int(u32(th) * rd32(ram, r + 0x18) >> 9);
+        int u0 = 0, u1 = tw - 8, v0 = 0, v1 = th - 8;
+        if (flags & 8)
+            std::swap(u0, u1);
+        if (flags & 0x10)
+            std::swap(v0, v1);
+        const HudBlend bl(flags, rd32(ram, r + 0x1C), frame ? 0x80 : ram[r + 0x22], frame ? 0x80 : ram[r + 0x21],
+                          frame ? 0x80 : ram[r + 0x20]);
+        const int x = s32(rd32(ram, r + 8)), y = s32(rd32(ram, r + 0xC));
+        sprite(px, w, h, p, x - hx, y - hy, x + hx, y + hy, u0, v0, u1, v1, bl);
+    }
+}
+
 void FrontLists::draw_vs_and_reset(std::span<u8> ram, u32* px, int w, int h) {
     constexpr u32 kFlat = 0x3568E8, kDeep = 0x3568EC, kPanels = 0x3568F0, kTinted = 0x3568F4;
     if (rd32(ram, 0x357AFC) == 2) { // 0x24F0B0: the pictures are uploaded
@@ -340,24 +362,7 @@ void FrontLists::draw_vs_and_reset(std::span<u8> ram, u32* px, int w, int h) {
         sprites(ram, 0x68, kDeep, 0x66, px, w, h);
         quads(ram, 0x6D, kPanels, table(ram, 0x6C), px, w, h);
         sprites(ram, 0x67, kFlat, 0x66, px, w, h);
-        const u32 base = table(ram, 0x86), pictures = table(ram, 0x85);
-        for (s32 i = 0; i < s32(rd32(ram, kTinted)); i++) {
-            const u32 r = base + 0x28 * u32(i), pic = rd32(ram, r), flags = rd32(ram, r + 4);
-            const RamPicture& p = picture(ram, rd32(ram, pictures + 0x20 * pic + 0x18));
-            // 0x24FD40: a face, 48 x 50 pixels of its picture in the entry's colour; the frame 0x1A as 0x24F450.
-            const bool frame = pic == 0x1A;
-            const int tw = frame ? p.w * 16 : 0x300, th = frame ? p.h * 16 : 800;
-            const int hx = int(u32(tw) * rd32(ram, r + 0x14) >> 9), hy = int(u32(th) * rd32(ram, r + 0x18) >> 9);
-            int u0 = 0, u1 = tw - 8, v0 = 0, v1 = th - 8;
-            if (flags & 8)
-                std::swap(u0, u1);
-            if (flags & 0x10)
-                std::swap(v0, v1);
-            const HudBlend bl(flags, rd32(ram, r + 0x1C), frame ? 0x80 : ram[r + 0x22], frame ? 0x80 : ram[r + 0x21],
-                              frame ? 0x80 : ram[r + 0x20]);
-            const int x = s32(rd32(ram, r + 8)), y = s32(rd32(ram, r + 0xC));
-            sprite(px, w, h, p, x - hx, y - hy, x + hx, y + hy, u0, v0, u1, v1, bl);
-        }
+        faces(ram, kTinted, px, w, h);
     }
     for (u32 at : {kFlat, kDeep, kPanels, kTinted})
         wr32(ram, at, 0);
@@ -371,6 +376,73 @@ void FrontLists::draw_title_and_reset(std::span<u8> ram, u32* px, int w, int h) 
         wr32(ram, 0x3568A0, 0);
     }
     wr32(ram, 0x35689C, 0);
+}
+
+void FrontLists::draw_ending_and_reset(std::span<u8> ram, u32* px, int w, int h) {
+    if (const s32 n = s32(rd32(ram, 0x356978)); n > 0 && rd32(ram, 0x357AFC) == 2) {
+        auto pic_of = [&](u32 hdr) -> const RamPicture& { return picture(ram, hdr); };
+        sprites28(ram, table(ram, 0x94), n, table(ram, 0x93), px, w, h, pic_of, false);
+    }
+    wr32(ram, 0x356978, 0);
+}
+
+namespace {
+
+// 0x1FB478: a strip of four corners in two colours, added to the picture.
+void shade_strip(u32* px, int w, int h, int top, const int (&X)[4], const int (&Y)[4], const u8* color, u32 light, int alpha) {
+    for (int t = 0; t < 2; t++) {
+        const int a = t, b = t + 1, c = t + 2;
+        const double area = double(X[b] - X[a]) * (Y[c] - Y[a]) - double(X[c] - X[a]) * (Y[b] - Y[a]);
+        if (area == 0)
+            continue;
+        const auto [x0, x1] = std::minmax({X[a], X[b], X[c]});
+        const auto [y0, y1] = std::minmax({Y[a], Y[b], Y[c]});
+        for (int y = std::max(top, (y0 + 15) >> 4); y < std::min(h, (y1 + 15) >> 4); y++)
+            for (int x = std::max(0, (x0 + 15) >> 4); x < std::min(w, (x1 + 15) >> 4); x++) {
+                const double px16 = x * 16, py16 = y * 16;
+                const double wb = ((px16 - X[a]) * (Y[c] - Y[a]) - (X[c] - X[a]) * (py16 - Y[a])) / area;
+                const double wc = ((X[b] - X[a]) * (py16 - Y[a]) - (px16 - X[a]) * (Y[b] - Y[a])) / area;
+                const double wa = 1 - wb - wc;
+                if (wa < 0 || wb < 0 || wc < 0 || (t == 1 && wa == 0)) // the shared edge once
+                    continue;
+                u32& d = px[y * w + x];
+                u32 v = 0xFF000000;
+                for (int k = 0; k < 3; k++) {
+                    const auto at = [&](int n) { return light >> n & 1 ? 255 : int(color[k]); };
+                    const int s = int(wa * at(a) + wb * at(b) + wc * at(c));
+                    v |= u32(std::min(255, int(d >> (8 * k) & 0xFF) + (s * alpha >> 7))) << (8 * k);
+                }
+                d = v;
+            }
+    }
+}
+
+} // namespace
+
+void FrontLists::draw_records_and_reset(std::span<u8> ram, u32* px, int w, int h) {
+    constexpr u32 kBack = 0x356908, kFront = 0x35690C, kNames = 0x356910, kFaces = 0x356914, kBars = 0x356918;
+    constexpr int kHeader = 0x4E; // 0x1FB300 closes the first rows in the Z buffer: the list rolls under the heading
+    if (rd32(ram, 0x357AFC) == 2) { // 0x24F0B0: the pictures are uploaded
+        wr32(ram, 0x35691C, 0);     // Tekken Force's darkened picture 0x24CCD0 isn't drawn yet
+        sprites(ram, 0x8E, kBack, 0x8D, px, w, h);
+        const std::vector<u32> heading(px, px + w * kHeader);
+        sprites(ram, 0x8F, kFront, 0x8D, px, w, h);
+        faces(ram, kFaces, px, w, h);
+        sprites(ram, 0x4A, kNames, 0x48, px, w, h);
+        const u32 bars = table(ram, 0x90);
+        for (u32 i = 0; i < rd32(ram, kBars); i++) {
+            const u32 q = bars + 0xA0 * i;
+            int X[4], Y[4];
+            for (u32 k = 0; k < 4; k++) {
+                X[k] = s32(rd32(ram, q + 0x10 + 0x10 * k));
+                Y[k] = s32(rd32(ram, q + 0x14 + 0x10 * k));
+            }
+            shade_strip(px, w, h, kHeader, X, Y, &ram[q + 0x90], rd32(ram, q + 0x98), int(f32(ram, q + 0x94) * 64));
+        }
+        std::copy(heading.begin(), heading.end(), px);
+    }
+    for (u32 at : {kBack, kFront, kNames, kFaces, kBars})
+        wr32(ram, at, 0);
 }
 
 } // namespace t4r

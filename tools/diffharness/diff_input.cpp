@@ -486,6 +486,9 @@ DIFF_TEST(input_live_tick, "fn_0019F200 vs t4r::fight::input_live_tick") {
         // The stack under the call: garbage the locals' upper halves may show.
         for (u32 a = 0x1FFFE00; a < 0x1FFFF00; a += 4)
             ee.w32(a, r.u32_());
+        // but for the two words the computer's routine may leave unwritten, zero in every state seen (the port zeroes them)
+        ee.w32(0x1FFFE84, 0);
+        ee.w32(0x1FFFE88, 0);
         std::vector<u8> ours(kSnap);
         ee.read_bytes(0, ours.data(), ours.size());
 

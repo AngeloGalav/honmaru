@@ -49,3 +49,17 @@ speed, bounce, weight, u8 +0x31 the sound (not in a replay, where the film has i
 piece, `count` times. `0x2336E8` first asks the old nodes to end when too few are free. `0x23E9B8` gives a piece back.
 
 Port: `src/fight/replay.{h,cpp}`.
+
+## 5. The film's modes
+
+The film `0x2DFBB8` ({tape, mode}) is in one of five modes: stop `0x2DFBC0`, pause `0x2DFBEC`, record `0x2DFC18`, play `0x2DFC44`, restore `0x2DFC84`. **Verified** by
+`film_modes` (every routine of the five tables, 0 mismatches over 26 captures). Port: `src/fight/film_modes.{h,cpp}`. A mode: +0 tape, +4 slot, +0xC frame, +0x10 the last
+one, +0x14 the moment (float), +0x18 its fraction, +0x1C speed, +0x20 the frame changed, +0x24 at an end, +0x28 table. The tape: +0 slots, +4 frames held, +8 slots of
+0x50 bytes, +0xC, +0x10, +0x14 the present, first and last slot. A slot is 0 empty, 1 filled, 2 being filled, 3 the first of a take.
+
+- Table, 8 bytes an entry: 1 start, 2 take up again, 3 the frame begins, 4 the frame ends, 5 give the slot up, 6 cut, 7 may it become mode n (7 yes, 5 and 3 partly, 0 no),
+  8 the next frame.
+- Record: each pass fills the next slot, the oldest is written over; cutting (`0x267848`) looks forward from the present for the slot marked 3.
+- Play: `moment += speed`; past the end from the start again, before the start from the end (only with `0x3575A0`). In the last 120 frames plus 30 a unit of speed it
+  takes the speed `0x355F24`. At an end it stops, unless `0x357598` and `0x3575A0` are both set.
+- Restore: shows the last slot for a pass, then goes on recording (both words set) or stops.

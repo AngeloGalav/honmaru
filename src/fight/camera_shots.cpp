@@ -691,7 +691,7 @@ void shot_curve(std::span<u8> ram, StepCall call, u32 rec, u32 a, u32 b, u32 sp)
     default:
         if (sub >= 7 && sub <= 0x10) {
             path = sub == 9 || sub == 0xA || sub >= 0xF ? 0x31A148 : 0x31A108;
-            centre = base = ram[a + 0x19B] != 0 ? a : ram[b + 0x19B] != 0 ? b : rd32(ram, 0x2A8C24) == 2 ? a : b;
+            centre = base = ram[a + 0x19B] != 0 ? a : ram[b + 0x19B] != 0 ? b : ram[0x2A8C24] == 2 ? a : b;
             wr32(ram, rec + kEnd, 1500);
         }
         break;
@@ -814,7 +814,7 @@ void shot_curve_start(std::span<u8> ram, StepCall call, u32 rec, u32 a, u32 b, u
         u32 sub = 7;
         out(0x1A7270);
         if ((rd16(ram, shot_stage_flags(stage) + 4) & place) != 0) { // the winner's pose has its own
-            const u32 winner = rd32(ram, 0x2A8C24), f = winner == 2 ? b : winner == 1 ? a : 0;
+            const u32 winner = ram[0x2A8C24], f = winner == 2 ? b : winner == 1 ? a : 0;
             if (f != 0) {
                 const u32 pose = rd16(ram, rd32(ram, f + 0xC0) + 0x14);
                 u32 i = 0;
@@ -916,8 +916,12 @@ void shot_motion(std::span<u8> ram, StepCall call, u32 rec, u32 a, u32 b, u32 sp
     s32 now = word(ram, rec + kTime);
     if (between)
         now = ee::to_int(out(0x197A98) == 11 ? at_frame : num(now) * real(ram, 0x3556F8));
-    if (now >= word(ram, rec + kEnd))
-        wr32(ram, rec + (rd32(ram, rec) == 8 ? kType : kTime), 0);
+    if (now < word(ram, rec + kEnd))
+        return;
+    if (rd32(ram, rec) == 8) // over
+        wr32(ram, rec, 0);
+    else if (rd32(ram, rec) == 9) // from the start again
+        wr32(ram, rec + kTime, 0);
 }
 
 void shot_motion_start(std::span<u8> ram, StepCall call, u32 rec, u32 a, u32 b, u32 p, u32 q) {

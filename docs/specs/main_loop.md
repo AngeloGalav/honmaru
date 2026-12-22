@@ -170,6 +170,22 @@ In loop order (abridged to the recurring calls; each is a subsystem tick):
   `0x215CEC`), read back by `fn @ 0x00215590` (ported: `flow_get_356c10`, diff test
   `flow_get_356c10`; meaning unknown).
 
+## The steps a port needs (J8.5)
+
+`main_loop_frame` (`src/fight/main_loop.cpp`) is one pass without the hardware and the drawing. **Verified** by `main_loop_frames`: the original's own loop from
+`0x1969F8`, those steps left out on both sides (`kLeftOut`), 60 passes from each of the 26 captures with 0 mismatches. Excluded: libkernl's timer words
+(`0x3011A8`, `0x1E3B280` on), set up in the first pass, and the menus' backdrop video reader (`0x1CCAA80` to `0x1CCAA94`), which waits for the decoder.
+
+Order: `0x250DA8`, `0x251030`, `0x269090`, the film's step `0x2684A8`, the frame counter `0x356018`, `0x1EF7D0`, `0x1FEA50`, the film's turn `0x268458`, `0x269078`, the
+pads, `0x1E9E10`, `0x201908` (parts bit 0x200), the files `0x202948`, `0x202638`, `0x203E00`, the mode's handler (and `0x26BD88` in mode 4), then `0x1DE5B8` (held
+buttons back to the title), `0x1EFFA8`, `0x240228` (bit 8), `0x22CAA0`, the effects' nodes `0x233768`, the change of mode `0x1978D0`, `0x215648`, `0x2157D8`, `0x20A1E0`,
+`0x223EB8` and the change of buffers `0x214CB8`.
+
+- **The live parts, `0x3579E0`**, made again each pass by `0x2157D8` from the mode, its state and the fight's flags: a bit a part of the game that runs (`0x215E50`,
+  `0x215E60`). `0x40 << i` fighter i's motion and pose, `0x1000 << i`, `0x200000 << i`, `0x2000000 << i` more of the same fighter, 8 the stage, 0x200 its scene.
+  A fight has `0x7604AF8`. Without this step the fighters take input and never move: the original does the same on such a RAM.
+- `0x233768` runs the effects' nodes (`hit_sparks.md` section 6): ends those marked, gives up some when the last pass was slow (`0x356000`), down to 90.
+
 ## Next (J4)
 
 - **The simulation is stateful, not a set of pure functions.** The per-frame subsystem calls read and

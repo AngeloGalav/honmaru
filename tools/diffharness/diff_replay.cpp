@@ -3,7 +3,9 @@
 // frame, and now and then puts another frame after it (a pose far away: the bones that turn over), a held move and a film
 // that has gone back to the cloth. Facts: docs/specs/replay_motion.md.
 
+#include <cstdlib>
 #include <cstring>
+#include <algorithm>
 #include <map>
 #include <string>
 
@@ -34,7 +36,16 @@ struct Bench {
     std::vector<u8> state, start, orig;
     std::map<u32, u32> ran;
     int trapped = 0;
+    std::vector<u32> floats; // the next call's
 
+    bool zeroed_all = false; // whole frames run: the frames of the shared list too
+
+    std::vector<u32> with_stale(std::initializer_list<u32> zeroed) const {
+        std::vector<u32> all(zeroed);
+        if (zeroed_all)
+            all.insert(all.end(), std::begin(kStaleFrames), std::end(kStaleFrames));
+        return all;
+    }
     bool open(std::initializer_list<u32> zeroed, std::initializer_list<u32> counted) {
         if (!load_fight_state(ctx, state))
             return false;
@@ -46,9 +57,13 @@ struct Bench {
         ee.clear_hle();
         ee.clear_probes();
         ee.syscall_nop = true;
-        for (u32 at : counted) {
+        std::vector<u32> watched(counted);
+        for (u32 at : zeroed_all ? std::span<const u32>(kStaleFrames) : std::span<const u32>())
+            if (std::find(watched.begin(), watched.end(), at) == watched.end())
+                watched.push_back(at);
+        for (u32 at : watched) {
             u32 frame = 0; // bytes nobody writes read as zero, as in mode4_frames
-            for (u32 z : zeroed)
+            for (u32 z : with_stale(zeroed))
                 for (u32 k = 0; z == at && k < 16 && !frame; k++)
                     if (const u32 w = rd32(state, at + 4 * k); (w >> 16) == 0x27BD && s16(w) < 0)
                         frame = u32(-s32(s16(w)));
@@ -63,16 +78,21 @@ struct Bench {
     }
     std::span<u8> ram() { return {ctx.ee.host_ptr(0, Ee::kRamSize), Ee::kRamSize}; }
     // One call from `start`; the original's result stays in `orig`.
-    void run(u32 addr, const std::vector<u32>& a, const std::string& what) {
+    void run(u32 addr, const std::vector<u32>& a, const std::string& what, bool result = false) {
         std::memcpy(ram().data(), start.data(), start.size());
         std::vector<Arg> args;
         for (u32 v : a)
             args.push_back(Arg::integer(s64(s32(v))));
+        for (u32 v : floats)
+            args.push_back(Arg::fbits(v));
         ctx.ee.call_stack.clear();
+        u32 v0 = 0;
         try {
-            ctx.ee.call(addr, args, 200'000'000);
-        } catch (const std::exception&) {
+            v0 = u32(ctx.ee.call(addr, args, 200'000'000).v0.lo);
+        } catch (const std::exception& e) {
             ++trapped;
+            if (trapped < 4)
+                ctx.note("trapped: " + what + ": " + e.what());
             orig = start;
             return;
         }
@@ -80,11 +100,15 @@ struct Bench {
         std::memcpy(ram().data(), start.data(), start.size());
         fight::dispatch_set_outside(nested);
         fight::dispatch_set_sp(Ee::kStackTop);
+        if (const char* w = std::getenv("T4R_MODE4_WATCH"))
+            fight::dispatch_watch(ram(), u32(std::strtoul(w, nullptr, 16)));
         const auto counts = ran; // a routine run as the original inside the port isn't a run of the original
-        fight::dispatch(ram(), addr, a.data(), u32(a.size()));
+        const u32 got = u32(fight::dispatch(ram(), addr, a.data(), u32(a.size()), floats.data(), u32(floats.size())).v0);
         ran = counts;
         fight::dispatch_set_outside(nullptr);
         ctx.sample();
+        if (result)
+            ctx.expect_eq(u64(v0), u64(got), [&] { return what + " result"; });
         u32 bad = 0;
         for (u32 x = 0; x < kCompareEnd && bad < 4; x += 4)
             if (const u32 o = rd32(orig, x), p = rd32(ram(), x); o != p) {
@@ -211,6 +235,608 @@ DIFF_TEST(stage_debris, "0x23F100, every kind of debris of the stage, and 0x23E9
                 k++;
             }
     }
+    b.close();
+}
+
+DIFF_TEST(film_modes, "the film's modes: every routine their tables point at, and 0x267800, 0x267848 vs the ports") {
+    Bench b{ctx, {}, {}, {}, {}};
+    if (!b.open({}, {0x267478u, 0x2686A0u, 0x2684F0u, 0x268CB0u, 0x268CD8u}))
+        return;
+    const u32 film = rd32(b.state, kFilm);
+    if (film == 0 || rd32(b.state, film + 8) == 0 || s32(rd32(b.state, film)) <= 0) {
+        ctx.note("skipped: the image has no film yet");
+        return;
+    }
+    auto& rng = ctx.rng;
+    const u32 slots = rd32(b.state, film), at = rd32(b.state, film + 8);
+    constexpr u32 kModes[] = {0x2DFBC0, 0x2DFBEC, 0x2DFC18, 0x2DFC44, 0x2DFC84};
+    const auto shake = [&] {
+        auto& s = b.start;
+        s = b.state;
+        const u32 used = rng.range(0, 4) == 0 ? 0 : u32(rng.range(1, s32(slots)));
+        wr32(s, film + 4, used);
+        for (u32 k = 0; k < 3; k++)
+            wr32(s, film + 0xC + 4 * k, u32(rng.range(0, s32(slots) - 1)));
+        for (u32 k = 0; k < slots; k++)
+            wr32(s, at + 0x50 * k, rng.range(0, 40) == 0 ? 3u : u32(rng.range(0, 2)));
+        wr32(s, 0x357598, u32(rng.range(0, 1)));
+        wr32(s, 0x3575A0, u32(rng.range(0, 1)));
+        for (u32 m : kModes) {
+            const s32 frame = rng.range(0, 3) == 0 ? rng.range(0, 1) : rng.range(0, s32(slots));
+            const float speed[] = {1.0f, 0.25f, -1.0f, 0.0f, 3.5f, -0.4f};
+            wr32(s, m, film);
+            wr32(s, m + 4, at + 0x50 * u32(rng.range(0, s32(slots) - 1)));
+            wr32(s, m + 0xC, u32(frame));
+            wr32(s, m + 0x10, u32(frame));
+            wr32(s, m + 0x14, bits(float(frame) + float(rng.range(0, 1023)) / 1024.0f));
+            wr32(s, m + 0x1C, bits(speed[rng.range(0, 5)]));
+            wr32(s, m + 0x24, u32(rng.range(0, 1)));
+        }
+        wr32(s, kFilm + 4, kModes[rng.range(0, 4)]);
+    };
+    for (u32 m : kModes) {
+        const u32 table = rd32(b.state, m + 0x28);
+        for (u32 entry = 1; entry <= 8 && table != 0; entry++) {
+            const u32 routine = rd32(b.state, table + 8 * entry + 4);
+            const bool result = entry == 1 || entry == 7;
+            for (int k = 0; k < (entry == 4 || entry == 8 ? 8 : 4) || (entry == 7 && k < 9); k++) {
+                shake();
+                b.run(routine, {m, entry == 7 ? u32(k) : kFilm}, hex32(routine), result);
+            }
+        }
+    }
+    for (int k = 0; k < 12; k++) {
+        shake();
+        b.run(0x267848, {film, u32(rng.range(0, s32(slots) + 1))}, "cut", true);
+        shake();
+        b.run(0x267800, {film, u32(rng.range(-3, 3))}, "move", true);
+    }
+    b.close();
+}
+
+DIFF_TEST(effect_nodes, "the routines an effect's pieces run each frame (sparks, dust, the sun's flare) vs the ports") {
+    constexpr u32 kSprites[] = {0x2372A8, 0x2374D8, 0x237708, 0x237A40, 0x237D48, 0x2383A8, 0x238D10, 0x238AA0};
+    Bench b{ctx, {}, {}, {}, {}};
+    if (!b.open({0x23BFF8u, 0x23C178u, 0x269180u, 0x269248u, 0x238AA0u, 0x23BA70u},
+                {0x23C178u, 0x23BFF8u, 0x269180u, 0x269248u, 0x238AA0u, 0x23BA70u, 0x23A6B8u, 0x22CAB8u, 0x1861B0u, 0x2408D0u, 0x251BC0u, 0x215E60u, 0x1D4ED8u}))
+        return;
+    const u32 node = rd32(b.state, 0x1CD7C24);
+    if (node == 0 || rd32(b.state, 0x357D38) != 4) {
+        ctx.note("skipped: the image has no effects");
+        return;
+    }
+    auto& rng = ctx.rng;
+    std::vector<u32> banks, motions;
+    for (u32 k = 0; k < 64; k++)
+        if (const u32 at = 0x1CDAFA0 + 16 * k; rd32(b.state, at + 0xC) == 1) {
+            banks.push_back(k);
+            if (rd32(b.state, at + 8) != 0)
+                motions.push_back(rd32(b.state, at + 8));
+        }
+    const auto real = [&](s32 low, s32 high, s32 over) { return bits(float(rng.range(low, high)) / float(over)); };
+    const u32 who = rd32(b.state, 0x2A9420);
+    const auto fresh = [&](u32 routine) {
+        auto& s = b.start;
+        s = b.state;
+        if (rd32(s, node + 4) != 0)
+            wr32(s, 0x1CD7C24, rd32(s, node + 4)); // taken, not free
+        for (u32 k = 0; k < 0xC0; k += 4)
+            wr32(s, node + k, 0);
+        wr32(s, node + 8, routine);
+        wr32(s, node + 0x18, (rng.range(0, 1) ? 0x80000000u : 0) | (rng.range(0, 1) ? 0x20000000u : 0) | (rng.range(0, 3) == 0 ? 0x80u : 0));
+        wr16(s, node + 0x1C, u16(rng.range(0, 2)));
+        for (u32 k = 0; k < 12; k += 4) {
+            u32 near = rd32(s, who + 0xE00 + k);
+            float f;
+            std::memcpy(&f, &near, 4);
+            const s32 off = rng.range(0, 2) == 0 ? 300 : 4000;
+            wr32(s, node + 0x20 + k, bits(f + float(rng.range(-off, off))));
+            wr32(s, node + 0x40 + k, real(1, 300, 100));
+            wr32(s, node + 0x50 + k, real(-20000, 20000, 32));
+        }
+        wr32(s, node + 0x2C, bits(1.0f));
+        wr32(s, node + 0x4C, bits(1.0f));
+        wr32(s, node + 0x5C, bits(1.0f));
+        wr32(s, node + 0x30, real(-3000, 3000, 1000));
+        wr32(s, node + 0x34, real(-3000, 3000, 1000));
+        wr32(s, node + 0x60, real(0, 400, 100));
+        wr32(s, node + 0x64, rng.range(0, 5) == 0 ? bits(1.0f) : real(0, 99, 100));
+        wr32(s, node + 0x68, rng.range(0, 3) == 0 ? 1 : banks[size_t(rng.range(0, s32(banks.size()) - 1))]);
+        wr16(s, node + 0x6C, u16(rng.range(0, 2)));
+        wr16(s, node + 0x6E, u16(rng.range(1, 200)));
+        wr32(s, node + 0x70, real(0, 255, 1));
+        if (!motions.empty())
+            wr32(s, node + 0x80, motions[size_t(rng.range(0, s32(motions.size()) - 1))]);
+        wr16(s, node + 0x84, u16(rng.range(0, 5)));
+        wr16(s, node + 0x86, u16(rng.range(1, 30)));
+        wr16(s, node + 0x88, u16(rng.range(0, 3)));
+        wr16(s, node + 0x8A, u16(rng.range(0, 5)));
+        wr16(s, node + 0x8E, u16(rng.range(0, 2)));
+        for (u32 k = 0; k < 12; k += 4)
+            wr32(s, node + 0x90 + k, real(-3000, 3000, 32));
+        wr32(s, node + 0xA0, real(0, 3000, 100));
+        wr32(s, node + 0xA4, real(0, 3000, 100));
+        wr32(s, node + 0xA8, real(-3000, 3000, 1000));
+        wr32(s, node + 0xAC, real(-3000, 3000, 1000));
+        wr32(s, node + 0xB0, real(0, 3000, 1000));
+        if (rng.range(0, 1)) { // the words of one just made; later the same place holds floats
+            wr16(s, node + 0xB4, u16(rng.range(0, 400)));
+            wr16(s, node + 0xB6, u16(rng.range(0, 255)));
+            wr16(s, node + 0xB8, u16(rng.range(0, 20)));
+        } else {
+            wr32(s, node + 0xB4, real(0, 255, 1));
+            wr32(s, node + 0xB8, real(0, 30, 100));
+        }
+        if (routine == 0x238AA0) {
+            constexpr u8 kinds[] = {0x1C, 0x1B, 0x1D, 0x2E};
+            wr16(s, node + 0xB8, u16(rng.range(0, 20)));
+            s[node + 0xBA] = kinds[rng.range(0, 3)];
+        }
+        wr32(s, node + 0xBC, real(0, 200, 100));
+        wr32(s, rd32(s, kFilm + 4) + 0x20, rng.range(0, 6) != 0);
+        wr32(s, 0x357A5C, rng.range(0, 9) == 0 ? 0 : 0x180);
+        wr32(s, 0x357A58, 0x1CD47A0);
+    };
+    for (u32 routine : kSprites) {
+        if ((routine == 0x2372A8 || routine == 0x2374D8) && motions.empty())
+            continue;
+        for (int it = 0; it < 40; it++) {
+            fresh(routine);
+            b.run(routine, {node}, hex32(routine));
+            for (int k = 0; k < 3; k++) { // and on from there
+                b.start = b.orig;
+                std::memset(b.start.data() + kCompareEnd, 0, b.start.size() - kCompareEnd);
+                b.run(routine, {node}, hex32(routine) + " on");
+            }
+        }
+    }
+    // The flare, on its own and with its rings made; the whole list as it is.
+    b.start = b.state;
+    b.run(0x2408D0, {}, "sun", true);
+    for (int it = 0; it < 8; it++) {
+        fresh(0x2409F0);
+        wr16(b.start, node + 0x1C, it < 4 ? 0 : 1);
+        if (it >= 4) // the sun ahead of the camera, or a little to the side
+            for (u32 k = 0; k < 12; k += 4)
+                wr32(b.start, 0x2D3580 + k, real(-30000, 30000, 1));
+        b.run(0x2409F0, {node}, "flare");
+        b.start = b.orig;
+        wr16(b.start, node + 0x1C, u16(it & 1));
+        wr16(b.start, node + 0x1E, u16(it));
+        b.run(0x240928, {node}, "ring");
+    }
+    b.close();
+}
+
+DIFF_TEST(motion_file_frame, "0x1861B0, a motion file's frame as places and turns, between two frames too, vs the port") {
+    Bench b{ctx, {}, {}, {}, {}};
+    if (!b.open({}, {0x186138u, 0x252D38u, 0x252B88u}))
+        return;
+    auto& rng = ctx.rng;
+    for (u32 k = 0; k < 64; k++) {
+        const u32 at = 0x1CDAFA0 + 16 * k, motion = rd32(b.state, at + 8);
+        if (rd32(b.state, at + 0xC) != 1 || motion == 0)
+            continue;
+        const s32 last = s32(rd16(b.state, motion + (rd16(b.state, motion + 2) * 4) + 8)) + 40;
+        for (int it = 0; it < 10; it++) {
+            b.start = b.state;
+            const float frame = float(rng.range(0, last)) + (it & 1 ? float(rng.range(0, 1023)) / 1024.0f : 0.0f);
+            const u32 a = bits(frame);
+            b.floats = {a};
+            b.run(0x1861B0, {0x1CD7F20, motion + (it == 9 ? 1u : 0u), it == 8 ? 40u : 0u}, "sheet " + std::to_string(k), true);
+            b.floats.clear();
+        }
+    }
+    b.close();
+}
+
+DIFF_TEST(stage_scene, "0x201908 and the routines that move the stage's objects vs the ports") {
+    Bench b{ctx, {}, {}, {}, {}};
+    if (!b.open({0x201500u}, {0x201500u, 0x2013E0u, 0x2012F8u, 0x1D6740u, 0x1D5750u, 0x1D57C0u}))
+        return;
+    auto& rng = ctx.rng;
+    const u32 place = 0x1CD7C80; // scratch for the plain helper: overwritten in both
+    for (int it = 0; it < 40; it++) {
+        b.start = b.state;
+        for (u32 k = 0; k < 16; k += 4)
+            wr32(b.start, place + k, bits(float(rng.range(-6283, 6283)) / 1000.0f));
+        b.run(0x1D6740, {place + 0x10, place}, "turn");
+    }
+    b.start = b.state;
+    b.run(0x201908, {0}, "scene");
+    const u32 which[] = {0};
+    const u32 scene = rd32(b.state, 0x357D38) == 4 ? u32(fight::dispatch(b.state, 0x209E58, which, 1).v0) : 0;
+    const u32 first = scene ? rd32(b.state, scene + 0x40) : 0, count = scene ? rd32(b.state, scene + 0x3C) : 0;
+    u32 moved = 0;
+    for (u32 k = 0; k < count && count < 0x400; k++) {
+        const u32 o = first + 0x80 * k, motion = rd32(b.state, o + 0x70);
+        if (s16(rd16(b.state, o + 0x48)) < 0 || motion == 0)
+            continue;
+        if (rd32(b.state, motion + 0x24) == 0 || ++moved > 12)
+            continue;
+        for (u32 state = 0; state < 4; state++) {
+            b.start = b.state;
+            b.start[o + 0x5D] = u8(state);
+            b.start[o + 0x5E] = u8(state + 1);
+            for (int pass = 0; pass < 6; pass++) {
+                b.run(0x201908, {0}, "object " + std::to_string(k) + " to " + std::to_string(state));
+                b.start = b.orig;
+                std::memset(b.start.data() + kCompareEnd, 0, b.start.size() - kCompareEnd);
+                if (pass == 3 && s16(rd16(b.start, motion + 0x28)) > 1)
+                    wr16(b.start, motion + 0x28, 1); // straight to the end of it
+            }
+        }
+        for (u8 kind = 1; kind < 0x13; kind++) { // each way to move, given to this object
+            b.start = b.state;
+            b.start[motion + 0x2A] = b.start[motion + 0x2B] = 1;
+            b.start[o + 0x5D] = b.start[o + 0x5E] = 1;
+            b.start[motion + 0x2C] = kind;
+            wr16(b.start, motion + 0x28, u16(rng.range(1, 3)));
+            for (u32 v = 0; v < 12; v += 4) {
+                wr32(b.start, motion + v, bits(float(rng.range(-900, 900)) / 32.0f));
+                wr32(b.start, motion + 0x10 + v, bits(float(rng.range(-900, 900)) / 1024.0f));
+            }
+            b.run(0x201500, {o, motion}, "kind " + std::to_string(kind));
+        }
+    }
+    ctx.note("objects with a motion: " + std::to_string(moved) + " of " + std::to_string(count));
+    b.close();
+}
+
+DIFF_TEST(fight_moments, "what a KO, a wall, the other fighters and the continue scene ask for vs the ports") {
+    Bench b{ctx, {}, {}, {}, {}};
+    if (!b.open({0x241CA8u, 0x23C178u, 0x267498u, 0x2695B0u, 0x1A1188u, 0x23BA70u}, {0x241CA8u, 0x23C178u, 0x267498u, 0x2695B0u, 0x1A1188u, 0x23BA70u, 0x20CAB8u, 0x259E00u, 0x1847D0u}))
+        return;
+    auto& rng = ctx.rng;
+    const u32 f1 = rd32(b.state, 0x2A9420), f2 = rd32(b.state, 0x2A9424);
+    if (f1 == 0 || f2 == 0 || rd32(b.state, 0x357D38) != 4 || rd32(b.state, f1 + 0xC0) == 0) {
+        ctx.note("skipped: no fight in the image");
+        return;
+    }
+    for (u32 f : {f1, f2}) // the throw's move when the image has none
+        if (rd32(b.state, f + 0x334) == 0)
+            wr32(b.state, f + 0x334, rd32(b.state, f + 0xC0));
+    const auto real = [&](s32 low, s32 high, s32 over) { return bits(float(rng.range(low, high)) / float(over)); };
+    auto& s = b.start;
+    constexpr u16 kMoves[] = {0x3C6E, 0x546E, 0x786E, 0x63DC, 0x63DD, 0x8772, 0xCFB2, 0x3D0, 0x3D3, 0x1234};
+    constexpr u32 kStages[] = {1, 3, 4, 5};
+    for (int it = 0; it < 200; it++) {
+        s = b.state;
+        const u32 who = rng.range(0, 1) ? f1 : f2;
+        s[f1 + 0x19B] = who == f1;
+        wr16(s, rd32(s, who + 0xC0) + 0x14, kMoves[rng.range(0, 9)]);
+        wr16(s, who + 0x40, rng.range(0, 1) ? 8 : 0x14);
+        wr32(s, 0x357D5C, kStages[rng.range(0, 3)]);
+        wr32(s, 0x3577E0, u32(rng.range(0, 4)));
+        b.run(0x1A8A78, {f1, f2, u32(rng.range(0, 7) == 0 ? 0x10 : rng.range(0, 3) ? 7 : 8)}, "ko place");
+    }
+    const u32 crowd = 0x1CE2320; // the fighters' records, the players' among them
+    for (int it = 0; it < 12; it++) {
+        s = b.state;
+        for (u32 k = 0; k < 4 && it; k++)
+            wr32(s, crowd + 0xF20 * k + 0x4C, u32(rng.range(0, 4)));
+        b.run(0x1A8710, {}, "crowd places");
+        wr32(s, 0x357D5C, it & 1);
+        b.run(0x1BAEB0, {}, "crowd hide");
+        b.run(0x1BAF18, {}, "crowd near");
+    }
+    for (u32 at : {0x26AC00u, 0x247FF0u, 0x246E50u, 0x1E8860u}) {
+        s = b.state;
+        b.run(at, {}, hex32(at));
+    }
+    b.run(0x2695B0, {f1, f2}, "film roots");
+    b.run(0x2695B0, {f2, f1}, "film roots");
+    for (int it = 0; it < 60; it++) {
+        s = b.state;
+        const u32 a = it & 1 ? f1 : f2, o = it & 1 ? f2 : f1;
+        wr32(s, a + 0x4C, it < 40 ? (it & 2 ? 6 : 0) : u32(rng.range(0, 9)));
+        for (u32 at : {0x14u, 0x1Cu, 0xE00u, 0xE08u, 0u, 8u})
+            wr32(s, o + at, real(-90000, 90000, 32));
+        wr16(s, o + 0xE, u16(rng.range(0, 65535)));
+        wr16(s, a + 0x94, u16(rng.range(1, 20)));
+        b.run(0x1A1188, {a, o, u32(it % 7 == 0)}, "throw meets");
+        b.run(0x2161A8, {u32(rng.range(0, 65535)), 0x1CD7C80}, "turn y");
+        wr16(s, a + 0x90, u16(rng.range(0, 2)));
+        b.run(0x21F3E0, {0x1CD7C00, a, o, u32(rng.range(0, 60))}, "history side");
+        wr32(s, 0x1CD7C80, real(-90000, 90000, 32));
+        wr32(s, 0x1CD7C84, real(-90000, 90000, 32));
+        wr32(s, 0x1CD7C88, real(-90000, 90000, 32));
+        b.run(0x241CA8, {u32(it & 1), 0x1CD7C80, u32(s32(s16(rng.range(-32768, 32767))))}, "wall sparks");
+    }
+    for (int it = 0; it < 200; it++) {
+        s = b.state;
+        const u32 a = it & 1 ? f1 : f2;
+        wr16(s, a + 0x15A, u16(rng.range(0, 4)));
+        wr16(s, a + 0x286, u16(rng.range(-20, 20)));
+        wr16(s, a + 0x158, u16(rng.range(0, 4)));
+        wr32(s, a + 0x644, real(-400, 4000, 8));
+        wr32(s, a + 0x690, u32(rng.range(-300, 300)));
+        wr32(s, a + 0xE04, real(-90000, 3000, 32));
+        wr32(s, a + 0xC8, u32(rng.range(0, 7)));
+        wr16(s, a + 0x94, u16(rng.range(1, 60)));
+        if (rng.range(0, 1))
+            wr32(s, a + 0xC0, rd32(s, a + 0x334));
+        const u32 hit = 0x1CD7C80, push = 0x1CD7CC0, pp = rd32(s, a + 0x338);
+        wr16(s, a + 0x32C, u16(rng.range(0, 1)));
+        if (pp == 0 || rng.range(0, 1)) {
+            wr32(s, a + 0x338, hit);
+            wr32(s, hit, push);
+            wr16(s, hit + 0x1C, u16(rng.range(0, 65535)));
+            wr16(s, hit + 0x28, u16(rng.range(0, 65535)));
+            for (u32 k = 0; k < 12; k += 2)
+                wr16(s, push + k, u16(rng.range(0, 65535)));
+        }
+        b.run(0x1B1550, {a}, "jump aim");
+    }
+    s = b.state;
+    b.run(0x1E0220, {0x2A8BF8}, "continue", true);
+    b.close();
+}
+
+DIFF_TEST(fight_end, "the states after a fight, each mode's end of a match and the record tables vs the ports") {
+    Bench b{ctx, {}, {}, {}, {}};
+    b.zeroed_all = true;
+    if (!b.open({0x266F50u, 0x1E91B0u, 0x22BAF8u}, {0x266F50u, 0x1E91B0u, 0x22BAF8u, 0x1EA788u, 0x1FBA10u, 0x1FBBC0u, 0x1EC100u, 0x198DD0u, 0x222620u, 0x19AA48u, 0x1FDAC8u, 0x1EC248u, 0x1DE6E0u}))
+        return;
+    auto& rng = ctx.rng;
+    auto& s = b.start;
+    constexpr u32 g = 0x2A8BF8;
+    const u32 f1 = rd32(b.state, 0x2A9420), f2 = rd32(b.state, 0x2A9424);
+    if (f1 == 0 || f2 == 0 || rd32(b.state, 0x357D38) != 4) {
+        ctx.note("skipped: no fight in the image");
+        return;
+    }
+    const auto fresh = [&] {
+        s = b.state;
+        s[g + 0x2C] = u8(rng.range(0, 4)); // how the match ended, who won, who lost, who plays
+        s[g + 0x2D] = u8(rng.range(0, 1));
+        s[g + 0x2E] = u8(1 - s[g + 0x2D]);
+        s[g + 0x29] = u8(rng.range(0, 1));
+        s[g + 0x27] = u8(rng.range(0, 3));
+        s[g + 0x28] = u8(rng.range(0, 3));
+        s[g + 0x24] = u8(rng.range(1, 10));
+        wr32(s, g + 0x30, u32(rng.range(0, 10)));
+        wr32(s, g + 0x38, u32(rng.range(0, 9000)));
+        wr32(s, g + 0x40, u32(rng.range(0, 90000)));
+        wr32(s, 0x357860, u32(rng.range(990, 1000)));
+        for (u32 f : {f1, f2})
+            s[f + 0x19D] = u8(rng.range(0, 1));
+        for (u32 at : {0x14u, 0x15u, 0x16u})
+            s[g + at] = u8(rng.range(0, 1));
+    };
+    const auto team = [&] {
+        s[g + 0x68] = u8(rng.range(0, 7));
+        for (u32 k = 0; k < 2; k++) {
+            s[g + 0x72 + 13 * k] = u8(rng.range(0, 4));
+            s[g + 0x75 + 13 * k] = u8(rng.range(1, 6));
+        }
+    };
+    for (int it = 0; it < 30; it++) {
+        for (u32 end : {0x1E8C38u, 0x1E95D8u, 0x1E8E80u, 0x1E91B0u, 0x1E99E8u, 0x1E9808u, 0x1E8D70u, 0x1E8DE8u, 0x1E9668u}) {
+            fresh();
+            if (end == 0x1E91B0)
+                team();
+            if (end == 0x1E99E8)
+                wr32(s, g + 0x50, u32(rng.range(0, 60)));
+            b.run(end, {g}, hex32(end));
+        }
+        fresh();
+        for (u32 k = 0; k < 21; k++)
+            wr32(s, g + 0x68 + 4 * k, u32(rng.range(0, 3)));
+        b.run(0x266F50, {}, "survival page");
+        b.run(0x265660, {}, "team page");
+        b.run(0x266CF0, {}, "time page");
+        b.run(0x1DE6E0, {u32(it & 1)}, "in a row");
+        b.run(0x1BB6D0, {}, "entrance");
+        const u32 slot = u32(rng.range(0, 21));
+        for (u32 place : {0x1EA190u, 0x1EA330u, 0x1EA650u})
+            b.run(place, {slot, u32(rng.range(0, 3) ? rng.range(0, 60000) : rng.range(0, 40))}, hex32(place), true);
+        b.run(0x1EA788, {u32(rng.range(0, 5)), slot, u32(rng.range(0, 1) ? rng.range(0, 2000) : 5000000), u32(rng.range(-1, 21))}, "record");
+        b.run(0x1FBA10, {u32(rng.range(0, 5)), slot, u32(rng.range(0, 1))}, "name entry");
+        for (u32 mark : {0x1EC450u, 0x1EC4B0u, 0x1EC248u, 0x1EC3B0u})
+            b.run(mark, {slot}, hex32(mark));
+        b.start = b.orig; // and once more, already won
+        std::memset(b.start.data() + kCompareEnd, 0, b.start.size() - kCompareEnd);
+        b.run(0x1EC248, {slot}, "unlocks again");
+    }
+    for (int it = 0; it < 6; it++)
+        for (u32 state : {0x1E0018u, 0x1DEC70u, 0x1DEBC8u, 0x1E04C0u, 0x1DFF88u, 0x1E0580u, 0x1E00D8u, 0x1E0128u, 0x1E02B0u, 0x1E03E8u, 0x1E0430u, 0x1E05C0u}) {
+            fresh();
+            constexpr u32 kModes[] = {1, 2, 10, 9, 4, 2};
+            wr32(s, g, kModes[it]);
+            wr32(s, 0x356008, it & 1 ? 0xB4 : 0x20);
+            wr32(s, 0x35788C, u32(rng.range(0, 3)));
+            s[g + 0xD] = u8(rng.range(0, 1));
+            s[0x3564B8] = u8(it >= 3);
+            if (state == 0x1E0018 && it == 2)
+                s[0x3564B8] = 1;
+            if (state == 0x1E0580 && it < 4)
+                wr32(s, 0x1CCAB40, 0);
+            wr16(s, 0x3578B4, u16(rng.range(0, 900)));
+            if (state == 0x1DEBC8)
+                wr32(s, 0x357D44, 22);
+            b.run(state, {g}, hex32(state), true);
+        }
+    b.close();
+}
+
+DIFF_TEST(ending_frames, "main mode 9, the champion's screen and the staff's names, and the screens before the title vs the ports") {
+    Bench b{ctx, {}, {}, {}, {}};
+    b.zeroed_all = true;
+    if (!b.open({}, {0x22BAF8u, 0x1FE0A8u, 0x264DB8u, 0x265048u, 0x264D48u, 0x228580u, 0x1E9C98u, 0x24F090u, 0x1F0198u}))
+        return;
+    if (rd32(b.state, 0x2A9420) == 0 || rd32(b.state, 0x2A9424) == 0) {
+        ctx.note("skipped: no fighters in the image");
+        return;
+    }
+    auto& rng = ctx.rng;
+    auto& s = b.start;
+    const auto from = [&](u32 mode, u32 state) {
+        s = b.state;
+        wr32(s, 0x357D38, mode);
+        wr32(s, 0x357D44, state);
+        wr32(s, 0x357D48, 0x1F);
+    };
+    const auto on = [&] {
+        s = b.orig;
+        std::memset(s.data() + kCompareEnd, 0, s.size() - kCompareEnd);
+        wr32(s, 0x1CD07A0, 0x1CD07A8); // the drawing rewinds the text queue
+        for (u32 k = 0; k < 12; k += 4) // and the frame's end the packets
+            wr32(s, 0x1D40E80 + k, rd32(b.state, 0x1D40E80 + k));
+    };
+    for (int it = 0; it < 6; it++)
+        for (u32 state = 0; state < 9; state++) {
+            from(9, state);
+            constexpr u32 kModes[] = {0, 2, 1, 7, 9, 0};
+            wr32(s, 0x2A8BF8, kModes[it]);
+            wr32(s, 0x3578BC, u32(rng.range(0, 200)));
+            wr32(s, 0x3578C0, u32(rng.range(0, 1) ? rng.range(58, 63) : rng.range(-1, 2)));
+            wr32(s, 0x3578C4, u32(rng.range(0, 1)));
+            wr32(s, 0x2A8C38, u32(rng.range(0, 400000)));
+            wr32(s, 0x357938, u32(rng.range(0, 1)));
+            if (it >= 4)
+                s[0x356978] = 0;
+            b.run(0x1EB908, {}, "ending " + std::to_string(state));
+        }
+    // The staff's names from their first step to the last, the long waits cut short.
+    from(9, 5);
+    wr32(s, 0x2A8BF8, 2);
+    b.run(0x265140, {}, "setup");
+    on();
+    b.run(0x265190, {}, "start");
+    for (int fr = 0; fr < 560; fr++) {
+        on();
+        const u32 step = rd32(s, 0x1D83E48);
+        if ((step == 3 || step == 7) && fr % 8 == 0)
+            wr32(s, 0x1D83E4C, step == 3 ? 1 : 0x21D);
+        if (fr == 500) // near the last name
+            for (u32 e = 0x32BF50; e < 0x32E000; e += 8)
+                if ((rd32(s, e + 4) & 0xF) == 5) {
+                    wr32(s, 0x1D83E54, e - 0x18);
+                    break;
+                }
+        b.run(0x2653F8, {}, "names " + std::to_string(fr));
+    }
+    ctx.note("the names end in step " + std::to_string(rd32(b.orig, 0x1D83E48)));
+    for (int it = 0; it < 4; it++) {
+        from(9, 5);
+        wr32(s, 0x1D83E48, 6 + (it & 1));
+        wr32(s, 0x356028, 0x800);
+        wr32(s, 0x35602C, 0x800);
+        b.run(0x2653F8, {}, "skipped");
+        for (u32 state = 0; state < 6; state++)
+            for (u32 mode : {1u, 5u}) {
+                from(mode, state);
+                wr32(s, 0x357D40, u32(it & 1 ? 2 : 0));
+                wr32(s, 0x356008, u32(it == 0 ? 10 : it == 1 ? 60 : it == 2 ? 0x169 : 0xB4));
+                wr32(s, 0x35689C, u32(rng.range(0, 8)));
+                wr32(s, 0x357D94, u32(it & 1));
+                b.run(mode == 1 ? 0x1E0728 : 0x1E1208, {}, "opening " + std::to_string(mode) + "/" + std::to_string(state));
+            }
+    }
+    b.close();
+}
+
+DIFF_TEST(records_frames, "main mode 11, the records' pages and the entry of a name vs the ports") {
+    Bench b{ctx, {}, {}, {}, {}};
+    b.zeroed_all = true;
+    if (!b.open({}, {0x22BAF8u, 0x1FAC10u, 0x1FADB0u, 0x1FAF58u, 0x1FC108u, 0x1FC420u, 0x1FD218u, 0x1FB0F0u, 0x24F090u, 0x231AB0u, 0x1DD7F8u}))
+        return;
+    auto& rng = ctx.rng;
+    auto& s = b.start;
+    const bool scene = rd32(b.state, 0x2CA7B4) != 0;
+    // The save's tables with something in them, for every kind of page.
+    const auto from = [&](u32 state, u32 kind, u32 entry) {
+        s = b.state;
+        wr32(s, 0x357D38, 11);
+        wr32(s, 0x357D44, state);
+        wr32(s, 0x357D48, 0x1F);
+        for (u32 who = 0; who < 19; who++)
+            for (u32 k = 0; k < 20; k++)
+                for (u32 table : {0u, 0x11D0u}) {
+                    const u32 at = 0x36C5F8 + table + 0xF0 * who + 12 * k;
+                    for (u32 c = 0; c < 3; c++)
+                        s[at + c] = u8(rng.range('A', 'Z'));
+                    wr32(s, at + 8, u32(rng.range(0, table ? 5 : 40000)));
+                }
+        for (u32 k = 0; k < 20; k++) {
+            const u32 at = 0x36C5F8 + 0x2730 + 12 * k;
+            for (u32 c = 0; c < 3; c++)
+                s[at + c] = u8(rng.range('A', 'Z'));
+            wr16(s, at + 4, u16(rng.range(0, 20)));
+            wr32(s, at + 8, u32(rng.range(0, 9999999)));
+        }
+        constexpr u32 use = 0x36EE28;
+        for (u32 k = 0; k < 19 * 4; k++)
+            wr32(s, use + 0x34 + 4 * k, u32(rng.range(0, 3) ? rng.range(0, 5000) : 0));
+        wr32(s, 0x357934, kind);
+        wr32(s, 0x357938, entry);
+        wr32(s, 0x36EE18 + 4, u32(rng.range(0, 18)));
+        wr32(s, 0x36EE18 + 8, u32(rng.range(0, 19)));
+        wr32(s, 0x39AEC8, entry ? 1u << kind : 0);
+        wr32(s, 0x39AED0, rd32(s, 0x36EE18 + 4));
+        s[0x1CD58C0] = 0;
+    };
+    const auto on = [&] {
+        s = b.orig;
+        std::memset(s.data() + kCompareEnd, 0, s.size() - kCompareEnd);
+        wr32(s, 0x1CD07A0, 0x1CD07A8); // the drawing empties the text queue and the lists, the frame's end the packets
+        for (u32 at = 0x356908; at <= 0x356918; at += 4)
+            wr32(s, at, 0);
+        for (u32 k = 0; k < 12; k += 4)
+            wr32(s, 0x1D40E80 + k, rd32(b.state, 0x1D40E80 + k));
+    };
+    for (u32 kind : {0u, 1u, 2u, 4u, 3u, 0u, 1u, 4u}) {
+        static int round = 0;
+        const u32 entry = round++ >= 5 ? 1 : 0;
+        const std::string name = "page " + std::to_string(kind) + (entry ? " entry" : "");
+        from(3, kind, entry);
+        b.run(0x1FD218, {kind}, name + " rows");
+        on();
+        b.run(0x1FBC38, {}, name + " start");
+        for (int fr = 0; fr < 90; fr++) {
+            on();
+            const u32 step = rd32(s, 0x39AEA8);
+            if (fr % 12 == 11 && step != 6) // the waits cut short
+                wr32(s, 0x39AEAC, u32(rng.range(0, 2) * 0x28));
+            if (step == 1 && fr % 12 == 5)
+                wr32(s, 0x39AEB4, u32(rng.range(-0x4F0, 0x4000)));
+            if (step == 6) {
+                wr32(s, 0x39AECC, u32(rng.range(0, 1)));
+                static constexpr u32 kPads[] = {0, 0x2000, 0x8000, 0x10, 0x40, 0xA000};
+                for (u32 k = 0; k < 4; k++)
+                    wr32(s, 0x356028 + 4 * k, kPads[rng.range(0, 5)]);
+                if (fr % 9 == 0)
+                    s[0x39AEE2 + (rd32(s, 0x39AED8) & 3)] = u8(rng.range(0x33, 0x35));
+                if (fr % 40 == 39)
+                    wr32(s, 0x39AEAC, 1);
+            }
+            if (step >= 9 && fr % 5 == 0)
+                wr32(s, 0x39AEA8, u32(rng.range(0, 12)));
+            b.run(0x1FC420, {}, name + " " + std::to_string(fr));
+        }
+    }
+    for (int it = 0; it < 8; it++)
+        for (u32 state = 0; state < 6; state++) {
+            static constexpr u32 kKinds[] = {0, 1, 2, 4, 0xFF};
+            from(state, state == 5 ? kKinds[it % 5] : kKinds[it & 3], u32(it >> 2));
+            if ((state == 2 || state == 3 || state == 4) && !scene) // no shot in the camera: the float library only sets its errno
+                continue;
+            wr32(s, 0x2A8BF8, it & 1 ? 9 : 0);
+            wr32(s, 0x2A8C28, u32(it >> 1));
+            wr32(s, 0x357D5C, u32(rng.range(0, 14)));
+            wr32(s, 0x356008, u32(rng.range(0, 2)));
+            wr32(s, 0x356924, u32(rng.range(0, 4)));
+            wr32(s, 0x39AEA8, u32(rng.range(9, 11)));
+            wr32(s, 0x356974, u32(it));
+            s[0x1CD58C1] = u8(it == 3);
+            s[0x1CD58C3] = 1;
+            s[0x36C2EA] = u8(it != 2);
+            b.run(0x1FD6F0, {}, "records " + std::to_string(state));
+        }
+    for (u32 a : {0u, 1u, 999u, 5000000u, 0x80000000u})
+        for (u32 w : {0u, 1u, 1000u, 0x400000u, 0xFFFFFFFFu})
+            b.run(0x1EA9D0, {a, w}, "share");
     b.close();
 }
 

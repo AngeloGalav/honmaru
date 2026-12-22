@@ -54,6 +54,8 @@ private:
     Bytes ram_;          // T4R_MENU_RUN: the persistent RAM the ported driver runs on
     bool run_ = false;
     bool enter(const Bytes& seed); // makes `seed` the live RAM: the backdrop and the screen's entrance
+    void draw_scene(Engine& eng, std::span<u8> ram, u32* px);
+    bool boot(Engine& eng, std::string& err); // into seed_
     Bytes menu_seed_, select_seed_; // the live captures: modes 2 and 6
     bool live_menu_ = false; // a mode's handler runs with input
     bool away_ = false;      // a mode's screens are on top; the menu resumes when they close

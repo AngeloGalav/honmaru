@@ -144,6 +144,8 @@ int lerp_block(std::span<u8> ram, u32 dst, u32 s7, u32 g3, u32 g2, u32 g4, u32 f
 
 u32 juggle_wall_tick(std::span<u8> ram, u32 sp,
                      u32 (*call)(std::span<u8>, u32, const u32*, u32)) {
+    for (u32 k = 0; k < 0x160; k += 4) // the spark records keep what the stack held in the bytes nobody writes
+        wr32(ram, sp + k, 0);
     // The unported callees, through the dispatcher.
     auto call1 = [&](u32 addr, u32 a0) {
         const u32 x[1] = {a0};

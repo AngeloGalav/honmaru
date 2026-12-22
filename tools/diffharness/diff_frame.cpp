@@ -8,6 +8,7 @@
 // T4R_FIGHT_FRAMES sets the frame count (default 30).
 
 #include "harness.h"
+#include "state_run.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -62,9 +63,6 @@ constexpr u32 kStubs[] = {0x181EF0, 0x182040, 0x1823E0, 0x220B00, 0x232A60, 0x28
 // The routines whose stack records carry unwritten bytes into RAM (frame_spine.md §4.1): the round message
 // 0x269248, and the builders of the effect records that 0x23C178 / 0x269180 copy into the round object's
 // event log (the callers of those two), and 0x269180 itself, whose log message leaves +0xC unwritten.
-constexpr u32 kStalePadding[] = {0x269248, 0x1C27E8, 0x1A4510, 0x1A5DA8, 0x1C1240, 0x20CEA8, 0x238AA0, 0x240650,
-                                 0x240F30, 0x241278, 0x241448, 0x241640, 0x241938, 0x241AD8, 0x241CA8, 0x242040,
-                                 0x25BD38, 0x261460, 0x269CE8, 0x23BFF8, 0x23F100, 0x269180, 0x24E268, 0x23BA70};
 
 Ee* s_ee = nullptr;
 u32 s_calls = 0;
@@ -550,7 +548,7 @@ void load(Ee& ee, const std::vector<u8>& image) {
     // the original sends whatever its stack held there (docs/specs/frame_spine.md §4.1). Both runs get
     // the routine's frame zeroed on entry.
     // The frame size is the routine's own: the addiu $sp, $sp, -size among its first instructions.
-    for (u32 at : kStalePadding) {
+    for (u32 at : kStaleFrames) {
         u32 frame = 0;
         for (u32 k = 0; k < 16 && !frame; k++) {
             const u32 w = ee.r32(at + 4 * k);
@@ -693,7 +691,7 @@ DIFF_TEST(fight_frame_spine, "fn_001DFE80 (whole frame) vs t4r::fight::fight_tic
             std::fprintf(stderr, "-- frame %d, original\n", fr);
         ee.watch = s_watch;
         if (cov_path) // load() re-installs the stale-padding probes over ours: chain ours again
-            for (u32 a : kStalePadding)
+            for (u32 a : kStaleFrames)
                 ee.add_probe(a, [a](Ee&) { if (cov_on) ++cov[a]; });
         cov_on = cov_path != nullptr;
         ee.call(0x1DFE80, {Arg::integer(kCtx)}, 400'000'000);

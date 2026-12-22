@@ -15,3 +15,22 @@ Facts from Ghidra and the listing. **Verified** by `mode4_frames` (0 mismatches)
   first ring sets it (`0x357AB0`, `0x357358`), so the first ring after start-up is a point.
 - **Bytes nobody writes.** The records these build on the stack, `0x269180`'s five unused places and byte +0x2B of a moving spark's block keep what the
   stack held. The port writes zeros; the tests zero the original's frame on entry.
+
+## 6. What a piece does each frame
+
+The node list (`main_loop.md`, `0x233768`) calls the routine at +8 of each node. **Verified** by `effect_nodes` (0 mismatches over 21 captures, every branch
+fed with random nodes). Port: `src/fight/effect_nodes.{h,cpp}`. The node: +0x18 flags (0x10000 finished), +0x1C 0 on the first call, +0x20 the place, +0x30 the turn,
++0x40 the size, +0x50 where it is now, +0x60 its scale, +0x64 how clear, +0x68 sheet, +0x6C joint, +0x70 light, +0x7C colour, +0x80 motion, +0x84 the frame, +0x86 the
+last one, +0x88 the picture, +0x8A the last one, +0x90 its own. Everything but the drawing stops while the film stands still.
+
+- `0x2372A8`, `0x2374D8`: follows a joint of the sheet's motion; +0x18 bit 0x1000000 a file with every frame, else `0x1861B0`, read once per motion and frame
+  (`0x3572B8`, `0x3572BC`). The pictures stop at the last (`0x2372A8`) or go round (`0x2374D8`).
+- `0x237708` drifts along a random angle with a swing, `0x237A40` a puff outwards from a box of 64: both shrink to nothing over their life.
+- `0x237D48`, `0x2383A8`, `0x238D10`: thrown from a box (or a ball, flag bit 31) in a cone, turned about x and y, falling by +0xB0 a frame, ending under the ground with
+  flag 0x20000000. The last two fade near the camera and are sorted by depth; `0x238D10` takes its colour from how far it is above a cone (`0x3572C0`, `0x3572C8`).
+- `0x238AA0` throws spark +0xBA now and then, +0x8E times; kind 0x1C not next to a fighter.
+- `0x2409F0` the sun's flare: the stage's light of kind 2 (`0x2408D0`), nine rings (`0x240928`) through the middle of the screen, dimmer when a fighter's in front.
+- Drawing lists: `0x23A6B8` chains the node to its sheet's picture (`0x1CDAFA0 + 16 × sheet`, 64 bytes a picture, +0x38); `0x22CAB8` adds {node, depth} to
+  `0x357A58` (room left in `0x357A5C`).
+- `0x1861B0(to, motion, part, frame)`: u16 parts +2, tracks +4, tracks needed +6; offsets +8, then a kind per track: 5 to 8 a turn (three halfwords of
+  1/32768 of a half turn, made a quaternion), else a place. Between two frames: a straight line, or the quaternions' arc. `0x357BAC` how far the frames start.

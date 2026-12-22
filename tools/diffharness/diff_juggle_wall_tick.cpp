@@ -84,6 +84,10 @@ DIFF_TEST(juggle_wall_tick, "fn_00242040 vs t4r::fight::juggle_wall_tick (random
         ee.clear_hle();
         ee.clear_probes();
         ee.syscall_nop = true;
+        for (u32 at : {0x242040u, 0x23BA70u}) { // bytes nobody writes read as zero, as in mode4_frames
+            const u32 frame = at == 0x242040 ? 0x160 : u32(-s32(s16(rd32(state, at))));
+            ee.probe(at, [frame](Ee& e) { std::memset(e.host_ptr(e.g32(29) - frame, frame), 0, frame); });
+        }
         std::memcpy(ee.host_ptr(0, Ee::kRamSize), state.data(), state.size());
         std::span<u8> ram(ee.host_ptr(0, Ee::kRamSize), Ee::kRamSize);
         std::memset(ram.data() + kCompareEnd, 0, Ee::kRamSize - kCompareEnd);
