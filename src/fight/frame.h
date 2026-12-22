@@ -330,20 +330,11 @@ u32 model_record_resolve_ptrs(std::span<u8> ram, u32 r);
 // matches (n ≤ 0 always fails). Returns 1 when any entry failed, 0 when all matched. The
 // caller 0x243BE8 passes the block-9 record array u32@(rig+0x1D0) (fighter_setup.md §2.2).
 u32 record_key_resolve_list(std::span<u8> ram, u32 list, u32 recs, u32 n);
-// fn @ 0x25BEA8(delta, base, slot): relocate a self-relative pointer and the two linked
-// lists reachable through it. The word at slot holds p (the object sits at p + base);
-// lw(slot) += delta, and with s = p + base (nothing when p = 0): if lw(s+4) ≠ 0 it gets
-// += delta and the chain from node lw(s+4)+base is walked — each node's +0 word += delta,
-// next node = its old value + base — until a 0 word; then the same walk over the chain
-// headed by lw(s) itself. The return is always delta (the caller 0x25BF40 ignores it).
+// fn @ 0x25BEA8(delta, base, slot): the events of a Tekken Force zone. A chain: the word at the slot, then each node's
+// +0; every node's +4 (conditions) and +8 (actions) head chains of their own. Each word that isn't 0 gets += delta, and
+// its node is at the old value + base.
 void self_rel_lists_relocate(std::span<u8> ram, u32 delta, u32 base, u32 slot);
-// fn @ 0x25BF40(delta, base, slot): relocate the slot's object fully. With p = lw(slot)
-// (nothing when 0): lw(slot) += delta, and with obj = p + base the callee
-// self_rel_lists_relocate(delta, base, obj+8) runs first (the jal — obj+8 is another
-// self-relative pointer with its two chains), then the chain headed by lw(obj) is walked
-// like the callee walks its own (+0 words += delta, next = old value + base). The callee
-// also gets the node count in $a3, which it ignores, and this function's own count is
-// dead; the return is unused. The caller 0x25BFD0 runs it on slot+0xC and slot+0x10.
+// fn @ 0x25BF40(delta, base, slot): the zones, a chain too; every zone's +8 is a slot of 0x25BEA8.
 void self_rel_relocate_walk(std::span<u8> ram, u32 delta, u32 base, u32 slot);
 // fn @ 0x25BFD0(delta, base, hdr): self_rel_relocate_walk on the two slots
 // lw(hdr+0xC) and lw(hdr+0x10) in that order; the return is unused.

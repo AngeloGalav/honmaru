@@ -841,46 +841,25 @@ u32 record_key_resolve_list(std::span<u8> ram, u32 list, u32 recs, u32 n) {
     return failed;
 }
 
-void self_rel_lists_relocate(std::span<u8> ram, u32 delta, u32 base, u32 slot) {
-    const u32 p = rd32(ram, slot);
-    if (p == 0)
-        return;
-    wr32(ram, slot, p + delta);
-    const u32 s = p + base;
-    const u32 q = rd32(ram, s + 4);
-    if (q) {
-        wr32(ram, s + 4, q + delta);
-        for (u32 n = q + base;;) {
-            const u32 v = rd32(ram, n);
-            if (v == 0)
-                break;
-            wr32(ram, n, v + delta);
-            n = v + base;
-        }
-    }
-    for (u32 m = s;;) {
-        const u32 v = rd32(ram, m);
-        if (v == 0)
-            break;
-        wr32(ram, m, v + delta);
-        m = v + base;
+// One chain: the word at `field` and each node's first word go from offsets to addresses. `each` sees the nodes.
+template <class Each>
+static void relocate_chain(std::span<u8> ram, u32 delta, u32 base, u32 field, Each&& each) {
+    while (const u32 v = rd32(ram, field)) {
+        wr32(ram, field, v + delta);
+        field = v + base;
+        each(field);
     }
 }
 
+void self_rel_lists_relocate(std::span<u8> ram, u32 delta, u32 base, u32 slot) {
+    relocate_chain(ram, delta, base, slot, [&](u32 event) {
+        for (u32 list : {4u, 8u})
+            relocate_chain(ram, delta, base, event + list, [](u32) {});
+    });
+}
+
 void self_rel_relocate_walk(std::span<u8> ram, u32 delta, u32 base, u32 slot) {
-    const u32 p = rd32(ram, slot);
-    if (p == 0)
-        return;
-    wr32(ram, slot, p + delta);
-    const u32 obj = p + base;
-    self_rel_lists_relocate(ram, delta, base, obj + 8); // the jal 0x25BEA8
-    for (u32 n = obj;;) { // the +0 chain (the original counts the nodes in $s3; unused)
-        const u32 v = rd32(ram, n);
-        if (v == 0)
-            break;
-        wr32(ram, n, v + delta);
-        n = v + base;
-    }
+    relocate_chain(ram, delta, base, slot, [&](u32 zone) { self_rel_lists_relocate(ram, delta, base, zone + 8); });
 }
 
 void self_rel_relocate_pair(std::span<u8> ram, u32 delta, u32 base, u32 hdr) {

@@ -6912,134 +6912,57 @@ DIFF_TEST(rig_block9_bind_records, "fn_00243BE8 vs t4r::fight::rig_block9_bind_r
     }
 }
 
-DIFF_TEST(self_rel_lists_relocate, "fn_0025BEA8 vs t4r::fight::self_rel_lists_relocate") {
-    ctx.iterations = std::min(ctx.iterations, 2000);
+// A script as Tekken Force's files have it, all links offsets from `base`: zones, their events, those's two lists.
+static void write_script(DiffContext& ctx, u32 base, u32 slot, int depth, u32& free) {
+    u32 field = slot;
+    for (s32 k = ctx.rng.range(0, 4); k > 0; k--) {
+        const u32 node = free;
+        free += 0x10;
+        ctx.ee.w32(field, node - base);
+        if (depth == 2)
+            write_script(ctx, base, node + 8, 1, free);
+        else if (depth == 1)
+            for (u32 list : {4u, 8u})
+                write_script(ctx, base, node + list, 0, free);
+        field = node;
+    }
+}
+
+template <class Port>
+static void run_script_relocate(DiffContext& ctx, u32 addr, int depth, std::initializer_list<u32> slots, Port&& port_of) {
+    ctx.iterations = std::min(ctx.iterations, 1000);
     for (int it = 0; it < ctx.iterations; ++it) {
         ctx.ee.reset();
         Ee& ee = ctx.ee;
-        const u32 delta = 0x1000, base = 0x10000, slot = 0x5000, obj = 0x11000;
-        if (!ctx.rng.chance(0.1)) ee.w32(slot, obj - base); // else the empty slot
-        for (int head = 0; head < 2; head++) { // chain at obj+0 and obj+4
-            const s32 len = ctx.rng.range(0, 3);
-            u32 field = obj + 4 * head;
-            for (s32 k = 0; k < len; k++) {
-                const u32 node = 0x12000 + 0x10 * u32(head * 4 + k);
-                ee.w32(field, node - base);
-                field = node; // the node's +0 word is the next link
-            }
-        }
-        std::vector<u8> mem(0x13000);
+        const u32 delta = ctx.rng.chance(0.5) ? 0x10000 : 0x1000, base = 0x10000, at = 0x5000;
+        u32 free = 0x11000;
+        for (u32 slot : slots)
+            write_script(ctx, base, at + slot, depth, free);
+        std::vector<u8> mem(0x20000);
         ee.read_bytes(0, mem.data(), mem.size());
-        ee.call(0x0025BEA8, {Arg::ptr(delta), Arg::ptr(base), Arg::ptr(slot)});
+        ee.call(addr, {Arg::ptr(delta), Arg::ptr(base), Arg::ptr(at)});
         std::vector<u8> orig(mem.size());
         ee.read_bytes(0, orig.data(), orig.size());
-        std::vector<u8> port = mem;
         ctx.sample();
-        fight::self_rel_lists_relocate(port, delta, base, slot);
-        for (u32 i = 0; i < mem.size(); i++) {
-            if (orig[i] != port[i]) {
-                ctx.expect_eq(u64(orig[i]), u64(port[i]),
-                              [&] { return "ram @" + std::to_string(i); });
+        port_of(mem, delta, base, at);
+        for (u32 i = 0; i < mem.size(); i += 4)
+            if (rd32(orig, i) != rd32(mem, i)) {
+                ctx.expect_eq(u64(rd32(orig, i)), u64(rd32(mem, i)), [&] { return "ram @" + std::to_string(i); });
                 break;
             }
-        }
     }
+}
+
+DIFF_TEST(self_rel_lists_relocate, "fn_0025BEA8 vs t4r::fight::self_rel_lists_relocate") {
+    run_script_relocate(ctx, 0x25BEA8, 1, {0}, fight::self_rel_lists_relocate);
 }
 
 DIFF_TEST(self_rel_relocate_walk, "fn_0025BF40 vs t4r::fight::self_rel_relocate_walk") {
-    ctx.iterations = std::min(ctx.iterations, 2000);
-    for (int it = 0; it < ctx.iterations; ++it) {
-        ctx.ee.reset();
-        Ee& ee = ctx.ee;
-        const u32 delta = 0x1000, base = 0x10000, slot = 0x5000, obj = 0x11000, str = 0x11400;
-        if (!ctx.rng.chance(0.1)) ee.w32(slot, obj - base); // else the empty slot
-        for (int head = 0; head < 2; head++) { // the object's own +0 chain
-            const s32 len = ctx.rng.range(0, 3);
-            u32 field = obj + 4 * head;
-            for (s32 k = 0; k < len; k++) {
-                const u32 node = 0x12000 + 0x10 * u32(head * 4 + k);
-                ee.w32(field, node - base);
-                field = node;
-            }
-        }
-        if (ctx.rng.chance(0.8)) ee.w32(obj + 8, str - base); // the callee's slot
-        for (int head = 0; head < 2; head++) { // the struct's +0 and +4 chains
-            const s32 len = ctx.rng.range(0, 3);
-            u32 field = str + 4 * head;
-            for (s32 k = 0; k < len; k++) {
-                const u32 node = 0x12100 + 0x10 * u32(head * 4 + k);
-                ee.w32(field, node - base);
-                field = node;
-            }
-        }
-        std::vector<u8> mem(0x13000);
-        ee.read_bytes(0, mem.data(), mem.size());
-        ee.call(0x0025BF40, {Arg::ptr(delta), Arg::ptr(base), Arg::ptr(slot)});
-        std::vector<u8> orig(mem.size());
-        ee.read_bytes(0, orig.data(), orig.size());
-        std::vector<u8> port = mem;
-        ctx.sample();
-        fight::self_rel_relocate_walk(port, delta, base, slot);
-        for (u32 i = 0; i < mem.size(); i++) {
-            if (orig[i] != port[i]) {
-                ctx.expect_eq(u64(orig[i]), u64(port[i]),
-                              [&] { return "ram @" + std::to_string(i); });
-                break;
-            }
-        }
-    }
+    run_script_relocate(ctx, 0x25BF40, 2, {0}, fight::self_rel_relocate_walk);
 }
 
 DIFF_TEST(self_rel_relocate_pair, "fn_0025BFD0 vs t4r::fight::self_rel_relocate_pair") {
-    ctx.iterations = std::min(ctx.iterations, 2000);
-    for (int it = 0; it < ctx.iterations; ++it) {
-        ctx.ee.reset();
-        Ee& ee = ctx.ee;
-        const u32 delta = 0x1000, base = 0x10000, hdr = 0x5000;
-        const s32 len = ctx.rng.range(0, 3);
-        u32 field = 0x11000; // obj1's +0 chain
-        for (s32 k = 0; k < len; k++) {
-            const u32 node = 0x12000 + 0x10 * u32(k);
-            ee.w32(field, node - base);
-            field = node;
-        }
-        const s32 len2 = ctx.rng.range(0, 3);
-        field = 0x11400; // obj2's +0 chain
-        for (s32 k = 0; k < len2; k++) {
-            const u32 node = 0x12100 + 0x10 * u32(k);
-            ee.w32(field, node - base);
-            field = node;
-        }
-        if (ctx.rng.chance(0.9)) ee.w32(hdr + 0xC, 0x11000 - base);
-        if (ctx.rng.chance(0.9)) ee.w32(hdr + 0x10, 0x11400 - base);
-        if (ctx.rng.chance(0.8)) ee.w32(0x11000 + 8, 0x11800 - base); // callee slots
-        if (ctx.rng.chance(0.8)) ee.w32(0x11400 + 8, 0x11C00 - base);
-        for (const u32 str : {0x11800u, 0x11C00u}) // the structs' +0 and +4 chains
-            for (int head = 0; head < 2; head++) {
-                const s32 n = ctx.rng.range(0, 3);
-                u32 f = str + 4 * head;
-                for (s32 k = 0; k < n; k++) {
-                    const u32 node = 0x12200 + 0x10 * u32((str - 0x11800) / 0x400 * 4 + head * 4 + k);
-                    ee.w32(f, node - base);
-                    f = node;
-                }
-            }
-        std::vector<u8> mem(0x14000);
-        ee.read_bytes(0, mem.data(), mem.size());
-        ee.call(0x0025BFD0, {Arg::ptr(delta), Arg::ptr(base), Arg::ptr(hdr)});
-        std::vector<u8> orig(mem.size());
-        ee.read_bytes(0, orig.data(), orig.size());
-        std::vector<u8> port = mem;
-        ctx.sample();
-        fight::self_rel_relocate_pair(port, delta, base, hdr);
-        for (u32 i = 0; i < mem.size(); i++) {
-            if (orig[i] != port[i]) {
-                ctx.expect_eq(u64(orig[i]), u64(port[i]),
-                              [&] { return "ram @" + std::to_string(i); });
-                break;
-            }
-        }
-    }
+    run_script_relocate(ctx, 0x25BFD0, 2, {0xC, 0x10}, fight::self_rel_relocate_pair);
 }
 
 DIFF_TEST(self_rel_table_relocate, "fn_00209788 vs t4r::fight::self_rel_table_relocate") {
