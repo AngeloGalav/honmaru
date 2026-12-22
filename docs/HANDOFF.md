@@ -6246,3 +6246,29 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
 - **Next step:** mode 4's states 0 to 5 (set-up and loading) on the live RAM, with the loader's fighter and stage
   hooks; then 6 to 13 (intro, rounds), 14 to 24 (after the fight), 25 to 28 (`0x249940`..`0x249D10`; state 28 is the
   one the `story_intro_law` capture is in).
+
+## 2026-12-22 — Mode 4's set-up states, read but not ported
+
+- Full suite on 211164c (the select): 1421 of 1424 pass, the 3 failures are the known ones; pushed to `main`. The
+  ladders commit (658e610) passed its own test and still needs a full suite run before it is pushed.
+- Angelo asked to go on with the real fight and modes. Nothing of the states below is written yet.
+- **Read in Ghidra (not tested).** `0x1DEB40` calls the current state's routine with G = `0x2A8BF8` and repeats with
+  the pending state while the routine returns non-zero. A state requests the next one with `0x197A18`.
+
+| State | Routine | Work | Next |
+|---|---|---|---|
+| 0 | `0x1DECA0` | `0x1BB6C0`(u8 G+5), `0x23A2E0`, `0x233328` | 1 |
+| 1 | `0x1DED90` | the kind's ladder builder, u8 G+0xE = 1, the kind's current fight (`0x1E89C8` arcade and time attack, `0x1E9510` story, `0x1E8E18` VS, `0x1E9090` team, `0x1E98F0` survival, `0x1E9798` force), then each fighter's file (+0x48) and byte +0x4A | 2 |
+| 2 | `0x1DEFE8` | `0x1DF0B0`, `0x1DE9E8` | 3 |
+| 3 | `0x1DF1E8` | resets, picture memory by mode | what `0x1DEA00` returns |
+| 4, 5 | `0x1DF248`, `0x1DF2B0` | the VS screen's files, then its set-up (skipped for kind 10) | 5, 6 |
+| 6 | `0x1DF540` | asks for the fighters' files (`0x202608`), the stage's (`0x202930`) | 7 |
+| 7 | `0x1DF620` | the VS screen `0x1DF300` until all is loaded and 0xB4 frames passed, or Start | 8 |
+| 8, 9 | `0x1DF720`, `0x1DF7B8` | drop the VS screen; load and set up the fight's 2D | 9, 10 |
+| 10, 11 | `0x1DF830`, `0x1DF920` | who is a CPU, the timer, the round's start | 11, 12 |
+| 12 | `0x1DF968` | choose the intro by kind, fight number and characters | 13 |
+| 13 | `0x1DFE80` | the fight `0x19AA48`; from result 0x1D on, the kind's after-fight step (`0x1E8B08`, `0x1E95D8`, `0x1E8E80`, `0x1E91B0`, `0x1E8C38`, `0x1E99E8`, `0x1E8DE8`, `0x1E8D70`, `0x1E9808`) | by kind |
+
+- **Next step:** port states 0 to 3 with their 47 or so helpers (2,300 instructions), test them on the captures, then
+  states 4 to 9 with the loader hooks. In the app, `FrontScreen::draw` should run `0x1DEB40` in mode 4 instead of
+  opening `ModeScreen`.
