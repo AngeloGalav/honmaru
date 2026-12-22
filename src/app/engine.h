@@ -31,6 +31,7 @@ public:
         int width = 1280, height = 720;
         bool fullscreen = false; // SDL fullscreen desktop, letterboxed from 640x448
         int frames = 0; // >0: quit after this many frames (headless smoke test)
+        int movie = 1;  // movie screen: which FMV to play (0..27; modes.md §3)
         int select_rec = -1;    // browser: start with this record selected (for headless checks)
         int select_item = 0;    // browser: and this texture (block/image) of it
         std::string from_state; // fight: render a capture's moment (J8.0; tools/refframes export dir)

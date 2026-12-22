@@ -5,7 +5,7 @@ FROM docker.io/library/ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ca-certificates git build-essential g++ cmake ninja-build pkg-config \
+      ca-certificates git build-essential g++ cmake ninja-build pkg-config nasm \
       python3 python3-venv zlib1g-dev \
       libx11-dev libxext-dev libxcursor-dev libxrandr-dev libxi-dev libxss-dev libxfixes-dev \
       libxtst-dev libxrender-dev libasound-dev libpulse-dev \
@@ -29,6 +29,22 @@ RUN git clone --depth 1 --branch ${SDL3_VERSION} https://github.com/libsdl-org/S
  && cmake --build /tmp/sdl3/build \
  && cmake --install /tmp/sdl3/build \
  && rm -rf /tmp/sdl3
+
+# FFmpeg (pinned tag), the MPEG-2 decoder for FMV playback (J6.5; D14: LGPL build, dynamically
+# linked). Only the MPEG-2 video path is built: the movie records are raw MPEG-2 video elementary
+# streams (modes.md §3), so the mpegvideo parser splits access units, the mpeg2video decoder
+# decodes them and libswscale converts to RGBA. --disable-gpl keeps the library LGPL 2.1+, and the
+# engine links the shared libraries dynamically so the user can swap them (THIRD-PARTY-NOTICES.md).
+ARG FFMPEG_VERSION=n7.1
+RUN git clone --depth 1 --branch ${FFMPEG_VERSION} https://git.ffmpeg.org/ffmpeg /tmp/ffmpeg \
+ && cd /tmp/ffmpeg \
+ && ./configure --prefix=/usr/local --enable-shared --disable-static \
+      --disable-gpl --disable-doc --disable-programs --disable-autodetect \
+      --disable-everything --enable-parser=mpegvideo --enable-decoder=mpeg2video \
+ && make -j"$(nproc)" \
+ && make install \
+ && ldconfig \
+ && rm -rf /tmp/ffmpeg
 
 # Python tools run in isolated mode (python3 -I) with this venv's interpreter.
 RUN python3 -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir rabbitizer==1.16.2

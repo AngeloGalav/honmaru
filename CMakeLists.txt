@@ -22,9 +22,14 @@ target_link_libraries(t4r_sdk PUBLIC t4r_base)
 add_library(t4r_fight STATIC src/fight/moveset.cpp src/fight/damage.cpp src/fight/reaction.cpp src/fight/input.cpp src/fight/facing.cpp src/fight/hitbox.cpp src/fight/bones.cpp src/fight/hurtbox.cpp src/fight/hittest.cpp src/fight/demo.cpp src/fight/hitconfirm.cpp src/fight/fighters.cpp src/fight/pose.cpp src/fight/setup.cpp src/fight/speed.cpp src/fight/opponent.cpp src/fight/keyframe.cpp src/fight/follow.cpp src/fight/yaw.cpp src/fight/ai.cpp src/fight/requirements.cpp src/fight/transitions.cpp src/fight/stage.cpp src/fight/launch.cpp src/fight/view.cpp src/fight/move_setup.cpp src/fight/pickup.cpp src/fight/conditions.cpp src/fight/effects.cpp src/fight/round.cpp src/fight/round_actions.cpp src/fight/body.cpp src/fight/tracking.cpp src/fight/movement.cpp src/fight/skeleton.cpp src/fight/headaim.cpp src/fight/frame.cpp src/fight/body_pose.cpp src/fight/rig.cpp src/fight/moveset_setup.cpp src/fight/fighter_init.cpp src/fight/motion.cpp src/fight/contact.cpp src/fight/pose_drivers.cpp src/fight/push.cpp src/fight/skeleton_steps.cpp src/fight/chains.cpp src/fight/rig_frame.cpp src/fight/hud_fill.cpp src/fight/hud_text.cpp src/fight/front_push.cpp src/fight/select_draw.cpp src/fight/layout2d.cpp src/fight/printer.cpp src/fight/dispatch.cpp src/fight/dispatch_table.cpp src/fight/rig_builder.cpp src/fight/stage_fade.cpp src/fight/main_menu.cpp src/fight/select_input.cpp src/fight/options_menu.cpp src/fight/loader.cpp src/fight/front_setup.cpp src/fight/mode_switch.cpp src/fight/menu_setup.cpp)
 target_link_libraries(t4r_fight PUBLIC t4r_base t4r_sdk)
 
-# The IPU's IDEC (the front end's backdrop videos, menus.md §9.15).
-add_library(t4r_video STATIC src/video/ipu_idec.cpp)
-target_link_libraries(t4r_video PUBLIC t4r_base)
+# The IPU's IDEC (the front end's backdrop videos, menus.md §9.15) and the FMV player (J6.5).
+# FMV decoding is FFmpeg (D14): an LGPL build, dynamically linked (docker/dev.Dockerfile).
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(FFMPEG REQUIRED libavcodec libavutil libswscale)
+add_library(t4r_video STATIC src/video/ipu_idec.cpp src/video/fmv.cpp)
+target_include_directories(t4r_video PUBLIC ${FFMPEG_INCLUDE_DIRS})
+target_link_directories(t4r_video PUBLIC ${FFMPEG_LIBRARY_DIRS})
+target_link_libraries(t4r_video PUBLIC t4r_base ${FFMPEG_LINK_LIBRARIES})
 
 # Minimal PNG writer, shared by the engine (--shot) and t4tool (tex export).
 find_package(ZLIB REQUIRED)
@@ -43,7 +48,7 @@ if(T4R_BUILD_ENGINE)
     src/vfs/vfs.cpp src/input/pad.cpp src/audio/audio.cpp
     src/scene/fight_scene.cpp src/scene/tex_atlas.cpp src/scene/fight_char.cpp src/scene/text.cpp src/scene/hud.cpp src/scene/hud_lists.cpp src/scene/gs_sprites.cpp src/scene/backdrop.cpp src/scene/layout_raster.cpp src/scene/fight_state.cpp
     src/save/sysdata.cpp src/save/rankings.cpp src/save/cardfile.cpp
-    src/app/framebuffer.cpp src/app/browser.cpp src/app/fight_screen.cpp src/app/text_screen.cpp src/app/menu_screen.cpp src/app/select_screen.cpp src/app/mode_screen.cpp src/app/options_screen.cpp src/app/title_screen.cpp src/app/engine.cpp)
+    src/app/framebuffer.cpp src/app/browser.cpp src/app/fight_screen.cpp src/app/text_screen.cpp src/app/menu_screen.cpp src/app/select_screen.cpp src/app/mode_screen.cpp src/app/options_screen.cpp src/app/title_screen.cpp src/app/movie_screen.cpp src/app/engine.cpp)
   target_link_libraries(t4r_engine PUBLIC t4r_disc t4r_fight t4r_video t4r_png t4r_render SDL3::SDL3)
   add_executable(t4r src/app/main.cpp)
   target_link_libraries(t4r PRIVATE t4r_engine)

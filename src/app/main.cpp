@@ -1,6 +1,6 @@
 // t4r: Tekken 4 Revisited (plan J2). The player brings their own disc; nothing ships with the game.
-//   t4r <iso> [--screen browser|fight] [--shot out.png] [--mod dir] [--width N] [--height N] [--frames N]
-//         [--select rec[:tex]] [--pose 0..3] [--motion N] [--stage rec]
+//   t4r <iso> [--screen browser|fight|movie|...] [--shot out.png] [--mod dir] [--width N] [--height N] [--frames N]
+//         [--movie N] [--select rec[:tex]] [--pose 0..3] [--motion N] [--stage rec]
 // Headless: set SDL_VIDEODRIVER=dummy (the --shot and --frames paths need no display).
 
 #include <cstdio>
@@ -28,6 +28,8 @@ int main(int argc, char** argv) {
             opt.shot_path = next("a path");
         else if (a == "--frames")
             opt.frames = std::stoi(next("a number"));
+        else if (a == "--movie")
+            opt.movie = std::stoi(next("a movie number 0..27"));
         else if (a == "--select") {
             int r = -1, it = 0;
             std::sscanf(next("rec[:texture]").c_str(), "%d:%d", &r, &it);
