@@ -170,4 +170,14 @@ DIFF_TEST(pad_icons, "0x1DC3A8: the pad-button icons' pictures from their file v
     });
 }
 
+DIFF_TEST(pad_icons_packets, "0x1DC508: the packets that send the pad-button icons' pictures vs t4r::fight") {
+    run_state(ctx, 0x1DC508, 12, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        wr32(ram, 0x356264, rd32(ram, 0x36B550 + 0x20C) != 0 && r.range(0, 5) != 0); // the image's own pictures
+        for (u32 set = 0; set < 5; set++)
+            for (u32 k = 0; k < 0x204; k += 4)
+                wr32(ram, 0x36B550 + 0x230 * set + k, 0);
+        return {u32(r.range(0, 0x3FFF - 0x200))};
+    });
+}
+
 } // namespace t4r::diff

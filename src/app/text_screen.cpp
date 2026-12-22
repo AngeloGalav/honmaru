@@ -1,6 +1,8 @@
 #include "app/text_screen.h"
 
 #include <algorithm>
+#include <bit>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -554,6 +556,26 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
                              rd32(ram_, 0x357830), s32(rd32(ram_, 0x356064)), s32(rd32(ram_, p1 + 0x6BC)), s32(rd32(ram_, p2 + 0x6BC)),
                              rd32(ram_, p1 + 0x15C), rd32(ram_, p2 + 0x15C));
             }
+            // T4R_FORCE_BOT (developer aid): Tekken Force's player is never short of life or time, a hit is enough for its enemies,
+            // which give up after two seconds anyway, and with none of them out it slides towards the goal.
+            if (st == 13 && rd32(ram_, 0x2A8BF8) == 9 && rd32(ram_, 0x357468) != 0 && std::getenv("T4R_FORCE_BOT")) {
+                const u32 blk = rd32(ram_, 0x357468), who = rd32(ram_, blk + 0x7A8);
+                wr32(ram_, who + 0x6BC, rd32(ram_, who + 0x6C0));
+                wr32(ram_, 0x356064, std::max(rd32(ram_, 0x356064), 1800u));
+                bool out = false;
+                for (u32 enemy = rd32(ram_, blk + 0x1B0); enemy != 0; enemy = rd32(ram_, enemy + 12))
+                    if (const u32 it = rd32(ram_, enemy + 4); s32(rd32(ram_, it + 0x6BC)) > 0)
+                        wr32(ram_, it + 0x6BC, frame_ % 120 == 0 ? 0 : 0x10000), out = true;
+                const auto real = [&](u32 at) { return std::bit_cast<float>(rd32(ram_, at)); };
+                const float dx = real(blk + 0x7B0) - real(who + 0xE00), dz = real(blk + 0x7B8) - real(who + 0xE08), far = std::hypot(dx, dz);
+                if (!out && far > 200) {
+                    wr32(ram_, who + 0xE00, std::bit_cast<u32>(real(who + 0xE00) + dx / far * 160));
+                    wr32(ram_, who + 0xE08, std::bit_cast<u32>(real(who + 0xE08) + dz / far * 160));
+                }
+                if (frame_ % 60 == 0)
+                    std::fprintf(stderr, "f%d force: at %.0f %.0f goal %.0f %.0f %s score %u\n", frame_, real(who + 0xE00), real(who + 0xE08), real(blk + 0x7B0),
+                                 real(blk + 0x7B8), out ? "enemies" : "clear", rd32(ram_, blk + 0x1780));
+            }
             // T4R_QUICK_WINS (developer aid): player 1 wins each round on time after a few seconds.
             if (const s32 left = s32(rd32(ram_, 0x356064)); st == 13 && left > 40 && left < 3500 && std::getenv("T4R_QUICK_WINS")) {
                 wr32(ram_, 0x356064, 30);
@@ -753,7 +775,7 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
         write_png(std::string(dir) + name, fb.width(), fb.height(), fb.pixels());
     }
     ++frame_;
-    if (const char* path = std::getenv("T4R_FRONT_DUMP"); path && live_menu_) // the RAM, for comparisons
+    if (const char* path = std::getenv("T4R_FRONT_DUMP"); path && live_menu_ && frame_ % step == 0) // the RAM, for comparisons
         std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(ram_.data()), std::streamsize(ram_.size()));
 }
 

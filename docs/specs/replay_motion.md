@@ -48,6 +48,16 @@ speed, bounce, weight, u8 +0x31 the sound (not in a replay, where the film has i
 (`0x233620`) and a copy of the piece (0xC0 bytes, from the free list `0x1CDE5A0`: +4 how many, +0xC used, then the pointers at +0x10) to every
 piece, `count` times. `0x2336E8` first asks the old nodes to end when too few are free. `0x23E9B8` gives a piece back.
 
+**Each frame of a piece** (verified, `stage_debris`, `force_draw`). The node: +0x18 flags (0x10000 = over), +0x1C 0 on its first frame, +0x20 place, +0x30 size,
++0x40 angles, +0x50 offset, +0x60 speed, +0x70 turn a frame, +0x78 spread, +0x7C and +0x96 how long, +0x80 / +0x84 light and its step,
++0x88 / +0x8C size and its step, +0x90 weight, +0x94 frames so far, +0x9A bounces left, +0x9C the floor, +0xA0 what a bounce leaves, +0xA4 the piece.
+
+- `0x239520`, a piece that flies. First frame: the offset is scattered (flags bit 31: around a ball of 10; else each axis by ±5), sized, turned (z, y, x) and put at
+  its place; the speed is drawn in a cone and turned with it; a random extra goes to its length. Then, while the film's slot moves: angles (back by a whole turn past
+  half a turn), place, bounce, weight, light (0 to 2), size.
+- `0x23A118`, one that stays: only light and size.
+- Both write the piece's matrix, +0x50 its middle in the world, +0x74 its light, and put it in front of the list `0x1CDF63C` (`0x23E9E8`), linked by +0x8C.
+
 Port: `src/fight/replay.{h,cpp}`.
 
 ## 5. The film's modes

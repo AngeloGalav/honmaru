@@ -213,6 +213,13 @@ DIFF_TEST(stage_debris, "0x23F100, every kind of debris of the stage, and 0x23E9
     constexpr u32 kAt = 0x1EFF000;
     const u32 stage = rd32(b.state, 0x357D5C);
     std::vector<u8> thrown;
+    const auto flying = [](const std::vector<u8>& s) {
+        std::vector<u32> nodes;
+        for (u32 x = 0; x < kCompareEnd - 0x100; x += 16)
+            if (rd32(s, x + 0x10) == 0x23E9B8 && rd32(s, x + 0x14) == rd32(s, x + 0xA4))
+                nodes.push_back(x);
+        return nodes;
+    };
     b.start = b.state;
     for (u32 kind = 0; kind < 31; kind++)
         for (int k = 0; k < 6; k++) {
@@ -224,10 +231,34 @@ DIFF_TEST(stage_debris, "0x23F100, every kind of debris of the stage, and 0x23E9
                 wr16(b.start, kAt + 0x10 + 2 * c, u16(rng.range(-4096, 4096)));
             b.run(0x23F100, {kind, kAt}, "stage " + std::to_string(stage) + " kind " + std::to_string(kind));
             b.start = b.orig;
-            if (thrown.empty() && b.ran[0x233620] != 0)
+            if (thrown.empty() && b.ran[0x233620] != 0 && !flying(b.orig).empty())
                 thrown = b.orig;
             std::memset(b.start.data() + kCompareEnd, 0, b.start.size() - kCompareEnd);
         }
+    if (!thrown.empty()) { // the pieces' flight, each from its first frame
+        const auto real = [&](double from, double to) { return ee::from_double(rng.uniform(from, to), ee::Round::Chop); };
+        const std::vector<u32> nodes = flying(thrown);
+        for (int pieces = 0; pieces < 40;) {
+            const u32 node = nodes[u32(pieces) % nodes.size()];
+            const std::string what = "piece " + std::to_string(pieces++);
+            b.start = thrown;
+            auto& s = b.start;
+            wr32(s, node + 0x18, (rd32(s, node + 0x18) & 0x7FFFFFFF) | u32(rng.range(0, 1)) << 31);
+            wr16(s, node + 0x96, u16(rng.range(2, 6)));
+            if (rng.range(0, 2) == 0)
+                wr32(s, node + 0x80, real(-3, 4)), wr32(s, node + 0x84, real(-3, 4));
+            for (int f = 0; f < 6; f++) {
+                if (f > 0 && rng.range(0, 1)) // past half a turn on any axis
+                    for (u32 k = 0; k < 4; k++)
+                        wr32(s, node + 0x40 + 4 * k, real(-7, 7));
+                if (rng.range(0, 2) == 0) // near a floor
+                    wr16(s, node + 0x9A, u16(rng.range(0, 2))), wr32(s, node + 0x9C, real(-3000, 3000)), wr32(s, node + 0xA0, real(-1, 0));
+                b.run(0x239520, {node}, what + " frame " + std::to_string(f));
+                b.start = b.orig;
+                std::memset(b.start.data() + kCompareEnd, 0, b.start.size() - kCompareEnd);
+            }
+        }
+    }
     if (!thrown.empty()) { // the pieces' end, as the node list calls it
         b.start = thrown;
         for (u32 x = 0, k = 0; x < kCompareEnd && k < 8; x += 16)
@@ -235,6 +266,30 @@ DIFF_TEST(stage_debris, "0x23F100, every kind of debris of the stage, and 0x23E9
                 b.run(0x23E9B8, {x - 0x10}, "end");
                 k++;
             }
+    }
+    b.close();
+}
+
+DIFF_TEST(stage_sound_waver, "0x221CF0, the sound of Tekken Force's third stage each frame, and 0x18CAF8 vs the ports") {
+    Bench b{ctx, {}, {}, {}, {}};
+    if (!b.open({}, {0x2246E8u, 0x297B30u}))
+        return;
+    auto& rng = ctx.rng;
+    constexpr u32 kSound = 0x1EFF000, kBlock = 0x1EFE000, kZones = 0x1EFF100, kZone = 0x1EFF200;
+    for (int k = 0; k < 200; k++) {
+        auto& s = b.start;
+        s = b.state;
+        if (rd32(s, 0x357468) == 0) // an image from another mode
+            std::memset(s.data() + kBlock - 0x1000, 0, 0x2000), wr32(s, 0x357468, kBlock - 0x790);
+        wr32(s, rd32(s, 0x357468) + 0x790, rng.range(0, 9) == 0 ? 0 : kZones);
+        wr32(s, kZones + 4, kZone);
+        wr32(s, kZone + 0x4C, u32(rng.range(0, 9)));
+        wr32(s, 0x356D80, u32(rng.range(0, 0xFFFF)));
+        if (rng.range(0, 3) == 0)
+            wr32(s, 0x357D44, 17);
+        wr16(s, kSound + 4, k % 2 ? 0x117 : u16(rng.range(0, 0x120)));
+        b.run(0x221CF0, {kSound}, "sound " + std::to_string(k));
+        b.run(0x18CAF8, {u32(rng.range(0, 1))}, "aim " + std::to_string(k));
     }
     b.close();
 }

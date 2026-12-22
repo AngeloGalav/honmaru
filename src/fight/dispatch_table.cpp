@@ -447,6 +447,7 @@ const Port kTable[] = {
     P(0x18B410, 0x50, none, "head_aim_start", head_aim_start(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     // The head aim keeps a track flag in its stack frame between frames: it runs at the original's frame.
     P(0x18B5E8, 0x270, none, "head_aim", head_aim(c.ram, c.arg(0), c.sp, HeadAimHooks{hook_call_f}); return kVoid;),
+    P(0x18CAF8, 0, none, "head_aim_force", wr32(c.ram, 0x357BA8, c.arg(0)); return kVoid;),
     P(0x18D3A0, 0x30, none, "camera_render_setup", camera_render_setup(c.ram, hook_call_f); return kVoid;),
     // Pointers outside main RAM (the original 0x18E1E0 works in the scratchpad, 0x70000000) run as
     // the original.
@@ -1311,6 +1312,7 @@ const Port kTable[] = {
     P(0x1D9568, 0x50, none, "gs_flat_sprite", layout_flat(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
     P(0x1DBAC0, 0x60, none, "flat_box", flat_box(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.arg(4)); return kVoid;),
     P(0x1DC3A8, 0x70, integer, "pad_icons_build", return I(s32(pad_icons_build(c.ram, hook_call_f, c.arg(0))));),
+    P(0x1DC508, 0x60, none, "pad_icons_packets", pad_icons_packets(c.ram, c.arg(0)); return kVoid;),
     P(0x1DC5A0, 0, integer, "text_icon_width", return I(text_icon_width(c.ram, c.arg(0)));),
     P(0x1DC638, 0, none, "text_style", wr32(c.ram, 0x356260, 0x30CF10 + 0x50 * (c.arg(0) < 4 ? c.arg(0) : 1)); return kVoid;),
     P(0x1DCC00, 0, none, "obj_pack_all", obj_pack_all(c.ram, c.arg(0)); return kVoid;),
@@ -2674,6 +2676,7 @@ const Port kTable[] = {
     P(0x221A08, 0x30, none, "stage_sound_near", stage_sound_near(c.ram, hook_call_f, c.arg(0), 0x447A0000, rd32(c.ram, 0x3557BC), c.sp); return kVoid;),
     P(0x221A58, 0x20, none, "stage_sound_again", stage_sound_again(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x221AD0, 0x40, none, "stage_sound_carried", stage_sound_carried(c.ram, hook_call_f, c.arg(0), c.sp); return kVoid;),
+    P(0x221CF0, 0x30, none, "stage_sound_waver", stage_sound_waver(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x221DD0, 0, none, "records_1cc9d30_reset", for (u32 i = 0; i < 8; i++) { const u32 r = 0x1CC9D30 + 0x40 * i; wr32(c.ram, r, i); wr32(c.ram, r + 0x38, 0); wr32(c.ram, r + 0x30, 0); }; return kVoid;),
     P(0x221E08, 0x70, none, "stage_sounds_begin", stage_sounds_begin(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x222408, 0, none, "flow_clear_1cc9cb4_pair", flow_clear_1cc9cb4_pair(c.ram); return kVoid;),
@@ -2977,6 +2980,7 @@ const Port kTable[] = {
     P(0x238AA0, 0xB0, none, "node_source", node_source(c.ram, hook_call_f, c.arg(0), c.sp); return kVoid;),
     P(0x238D10, 0x100, none, "node_fall_tinted", node_fall(c.ram, hook_call_f, c.arg(0), Fall::tinted); return kVoid;),
     P(0x239508, 0, integer, "flow_get_31fb88", return I(s32(flow_get_31fb88(c.ram, c.arg(0))));),
+    P(0x239520, 0x130, none, "debris_step", debris_step(c.ram, hook_call_f, c.arg(0), c.sp); return kVoid;),
     P(0x23A118, 0x40, none, "debris_still_step", debris_still_step(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x23A290, 0, integer, "spark_list_of", return I(s32(rd32(c.ram, 0x3572D0 + 4 * c.arg(0))));),
     P(0x23A2A8, 0, none, "obj_clear_32_at_840", obj_clear_32_at_840(c.ram, c.arg(0)); return kVoid;),
@@ -3367,6 +3371,7 @@ const Port kTable[] = {
     P(0x25C570, 0, integer, "beatup_word_1db4", return I(s32(rd32(c.ram, rd32(c.ram, 0x357468) + 0x1DB4)));),
     P(0x25C590, 0, integer, "force_word_1db8", return I(s32(rd32(c.ram, rd32(c.ram, 0x357468) + 0x1DB8)));),
     P(0x25C5A0, 0, integer, "demo_replay_gate", return I(demo_replay_gate(c.ram));),
+    P(0x25C5F0, 0, integer, "force_zone_now", const u32 a = rd32(c.ram, rd32(c.ram, 0x357468) + 0x790); return I(a ? s32(rd32(c.ram, a + 4)) : 0);),
     P(0x25C610, 0, none, "force_note_free", force_note_free(c.ram, c.arg(0)); return kVoid;),
     P(0x25C668, 0, integer, "force_note_take", return I(s32(force_note_take(c.ram, c.arg(0))));),
     P(0x25C6C8, 0x40, none, "force_notes_frame", force_notes_frame(c.ram, hook_call_f); return kVoid;),

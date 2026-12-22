@@ -93,9 +93,8 @@ u32 next_group(ByteSpan ram, u32 g) {
 // §2.3: the RAM side of the upload 0x1DCDD0(pic, base). The packets themselves go to the scratchpad and the
 // GIF; the picture header gets its VRAM addresses: TBP0, the mip levels' bases in MIPTBP1/2, and the CLUT's
 // CBP with CSM cleared and CLD = 1 (0x1EEA78 per level, then 0x1EEC50 when there is a CLUT).
-void upload_picture(std::span<u8> ram, u32 pic, u32 base) {
+u32 picture_packet(std::span<u8> ram, Packet& p, u32 pic, u32 base) { // returns the memory after it
     const u32 levels = ram[pic + 0x11];
-    Packet p;
     u32 data = pic + rd16(ram, pic + 0xC);
     for (u32 i = 0; i < levels; i++) {
         const u64 tex0 = rd64(ram, pic + 0x18);
@@ -130,8 +129,14 @@ void upload_picture(std::span<u8> ram, u32 pic, u32 base) {
                     transfer(p, from, base, 1, format, 8, 2, 8 * (i & 1), i & ~1u, (size >> 4) / (colours >> 4));
             }
         }
+        base += obj_swizzle_tail_offset(format, 16, rows);
     }
     p.w(0x10000002, 0, 0x10000000, 0x50000002).w(0x8001, 0x10000000, 0xE, 0).d(0, 0x3F);
+    return base;
+}
+void upload_picture(std::span<u8> ram, u32 pic, u32 base) {
+    Packet p;
+    picture_packet(ram, p, pic, base);
     if (to_list())
         p.send(ram);
 }
@@ -251,6 +256,19 @@ void layout_set_sink(std::vector<LayoutGsCmd>* sink) { g_sink = sink; }
 void layout_register(std::span<u8> ram, u8 r, u64 value) { reg(ram, r, value); }
 
 void draw_picture(std::span<u8> ram, u32 picture, u32 base) { upload_picture(ram, picture, base); }
+
+void pad_icons_packets(std::span<u8> ram, u32 base) {
+    if (rd32(ram, 0x356264) == 0)
+        return;
+    for (u32 set = 0x36B550; set < 0x36B550 + 5 * 0x230; set += 0x230) {
+        Packet p;
+        base = picture_packet(ram, p, rd32(ram, set + 0x20C), base);
+        for (u32 k = 0; k < 4 * p.qwords(); k++)
+            wr32(ram, set + 4 * k, p[k]);
+        wr32(ram, set + 0x200, p.qwords());
+    }
+    wr32(ram, 0x356268, 1);
+}
 
 void layout_flat(std::span<u8> ram, u32 a, u32 b, u32 colour) {
     for (u32 p : {a, b})

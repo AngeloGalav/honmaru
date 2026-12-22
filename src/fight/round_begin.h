@@ -28,6 +28,7 @@ void vec_divide(std::span<u8> ram, u32 to, u32 from, ee::F by);                 
 void hud_counters_clear(std::span<u8> ram);                                      // 0x1FA7E0
 void film_begin(std::span<u8> ram, StepCall call);                               // 0x268FF8
 void stage_sounds_begin(std::span<u8> ram, StepCall call, u32 stage);            // 0x221E08
+void stage_sound_waver(std::span<u8> ram, StepCall call, u32 sound);             // 0x221CF0, stage 13's each frame
 void stage_sound_play(std::span<u8> ram, StepCall call, u32 volume, u32 id, s32 owner); // 0x221650
 void stage_sound_place(std::span<u8> ram, StepCall call, u32 to, u32 id);        // 0x1A8918
 

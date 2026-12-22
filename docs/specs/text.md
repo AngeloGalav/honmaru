@@ -245,6 +245,9 @@ only. Its advance comes from a per-group size table (`fn 0x001DC5A0`, ported: `t
 pictures. They go to five sets of `0x230` bytes at `0x36B550` (+0x20C the picture, +0x204 and +0x208 the cells' place from
 `0x30CE80`, +0x210 16 counts, +0x220 the count in use); `0x356264` = 1. Cells are 4 to a row. `0x1DC7E8` picks:
 
+**Sending them** (verified, test `pad_icons_packets`). `0x1DC508(base)` writes into each set the packets that send its picture to the GS, one
+picture after the other from `base`, their length in qwords at +0x200, and sets `0x356268` = 1.
+
 | Codes | Set | Cell | Tint (`[0x356260]` +) |
 | --- | --- | --- | --- |
 | F040–F04F | 0 | code − 0x40 | 0 |
@@ -293,7 +296,6 @@ Record 10: `{F065} Demo`, `{F065} Play   {F077} Re-record Combo   {F066} Instruc
 ## 9. Unknown / next
 
 - Which routine draws the DATA.BIN text records, and the exact meaning of 0x03 and 0x10.
-- The icon bitmaps (`0x36B550…`) and their source record.
 - PAL language selection (`fn 0x00197C80`): NTSC-U returns 0 for the Japanese tables, and the English strings are
   separate pointers.
 - The vertex-colour table of fonts 6–8 (`0x0030FA50`), decoded but not yet checked against a capture.

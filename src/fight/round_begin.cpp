@@ -435,6 +435,23 @@ void stage_sounds_begin(std::span<u8> ram, StepCall call, u32 stage) {
     }
 }
 
+void stage_sound_waver(std::span<u8> ram, StepCall call, u32 sound) { // up and down with a sine; full in state 17
+    const Out out{ram, call};
+    const u32 zone = out(0x25C5F0); // Tekken Force's zone in play
+    if (const u32 id = zone != 0 ? rd32(ram, zone + 0x4C) : 3; id >= 3 && id < 7)
+        return;
+    u32 loud = 0x3F800000;
+    if (out(0x1BB590) != 17) {
+        const u32 turn = rd32(ram, 0x356D80), a = turn & 0xFFFF;
+        const u32 angle = a < 0x8000 ? ee::mul(rd32(ram, 0x3557C8), ee::from_int(s32(a))) : ee::mul(ee::from_int(s32(a) - 0x10000), rd32(ram, 0x3557CC));
+        const u32 args[1] = {angle};
+        loud = ee::add(ee::mul(call(ram, 0x297B30, nullptr, 0, args, 1), rd32(ram, 0x3557D0)), rd32(ram, 0x3557D4));
+        wr32(ram, 0x356D80, (turn + 0x69) & 0xFFFF);
+    }
+    const u32 id[1] = {rd16(ram, sound + 4)}, both[2] = {loud, loud};
+    call(ram, 0x2246E8, id, 1, both, 2);
+}
+
 u32 fight_state_entrance(std::span<u8> ram, StepCall call, u32 g) {
     const Out out{ram, call};
     const u32 f0 = rd32(ram, kFighters), f1 = rd32(ram, kFighters + 4);

@@ -484,7 +484,7 @@ DIFF_TEST(layout_preview, "fn_0027C550 (a menu entry's preview) vs t4r::fight::m
     });
 }
 
-DIFF_TEST(layout_text_box, "the menu help box: 0x22B258, 0x248758 and 0x234710 vs the ports (menu capture)") {
+DIFF_TEST(layout_text_box, "the menu help box: 0x22B258, 0x248758, 0x234710 and 0x2735F0 vs the ports (menu capture)") {
     constexpr u32 kText = 0x1EF0200, kBox = 0x1EF0100, kDst = 0x1EF0600;
     // A help string, or one made of words, separators (3), line ends, a box end (0x17), Shift-JIS pairs.
     auto put_text = [](std::span<u8> ram, Rng& r, u32 at) {
@@ -567,6 +567,21 @@ DIFF_TEST(layout_text_box, "the menu help box: 0x22B258, 0x248758 and 0x234710 v
             wr32(ram, kBox + 8, w);
         }
         return {{kBox, kText, font, u32(r.range(0, 10))}, {}};
+    });
+    run_gs(ctx, 0x2735F0, 80, [&](std::span<u8> ram, Rng& r) -> StateArgs { // the two texts of Tekken Force's page
+        for (u32 k = 0; k < 2; k++) {
+            const u32 at = kText - 0x100 + 0x200 * k, entry = 0x1CE50E0 + 12 * (0xE3 + k), box = 0x1E341D0 + 0x20 * k;
+            put_text(ram, r, at);
+            u32 n = 0;
+            while (rd8(ram, at + n) != 0)
+                n++;
+            wr32(ram, entry, at), wr32(ram, entry + 4, n), wr32(ram, entry + 8, u32(r.chance(0.7) ? s32(n) : r.range(0, s32(n))));
+            const u32 words[7] = {u32(r.range(0, 300)), u32(r.range(0, 400)), u32(r.range(40, 600)), u32(r.range(0, 200)),
+                                  u32(r.range(0, 4)), u32(r.range(0, 4)), u32(r.range(-4, 12))};
+            for (u32 j = 0; j < 7; j++)
+                wr32(ram, box + 4 * j, words[j]);
+        }
+        return {{}, {}};
     });
 }
 

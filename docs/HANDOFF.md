@@ -6531,6 +6531,7 @@ stand-ins for sound in `text_screen.cpp` are gone. Pieces: `src/audio/spu2`, `sr
 - **Seen in the app** (`T4R_FRAME_DIR`, no window): stage 1 for about 5,000 frames, with waves, labels, bars and reinforcements; the first 1,200 frames of
   stages 2, 3 and 4, reached by writing the stage's number (`T4R_FRONT_POKE=700-1000:2A8C28=<0..3>`, a new developer aid).
 - **Not seen yet:** a stage's end page, the way from one stage to the next, the names. The black under the names is drawn by the app from the
-  game's state (`0x2D8790`), untested. **Without a port:** `0x1DC508` (button pictures), `0x221CF0`, `0x18CAF8`, `0x239520` (debris that flies).
+  game's state (`0x2D8790`), untested.
+- Ported after that: `0x1DC508` (button pictures), `0x221CF0`, `0x18CAF8`, `0x239520` (debris that flies); 0 mismatches.
 
 **Tests.** v17 (before the Tekken Force work): 1,522 jobs, 1,518 pass, the 4 known failures. The full suite hasn't run since.

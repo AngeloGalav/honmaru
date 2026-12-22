@@ -235,6 +235,8 @@ person, 1 the computer; Tekken Force's others 2, 3 or 4), the distance `0x225898
   `0x309C50`.
 - Music (`0x2226F0`): by stage at `0x31ABF0`; 0x2C means one of 19 at random; side 0 or 1 gives 0x27 or 0x26. The exhibition swaps sides.
 - Stage sounds (`0x221E08`): up to 6 records of 0x40 at `0x1CC9D30` with ids, place and an update routine. Stages 0-6, 8, 9 and 13 have some.
+  Stage 13's (`0x221CF0`, verified by `stage_sound_waver`): loudness 0.7 + 0.15 · sin of the angle `0x356D80`, which grows by 0x69 a frame of
+  0x10000; 1 in state 17; nothing while Tekken Force's zone in play has an id (+0x4C) from 3 to 6.
 - Waves (`0x1B1FE0`): three of 0x1060 at `0x3580F0`; the stage's list is at `0x30A710 + 8 * stage`. Each starts after 1024 steps, each
   repeated until `0x1B1B50` returns 0.
 - Replay header at `0x357DC0`: when a replay plays, the match's settings come from it; else they are saved into it.

@@ -6,6 +6,9 @@
 
 #include "base/ee_float.h"
 #include "fight/vec4.h"
+#include "sdk/rand.h"
+#include "sdk/trig.h"
+#include "sdk/vu0.h"
 
 namespace t4r::fight {
 
@@ -485,6 +488,141 @@ static u32 debris_node(std::span<u8> ram, StepCall call, u32 rec, u32 piece, u32
     return node;
 }
 
+// The middle of a piece in the world: its own point (+0x84) through its matrix.
+static void piece_middle(std::span<u8> ram, u32 own) {
+    const u32 middle = rd32(ram, own + 0x84);
+    F to[3];
+    for (u32 k = 0; k < 3; k++)
+        to[k] = ee::madd(ee::madd(ee::madd(real(ram, own + 4 * k) * real(ram, middle), real(ram, own + 0x10 + 4 * k), real(ram, middle + 4)),
+                                  real(ram, own + 0x20 + 4 * k), real(ram, middle + 8)), real(ram, own + 0x30 + 4 * k), F::raw(kOne));
+    for (u32 k = 0; k < 3; k++)
+        put(ram, own + 0x50 + 4 * k, to[k]);
+    wr32(ram, own + 0x5C, kOne);
+}
+
+// The matrix at `m`: turned by the angles at `turn` (z, y, x).
+static void turn_by(std::span<u8> ram, u32 m, u32 turn) {
+    sdk::rot_z_compose(ram, m, m, rd32(ram, turn + 8));
+    sdk::rot_y_compose(ram, m, m, rd32(ram, turn + 4));
+    sdk::rot_x_compose(ram, m, m, rd32(ram, turn));
+}
+
+// A direction from two angles, `size` long.
+static vec::V4 toward(F a, F b, F size) {
+    const F zero = F::raw(0), one = F::raw(kOne);
+    const F ca = F::raw(sdk::cos_poly(a.bits)), cb = F::raw(sdk::cos_poly(b.bits)), flat = ca * size;
+    F sa = ee::sqrt(ee::msub(one, ca, ca)), sb = ee::sqrt(ee::msub(one, cb, cb));
+    if (a < zero)
+        sa.bits ^= 0x80000000u;
+    if (b < zero)
+        sb.bits ^= 0x80000000u;
+    return {{(sb * flat).bits, (sa * size).bits, (cb * flat).bits, 0}};
+}
+
+// The first frame of a piece that flies: where it starts, which way, how long.
+static void debris_launch(std::span<u8> ram, StepCall call, u32 node, u32 sp) {
+    const F half_one = F::raw(kHalf), ten = F::raw(0x41200000);
+    const auto at = [&](u32 k) { return real(ram, node + k); };
+    const auto some = [&] { return F::raw(sdk::rand_float_0_to_1(ram)) - half_one; };
+    if (word(ram, node + 0x18) < 0) { // anywhere around its place
+        const F round = real(ram, 0x355874);
+        const F a = some() * round, b = some() * round, size = some() * ten;
+        vec::store(ram, node + 0x50, vec::mul3(vec::load(ram, node + 0x50), toward(a, b, size)));
+    } else {
+        for (u32 k = 0x50; k < 0x5C; k += 4) {
+            const F by = some() * ten;
+            put(ram, node + k, at(k) * by);
+        }
+    }
+    wr32(ram, node + 0x5C, kOne);
+    vec::Mat m = vec::identity();
+    for (vec::V4& row : m) {
+        const vec::V4 size = vec::load(ram, node + 0x30);
+        row = vec::mul3(row, size);
+    }
+    vec::store_m(ram, sp, m);
+    turn_by(ram, sp, node + 0x40);
+    m = vec::load_m(ram, sp);
+    vec::store(ram, node + 0x50, vec::add3(vec::vec_mat(m, vec::load(ram, node + 0x50)), vec::load(ram, node + 0x20)));
+
+    const F a = some() * at(0x78), b = some() * at(0x78);
+    copy(ram, node + 0x78, node + 0x6C, 4);
+    const F speed = at(0x60) + some() * at(0x64);
+    vec::store(ram, node + 0x60, toward(a, b, speed));
+    sdk::rot_y_write(ram, sp + 0x40, rd32(ram, node + 0x70));
+    sdk::rot_y_compose(ram, sp + 0x40, sp + 0x40, rd32(ram, node + 0x74));
+    vec::Mat way = vec::load_m(ram, sp + 0x40);
+    for (vec::V4& row : way)
+        row = vec::vec_mat(m, row);
+    vec::store(ram, node + 0x60, vec::vec_mat(way, vec::load(ram, node + 0x60)));
+
+    const s32 more = s32(Out{ram, call}(0x2A2538)) % (word(ram, node + 0x7C) + 1);
+    wr16(ram, node + 0x94, 0);
+    wr16(ram, node + 0x96, u16(rd16(ram, node + 0x96) + u32(more)));
+    const F frames = num(half(ram, node + 0x96));
+    put(ram, node + 0x84, (at(0x84) - at(0x80)) / frames); // the ends become steps a frame
+    put(ram, node + 0x8C, (at(0x8C) - at(0x88)) / frames);
+    put(ram, node + 0x70, some() * at(0x78));
+    put(ram, node + 0x74, some() * at(0x78));
+    wr16(ram, node + 0x1C, u16(rd16(ram, node + 0x1C) + 1));
+}
+
+// Angles past half a turn come back by a whole one. The original's masks give w a turn when z went under.
+static void turn_wrap(std::span<u8> ram, u32 angles) {
+    vec::V4 v = vec::load(ram, angles), side{};
+    const F most = F::raw(ee::fast::mul(rd32(ram, 0x355888), kOne));
+    bool any = false;
+    for (u32 k = 0; k < 3; k++) {
+        const F x = F::raw(v.v[k]), least = F::raw(most.bits ^ 0x80000000u);
+        side.v[k] = x < least ? 0xBF800000 : most < x ? kOne : 0;
+        any |= side.v[k] != 0;
+    }
+    if (!any)
+        return;
+    side.v[3] = side.v[2] == 0xBF800000 ? side.v[2] : 0;
+    for (u32 k = 0; k < 4; k++)
+        v.v[k] = ee::msub(F::raw(v.v[k]) + F::raw(0), F::raw(side.v[k]), real(ram, 0x35588C)).bits;
+    vec::store(ram, angles, v);
+}
+
+void debris_step(std::span<u8> ram, StepCall call, u32 node, u32 sp) {
+    const Out out{ram, call};
+    const auto at = [&](u32 k) { return real(ram, node + k); };
+    const u32 own = rd32(ram, node + 0xA4);
+    if (out(0x215E50, {8}) == 0) {
+        wr32(ram, node + 0x18, rd32(ram, node + 0x18) | 0x10000);
+        return;
+    }
+    if (half(ram, node + 0x1C) == 0)
+        debris_launch(ram, call, node, sp);
+    if (out(0x197A48) != 0 && rd32(ram, rd32(ram, kFilm + 4) + 0x20) != 0) {
+        put(ram, node + 0x40, at(0x40) + at(0x70));
+        put(ram, node + 0x44, at(0x44) + at(0x74));
+        turn_wrap(ram, node + 0x40);
+        vec::add3_to(ram, node + 0x50, node + 0x50, node + 0x60);
+        if (half(ram, node + 0x9A) > 0 && at(0x54) < at(0x9C)) { // the floor: it bounces
+            wr16(ram, node + 0x9A, u16(rd16(ram, node + 0x9A) - 1));
+            put(ram, node + 0x64, at(0x64) * at(0xA0));
+        }
+        const F two = F::raw(0x40000000), light = at(0x80) + at(0x84);
+        put(ram, node + 0x64, at(0x64) - at(0x90));
+        put(ram, node + 0x88, at(0x88) + at(0x8C));
+        put(ram, node + 0x80, light < F::raw(0) ? F::raw(0) : two < light ? two : light);
+        wr16(ram, node + 0x94, u16(rd16(ram, node + 0x94) + 1));
+    }
+    copy(ram, own + 0x74, node + 0x80, 4);
+    vec::Mat m = vec::identity();
+    for (u32 k = 0; k < 3; k++)
+        m[k].v[k] = rd32(ram, node + 0x88);
+    vec::store_m(ram, own, m);
+    turn_by(ram, own, node + 0x40);
+    vec::add3_to(ram, own + 0x30, own + 0x30, node + 0x50);
+    piece_middle(ram, own);
+    if (half(ram, node + 0x94) >= half(ram, node + 0x96))
+        wr32(ram, node + 0x18, rd32(ram, node + 0x18) | 0x10000);
+    out(0x23E9E8, {own});
+}
+
 void debris_still_step(std::span<u8> ram, StepCall call, u32 node) {
     const Out out{ram, call};
     const u32 own = rd32(ram, node + 0xA4);
@@ -511,14 +649,7 @@ void debris_still_step(std::span<u8> ram, StepCall call, u32 node) {
     put(ram, node + 0x80, light);
     wr16(ram, node + 0x94, time);
     put(ram, own + 0x74, light);
-    const u32 middle = rd32(ram, own + 0x84);
-    F to[3];
-    for (u32 k = 0; k < 3; k++)
-        to[k] = ee::madd(ee::madd(ee::madd(real(ram, own + 4 * k) * real(ram, middle), real(ram, own + 0x10 + 4 * k), real(ram, middle + 4)),
-                                  real(ram, own + 0x20 + 4 * k), real(ram, middle + 8)), real(ram, own + 0x30 + 4 * k), F::raw(kOne));
-    for (u32 k = 0; k < 3; k++)
-        put(ram, own + 0x50 + 4 * k, to[k]);
-    wr32(ram, own + 0x5C, kOne);
+    piece_middle(ram, own);
     if (s16(time) >= half(ram, node + 0x96))
         wr32(ram, node + 0x18, rd32(ram, node + 0x18) | 0x10000);
     out(0x23E9E8, {own});

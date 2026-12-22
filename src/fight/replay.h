@@ -32,6 +32,7 @@ void debris_pieces(std::span<u8> ram, StepCall call, u32 rec, u32 place, u32 tur
 // fn @ 0x23F4A8(kind, matrix): a whole model in its place, as Tekken Force's items; 0x23F1F8(record, matrix) its pieces.
 void debris_whole(std::span<u8> ram, StepCall call, u32 kind, u32 matrix);
 void debris_still(std::span<u8> ram, StepCall call, u32 rec, u32 matrix, u32 sp);
+void debris_step(std::span<u8> ram, StepCall call, u32 node, u32 sp); // 0x239520, each frame of a piece that flies
 void debris_still_step(std::span<u8> ram, StepCall call, u32 node); // 0x23A118, each frame
 void debris_end(std::span<u8> ram, u32 node);                  // 0x23E9B8
 u32 debris_model(std::span<u8> ram, u32 id);                   // 0x209750

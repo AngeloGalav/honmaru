@@ -30,6 +30,8 @@ void layout_set_sink(std::vector<LayoutGsCmd>* sink);
 void layout_register(std::span<u8> ram, u8 reg, u64 value);
 // fn @ 0x1DCDD0(picture, base) and 0x1DCE38: the picture's levels and palette to the GS's memory from `base` on.
 void draw_picture(std::span<u8> ram, u32 picture, u32 base);
+// fn @ 0x1DC508: the packets that send the pad buttons' five pictures, one after the other from `base` (text.md §6).
+void pad_icons_packets(std::span<u8> ram, u32 base);
 // fn @ 0x1D9568(a*, b*, colour*): a sprite of one colour; nothing when a corner is out of the GS's range.
 void layout_flat(std::span<u8> ram, u32 a, u32 b, u32 colour);
 
