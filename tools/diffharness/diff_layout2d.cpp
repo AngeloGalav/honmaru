@@ -252,6 +252,13 @@ DIFF_TEST(layout_frame, "fn_0024CC60 (the menu frame) vs t4r::fight::menu_frame 
 }
 
 DIFF_TEST(pause_page_draw, "fn_002723C8 (the pause menu) vs t4r::fight::pause_page_draw (a paused fight's RAM)") {
+    std::vector<u8> state;
+    if (!load_fight_state(ctx, state))
+        return;
+    if (rd32(ByteSpan(state), 0x2A8BF8) == 7) {
+        ctx.note("skipped: practice loads another page, without these objects");
+        return;
+    }
     run_gs(ctx, 0x2723C8, 90, [](std::span<u8> ram, Rng& r) -> StateArgs {
         const u32 page = u32(r.range(0, 2)), list = rd32(ram, 0x1E346B4), n = rd32(ram, list + 0x28);
         ram[0x1E346B9] = u8(!r.chance(0.05));

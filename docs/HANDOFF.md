@@ -6458,3 +6458,46 @@ film or demo when the menu times out; the story's interludes to confirm.
 - The menu's entries were tried one by one: `docs/KNOWN_DIFFERENCES.md` has the list.
 
 **Next step:** the sound (J8.7); then practice and training, the options' pages, the Theater, Tekken Force.
+
+## 2026-12-22 — Handoff to the next session: start here
+
+**Where the work is.** Branch `integrate/qwen`, worktree `/mnt/DATA2_LINUX/big_projects/tekken4-decomp-integrate`, pushed to `origin`. `main`
+(the main checkout) is 14 commits behind it, so **its copy of this file is old**. `integrate/qwen` isn't merged because of the WIP commit
+350a9a4: its test `force_waves` has a mismatch (Tekken Force). To publish once that is settled:
+`git merge --ff-only integrate/qwen` in the main checkout, then push. Leave alone the worktrees `../tekken4-decomp-fmv` and
+`../tekken4-decomp-qwen`, the stash on `main`, and the opencode and `flash_serve` processes.
+
+**What Angelo asked for, in order** (2026-12-22): 1. his nine points on the picture and the flow; 2. the sound; 3. the other modes and the
+menus, each with the original's whole flow (D22: a stand-in isn't done). Point 1 is done but for his own check. He has the preview
+`build/release/t4r-linux-x86_64-20261222b` in the main checkout, and hasn't answered on it yet. Open in it:
+
+- The opponent drawn inside the player in the intros was **not seen again**; its cause was never found on its own. He was asked to look.
+- The preview was only run without a window. No real display or gamepad was tried.
+- Speed: 59.9 frames a second in a fight on the idle machine, about 35 with 14 test jobs running.
+
+**Tests.** Full suite on c2f4ef5: running when this was written; result in `build/scratch/v16.out`, one line a test in `v16.txt`. Known
+failures: `record_scan` (practice_mode), `mode4_challenger` (practice_mode), `layout_small` and `layout_draw` (character_select, a division by
+zero in the test when a list is empty). `pause_page_draw` (practice_mode) fails there too and is fixed since: practice loads another page.
+The suite before it (v15) had only those four in 1,511.
+
+**Next: the sound (J8.7).** `docs/specs/sound.md` has the banks, the streams and the RPC commands; `src/audio` opens the device, and the films
+already play through it. The fight already makes its requests: `0x2248A0`, `0x224C60`, `0x224B78`, `0x224758`, `0x224EF0`, `0x222F80`. In
+`src/app/text_screen.cpp`, `menu_outside` and `fight_outside` answer some of them with nothing. Not known yet: which bank goes to which slot
+(`0x2241B4`, `0x224230`), what plays the music and when, and the meaning of several commands (sound.md §6, §7).
+
+**Then:** practice (`0x1BE5D0`, `0x26EB50`, `0x26D508`, `0x26F500`, `0x1AD968`, `0x24A750`, `0x20DE20`, `0x19E7C8`, `0x1AC228`; drawn by `0x24DDD0`, `0x26F310`) and training (`0x24EF20`);
+the options' pages (draws `0x274A68`, `0x275518`, `0x2772C0`, `0x278C20`, `0x275D28`, `0x277B80`); the Theater (`0x213518`); Tekken Force (tekken_force.md §5,
+`0x262640`, `0x260A20`, `0x2602C0`; a black screen today); whole runs of arcade, time attack, survival and team; VS with two pads. Smaller:
+the beach's wet sand is too dark (gs_core.md §5); plan §7 and the milestones don't have the new priority yet.
+
+**Tools in the worktree's `build/scratch/`** (not in git). First, in every command: `. build/scratch/env.sh` (enters the worktree, sets the disc).
+Run the rest with `docker/dev.sh sh build/scratch/<script>`:
+
+- `bg.sh` with `T=<target>` builds. Never build two targets at once: they share libraries.
+- `film.sh <name> <frames> <pads>` plays from the menu and writes PNGs to `film/<name>/`; `BOOT=5` starts at the notice. Story is
+  `230:cross,500:right,560:cross`; the menu's other lines need `200:down` and so on first. `T4R_QUICK_WINS=1` wins rounds on time, `T4R_FRAME_STEP=20`
+  keeps every 20th frame. `sfilm.sh <capture> <frames> <pads>` starts from a capture in `build/sv/`.
+- `addports.py <file>` adds entries to `dispatch_table.cpp` (examples `e44.py` to `e47.py`; add the `#include` by hand). A port's frame size
+  must be the original's, or nested routines read other leftover stack words.
+- `verify.sh <harness copy> <out> <jobs>` runs the full suite, about an hour. `one.sh` and `pg.sh` show single tests side by side.
+- `--frames` runs are not paced: measure real speed without it.
