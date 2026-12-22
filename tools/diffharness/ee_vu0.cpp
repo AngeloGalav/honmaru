@@ -145,7 +145,11 @@ void exec_co(Ee& e, u32 op) {
     }
     case 0x34: if (fd & 15) e.vi[fd & 15] = e.vi[fs & 15] & e.vi[ft & 15]; return;
     case 0x35: if (fd & 15) e.vi[fd & 15] = e.vi[fs & 15] | e.vi[ft & 15]; return;
-    case 0x38: case 0x39: e.unimplemented(op, "COP2 VCALLMS"); 
+    case 0x38:
+        if (!e.vu0_micro) e.unimplemented(op, "COP2 VCALLMS");
+        e.vu0_micro(e, op >> 6 & 0x7FFF);
+        return;
+    case 0x39: e.unimplemented(op, "COP2 VCALLMSR");
     default: break;
     }
     if (funct < 0x3C) e.unimplemented(op, "COP2");

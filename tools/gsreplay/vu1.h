@@ -1,6 +1,6 @@
 #pragma once
 
-// A VU1 interpreter for the developer tools: the reference the engine's own versions of the VU1 programs
+// A VU interpreter (VU1's programs, and VU0's for the harness) for the developer tools: the reference the engine's own versions of the VU1 programs
 // are compared with. The C++ counterpart of tools/vu/vu1.py (same model of rounding, flags and latencies);
 // never linked into the engine.
 
@@ -22,9 +22,10 @@ class Vu1Interp : public gs::Vif1 {
     u16 vi[16]{};
     u32 acc[4]{}, i = 0, q = 0, p = 0;
 
+    u32 clip = 0; // the clipping flags, between programs
+
   private:
     u8 code_[16384]{};
-    u32 clip_ = 0;
 };
 
 } // namespace t4r

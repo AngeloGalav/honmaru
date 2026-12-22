@@ -134,6 +134,8 @@ public:
     std::vector<u32> call_stack; // callees entered by jal/jalr and not yet returned (debugging aid) // syscalls return 0 instead of trapping (whole-frame replays)
     bool protect_text = true; // trap on stores into .text (catches runaway pointers)
     u32 stack_top = kStackTop; // $sp at the start of call() (whole-frame tests set the original's depth)
+    std::function<void(Ee&, u32)> vu0_micro; // runs the VU0 program at an instruction pair (VCALLMS); none: a trap
+    bool dma = false;         // do the scratchpad's transfers (DMAC channels 8 and 9) when they are started
     u32 cop0_random = 0;      // what mfc0 of COP0 Random (register 1) reads
 
     // ---- memory -------------------------------------------------------
@@ -208,6 +210,7 @@ private:
     void exec_regimm(u32 op);
     void branch(bool taken, s32 off, bool likely);
     void check_call(u32 target);
+    void scratch_dma(u32 channel);
 
     Bytes ram_, pristine_;
     std::array<u8, kScratchSize> scratch_{};
@@ -238,7 +241,10 @@ template <typename T> void Ee::store(u32 a, T v) {
     std::memcpy(host_ptr(a, sizeof(T)), &v, sizeof(T));
     // DMA channel CHCR (0x1000_8000..0x1000_EFFF, register offset 0 in each 0x400 block):
     // a transfer started here completes at once, so STR (bit 8) reads clear and waits fall through.
-    if (a >= 0x10008000u && a < 0x1000F000u && (a & 0x3FF) == 0) host_ptr(a, 4)[1] &= u8(~1u);
+    if (a >= 0x10008000u && a < 0x1000F000u && (a & 0x3FF) == 0) {
+        if (dma && (a == 0x1000D000u || a == 0x1000D400u)) scratch_dma(a);
+        host_ptr(a, 4)[1] &= u8(~1u);
+    }
 }
 
 std::string hex32(u32 v);

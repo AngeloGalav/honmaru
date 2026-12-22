@@ -70,10 +70,10 @@ void Vu1Interp::run(u32 pc) {
     long ready[32][4]{};
     // Flag pipelines: values visible four cycles after their instruction.
     struct Flag { long t; u32 v; };
-    Flag mac[8]{}, clip[8]{};
+    Flag mac[8]{}, clips[8]{};
     int nmac = 0, nclip = 0;
     for (auto& f : mac) f.t = -100;
-    u32 clip_base = clip_;
+    u32 clip_base = clip;
     Pend qp{-1, 0}, pp{-1, 0};
     auto settle = [&] {
         if (qp.t >= 0 && qp.t <= cyc) q = qp.v, qp.t = -1;
@@ -87,9 +87,9 @@ void Vu1Interp::run(u32 pc) {
         return v;
     };
     auto clip_now = [&] {
-        while (nclip && clip[0].t <= cyc) {
-            clip_base = (clip_base << 6 | clip[0].v) & 0xFFFFFF;
-            for (int k = 1; k < nclip; k++) clip[k - 1] = clip[k];
+        while (nclip && clips[0].t <= cyc) {
+            clip_base = (clip_base << 6 | clips[0].v) & 0xFFFFFF;
+            for (int k = 1; k < nclip; k++) clips[k - 1] = clips[k];
             nclip--;
         }
         return clip_base;
@@ -331,7 +331,7 @@ void Vu1Interp::run(u32 pc) {
         // ---- the upper's results
         if (do_clip) {
             clip_now();
-            clip[nclip++] = {cyc + 4, cj};
+            clips[nclip++] = {cyc + 4, cj};
         }
         if (setmac) {
             u32 m = 0;
@@ -354,7 +354,7 @@ void Vu1Interp::run(u32 pc) {
             if (qp.t >= 0) q = qp.v;
             if (pp.t >= 0) p = pp.v;
             cyc += 10;
-            clip_ = clip_now();
+            clip = clip_now();
             next_pc_ = pc;
             return;
         }

@@ -158,6 +158,48 @@ u32 Ee::alloc_bytes(ByteSpan data, u32 align) {
     return p;
 }
 
+// The two scratchpad channels: from it to MADR (8, through the ring RBOR/RBSR when the address is inside it), and to it (9)
+// from MADR, or with a source chain from TADR whose tags travel too when TTE is set.
+void Ee::scratch_dma(u32 ch) {
+    const u32 chcr = r32(ch), base = kScratchBase;
+    if (!(chcr & 0x100)) return;
+    u32 sadr = r32(ch + 0x80) & 0x3FF0, qwc = r32(ch + 0x20) & 0xFFFF;
+    auto qword = [&](u32 to, u32 from) { std::memcpy(host_ptr(to, 16), host_ptr(from, 16), 16); };
+    if (ch == 0x1000D000u) {
+        u32 madr = r32(ch + 0x10);
+        for (; qwc; qwc--, sadr = (sadr + 16) & 0x3FF0) {
+            qword(madr, base + sadr);
+            madr += 16;
+            if (madr == 0x180000u) madr = 0x100000u; // the packets' ring
+        }
+        w32(ch + 0x10, madr);
+    } else {
+        u32 madr = r32(ch + 0x10), tadr = r32(ch + 0x30);
+        const bool chain = (chcr >> 2 & 3) == 1;
+        for (bool more = true; more;) {
+            if (chain) {
+                const u32 tag = r32(tadr), id = tag >> 28 & 7, addr = r32(tadr + 4);
+                qwc = tag & 0xFFFF;
+                if (chcr & 0x40) qword(base + sadr, tadr), sadr = (sadr + 16) & 0x3FF0;
+                switch (id) {
+                case 0: madr = addr, more = false; break;
+                case 1: madr = tadr + 16, tadr = madr + 16 * qwc; break;
+                case 2: madr = tadr + 16, tadr = addr; break;
+                case 3: case 4: madr = addr, tadr += 16; break;
+                case 7: madr = tadr + 16, more = false; break;
+                default: trap(TrapKind::Unimplemented, "scratchpad chain with a call");
+                }
+            } else {
+                more = false;
+            }
+            for (; qwc; qwc--, madr += 16, sadr = (sadr + 16) & 0x3FF0) qword(base + sadr, madr);
+        }
+        w32(ch + 0x10, madr);
+        w32(ch + 0x30, tadr);
+    }
+    w32(ch + 0x20, 0);
+}
+
 void Ee::hle(u32 address, std::function<void(Ee&)> fn, std::string name) {
     hle_[address] = {std::move(fn), std::move(name)};
 }
