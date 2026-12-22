@@ -4,10 +4,6 @@
 
 namespace t4r {
 
-namespace {
-constexpr int kBytesPerMs = 48000 * 2 /* channels */ * 2 /* s16 */ / 1000;
-}
-
 bool AudioDevice::open(std::string& err) {
     SDL_AudioSpec spec;
     spec.freq = 48000;
@@ -23,15 +19,18 @@ bool AudioDevice::open(std::string& err) {
     return true;
 }
 
-void AudioDevice::feed_silence(int ms) {
-    if (!stream_)
+void AudioDevice::queue(const int16_t* pcm, size_t frames, int rate) {
+    if (!stream_ || frames == 0)
         return;
-    uint8_t silence[kBytesPerMs * 100] = {}; // 100 ms of s16 stereo
-    while (ms > 0) {
-        int chunk = ms > 100 ? 100 : ms;
-        SDL_PutAudioStreamData((SDL_AudioStream*)stream_, silence, kBytesPerMs * chunk);
-        ms -= chunk;
-    }
+    const SDL_AudioSpec src{SDL_AUDIO_S16, 2, rate};
+    auto* s = static_cast<SDL_AudioStream*>(stream_);
+    SDL_SetAudioStreamFormat(s, &src, nullptr); // data already queued keeps its own format
+    SDL_PutAudioStreamData(s, pcm, int(frames * 4));
+}
+
+void AudioDevice::clear() {
+    if (stream_)
+        SDL_ClearAudioStream(static_cast<SDL_AudioStream*>(stream_));
 }
 
 void AudioDevice::close() {

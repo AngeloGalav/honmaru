@@ -5396,6 +5396,8 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
 
 ## 2026-12-19 — J6.5: the FMVs play through FFmpeg
 
+**Corrected 2026-12-22 (last entry):** the streams are not damaged and do carry the sound; the rate code is 4.
+
 - **D14 revised (Angelo, 2026-12-17):** J6.5 plays the movies through **FFmpeg**, LGPL build
   (`--disable-gpl`), **dynamically linked**; the clean-room MPEG-2 decoder is not needed.
   Recorded in the plan §7.
@@ -6169,3 +6171,18 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
 - **Next:** census order continues: `0x19E7C8`, `0x1AD968`, `0x20DE20`, `0x1FA9E0`, `0x226BE8`,
   `0x253E28`, `0x23C178`, `0x1A16F8`, `0x1A7F58`, `0x2256B0`, `0x241AD8`, `0x182430`, then the
   1-hit entries.
+
+## 2026-12-22 — Qwen's branches merged; the movies fixed (J6.5)
+
+- **Merged:** `qwen/fmv` and `qwen/rig-camera` (30 commits, J8.1 ports: camera, CPU AI tick, frame drivers).
+  No routine was ported twice. Open from the second branch: `record_scan` (see its entry of 2026-12-18), and
+  `0x242040`, which the whole-frame replay leaves as the original code.
+- **Movies, fixed facts** (mpeg2_fmv.md, rewritten): each record interleaves 39 sectors of video with 2 of
+  stereo 44.1 kHz ADPCM. The "damaged data" was that sound read as video. The table at 0x31D690 is decoded.
+- **Movie player rewritten:** sound, the original's first/end pictures and skip rule, 29.97 pictures per second
+  (after the merge it would have shown one per 59.94 Hz tick, twice too fast), FFmpeg optional as D21 asks.
+- **Verified:** `t4r_video_tests` passes on all 27 movies (120 pictures each) and on movies 1, 8, 13 and 14 from
+  start to end, 0 decode errors. In the app, headless: picture and skip. **Not checked:** the sound by ear, and
+  the audio/picture sync of movies 0 and 1, whose first 40 pictures are hidden.
+- **Also fixed:** the engine read the rankings defaults from a freed copy of the boot ELF, and it queued 32 ms
+  of silence every 16.7 ms tick, so queued audio grew without end.

@@ -82,7 +82,8 @@ bool Engine::init(const Options& opt, std::string& err) {
         rankings_.resize(kRankingsSize);
         ElfImage elf;
         std::string eerr;
-        if (elf.load(vfs_->disc().boot_elf(), eerr))
+        const Bytes boot = vfs_->disc().boot_elf(); // ElfImage keeps a span into it
+        if (elf.load(boot, eerr))
             rankings_init_defaults(elf, rankings_.data());
     }
     std::string aerr;
@@ -255,7 +256,6 @@ int Engine::run() {
         if (stack_.empty())
             quit_ = true;
         render_and_present();
-        audio_.feed_silence(32);
         if (opt_.frames > 0 && ++frames >= opt_.frames)
             quit_ = true;
         if (paced) {

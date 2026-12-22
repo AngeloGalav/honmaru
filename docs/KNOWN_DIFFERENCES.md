@@ -41,8 +41,8 @@ and timer from the ported, diff-tested fight core.
 
 - **Text uses a stand-in 8×8 bitmap font**, not the game's font: its text-layout format is
   undecoded (decision D12).
-- **FMV movies are placeholders** (decision D14): the arcade/story ending, intros and Theater are
-  MPEG-2 MP@ML streams (records 47–74); the decoder is its own milestone (J6.5).
+- **FMV movies are not in the game flow yet**: `--screen movie --movie N` plays any of them with sound
+  (J6.5), but the endings, intros and Theater still show placeholders.
 - Stage lighting and fog are calibrated for the beach capture; other stages approximate. With a
   save-state RAM image, the fighters use the game's own light rig and the stage draws only the
   objects the game's cull keeps. Without one, the fighters use a stand-in shading and every stage

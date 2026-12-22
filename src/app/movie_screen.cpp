@@ -1,6 +1,7 @@
 #include "app/movie_screen.h"
 
 #include <cstdio>
+#include <cstdlib>
 
 #include "app/engine.h"
 #include "app/framebuffer.h"
@@ -9,31 +10,51 @@
 
 namespace t4r {
 
+namespace {
+// The original takes a skip once 20 ticks have passed, on any face button or Start (mpeg2_fmv.md §4).
+constexpr int kSkipDelay = 20;
+constexpr uint32_t kSkipButtons = kPadStart | kPadTriangle | kPadCircle | kPadCross | kPadSquare;
+constexpr uint64_t kAudioLead = video::kMovieSampleRate / 15; // queued ahead of the picture, against underruns
+} // namespace
+
+MovieScreen::~MovieScreen() {
+    if (eng_)
+        eng_->audio().clear();
+}
+
 bool MovieScreen::init(Engine& eng, int movie, std::string& err) {
-    return player_.open(eng.vfs().disc(), movie, err);
+    if (!player_.open(eng.vfs().disc(), movie, err))
+        return false;
+    eng_ = &eng;
+    eng.audio().clear();
+    return true;
 }
 
 void MovieScreen::on_pad(Engine&, uint32_t pressed) {
-    if (pressed & kPadStart)
-        quit_requested = true; // the original's player skips on input (modes.md §3)
+    if (ticks_ >= kSkipDelay && (pressed & kSkipButtons))
+        quit_requested = true;
 }
 
-void MovieScreen::draw(Engine&, Framebuffer& fb) {
-    fb.clear(rgba(0, 0, 0));
-    if (!ended_ && !player_.next(frame_))
-        ended_ = true; // hold the last frame; the flow would move on here
-    if (frame_.width > 0) {
-        // The movie is 640x448, the framebuffer's own size; blit centred if the window differs.
-        const int x = (fb.width() - frame_.width) / 2;
-        const int y = (fb.height() - frame_.height) / 2;
-        fb.blit(x, y, frame_.width, frame_.height, frame_.rgba.data());
+void MovieScreen::draw(Engine& eng, Framebuffer& fb) {
+    if (ticks_ % 2 == 0 && !quit_requested) {
+        if (!player_.next(frame_))
+            quit_requested = true;
+        const uint64_t due = uint64_t(ticks_ / 2 + 1) * video::kMovieSampleRate * 1001 / 30000 + kAudioLead;
+        pcm_.clear();
+        player_.read_audio(size_t(due - pcm_sent_), pcm_);
+        pcm_sent_ += pcm_.size() / 2;
+        eng.audio().queue(pcm_.data(), pcm_.size() / 2, video::kMovieSampleRate);
     }
+    fb.clear(rgba(0, 0, 0));
+    if (frame_.width > 0)
+        fb.blit((fb.width() - frame_.width) / 2, (fb.height() - frame_.height) / 2, frame_.width,
+                frame_.height, frame_.rgba.data());
     if (const char* dir = std::getenv("T4R_FRAME_DIR")) {
         char name[32];
-        std::snprintf(name, sizeof name, "/f%04d.png", dump_);
+        std::snprintf(name, sizeof name, "/f%05d.png", ticks_);
         write_png(std::string(dir) + name, fb.width(), fb.height(), fb.pixels());
     }
-    ++dump_;
+    ticks_++;
 }
 
 } // namespace t4r

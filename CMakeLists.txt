@@ -23,13 +23,22 @@ add_library(t4r_fight STATIC src/fight/moveset.cpp src/fight/damage.cpp src/figh
 target_link_libraries(t4r_fight PUBLIC t4r_base t4r_sdk t4r_disc)
 
 # The IPU's IDEC (the front end's backdrop videos, menus.md §9.15) and the FMV player (J6.5).
-# FMV decoding is FFmpeg (D14): an LGPL build, dynamically linked (docker/dev.Dockerfile).
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(FFMPEG REQUIRED libavcodec libavutil libswscale)
-add_library(t4r_video STATIC src/video/ipu_idec.cpp src/video/fmv.cpp)
-target_include_directories(t4r_video PUBLIC ${FFMPEG_INCLUDE_DIRS})
-target_link_directories(t4r_video PUBLIC ${FFMPEG_LIBRARY_DIRS})
-target_link_libraries(t4r_video PUBLIC t4r_base ${FFMPEG_LINK_LIBRARIES})
+# FMV pictures need FFmpeg (D14): an LGPL build, dynamically linked. Optional: without it movies are skipped.
+add_library(t4r_video STATIC src/video/ipu_idec.cpp src/video/movie_stream.cpp src/video/fmv.cpp)
+target_link_libraries(t4r_video PUBLIC t4r_base t4r_disc)
+option(T4R_FFMPEG "Play the FMVs through FFmpeg" ON)
+if(T4R_FFMPEG)
+  find_package(PkgConfig)
+  if(PkgConfig_FOUND)
+    pkg_check_modules(FFMPEG IMPORTED_TARGET libavcodec libavutil libswscale)
+  endif()
+  if(FFMPEG_FOUND)
+    target_link_libraries(t4r_video PRIVATE PkgConfig::FFMPEG)
+    target_compile_definitions(t4r_video PRIVATE T4R_HAVE_FFMPEG)
+  else()
+    message(STATUS "FFmpeg not found: building without movie playback")
+  endif()
+endif()
 
 # Minimal PNG writer, shared by the engine (--shot) and t4tool (tex export).
 find_package(ZLIB REQUIRED)

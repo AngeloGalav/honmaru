@@ -1,8 +1,9 @@
 #pragma once
 
-// The SDL audio device (docs/ARCHITECTURE.md: SDL audio streams). J2 opens the device and feeds silence;
-// the SPU2-style mixer lands at J5 and pushes real samples through the same stream.
+// The SDL audio device (docs/ARCHITECTURE.md: SDL audio streams): one stream of queued PCM, which SDL
+// resamples. An empty queue plays as silence. The SPU2-style mixer will feed the same queue (J8.7).
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -16,8 +17,9 @@ public:
     bool open(std::string& err);
     void close();
     bool ok() const { return stream_ != nullptr; }
-    // Keep the device fed; J5 replaces this with the SPU2-style mixer.
-    void feed_silence(int ms);
+    // Queues `frames` interleaved stereo s16 sample frames at `rate` Hz.
+    void queue(const int16_t* pcm, size_t frames, int rate);
+    void clear(); // drops what is queued
 
 private:
     void* stream_ = nullptr; // SDL_AudioStream* (the device's default stream)

@@ -7,6 +7,7 @@
 | Code checker self-test | `docker/dev.sh python3 -I tools/check_program_code.py --self-test` | no | CI (and as part of the scan) |
 | Build + interpreter self-tests | `docker/dev.sh sh -c 'cmake -S . -B build/dev -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/dev'` then `docker/dev.sh ./build/dev/t4r_diffharness --selftest` | no | pre-commit, CI |
 | Differential tests against the original | `docker/dev.sh ./build/dev/t4r_diffharness "/game/SLUS-20328 (1.00).iso" [filter]` | yes | by hand, after porting a routine |
+| Movies: interleave, picture, sound | `docker/dev.sh sh -c 'T4R_DISC="/game/SLUS-20328 (1.00).iso" ./build/dev/t4r_video_tests'` | yes | by hand |
 
 - **Pre-commit hook** `.githooks/pre-commit`. Enable it once per clone with `git config core.hooksPath .githooks`.
   It takes the disc from `$T4R_DISC`, otherwise the first `game/*.iso`, and refuses the commit without a disc.

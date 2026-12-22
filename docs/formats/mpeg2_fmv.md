@@ -1,18 +1,12 @@
-# The FMV streams — raw MPEG-2 in DATA.BIN records 47..74 (J6.5)
+# The FMVs: DATA.BIN records 47..74 (J6.5)
 
-The game's movies are plain MPEG-2 video elementary streams stored as raw DATA.BIN records;
-there is no container, no header, no Namco wrapping. Decision D14 (Angelo, 2026-12-17): J6.5
-plays them through FFmpeg (LGPL build, dynamically linked), so this file records only the
-facts the player needs. Facts verified 2026-12-19 against the NTSC-U disc (`SLUS_203.28`) with
-FFmpeg n7.1 (`--disable-gpl` build in `docker/dev.Dockerfile`) and the raw disc bytes.
+Facts verified 2026-12-19 and 2026-12-22 on the NTSC-U disc. **This replaces the first version of this file**,
+which said the streams held damaged data and no sound: it was reading the sound as video (§2).
 
 ## 1. Which record is which movie
 
-Movie `m` (the id the mode-8 player takes, modes.md §3: `0x228580(movie, kind, A, subA, B,
-subB)`, player fn `0x227BD8`) is **DATA.BIN record 47 + m**, `m = 0..27`. The records are raw
-(`id_hi = 0xFFFF`, so the first-4-KiB flip of data_bin.md does not apply) and every non-empty
-one begins with `00 00 01 B3` (MPEG-2 `sequence_start`). Record 59 (movie 12) is empty — the
-game has no movie 12.
+Movie `m` (the id the mode-8 player takes, modes.md §3) is DATA.BIN record `47 + m`, `m = 0..27`. The records
+are raw (`id_hi = 0xFFFF`: no flip). Record 59 (movie 12) is empty.
 
 | record | movie | lba | size (MB) |
 | --- | --- | --- | --- |
@@ -45,49 +39,49 @@ game has no movie 12.
 | 73 | 26 | 995078 | 67.3 |
 | 74 | 27 | 1027960 | 44.4 |
 
-The record tail is zero-padded (the last bytes are `00 00 00 00 00 00 00 00`), so the stream
-ends with padding after the last access unit; the parser tolerates it.
+## 2. The interleave
 
-## 2. The stream format (verified from the sequence headers + FFmpeg decode)
+A record is a run of **41-sector blocks** (83,968 bytes): **39 sectors of MPEG-2 video, then 2 sectors of
+sound**. Every record's size is a whole number of blocks, checked by hand for movies 0..26.
 
-Every record's `sequence_start` decodes to: **640×448**, `aspect_ratio_information = 2`
-(4:3), `frame_rate_code = 3` (29.97 fps), MPEG-2 Main Profile @ Main Level, 4:2:0,
-**interlaced, top field first** (FFmpeg: `interlaced_frame = 1`, `top_field_first = 1`,
-`field_order = TT`). This matches modes.md §3's claim (640×448 4:3 rate 3 MP@ML interlaced).
-There is no audio in these records — the game's FMV audio is separate (unknown where; not
-needed for J6.5's video playback).
+- Verified on the first 292 blocks (220 for movie 14, its whole length) of all 27 movies: the two sound
+  sectors hold only valid PS-ADPCM frames in every block. With them removed, the video has **0** out-of-place
+  MPEG start codes; with them left in, 41 to 169 per movie.
+- With the split, FFmpeg decodes movies 1, 8, 13 and 14 from start to end with 0 errors, and the first 120
+  shown pictures of every movie with 0 errors (`t4r_video_tests`).
 
-FFmpeg decodes them with the `mpegvideo` parser + `mpeg2video` decoder out of the box: movie 1
-(record 48) yields 640×448 yuv420p frames, access units of 8–88 KB, ~600 frames in the first
-~30 MB. Frames come out in display order; the caller paces them (the engine shows one per
-draw).
+**Video:** MPEG-2 MP@ML, 640x448, 4:3 (`aspect_ratio_information` 2), `frame_rate_code` 4 (30000/1001 per
+second), 8 Mbit/s, frame pictures, interlaced top field first.
 
-## 3. Damaged data
+**Sound:** stereo PS-ADPCM without a header, filter/shift coding as in sound.md §3.1. L and R alternate every
+**0x200 bytes**, L first, as in the music streams: each channel opens with a silent frame, at bytes 0 and
+0x200 of the first sound sector (verified, movies 1, 2, 8, 13, 14, 24). The history runs on across blocks.
 
-The streams carry damaged macroblocks ("ac-tex damaged", "Invalid mb type in I-frame",
-concealment messages) that FFmpeg conceals — the PS2's IPU had to do the same. Worse, at least
-one access unit is rejected outright: movie 1 at record offset **3668968** (66120 bytes,
-starting with a valid `sequence_start` + extension + a complete picture) makes
-`avcodec_send_packet` return `AVERROR_INVALIDDATA`. The bytes are exactly the disc bytes (the
-parser split is correct) — the stream itself is malformed there. The player therefore **drops
-any AU the decoder rejects** and keeps playing (one dropped AU ≈ a skipped frame, what the
-original hardware effectively showed at that point).
+**Rate: 44,100 Hz.** Verified by length: at 44.1 kHz the last audible sound of movies 8, 13, 14 and 24 falls
+within 0.06 s of the last picture; at 48 kHz it would end 1.4 to 5 s early. A block carries 1.8 % more sound
+than its video lasts, so sound accumulates ahead of the picture and the tail is silence.
 
-## 4. The movie parameter table at `0x31D690`
+## 3. The movie table at `0x31D690`
 
-The program holds a 16-byte-row table at vaddr `0x31D690`, one row per movie id:
-`{u32 m, u32 packed, u32 1, u32 flag}` — e.g. m=0 `0x0A020028`, m=1 `0x0E3A0028`, m=26
-`0x2A940000`, all others `0x27100000`. Its layout is **not decoded** (unknown); the player
-does not need it for standalone playback.
+16-byte rows, one per movie: `{u32 movie, s16 first, s16 end, s32, s32}`. (verified: reading `fn 0x00227BD8`)
 
-## 5. How t4r plays them
+- Pictures before `first` are decoded and not shown. Playback ends once picture `end` is reached. Movie 0 shows
+  [40, 2562) and movie 1 [40, 3642); the others have `first` 0 and `end` 10000 or 10900, past their length.
+- The word at +0xC selects whether the sound is stopped on the way out. +0x8: unknown.
 
-`src/video/fmv.{h,cpp}` (`t4r::video::FmvPlayer`): streams the record through
-`Disc::read_record_range` in 64 KiB blocks into a 512 KiB parser window (records run to
-179 MB — never slurped whole), feeds `av_parser_parse2` → `avcodec_send_packet` →
-`avcodec_receive_frame`, and converts with `sws_scale` to RGBA8 (the framebuffer's
-`0xAABBGGRR` order). `--screen movie --movie N` plays one movie (`src/app/movie_screen.cpp`);
-Start skips, the stream end holds the last frame. FFmpeg is dynamically linked (D14): the
-image builds it `--disable-gpl --enable-shared --disable-everything
---enable-parser=mpegvideo --enable-decoder=mpeg2video`, and CMake finds it via pkg-config
-(`libavcodec libavutil libswscale`).
+## 4. The original player, as far as the port needs it (`fn 0x00227BD8`, verified by reading)
+
+- The sound starts when three shown pictures are queued. It starts from the beginning of the sound data, even
+  when `first` is not 0 (**inferred**: nothing on the EE side skips any).
+- 20 ticks after that, a skip is accepted. For request kind 1 it is any face button or Start; for kind 3, Start
+  on a port the request allows; kinds 0 and 2 can't be skipped.
+- After the end or a skip it waits 20 ticks, then goes to the request's first (mode, sub) pair at the end of
+  the movie, or the second after a skip.
+
+## 5. The port
+
+`src/video/movie_stream.*` holds the interleave, the table and the ADPCM decode. `src/video/fmv.*` decodes the
+picture through FFmpeg (D14; optional, CMake `T4R_FFMPEG`: without it `open` fails with a message).
+`--screen movie --movie N` plays one movie with sound (`src/app/movie_screen.*`), one picture every two
+59.94 Hz ticks, and closes at the end or on a skip. It always uses kind 1's skip rule and does not
+deinterlace. Not wired into the game flow yet.

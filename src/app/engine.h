@@ -59,6 +59,7 @@ public:
     int run();
 
     Vfs& vfs() { return *vfs_; }
+    AudioDevice& audio() { return audio_; }
     // The pad bits held this frame (virtual pad + the --pad script) and the full pad state:
     // the fight screen feeds these through the ported pad pipeline every frame (input.md).
     uint32_t pad_held() const { return held_; }

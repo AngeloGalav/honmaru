@@ -1,18 +1,14 @@
 #pragma once
 
-// FMV playback (J6.5, decision D14): the game's movies are raw MPEG-2 video elementary streams
-// in DATA.BIN records 47..74 (docs/formats/mpeg2_fmv.md, modes.md §3). Decoding is FFmpeg's
-// mpegvideo parser + mpeg2video decoder — an LGPL build, dynamically linked.
+// FMV playback (J6.5, decision D14): the picture is MPEG-2, decoded by FFmpeg (an optional, LGPL,
+// dynamically linked dependency: T4R_FFMPEG); the sound is PS-ADPCM, decoded here. Both come out of one
+// interleaved DATA.BIN record (movie_stream.h, docs/formats/mpeg2_fmv.md).
 
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "base/bytes.h"
-
-namespace t4r {
-class Disc;
-}
+#include "video/movie_stream.h"
 
 namespace t4r::video {
 
@@ -23,38 +19,29 @@ struct FmvFrame {
     std::vector<u32> rgba;
 };
 
-// Streaming player for one movie record: movie m is record 47 + m (movie 12 = record 59 is
-// empty). Frames come out in display order; the caller paces them. The stream is read from the
-// disc in blocks, never slurped whole (records run 18–179 MB).
+// Streams one movie from the disc, block by block. Frames come out in display order; the caller paces them
+// (30000/1001 per second).
 class FmvPlayer {
 public:
-    static constexpr int kFirstRecord = 47;
-    static constexpr int kMovieCount = 28;
-    static constexpr int kEmptyMovie = 12; // record 59 is empty
-    static int record_for(int movie) { return kFirstRecord + movie; }
-
-    FmvPlayer(); // out-of-line (with ~ and move): the pimpl idiom, Impl is incomplete here
+    FmvPlayer();
     ~FmvPlayer();
-    FmvPlayer(FmvPlayer&&) noexcept;
-    FmvPlayer& operator=(FmvPlayer&&) noexcept;
     FmvPlayer(const FmvPlayer&) = delete;
     FmvPlayer& operator=(const FmvPlayer&) = delete;
 
-    // Open movie `movie` (0..27) on `disc`. Returns false with `err` set when the record is
-    // empty or FFmpeg refuses the stream.
+    // `disc` must outlive the player. False with `err` set if the movie is empty or can't be decoded.
     bool open(const Disc& disc, int movie, std::string& err);
-
-    // Decode the next frame into `out`. Returns false at end of stream (or on decode failure).
+    // The next shown frame. False at the end of the movie.
     bool next(FmvFrame& out);
+    // Moves up to `frames` stereo sample frames of the sound read so far to the end of `out`.
+    void read_audio(size_t frames, std::vector<s16>& out);
 
-    int movie() const { return movie_; }
-    int frames_done() const { return frames_done_; }
+    const MovieInfo& info() const { return info_; }
+    int errors() const; // access units rejected or decoded with errors (0 on a good disc)
 
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
-    int movie_ = -1;
-    int frames_done_ = 0;
+    MovieInfo info_;
 };
 
 } // namespace t4r::video

@@ -9,12 +9,17 @@ VERSION=${VERSION:-$(date -u +%Y%m%d)}
 OUT=$REPO/build/release
 
 "$HERE/dev.sh" sh -c 'cmake -S . -B build/release-tree -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_BUILD_RPATH='\''$ORIGIN/lib'\'' \
   && cmake --build build/release-tree --target t4r'
 
 STAGE=$OUT/t4r-linux-x86_64-$VERSION
 rm -rf "$STAGE" "$STAGE.tar.gz"
 mkdir -p "$STAGE"
 cp "$REPO/build/release-tree/t4r" "$STAGE/t4r"
+# FFmpeg's shared libraries (LGPL, D14) go next to the binary, where the user can replace them.
+"$HERE/dev.sh" sh -c 'mkdir -p build/release-tree/lib && for l in avcodec avutil swscale swresample; do
+  f=$(ls /usr/local/lib/lib$l.so.[0-9]* | grep -E "\.so\.[0-9]+$") && cp -L "$f" build/release-tree/lib/; done'
+cp -r "$REPO/build/release-tree/lib" "$STAGE/lib"
 cp "$REPO/docs/KNOWN_DIFFERENCES.md" "$STAGE/KNOWN_DIFFERENCES.md"
 cp "$REPO/THIRD-PARTY-NOTICES.md" "$STAGE/THIRD-PARTY-NOTICES.md"
 cat > "$STAGE/README.md" <<'EOF'
@@ -60,7 +65,8 @@ folders named main_menu, character_select and options_menu, then:
   partner and the stage. The fight that follows is still the older one.
 - OPTIONS opens the ported page; its sub-pages are still the older screens.
 
-**Read KNOWN_DIFFERENCES.md first.** FMV movies are placeholders, and there is no sound.
+**Read KNOWN_DIFFERENCES.md first.** The movies play with `--screen movie --movie N` (0–27), with sound,
+but are not part of the game flow yet. There is no other sound.
 
 The game: https://github.com/AngeloGalav/honmaru — source, docs and the research trail. Tekken is
 a trademark of Bandai Namco Entertainment; this project is not affiliated with or endorsed by it.
