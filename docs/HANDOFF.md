@@ -6192,3 +6192,19 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
   (recorded with the mode switch). `fight_frame_spine`: 200 frames, 0 mismatches on all 13.
 - **Reporting gap found:** 25 tests print "PASS … 0 samples". `fight_body_two_bone_ik` was read: it does compare
   its 8000 cases and only forgets to count them. The others were **not** read one by one.
+
+## 2026-12-22 — J8.5: the front end starts from the disc, no capture needed
+
+- **What:** the game's own start is ported (`src/fight/boot.*`, facts in [boot.md](specs/boot.md)): the resets, the
+  option defaults, the resident resources' requests, and the static constructors, a list of routines at
+  `0x2A8BB4` that nothing else calls. Also the load hooks that the menus need (`src/fight/front_hooks.*`,
+  layout2d.md §7): help texts, and the common frame with the backdrop and the logo.
+- **In the app:** plain `./t4r <iso>` now goes title (older stand-in) → **ported main menu** → **ported options
+  page**, or → the older select and fight. `--screen front` without `T4R_MENU_SEED` starts at the ported menu.
+- **Verified:** 8 new diff tests pass. The menu, the menu with another entry chosen, and the options page are
+  pixel-identical to the same screens started from the main_menu capture. Mutants: 22 of 23 caught; the last
+  changes a column that nothing reads.
+- **Harness fixed:** `run_state` on an address without a port compared the original with itself and passed. It now fails.
+- **Not done:** the first run's difficulty choice counts as already made, because its screen isn't drawn yet.
+  Hooks without a port: `0x1DC3A8`/`0x1DC508` (pad icons in texts), `0x213890` (a fight layout), `0x249808`.
+- **Next:** the select by the real mode switch (mode 6), then the title (mode 1), then logos and movies (modes 5, 8).

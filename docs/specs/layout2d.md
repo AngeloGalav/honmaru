@@ -364,6 +364,48 @@ Each line is at y. Then y += lh when the line has text, and y += step.
 **The port** keeps the lines in host memory. The arena and its header at `0x70000020..0x7000002E` are not
 written. They are reset by every `0x2320E0` call (**inferred**: unread elsewhere).
 
+## 7. The menus' load hooks
+
+Ports: `src/fight/front_hooks.{h,cpp}`. **Verified** 2026-12-22: listings; diff test `front_load_hooks`.
+
+**The help texts `0x2484D8(k, record)`** (resource kind 0x27). The record is a table of strings. String j goes to
+help text first + j, with first = 0, 0x13, 0x95, 0xA1, 0xDF, 0xE3, 0xE5 for k = 0..6. The length runs to a byte 0 or 5; a lead
+byte takes the byte after it along, whatever it is. pos = len, so a text starts fully shown. k = 9 loads nothing
+and copies eight texts, whose indices are the s16 at `0x329670`, to the entries from `0x1CE5BCC`. Other k do nothing.
+
+**An object's bounds `0x236AE8(obj, lo*, hi*)`**: the component-wise minimum and maximum of its vertices (every
+0x40 bytes, position at +0x10) through its matrix. The minimum and maximum compare words as sign and magnitude (VU).
+After the first group it goes over the first `obj+0xC − 1` groups again, so the last group of several never counts.
+
+**The menus' common frame `0x249E78(L)`** (layout 0x4A). `0x3573A0` = L; nothing more when L is 0.
+1. The object lists of §1.1 become empty: panels, frame, effects `0x1CE5E10`, and four row lists `0x1CE5F10`, `..F50`,
+   `..F90`, `..FD0`. (List: count +0x28, pointers from +0x30.) The single-object list `0x1CE5E50` is not emptied.
+2. Columns x0..x5 = the f32 at `0x329990`, then x1 = x0 − 78, x2 = x1 − 78, x4 = x3 − 78, x5 = x4 − 78.
+3. By id, objects get a column's x, and those marked * also y −26: 300*, 304*, 400*, 303 → x0; 301*, 306*, 401*,
+   305 → x1; 310*, 314*, 403*, 313 → x3; 311*, 316*, 404*, 315 → x4. Alpha = 0 for 302, 307, 308, 312, 317, 318, 402, 405.
+4. The layout's list is rebuilt from what is left after each object goes to its place:
+
+| Id | Goes to |
+|---|---|
+| 0, 1 | the frame (2 at most) |
+| 2, 3, 4, 6 | the panels (4 at most) |
+| 5 / 7 | word `0x3573A4` / `0x3573A8`; 7 also adds its lowest y to the shift d |
+| 300, 303, 304, 400 | rows `..F10` (4 at most, as the other rows) |
+| 301, 305, 306, 401 | rows `..F50` |
+| 310, 313, 314, 403 | rows `..F90` |
+| 311, 315, 316, 404 | rows `..FD0` |
+| 500 / 502 | the single / effects list (1) |
+| 302, 307, 308, 312, 317, 318, 402, 405 | nowhere |
+| others | stay |
+
+   Positions (from `0x1CE6010`, 0x10 bytes each): 300 → 1, 301 → 2, 302 and 310 → 3, 311 → 4, 312 → 5. 301, 310 and 311
+   become id 300. Screen lines (224 − the integer part): `0x1CE60B0` from 300's highest y, `0x1CE60B4` and `0x1CE5DF0`
+   from 310's, `0x1CE5DF4` from 312's lowest y, which is also subtracted from d. 300 also sets the left edge
+   (its x less half its width) and the two text boxes' corners relative to itself (box +0x40..+0x4C).
+5. `0x1CE5DF0/F4` −= the integer part of d; the two scroll records at `0x1CE5D20` point at rows `..F10` and `..F90`.
+   Position 0 = one step beyond 1 from 2, and 5 one step beyond 4 from 3 (`0x1D4ED8` with 2.0).
+   `0x1CE60B8` = 2·`0x1CE60B4` − `0x1CE60B0`. Positions 6..9 = 2..5 with x = the left edge and y + d.
+
 ## 6. Verification
 
 `tools/diffharness/diff_layout2d.cpp`, run on the captures, compares:

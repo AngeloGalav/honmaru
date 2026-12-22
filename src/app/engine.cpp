@@ -128,8 +128,8 @@ bool Engine::init(const Options& opt, std::string& err) {
         push_screen(std::move(s));
     }
     else if (opt.screen == "title") {
-        // Boot flow: the title sits on top of the main menu (modes.md §3: title -> menu).
-        auto m = std::make_unique<MenuScreen>();
+        // Boot flow: the title sits on top of the ported main menu, started from the disc (boot.md).
+        auto m = std::make_unique<FrontScreen>();
         if (!m->init(*this, err))
             return false;
         push_screen(std::move(m));

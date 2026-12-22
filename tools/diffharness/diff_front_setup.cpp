@@ -58,6 +58,117 @@ u32 place(const Disc& disc, std::span<u8> ram, u32 slot) {
 constexpr u32 kLayoutSlots[] = {99, 100, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6A};
 } // namespace
 
+DIFF_TEST(front_load_hooks, "the help texts 0x2484D8, the object bounds 0x236AE8 and the menus' frame 0x249E78 vs t4r::fight (records from the disc, front-end captures)") {
+    std::vector<u8> state;
+    if (!load_fight_state(ctx, state))
+        return;
+    const u32 frame = rd32(state, 0x3573A0);
+    if (const u32 mode = rd32(state, 0x357D38); (mode != 2 && mode != 3) || frame == 0) {
+        ctx.note("skipped: needs the main_menu or options_menu capture");
+        return;
+    }
+    const Disc* disc = disc_of(ctx);
+    if (!disc) {
+        ctx.note("skipped: the program's disc did not open");
+        return;
+    }
+    u32 turn = 0;
+    run_state(ctx, 0x2484D8, 33, [&](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        const u32 slot = 64 + turn++ % 11, kind = slot - 64; // slots 64..73: kinds 0..9; 74 for one above
+        const u32 d = kind < 10 ? place(*disc, ram, slot) : 0x1E80000;
+        for (u32 a = 0x1CE50E0; a < 0x1CE5C2C; a += 4)
+            wr32(ram, a, r.u32_());
+        return {kind, d};
+    });
+    // The record as it comes from the disc, through the builder.
+    run_state(ctx, 0x248298, 6, [&](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        const u32 d = place(*disc, ram, 74);
+        for (u32 a = 0x1CE5D20; a < 0x1CE60E0; a += 4)
+            wr32(ram, a, r.u32_());
+        return {slot_at(74), d};
+    });
+    // The capture's built record, its objects given ids from every branch.
+    const auto objects = [&](std::span<const u8> ram) {
+        std::vector<u32> all;
+        for (u32 list : {frame, 0x1CE5E10u, 0x1CE5E90u, 0x1CE5ED0u, 0x1CE5F10u, 0x1CE5F50u, 0x1CE5F90u, 0x1CE5FD0u})
+            for (u32 k = 0; k < rd32(ram, list + 0x28) && k < 64; k++)
+                all.push_back(rd32(ram, list + 0x30 + 4 * k));
+        return all;
+    };
+    run_state(ctx, 0x249E78, 400, [&](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        if (r.chance(0.02))
+            return {0};
+        const std::vector<u32> all = objects(ram);
+        const u32 n = u32(r.range(0, 40));
+        for (u32 k = 0; k < n; k++) {
+            const u32 o = all[size_t(r.range(0, int(all.size()) - 1))];
+            wr32(ram, frame + 0x30 + 4 * k, o);
+            const int pick = int(r.range(0, 9));
+            wr32(ram, o + 0x54, pick < 2   ? u32(r.range(-1, 9))
+                                : pick < 7 ? u32(r.range(0x12B, 0x140))
+                                : pick < 9 ? u32(r.range(0x18F, 0x196))
+                                           : u32(r.range(0x1F3, 0x1F7)));
+            wr32(ram, o + 0x40, ee::from_host(r.uniform(-300, 300)));
+            wr32(ram, o + 0x44, ee::from_host(r.uniform(-300, 300)));
+        }
+        wr32(ram, frame + 0x28, n);
+        for (u32 a = 0x1CE5C80; a < 0x1CE60E0; a += 4)
+            if (a != 0x1CE5E78 || r.chance(0.5))
+                wr32(ram, a, a < 0x1CE5D20 ? u32(r.range(-400, 400)) : r.u32_());
+            else
+                wr32(ram, a, 0);
+        return {frame};
+    });
+    run_state(ctx, 0x236AE8, 200, [&](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        const std::vector<u32> all = objects(ram);
+        const u32 o = all[size_t(r.range(0, int(all.size()) - 1))];
+        const u32 v = rd32(ram, o + 0x68);
+        const u32 n = rd32(ram, o + 0x60);
+        for (u32 k = 0; k < n && k < 64; k++)
+            for (u32 c = 0; c < 3; c++)
+                wr32(ram, v + 0x40 * k + 0x10 + 4 * c, ee::from_host(r.uniform(-200, 200)));
+        return {o, 0x1E80000, 0x1E80010};
+    });
+    // A made-up object of several groups (the disc's have one).
+    run_state(ctx, 0x236AE8, 100, [&](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        const u32 o = 0x1E80100, first = objects(ram)[0];
+        for (u32 k = 0; k < 0x60; k += 4)
+            wr32(ram, o + k, rd32(ram, first + k));
+        const u32 groups = u32(r.range(1, 4));
+        wr32(ram, o + 0xC, groups);
+        u32 at = 0x1E80200, head = o + 0x60;
+        for (u32 g = 0; g < groups + 1; g++) {
+            const u32 n = u32(r.range(1, 4));
+            wr32(ram, head, n);
+            wr32(ram, head + 8, at);
+            for (u32 k = 0; k < 0x140; k += 4)
+                wr32(ram, at + k, ee::from_host(r.uniform(-200, 200)));
+            u32 e = at;
+            for (u32 k = 0; k < n; k++) {
+                const u32 extra = u32(r.range(0, 2));
+                wr32(ram, e + 4, extra);
+                e += 0x30 + 0x10 * extra;
+            }
+            head = e;
+            at += 0x200;
+        }
+        return {o, 0x1E80000, 0x1E80010};
+    });
+    // Made-up texts with two-byte characters, whose second byte may be 0 or 5.
+    run_state(ctx, 0x2484D8, 60, [&](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        const u32 rec = 0x1E80000, n = 5;
+        wr32(ram, rec, n);
+        for (u32 k = 0; k < 0x400; k++)
+            ram[rec + 0x100 + k] = r.chance(0.1) ? u8(r.chance(0.5) ? 0 : 5) : r.chance(0.3) ? u8(r.range(0x81, 0x9F)) : u8(r.range(0x20, 0x7E));
+        for (u32 k = 0; k < n; k++) { // {size, offset} per block
+            wr32(ram, rec + 8 * k + 4, 0x100 + 0x60 * k);
+            wr32(ram, rec + 8 * k + 8, 0x60);
+        }
+        wr32(ram, rec + 0x400, 0);
+        return {u32(r.range(0, 6)), rec};
+    });
+}
+
 DIFF_TEST(front_layout_build, "fn_00248298 (the 2D layout record builder) and its helpers 0x2480C8 / 0x235850 / 0x236EE8 / 0x277F10 vs t4r::fight (records from the disc)") {
     std::vector<u8> state;
     if (!load_fight_state(ctx, state))

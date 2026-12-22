@@ -13,6 +13,7 @@
 #include "app/png.h"
 #include "disc/disc.h"
 #include "disc/elf.h"
+#include "fight/boot.h"
 #include "fight/dispatch.h"
 #include "fight/input.h"
 #include "input/pad.h"
@@ -255,9 +256,23 @@ bool FrontScreen::init(Engine& eng, std::string& err) {
             std::fprintf(stderr, "front: no font atlas (%s): glyph packets are not drawn\n", terr.c_str());
     }
     const char* path = std::getenv("T4R_MENU_SEED");
-    if (!path) {
-        err = "--screen front needs T4R_MENU_SEED=<ee.bin> (a capture's EE RAM)";
-        return false;
+    if (!path) { // no capture: the game's own start, then the main menu, all from the disc
+        seed_.assign(0x2000000, 0);
+        g_disc = &eng.vfs().disc();
+        fight::dispatch_set_outside(main_menu_outside);
+        fight::dispatch_set_sp(0x01FFFF00);
+        if (!fight::boot_ram(seed_, eng.vfs().disc().boot_elf(), fight::hook_call_f, 2, err))
+            return false;
+        // The memory card's part (saves.md §5.2): an imported card's options, applied as after a load.
+        if (eng.progress_imported()) {
+            std::copy_n(eng.progress(), 0x88, seed_.begin() + 0x36C2B8);
+            fight::dispatch(seed_, 0x1E1F98, nullptr, 0);
+        }
+        seed_[0x36C2EE] = 1; // the first-run difficulty choice counts as made: its screen isn't drawn yet
+        loop_tail(seed_); // takes the pending mode
+        live_menu_ = true;
+        menu_seed_ = seed_;
+        return enter(seed_);
     }
     std::ifstream f(path, std::ios::binary);
     seed_.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
@@ -344,9 +359,13 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
     std::span<u8> ram;
     if (live_menu_) {
         if (away_) { // back from a mode's screens: the main menu as its capture left it, idle
-            if (!menu_seed_.empty())
+            if (!menu_seed_.empty()) {
+                const Bytes options(ram_.begin() + 0x36C2B8, ram_.begin() + 0x36C340);
+                const bool menu = rd32(ram_, 0x357D38) == 2; // not the select's capture, whose options are its own
                 enter(menu_seed_);
-            else
+                if (menu)
+                    std::copy(options.begin(), options.end(), ram_.begin() + 0x36C2B8); // changed ones stay
+            } else
                 enter(select_seed_);
             away_ = false;
         }
@@ -496,6 +515,8 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
         write_png(std::string(dir) + name, fb.width(), fb.height(), fb.pixels());
     }
     ++frame_;
+    if (const char* path = std::getenv("T4R_FRONT_DUMP"); path && live_menu_) // the RAM, for comparisons
+        std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(ram_.data()), std::streamsize(ram_.size()));
 }
 
 } // namespace t4r

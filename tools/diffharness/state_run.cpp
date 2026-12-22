@@ -53,6 +53,10 @@ void run_state_f(DiffContext& ctx, u32 addr, int iters, const StateSetupF& setup
     std::vector<u8> state;
     if (!load_fight_state(ctx, state))
         return;
+    if (!fight::find_port(addr)) { // the "port" would be the original again, and always match
+        ctx.expect_eq(u64(1), u64(0), [&] { return "no port for " + hex32(addr); });
+        return;
+    }
     // A local count: several run_state calls in one test each get their own cap.
     const int n = std::min(ctx.iterations, iters);
     std::vector<u8> orig(kCompareEnd);

@@ -360,7 +360,7 @@ DIFF_TEST(loader_hooks, "fn_00202D78 / fn_00203978 (the post-load hooks) vs t4r:
         wr32(ram, S + 0x3C, u32(r.range(-1, 2)) * u32(r.range(1, 0x8000)));
         if (r.chance(0.5)) // the block-in-parent path
             wr32(ram, 0x39B248 + 4 * kind, u32(r.range(0, 5)));
-        if (kind == 0x28 || (kind >= 0x3F && kind <= 0x41)) { // 2D layouts: never empty, never a block
+        if (kind == 0x27 || kind == 0x28 || (kind >= 0x3F && kind <= 0x41)) { // texts, 2D layouts: never empty or a block
             wr32(ram, S + 0x3C, u32(r.range(1, 0x4000)));
             wr32(ram, 0x39B248 + 4 * kind, 0xFFFFFFFF);
         }

@@ -29,9 +29,11 @@ and timer from the ported, diff-tested fight core.
 
 ## Front end
 
-- The default boot (`./t4r <iso>`) still uses the older stand-in title, menus and select screen.
-- The ported main menu, character select and options page run live with the pad only from your own
-  save-state RAM images (`play-menus.sh`: main_menu, with character_select and options_menu beside it).
+- The default boot (`./t4r <iso>`) runs the ported main menu and options page from the disc alone. The title
+  before them and the character select after them are still the older stand-ins; the logos and the
+  opening movie are skipped, and so is the first run's difficulty choice.
+- The ported character select runs live only from your own save-state RAM images (`play-menus.sh`: main_menu,
+  with character_select beside it).
 - After the select, the ladders (arcade, story) and the fight are still the older screens. The fight
   view has no capture there, so its camera is far off.
 - The options sub-pages are the older screens, and their settings are kept apart from the ported page.
