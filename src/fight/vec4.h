@@ -15,8 +15,8 @@ namespace t4r::fight::vec {
 inline u32 fmul(u32 a, u32 b) { return ee::fast::mul(a, b); }
 inline u32 fadd(u32 a, u32 b) { return ee::fast::add(a, b); }
 inline u32 fsub(u32 a, u32 b) { return ee::fast::add(a, ee::neg(b)); }
-inline u32 fmadd(u32 acc, u32 a, u32 b) { return fadd(acc, fmul(a, b)); }
-inline u32 fmsub(u32 acc, u32 a, u32 b) { return fsub(acc, fmul(a, b)); }
+inline u32 fmadd(u32 acc, u32 a, u32 b) { return ee::madd(ee::F::raw(acc), ee::F::raw(a), ee::F::raw(b)).bits; }
+inline u32 fmsub(u32 acc, u32 a, u32 b) { return ee::msub(ee::F::raw(acc), ee::F::raw(a), ee::F::raw(b)).bits; }
 
 struct V4 {
     u32 v[4];

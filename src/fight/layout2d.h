@@ -67,6 +67,11 @@ void menu_palette(std::span<u8> ram, StepCall call);
 void menu_frame(std::span<u8> ram, u32 fade, StepCall call);
 // fn @ 0x24CDE8(a*, b*; f12): the side panels and their slide-in (frame 0xC0); returns 0x24CDE8's v0.
 u32 menu_panels(std::span<u8> ram, u32 a, u32 b, u32 fade, u32 sp, StepCall call);
+// fn @ 0x24C6F0(): the fight's menus: the darkened page with its panels and help, and up to three windows of rows (the pause menu,
+// the questions). Frame 0x510.
+void fight_windows(std::span<u8> ram, u32 sp, StepCall call);
+// fn @ 0x248818(font, which): how far help text 0xE0's icon `which` (e, w, f) is from the page's side; -1 without all three.
+s32 help_icon_at(std::span<u8> ram, u32 font, u32 which, u32 sp, StepCall call);
 // fn @ 0x27CE50(): 1 when the 11 counters at 0x1E37470 are all ≤ 0.
 u32 menu_counters_done(std::span<u8> ram);
 // fn @ 0x2346E8(box*, x, y, w, h, a, b, c): the text box's seven words; returns box.

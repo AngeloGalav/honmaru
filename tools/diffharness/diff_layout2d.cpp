@@ -70,6 +70,15 @@ void record_original(Ee& ee, std::vector<LayoutGsCmd>& out) {
             out.push_back(c);
         }
     });
+    ee.add_probe(0x1D7060, [&out](Ee& e) { out.push_back({LayoutGsCmd::kReg, u8(e.a(0)), e.a(1), {}}); });
+    ee.add_probe(0x1D9568, [&out](Ee& e) { // a sprite of one colour (all in range here)
+        LayoutGsCmd c{LayoutGsCmd::kFlat, 0, 0, {}};
+        const u32 at[3] = {e.g32(6), e.g32(4), e.g32(5)};
+        for (int q = 0; q < 3; q++)
+            for (int k = 0; k < 4; k++)
+                c.q[8 * q + k] = s32(e.r32(at[q] + 4 * u32(k)));
+        out.push_back(c);
+    });
     ee.hle(0x1803B0, [](Ee&) {}, "dma_send");
 }
 
@@ -239,6 +248,26 @@ DIFF_TEST(layout_frame, "fn_0024CC60 (the menu frame) vs t4r::fight::menu_frame 
             if (r.chance(0.5))
                 shake_object(ram, r, rd32(ram, fight::kFrameList + 0x30 + 4 * i));
         return {{}, {r.chance(0.2) ? 0u : fb(float(r.uniform(0, 1.2)))}};
+    });
+}
+
+DIFF_TEST(fight_windows, "fn_0024C6F0 (the fight's menus) vs t4r::fight::fight_windows (a paused fight's RAM)") {
+    run_gs(ctx, 0x24C6F0, 60, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        wr32(ram, 0x3573AC, r.chance(0.7)), wr32(ram, 0x3573B0, r.chance(0.9));
+        if (r.chance(0.5))
+            wr32(ram, 0x3573D8, u32(r.range(-1, 6)));
+        for (u32 w = 0x1CE5D20; w < 0x1CE5E10; w += 0x50) {
+            if (rd32(ram, w + 0x24) == 0 || rd32(ram, w + 0x20) == 0)
+                continue;
+            wr32(ram, w + 0x44, 1);
+            if (r.chance(0.5))
+                wr32(ram, w + 0xC, u32(r.range(0, 8)));
+            if (r.chance(0.5))
+                wr32(ram, w + 0x18, u32(r.range(0, 5)));
+            if (r.chance(0.3))
+                wr32(ram, w + 0x38, u32(r.range(-1, 1)));
+        }
+        return {{}, {}};
     });
 }
 

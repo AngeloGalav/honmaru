@@ -54,7 +54,14 @@ void results_time_attack(std::span<u8> ram, StepCall call);        // 0x266CF0
 void results_team(std::span<u8> ram);                              // 0x265660
 void results_survival(std::span<u8> ram, StepCall call, u32 sp);   // 0x266F50
 
-bool film_start(std::span<u8> ram, StepCall call, u32 film, s32 kind, u32 from, u32 length, u32 next, u32 next_length); // 0x228580
+bool film_start(std::span<u8> ram, StepCall call, u32 film, s32 kind, u32 from, u32 length, u32 next, u32 next_length);
+// The film player's end, in 0x227BD8 (main mode 8): `how` 0 it played to its end, 1 skipped, 2 the caller took it off. Goes on to
+// the mode asked for.
+void film_over(std::span<u8> ram, StepCall call, u32 how);
+// What the pads (`pressed`: both players' new game buttons) do to the film, as film_over's `how` or 0: any face button or Start
+// skips kind 1, a playing side's Start kind 3; Start takes kind 0, the opening, off (0x1DE2C8 hears it: the menu follows).
+u32 film_skips(ByteSpan ram, u32 pressed1, u32 pressed2);
+ // 0x228580
 void film_entry(std::span<u8> ram, s32 film);                                                                            // 0x2296B8
 
 } // namespace t4r::fight

@@ -55,7 +55,7 @@ private:
     bool run_ = false;
     bool enter(const Bytes& seed); // makes `seed` the live RAM: the backdrop and the screen's entrance
     void draw_scene(std::span<u8> ram, u32* px);
-    bool boot(Engine& eng, std::string& err); // into seed_
+    bool boot(Engine& eng, std::string& err, u32 mode = 2); // into seed_
     Bytes menu_seed_, select_seed_; // the live captures: modes 2 and 6
     bool live_menu_ = false; // a mode's handler runs with input
     bool away_ = false;      // a mode's screens are on top; the menu resumes when they close
@@ -68,6 +68,7 @@ private:
     bool have_text_ = false;
     std::unique_ptr<GamePicture> picture_; // the fights, their stages and the story's scenes
     HudLists hud_;
+    u32 film_how_ = 0; // how the film ended (film_over)
     std::vector<u32> last_; // the last picture before its fade
 };
 

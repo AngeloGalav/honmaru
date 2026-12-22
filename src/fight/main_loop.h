@@ -18,6 +18,11 @@ void main_loop_frame(std::span<u8> ram, StepCall call, u32 pad1, u32 pad2);
 void parts_live(std::span<u8> ram, StepCall call);          // 0x2157D8: which parts are loaded and may run
 void parts_wanted(std::span<u8> ram, StepCall call);        // 0x215718
 void parts_drop(std::span<u8> ram, StepCall call);          // 0x215648
+// Read with the pads (0x197800): Start on a pad that doesn't play ends the attract mode's screens and films or joins a fight
+// (0x1DE2C8, asking 0x1DE1E8); Start + Select on one that plays quits (0x1DDF80).
+u32 start_wanted(std::span<u8> ram, StepCall call, u32 mode, u32 pad);
+void start_frame(std::span<u8> ram, StepCall call);
+void quit_frame(std::span<u8> ram, StepCall call);
 void pads_reset(std::span<u8> ram, StepCall call);          // 0x1DE5B8: the pads' reset
 u32 soft_reset_allowed(std::span<u8> ram, StepCall call, u32 mode); // 0x1DE530
 void time_attack_log(std::span<u8> ram, StepCall call);     // 0x26BD88

@@ -180,6 +180,78 @@ void pads_reset(std::span<u8> ram, StepCall call) {
     out(0x197888, {mode, sub});
 }
 
+// 0x1DE1E8: whether Start on a pad that doesn't play means something in `mode`.
+u32 start_wanted(std::span<u8> ram, StepCall call, u32 mode, u32 pad) {
+    const Out out{ram, call};
+    switch (mode) {
+    case 0: case 2: case 3: case 9: case 12: case 13: return 0;
+    case 4: {
+        if (out(0x1A8F70) != 0)
+            return 0;
+        const u32 kind = rd32(ram, 0x2A8BF8);
+        return kind == 1 || kind == 10 || out(0x1BB6C8) != 0 || out(0x1E8930, {pad}) != 0;
+    }
+    case 5: return out(0x197C98) == 0;
+    case 6: case 7: { // 0x1E4E58
+        if (out(0x1BB6C8) == 0)
+            return 0;
+        const u32 now = out(0x1978A0);
+        return now < 6 || now > 7 || out(0x197A28) == 2;
+    }
+    case 8: return rd32(ram, 0x1CCAB44) == 0; // the opening film
+    default: return 1;
+    }
+}
+
+void start_frame(std::span<u8> ram, StepCall call) {
+    const Out out{ram, call};
+    const u32 mode = out(0x1978A0);
+    if (out(0x231730) != 0)
+        return;
+    for (u32 pad = 0; pad < 2; pad++) {
+        if (out(0x1DE1E8, {mode, pad}) == 0)
+            continue;
+        const u32 buttons = out(0x1DFFF0) != 0 ? 0x8F0 : 0x800; // the Theater's fights: any button
+        const u32 joined = 0x357870 + 4 * pad;
+        if (out(0x197BF0, {pad}) != 0 || (rd32(ram, 0x356028 + 4 * pad) & buttons) == 0 || rd32(ram, joined) != 0)
+            continue;
+        wr32(ram, joined, 1);
+        if (out(0x1DFFF0) == 0)
+            out(0x2248A0, {10, 0, 0x100});
+        if (mode == 11 && s32(out(0x197A28)) < 2)
+            return;
+        if (mode == 4 && out(0x197C08, {pad}) != 0 && out(0x197A28) != 13) // a challenger
+            return;
+        if (mode != 6 && mode != 7)
+            out(0x201D48);
+        out(0x1DDE80, {1});
+        return;
+    }
+}
+
+// 0x1DDEA8: Start and Select held on a pad that plays, Select last.
+bool quit_held(std::span<u8> ram, StepCall call) {
+    const Out out{ram, call};
+    const bool theater = out(0x1978A0) == 13;
+    for (u32 pad = 0; pad < 2; pad++)
+        if ((rd32(ram, 0x356020 + 4 * pad) & 0xFFFFFFF3) == 0x900 && (rd32(ram, 0x356028 + 4 * pad) & 0x100) != 0 &&
+            (theater || out(0x197BF0, {pad}) != 0))
+            return true;
+    return false;
+}
+
+void quit_frame(std::span<u8> ram, StepCall call) {
+    const Out out{ram, call};
+    if (out(0x231730) != 0 || out(0x215E78, {1}) == 0 || !quit_held(ram, call))
+        return;
+    out(0x2248A0, {10, 0, 0x100});
+    wr32(ram, 0x35786C, 1);
+    out(0x201D48);
+    out(0x1DDE80, {1});
+    wr32(ram, 0x2E0F98, 0);
+    wr32(ram, 0x1E346E8, 0);
+}
+
 void time_attack_log(std::span<u8> ram, StepCall call) {
     const Out out{ram, call};
     constexpr u32 kLog = 0x1E33D40, kAt = 0x357C00, kWritten = 0x3575FC, kCleared = 0x357600;
@@ -422,6 +494,8 @@ void main_loop_head(std::span<u8> ram, StepCall call, u32 pad1, u32 pad2) {
     out(0x268458, {kFilm});
     out(0x269078);
     input_frame(ram, pad1, pad2);
+    out(0x1DDF80);
+    out(0x1DE2C8);
     out(0x1E9E10);
     if (out(0x215E50, {0x200}) != 0)
         out(0x201908, {0});

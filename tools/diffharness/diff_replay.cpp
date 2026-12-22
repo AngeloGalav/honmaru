@@ -661,6 +661,35 @@ DIFF_TEST(fight_end, "the states after a fight, each mode's end of a match and t
     b.close();
 }
 
+DIFF_TEST(start_frames, "0x1DE2C8 and 0x1DDF80, Start and Start + Select in every mode, vs the ports") {
+    Bench b{ctx, {}, {}, {}, {}};
+    b.zeroed_all = true;
+    if (!b.open({}, {0x2248A0u, 0x201D48u}))
+        return;
+    auto& rng = ctx.rng;
+    for (int it = 0; it < 400; it++) {
+        auto& s = b.start;
+        s = b.state;
+        const auto pick = [&](std::initializer_list<u32> v) { return v.begin()[rng.range(0, int(v.size()) - 1)]; };
+        wr32(s, 0x357D38, u32(rng.range(0, 13)));
+        wr32(s, 0x357D44, pick({0, 1, 2, 3, 13}));
+        wr32(s, 0x2A8BF8, pick({0, 1, 2, 3, 10}));
+        wr32(s, 0x1CCAB44, u32(rng.range(0, 1)));
+        wr32(s, 0x357828, pick({0, 1})); // a side lost: gp-0x5348
+        wr32(s, 0x357D94, pick({0, 0, 1}));
+        s[0x1CD58C1] = u8(rng.range(0, 9) == 0);
+        s[0x3564B8] = u8(rng.range(0, 1)), s[0x357890] = u8(pick({0, 13}));
+        for (u32 p = 0; p < 2; p++) {
+            wr32(s, 0x357870 + 4 * p, rng.range(0, 3) == 0);
+            wr32(s, 0x357D84 + 4 * p, u32(rng.range(0, 1)));
+            wr32(s, 0x356020 + 4 * p, pick({0, 0x900, 0x904, 0x800, 0x940}));
+            wr32(s, 0x356028 + 4 * p, pick({0, 0x800, 0x100, 0x40, 0x900}));
+        }
+        b.run(it & 1 ? 0x1DDF80 : 0x1DE2C8, {}, "case " + std::to_string(it));
+    }
+    b.close();
+}
+
 DIFF_TEST(ending_frames, "main mode 9, the champion's screen and the staff's names, and the screens before the title vs the ports") {
     Bench b{ctx, {}, {}, {}, {}};
     b.zeroed_all = true;

@@ -12,8 +12,13 @@ Once per frame (called from the main loop; verified: the only caller of the pad 
 2. for port `p` in 0, 1: `raw = pad_read(p)` (`fn @ 0x00221540`, the libpad read — HLE boundary);
    then `remap(raw, p)` (`fn @ 0x00197590`), then `buttons(raw, p)` (`fn @ 0x00197668`).
 3. `merge()` (`fn @ 0x00197770`): the four "either player" globals below.
-4. `fn @ 0x001DDF80` / `fn @ 0x001DE2C8` — demo-skip and start-button menu handlers (not ported;
-   they fire pad rumble `fn @ 0x2248A0(10, 0, 0x100)` and mode switches).
+4. `fn @ 0x001DDF80` and `fn @ 0x001DE2C8`, ported as `quit_frame` and `start_frame` (**verified**: `start_frames`, every mode).
+   - `0x1DE2C8`: Start (in the Theater's fights any button) on a pad that doesn't play. `0x1DE1E8(mode, pad)` says where it counts:
+     never in modes 0, 2, 3, 9, 12, 13; in 4 not paused and in the demo (kind 1, 10) or when a side may join; in 5 once the resident
+     files are loaded; in 6 and 7 on the second player's entry; in 8 for a film of kind 0 (the opening); elsewhere always. It sets
+     u32 `0x357870 + 4p` and u32 `0x357868` (`0x1DDE80`); the tail's `0x1DE5B8` then goes to the main menu from modes 1, 5, 10, 11 and
+     the demo, and the film player ends its film.
+   - `0x1DDF80`: Start held and Select pressed on a pad that plays: u32 `0x35786C` = 1, the way out of a mode.
 
 ## Globals (gp = `0x35CB70`, verified from the loads/stores)
 

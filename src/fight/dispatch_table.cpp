@@ -202,8 +202,10 @@ Ret ai_prob_b0(Frame& c) { return ai_prob(c, 0xB0); }
 // 0x1952B0(scene, query): only the circle query (type 2) is ported.
 Ret circle_query(Frame& c) {
     const u32 q = c.arg(1);
-    if (rd32(c.ram, q + 0x70) != 2)
-        return kDecline;
+    if (rd32(c.ram, q + 0x70) != 2) { // the other shapes, the original's way
+        scene_collect(c.ram, hook_call_f, c.arg(0), q, c.sp);
+        return kVoid;
+    }
     const u32 t[4] = {rd32(c.ram, q + 0x30), rd32(c.ram, q + 0x34), rd32(c.ram, q + 0x38), rd32(c.ram, q + 0x3C)};
     scene_circle_query(c.ram, c.arg(0), t, rd32(c.ram, q + 0x40));
     return kVoid;
@@ -495,8 +497,7 @@ const Port kTable[] = {
       return I(s32(scene_add_if_5c_bit_word(c.ram, c.arg(0), c.arg(1))));),
     P(0x1951C8, 0, integer, "scene_loose_objects",
       return I(s32(scene_loose_objects(c.ram, c.arg(0), c.arg(1))));),
-    {0x1952B0, 0, Result::none, circle_query, "scene_circle_query"},
-    P(0x1952B0, 0x90, none, "scene_collect", scene_collect(c.ram, hook_call_f, c.arg(0), c.arg(1), c.sp); return kVoid;),
+    {0x1952B0, 0x90, Result::none, circle_query, "scene_circle_query"},
     P(0x196940, 16, none, "draw_main", draw_main(c.ram, hook_call_f, c.sp - 0x100); return kVoid;),
     P(0x196F60, 0x20, none, "request_mode",
       request_mode(c.ram, hook_call_f, c.arg(0)); return kVoid;),
@@ -545,6 +546,7 @@ const Port kTable[] = {
     P(0x197BC0, 0, integer, "side_computer", return I(s32(rd32(c.ram, 0x357D7C + 4 * c.arg(0))));),
     P(0x197BD8, 0, none, "pad_active_set", pad_active_set(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x197BF0, 0, integer, "pad_active", return I(s32(pad_active(c.ram, c.arg(0))));),
+    P(0x197C08, 0, integer, "other_pad_active", return I(s32(s32(pad_present_scan(c.ram, s32(c.arg(0))))));),
     P(0x197C90, 0, integer, "frame_counter", return I(s32(frame_counter(c.ram)));),
     P(0x197C98, 0, integer, "word_357d94", return I(s32(rd32(c.ram, 0x357D94)));),
     P(0x197CA8, 0, none, "flow_set_357d94", wr32(c.ram, 0x357D94, c.arg(0)); return kVoid;),
@@ -1296,11 +1298,14 @@ const Port kTable[] = {
     P(0x1DDE80, 0, none, "set_357868", wr32(c.ram, 0x357868, c.arg(0)); return kVoid;),
     P(0x1DDE90, 0, none, "soft_reset_forbid", wr32(c.ram, 0x35786C, 0); return kVoid;),
     P(0x1DDE98, 0, none, "fight_quit_ask", wr32(c.ram, 0x35786C, 1); return kVoid;),
+    P(0x1DDF80, 16, none, "quit_frame", quit_frame(c.ram, hook_call_f); return kVoid;),
     P(0x1DDFF8, 0x10, none, "fight_stop_draw", fight_stop_draw(c.ram, hook_call_f); return kVoid;),
     P(0x1DE050, 0x20, none, "fight_stop_all", fight_stop_all(c.ram, hook_call_f); return kVoid;),
     P(0x1DE0E8, 0x20, integer, "soft_reset", return I(s32(soft_reset(c.ram, hook_call_f)));),
     P(0x1DE1D0, 0, integer, "flow_clear_357870_slot",
       return I(s32(flow_clear_357870_slot(c.ram, c.arg(0))));),
+    P(0x1DE1E8, 32, integer, "start_wanted", return I(s32(s32(start_wanted(c.ram, hook_call_f, c.arg(0), c.arg(1)))));),
+    P(0x1DE2C8, 80, none, "start_frame", start_frame(c.ram, hook_call_f); return kVoid;),
     P(0x1DE450, 0, integer, "flow_enable_port",
       return I(s32(flow_enable_port(c.ram, c.arg(0), c.arg(1))));),
     P(0x1DE4D8, 0x10, integer, "soft_reset_asked", return I(s32(rd32(c.ram, 0x357870 + 4 * c.arg(0)) != 0 ? (wr32(c.ram, 0x357870 + 4 * c.arg(0), 0), 1) : 0));),
@@ -1906,6 +1911,7 @@ const Port kTable[] = {
     P(0x1FEA10, 0, none, "select_set_39b11c", wr32(c.ram, 0x39B11C, c.arg(0)); return kVoid;),
     P(0x1FEA20, 0x10, none, "select_set_level", select_set_level(c.ram, c.farg(0), hook_call_f); return kVoid;),
     P(0x1FEA50, 0, none, "view_tint_reset", wr32(c.ram, 0x39B120, 0x80); wr32(c.ram, 0x39B118, 0x100); wr32(c.ram, 0x39B11C, 0x100); return kVoid;),
+    P(0x1FEC38, 16, none, "scene_overlay_request", hook_call(c.ram, 0x201AD0, {0x77, 0, 0, hook_call(c.ram, 0x205CE8, {0x9E})}); return kVoid;),
     P(0x1FEC68, 0x10, integer, "scene_overlay_loaded", return I(s32(hook_call(c.ram, 0x201A88, {0x77})));),
     P(0x1FEC88, 0x20, none, "scene_overlay_release", hook_call(c.ram, 0x215528, {0x77});
       for (u32 i = 0; i < 64; i++) wr32(c.ram, 0x39B128 + 4 * i, rd32(c.ram, 0x356984)); return kVoid;),
@@ -3068,6 +3074,7 @@ const Port kTable[] = {
       help_texts_loaded(c.ram, hook_call_f, c.arg(0), c.arg(1)); return kVoid;),
     P(0x248750, 0, none, "nop_248750", return kVoid;),
     P(0x248758, 0, integer, "menu_text_reveal", return I(s32(menu_text_reveal(c.ram, c.arg(0), c.arg(1))));),
+    P(0x248818, 368, integer, "help_icon_at", return I(s32(help_icon_at(c.ram, c.arg(0), c.arg(1), c.sp, hook_call_f)));),
     P(0x248960, 0, none, "init_help_texts", init_help_texts(c.ram); return kVoid;),
     P(0x248998, 0x90, none, "code_line_print", code_line_print(c.ram, hook_call_f, c.arg(0), c.arg(1), s32(c.arg(2)), c.arg(3)); return kVoid;),
     P(0x248AB8, 0x20, none, "code_line_start", code_line_start(c.ram, hook_call_f, c.arg(0), c.arg(1)); return kVoid;),
@@ -3102,6 +3109,7 @@ const Port kTable[] = {
     P(0x249E78, 0x110, none, "menu_frame_loaded", menu_frame_loaded(c.ram, hook_call_f, c.arg(0), c.sp); return kVoid;),
     P(0x24A690, 0x10, none, "player_name_reset",
       player_name_reset(c.ram, hook_call_f, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x24C6F0, 1296, none, "fight_windows", fight_windows(c.ram, c.sp, hook_call_f); return kVoid;),
     P(0x24CA18, 0x70, none, "menu_palette", menu_palette(c.ram, hook_call_f); return kVoid;),
     P(0x24CB90, 0x60, none, "page_darken", page_darken(c.ram, hook_call_f, c.farg(0)); return kVoid;),
     P(0x24CC60, 0x40, none, "menu_frame", menu_frame(c.ram, c.farg(0), hook_call_f); return kVoid;),

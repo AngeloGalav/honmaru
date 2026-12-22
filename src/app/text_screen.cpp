@@ -9,6 +9,7 @@
 
 #include "app/engine.h"
 #include "app/mode_screen.h"
+#include "app/movie_screen.h"
 #include "app/options_screen.h"
 #include "app/framebuffer.h"
 #include "app/png.h"
@@ -17,6 +18,7 @@
 #include "base/ee_float.h"
 #include "fight/boot.h"
 #include "fight/dispatch.h"
+#include "fight/fight_end.h"
 #include "fight/input.h"
 #include "fight/main_loop.h"
 #include "input/pad.h"
@@ -281,6 +283,9 @@ bool FrontScreen::init(Engine& eng, std::string& err) {
             return false;
         live_menu_ = true;
         menu_seed_ = seed_;
+        // The console starts on the notice (main mode 5), then the opening film and the title.
+        if (const char* at = std::getenv("T4R_BOOT_MODE"); !boot(eng, err, at ? u32(std::atoi(at)) : 5))
+            return false;
         return enter(seed_);
     }
     std::ifstream f(path, std::ios::binary);
@@ -318,12 +323,12 @@ bool FrontScreen::init(Engine& eng, std::string& err) {
 }
 
 // The game's own start, then the main menu, all from the disc.
-bool FrontScreen::boot(Engine& eng, std::string& err) {
+bool FrontScreen::boot(Engine& eng, std::string& err, u32 mode) {
     seed_.assign(0x2000000, 0);
     g_disc = &eng.vfs().disc();
     fight::dispatch_set_outside(main_menu_outside);
     fight::dispatch_set_sp(0x01FFFF00);
-    if (!fight::boot_ram(seed_, eng.vfs().disc().boot_elf(), fight::hook_call_f, 2, err))
+    if (!fight::boot_ram(seed_, eng.vfs().disc().boot_elf(), fight::hook_call_f, mode, err))
         return false;
     // The memory card's part (saves.md §5.2): an imported card's options, applied as after a load.
     if (eng.progress_imported()) {
@@ -438,6 +443,8 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
         const u32 mode = rd32(ram_, 0x357D38);
         wr32(ram_, 0x357A00, 0x1CCA040); // the sound commands of the last frame are gone: no sound here yet
         wr32(ram_, 0x357A04, 0);
+        if (std::getenv("T4R_FIGHT_DEBUG") && mode != shown_mode_)
+            std::fprintf(stderr, "f%d mode %u kind %u\n", frame_, mode, rd32(ram_, 0x2A8BF8));
         if (mode != shown_mode_) {
             shown_mode_ = mode;
             lists_ = FrontLists{};
@@ -493,6 +500,11 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
                              rd32(ram_, 0x357830), s32(rd32(ram_, 0x356064)), s32(rd32(ram_, p1 + 0x6BC)), s32(rd32(ram_, p2 + 0x6BC)),
                              rd32(ram_, p1 + 0x15C), rd32(ram_, p2 + 0x15C));
             }
+            // T4R_QUICK_WINS (developer aid): player 1 wins each round on time after a few seconds.
+            if (const s32 left = s32(rd32(ram_, 0x356064)); st == 13 && left > 40 && left < 3500 && std::getenv("T4R_QUICK_WINS")) {
+                wr32(ram_, 0x356064, 30);
+                wr32(ram_, rd32(ram_, 0x2A9424) + 0x6BC, 0x10000);
+            }
             loop_tail(ram_);
         } else if (mode == 1 || mode == 5 || mode == 9 || mode == 7 || mode == 11 || mode == 12) { // the logo, the notice, the end of the game, the quick select, the records, the results
             g_backdrop = &backdrop_;
@@ -503,14 +515,30 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
             g_backdrop = nullptr;
             fight::dispatch_set_outside(main_menu_outside);
             loop_tail(ram_);
-        } else if (mode != 2) { // the films (8), the demo (13): no port yet, so back to the menu
+        } else if (mode == 8) { // a film: its own screen plays it, then the game goes where it asked
+            if (const u32 step = rd32(ram_, 0x1CCAB40); step == 1) {
+                wr32(ram_, 0x1CCAB40, 4);
+                film_how_ = 0;
+                auto s = std::make_unique<MovieScreen>();
+                const auto skips = [this](u32 pressed) { return (film_how_ = fight::film_skips(ram_, pad_game_raw(pressed, 0, 0), 0)) != 0; };
+                if (s->init(eng, int(rd32(ram_, 0x1CCABA8)), err, skips))
+                    eng.push_screen(std::move(s));
+                else
+                    std::fprintf(stderr, "front: film %u: %s\n", rd32(ram_, 0x1CCABA8), err.c_str());
+            } else {
+                fight::dispatch_set_outside(main_menu_outside);
+                if (film_how_ == 2) // player 1's Start, for the loop's tail
+                    wr32(ram_, 0x357870, 1), wr32(ram_, 0x357868, 1);
+                fight::film_over(ram_, fight::hook_call_f, film_how_);
+                loop_tail(ram_);
+            }
+        } else if (mode != 2) { // the Theater (13): no port yet, so back to the menu
             std::fprintf(stderr, "front: main mode %u has no port yet\n", mode);
             away_ = true;
         } else {
             fight::dispatch(ram_, 0x1E0AA0, nullptr, 0);
             // The game's own switch enters the options (3) and the select (6). The fights that skip the select
-            // (4), the quick select (7) and TEKKEN FORCE go to the older screens or nowhere; the title (the idle
-            // return to attract) and THEATER are cancelled.
+            // (4), the quick select (7) and TEKKEN FORCE go to the older screens or nowhere; THEATER is cancelled.
             const u32 to = rd32(ram_, 0x357D3C);
             const u32 kind = rd32(ram_, 0x2A8BF8);
             if (kind == 9 || to == 4 || (to == 7 && (kind == 7 || kind == 8))) {
@@ -521,7 +549,7 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
                 else if (kind != 9)
                     std::fprintf(stderr, "front: mode %u: %s\n", kind, err.c_str());
             } else {
-                if (to != 0xE && to != 3 && to != 6 && to != 7) {
+                if (to != 0xE && to != 1 && to != 3 && to != 6 && to != 7) {
                     wr32(ram_, 0x357D3C, 0xE);
                     wr32(ram_, 0x357D48, 7);
                     wr32(ram_, 0x356008, 0);
@@ -569,6 +597,11 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
             fight::dispatch(ram, 0x273C98, nullptr, 0);
         fight::layout_set_sink(nullptr);
     }
+    if (mode_now == 8 && live_menu_) { // the film's screen draws
+        fb.clear(rgba(0, 0, 0));
+        ++frame_;
+        return;
+    }
     std::vector<u32> px(640 * 448, rgba(0, 0, 0));
     ++picture_frame;
     layout_.begin_frame(640, 448);
@@ -589,6 +622,13 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
         } else if (live_menu_ && state >= 10) {
             draw_scene(ram, px.data());
             hud_.draw_and_reset(ram, px.data(), 640, 448);
+            gs.clear(); // the pause menu and the questions (0x27FDE8's draw for this mode)
+            fight::dispatch_set_outside(menu_outside);
+            fight::dispatch_set_sp(0x01FFFF00);
+            fight::layout_set_sink(&gs);
+            fight::dispatch(ram, 0x24C6F0, nullptr, 0);
+            fight::layout_set_sink(nullptr);
+            layout_.draw(ram, gs, px.data(), 640, 448);
             if (have_text_)
                 draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
         }
@@ -598,7 +638,7 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
         if (have_text_)
             draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
         lists_.draw_records_and_reset(ram, px.data(), 640, 448);
-    } else if (rd32(ram, 0x357D38) == 1)
+    } else if (mode_now == 1 || mode_now == 5)
         lists_.draw_title_and_reset(ram, px.data(), 640, 448);
     else if (mode_now == 9)
         lists_.draw_ending_and_reset(ram, px.data(), 640, 448);

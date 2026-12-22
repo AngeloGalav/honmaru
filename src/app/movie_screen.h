@@ -4,6 +4,7 @@
 // when the movie ends or is skipped.
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -15,11 +16,13 @@ namespace t4r {
 class MovieScreen : public Screen {
 public:
     ~MovieScreen() override;
-    bool init(Engine& eng, int movie, std::string& err);
+    // `skips`: whether these new buttons end it (none: any face button or Start).
+    bool init(Engine& eng, int movie, std::string& err, std::function<bool(uint32_t)> skips = {});
     void on_pad(Engine& eng, uint32_t pressed) override;
     void draw(Engine& eng, Framebuffer& fb) override;
 
 private:
+    std::function<bool(uint32_t)> skips_;
     video::FmvPlayer player_;
     video::FmvFrame frame_;
     std::vector<int16_t> pcm_;

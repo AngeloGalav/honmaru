@@ -605,4 +605,27 @@ bool film_start(std::span<u8> ram, StepCall call, u32 film, s32 kind, u32 from, 
     return true;
 }
 
+void film_over(std::span<u8> ram, StepCall call, u32 how) {
+    const Out out{ram, call};
+    constexpr u32 kFilm = 0x1CCAB40;
+    wr32(ram, kFilm + 0x98, how);
+    if (rd32(ram, kFilm + 0x74) == 0)
+        out(0x250D40, {0xFF, 0xFF, 0xFF}, {0x43000000});
+    out(0x2296B8, {0xFFFFFFFF});
+    const u32 to = how == 1 ? 0x88 : how == 2 ? 0x90 : 0x80;
+    out.mode(rd32(ram, kFilm + to), rd32(ram, kFilm + to + 4));
+    wr32(ram, kFilm + 4, 4);
+    wr32(ram, kFilm, 0);
+}
+
+u32 film_skips(ByteSpan ram, u32 pressed1, u32 pressed2) {
+    constexpr u32 kFilm = 0x1CCAB40;
+    const u32 kind = rd32(ram, kFilm + 4), sides = rd32(ram, kFilm + 0x7C);
+    if (kind == 0)
+        return ((pressed1 | pressed2) & 0x800) != 0 ? 2 : 0;
+    if (kind == 1)
+        return ((pressed1 | pressed2) & 0x8F0) != 0;
+    return kind == 3 && (((sides & 1) != 0 && (pressed1 & 0x800) != 0) || ((sides & 2) != 0 && (pressed2 & 0x800) != 0));
+}
+
 } // namespace t4r::fight

@@ -1,5 +1,6 @@
 #include "app/movie_screen.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 
@@ -22,7 +23,8 @@ MovieScreen::~MovieScreen() {
         eng_->audio().clear();
 }
 
-bool MovieScreen::init(Engine& eng, int movie, std::string& err) {
+bool MovieScreen::init(Engine& eng, int movie, std::string& err, std::function<bool(uint32_t)> skips) {
+    skips_ = std::move(skips);
     if (!player_.open(eng.vfs().disc(), movie, err))
         return false;
     eng_ = &eng;
@@ -31,8 +33,9 @@ bool MovieScreen::init(Engine& eng, int movie, std::string& err) {
 }
 
 void MovieScreen::on_pad(Engine&, uint32_t pressed) {
-    if (ticks_ >= kSkipDelay && (pressed & kSkipButtons))
-        quit_requested = true;
+    if (ticks_ < kSkipDelay || !(skips_ ? skips_(pressed) : (pressed & kSkipButtons) != 0))
+        return;
+    quit_requested = true;
 }
 
 void MovieScreen::draw(Engine& eng, Framebuffer& fb) {
@@ -49,9 +52,10 @@ void MovieScreen::draw(Engine& eng, Framebuffer& fb) {
     if (frame_.width > 0)
         fb.blit((fb.width() - frame_.width) / 2, (fb.height() - frame_.height) / 2, frame_.width,
                 frame_.height, frame_.rgba.data());
-    if (const char* dir = std::getenv("T4R_FRAME_DIR")) {
+    const char* step = std::getenv("T4R_FRAME_STEP");
+    if (const char* dir = std::getenv("T4R_FRAME_DIR"); dir && ticks_ % std::max(1, step ? std::atoi(step) : 1) == 0) {
         char name[32];
-        std::snprintf(name, sizeof name, "/f%05d.png", ticks_);
+        std::snprintf(name, sizeof name, "/film%05d.png", ticks_);
         write_png(std::string(dir) + name, fb.width(), fb.height(), fb.pixels());
     }
     ticks_++;

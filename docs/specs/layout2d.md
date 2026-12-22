@@ -421,3 +421,13 @@ and `layout_small`. Each was **verified** with mutants that it catches (2026-12-
 - the menu's row and cursor, its 124 and its counters;
 - the slide directions and the wrap pairs;
 - the separator class, the justify remainder, the wrap compare, the reveal's pair step and the padding.
+
+## The fight's menus `0x24C6F0` (**verified**: `fight_windows`)
+
+When u32 `0x3573AC`: the page is darkened (`0x24CB90(1.0)`) and its panels drawn (`0x24CDE8(1.0; [0x3573A4], [0x3573A8])`), and the
+word cleared. Then, when u32 `0x3573B0`, up to three windows of rows, 0x50 bytes each from `0x1CE5D20`: +0 and +4 the first row now and
+wanted, +0xC of +0x20 the scroll and +0x10 where it goes, +0x18 the row picked, +0x1C the rows, +0x24 two lists of objects a row (0x40
+apart: picked and still, else), +0x2C the rows' places, +0x30 and +0x34 the scissor's y and height, +0x38 negative hides object 300,
++0x44 draw this frame (cleared). Objects from 400 on are left out of the last row. Last, the list `[0x3573A0]` and, once the panels
+have slid in, the help text `[0x357AE8]` in the box at `0x1CE5C60`; text 0xE1 starts after an icon of text 0xE0 (`0x248818`).
+What opens them is not ported yet: the pause menu `0x1A9B60` (with `0x1AB240`, `0x24BAA8`, `0x24A750`) and practice's `0x1AD968`.

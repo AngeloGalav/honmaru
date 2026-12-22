@@ -72,6 +72,15 @@ Their `eeMemory.bin` is extracted with host `zipfile` (text.md).
 holds the movie's parameters (layout unknown). When the movie ends, the player continues to (A, sub A) or
 (B, sub B) depending on `0x01CCABD8`. (verified: Ghidra, and `t4flow.py survey … 45-80`)
 
+**The player's object** is at `0x1CCAB40` (facts read from `0x227BD8`; the port `film_over`, `film_skips` has no diff test, the player
+being hardware): +0 step, +4 kind, +0x68 the film, +0x74 no white after it, +0x7C the sides that may skip, +0x80 where to go after
+it (mode, state), +0x88 when skipped, +0x90 when taken off, +0x98 how it ended (0, 1, 2). Kind 0 (the opening) is taken off by Start
+(input.md); kind 1 is skipped by any face button or Start, kind 3 (endings) by a playing side's Start, from 20 ticks on.
+
+**Story's scenes** (`0x2B8E60`, 0x38 bytes per character: the count of fights, a script for each; code 0x19 a scene, 4 the fight, 0x1D
+a film): a prologue before the first fight, nothing before the others, an epilogue and the ending film after the last. Heihachi and
+Jin have a ninth fight, with a second film (**verified** in the capture's RAM; `story_battle`).
+
 ### After a match
 
 `fn 0x001E0018` routes on the game kind: kind 2 (Story) → mode 9, kind 1 (attract) → mode 0xB, kind 10 → back to

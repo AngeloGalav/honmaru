@@ -32,7 +32,9 @@ void GamePicture::draw(std::span<u8> ram, u32* px) {
         if (geometry_.chain(ram, {}, list) == 0)
             std::fprintf(stderr, "picture: the display list at 0x%X is broken\n", list);
     const auto t2 = now();
-    gs_.read_frame(u32(gs_.regs.ctx[0].frame & 0x1FF), 10, 0, 640, 448, px);
+    if (timed)
+        std::fprintf(stderr, "picture: FRAME %llX %llX\n", (unsigned long long)gs_.regs.ctx[0].frame, (unsigned long long)gs_.regs.ctx[1].frame);
+    gs_.read_frame(0, 10, 0, 640, 448, px);
     for (int i = 0; i < 640 * 448; i++)
         px[i] |= 0xFF000000u;
     if (timed) {

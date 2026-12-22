@@ -483,6 +483,85 @@ u32 menu_panels(std::span<u8> ram, u32 a, u32 b, u32 fade, u32 sp, StepCall call
     return 1;
 }
 
+s32 help_icon_at(std::span<u8> ram, u32 font, u32 which, u32 sp, StepCall call) {
+    const Out c{ram, call};
+    c(0x248758, {0xE0, sp});
+    u32 count[3] = {}, at[3] = {};
+    if (ram[sp + 1] != 0)
+        for (u32 p = sp;; p++) {
+            if (ram[p] == 0xF0)
+                for (u32 k = 0; k < 3; k++)
+                    if (ram[p + 1] == "ewf"[k])
+                        count[k]++, at[k] = p;
+            if (ram[p + 2] == 0)
+                break;
+        }
+    if (count[0] != 1 || count[1] != 1 || count[2] != 1)
+        return -1;
+    const s32 all = s32(c(0x22C2B0, {font, sp}));
+    ram[at[which]] = 0;
+    return 0x128 - (all >> 1) + s32(c(0x22C2B0, {font, sp}));
+}
+
+void fight_windows(std::span<u8> ram, u32 sp, StepCall call) {
+    const Out c{ram, call};
+    constexpr u32 kWindows = 0x1CE5D20, kHelp = 0x1CE5C60;
+    const bool page = rd32(ram, 0x3573AC) != 0;
+    u32 settled = 0;
+    if (page) {
+        c(0x24CB90, {}, {kOne});
+        settled = c(0x24CDE8, {rd32(ram, 0x3573A4), rd32(ram, 0x3573A8)}, {kOne});
+        wr32(ram, 0x3573AC, 0);
+    }
+    if (rd32(ram, 0x3573B0) == 0)
+        return;
+    c(0x235610, {c(0x248160, {}), c(0x248170, {})});
+    for (u32 w = kWindows; w < kWindows + 3 * 0x50; w += 0x50) {
+        if (rd32(ram, w + 0x44) == 0)
+            continue;
+        c(0x248180, {0, 0x280, rd32(ram, w + 0x30), rd32(ram, w + 0x34)});
+        const s32 rows = s32(rd32(ram, w + 0x1C));
+        u32 place = rd32(ram, w + 0x2C);
+        for (s32 left = rows; left > 0; left--, place += 16) {
+            const u32 t = ee::div(ee::from_int(s32(rd32(ram, w + 0xC))), ee::from_int(s32(rd32(ram, w + 0x20))));
+            c(0x1D4ED8, {sp, place - 16, place}, {t}); // the rows scroll
+            const bool picked = rows - left == s32(rd32(ram, w + 0x18));
+            const bool moving = rd32(ram, w) != rd32(ram, w + 4) || rd32(ram, w + 0xC) != rd32(ram, w + 0x10);
+            const u32 list = rd32(ram, w + 0x24) + (picked && !moving ? 0 : 0x40);
+            for (s32 k = 0, n = s32(rd32(ram, list + 0x28)); k < n; k++) {
+                const u32 o = rd32(ram, list + 0x30 + 4 * u32(k));
+                const s32 id = s32(rd32(ram, o + 0x54));
+                if ((left == 1 && id >= 400) || (s32(rd32(ram, w + 0x38)) < 0 && id == 300))
+                    continue;
+                c(0x1D5990, {sp + 0x10, o + 0x10});
+                for (u32 b = 0; b < 16; b += 4)
+                    wr32(ram, sp + 0x40 + b, rd32(ram, sp + b));
+                c(0x2367E8, {o, sp + 0x10});
+            }
+        }
+        c(0x248180, {0, 0x280, 0, 0x1C0});
+        wr32(ram, w + 0x44, 0);
+    }
+    if (!page)
+        return;
+    if (const u32 list = rd32(ram, 0x3573A0); rd32(ram, list + 0x28) != 0)
+        c(0x2359A0, {list});
+    if (settled == 0)
+        return;
+    const u32 text = sp + 0x50, which = rd32(ram, 0x357AE8);
+    c(0x248758, {which, text});
+    if (which == 0xE1) {
+        if (const s32 x = s32(c(0x248818, {6, 1})); x >= 0) {
+            wr32(ram, kHelp, u32(x + 0x18));
+            wr32(ram, kHelp + 8, c(0x22C2B0, {6, text}));
+            wr32(ram, kHelp + 0x10, 0);
+        }
+    } else {
+        wr32(ram, kHelp, 0x18), wr32(ram, kHelp + 0x10, 1), wr32(ram, kHelp + 8, 0x250);
+    }
+    c(0x234710, {kHelp, text, 6, 7});
+}
+
 u32 menu_counters_done(std::span<u8> ram) {
     for (u32 i = 0; i < 11; i++)
         if (s32(rd32(ram, 0x1E37470 + 4 * i)) > 0)
