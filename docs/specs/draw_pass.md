@@ -96,3 +96,22 @@ code). Order, when parts bit 8 is on: fog `0x2529E0`, stage scripts `0x20CEA8`, 
   strips of 1, 4, 8 or 16 by width; blend 0 to 3 = ALPHA 0x44, 0x68 with FIX, 0x62 with FIX, 0x89. Out of sight, a sprite with a life
   ages one more a frame.
 - **Blur** `0x240350(when)`: once a frame at most, before the first fighter or at the end.
+
+## 7. The effects over the scene
+
+**Verified** by `draw_builders`: trails and rings on the captures that show them; the sword, the grid, the ground light and the
+glow with their flags forced in RAM (`T4R_POKE`). The layout engine's shapes 4 to 8 are **inferred** (same emitters, no data seen).
+
+- **Trails `0x246DC8(fighter)`**: blocks of 0x54 at `0x2D5530`: count, histories (+8, 16 points each) and last four poses (+0xC),
+  on +0x14, showing +0x18, start afresh +0x1C, wanted +0x20, looks +0x24 (0x40 each at `0x2D4F30`: offset, r g b, size, depth
+  offset, bank, alphas from +0x2C to +0x30), bones +0x3C. They show while s16 fighter +0x2C8 is set, always for characters 0x10, 0x11,
+  0x1C, 0x1D, 0x2D, 0x48, 0x49 (the last two have 4 trails while hitting, else 2). Four points a frame from a curve through the last
+  four poses (weights at `0x357360`); points less than 10 apart are dropped; ribbons across the bend, squares where they are too close.
+- **Sword `0x247F80(fighter)`**: blocks of 0xF20 at `0x1CE3220`: 75 rows of three points, five new a frame; drawn as strips of the
+  picture behind them (the frame buffer as texture, offsets 1.6875 and 1.78125), then the blade's shine on each side that faces the camera.
+- **Rings `0x248498`**: the list at `0x357384` (emptied): each up to three layouts (layout2d.md) in the scene's camera, with their own
+  turn, size and fade.
+- **Layouts**: shapes 3 to 10 are triangles (3, 4, 7, 8) or four corners (5, 6, 9, 10); even ones have a colour a corner; from 7 on a
+  picture with float coordinates. A triangle with a corner off the GS's plane is left out; of four corners the first or the last can be.
+- **Grid `0x20DB98`** (u32 `0x3579AC`): 30 by 30 squares of 1000 around the fighters, fading with the distance.
+- **Glow `0x1FEFE0`** (u32 `0x356C10`): the 512 by 512 copy of the picture over it, the packet at `0x2D7E50`.

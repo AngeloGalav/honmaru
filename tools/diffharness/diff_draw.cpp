@@ -117,7 +117,7 @@ constexpr u32 kBuilders[] = {
 // at the first use.
 constexpr struct {
     u32 from, to;
-} kWork[] = {{0x2DB460, 0x2DB4A0}, {0x2DB550, 0x2DB5D0}, {0x357450, 0x357460}, {0x357BE8, 0x357BF0}, {0x1CDAF20, 0x1CDAFA0}, {0x3572D8, 0x3572F8}};
+} kWork[] = {{0x2DB460, 0x2DB4A0}, {0x2DB550, 0x2DB5D0}, {0x357450, 0x357460}, {0x357BE8, 0x357BF0}, {0x1CDAF20, 0x1CDAFA0}, {0x3572D8, 0x3572F8}, {0x35727C, 0x357280}, {0x1CD7CE0, 0x1CD7CF0}};
 
 // The bytes of a packet the original leaves as the scratchpad had them become zeros, or for registers' unused bits, so.
 void scrub(std::span<u8> ram, u32 from, u32 to) {
@@ -135,6 +135,13 @@ void scrub(std::span<u8> ram, u32 from, u32 to) {
             if (rd32(ram, a + 0x1C) == 0 && rd32(ram, a + 0x2C) == 0)
                 zero(0x7F0, 0x40);
             zero(0x830, 0x30), zero(0x864, 12);
+        } else if (q[1] == 0xC12E4000 && q[2] == 0x12412412) { // a corner left out
+            if (rd32(ram, a + 0x9C) == 0x8000)
+                zero(0x10, 0x30);
+            if (rd32(ram, a + 0xCC) == 0x8000)
+                zero(0xA0, 0x2C);
+        } else if (q[0] == 1 && q[1] == 0x10000000 && (q[2] == 7 || q[2] == 9)) {
+            zero(0x18, 8);
         } else if (q[1] == 0x6C080020) {
             zero(0x80, 16);
         } else if (q[2] == 0x43 && q[3] == 0) {
@@ -172,8 +179,15 @@ DIFF_TEST(draw_builders, "every call of a ported builder of the display list in 
     s_missing.clear();
     constexpr u32 kEnd = 0x1F00000;
     const char* only = std::getenv("T4R_DRAW_ONLY");
+    if (const char* p = std::getenv("T4R_POKE")) // <address>=<word>,... in hex, before the frame: to reach what no capture shows
+        for (char* at = const_cast<char*>(p); *at;) {
+            const u32 a = u32(std::strtoul(at, &at, 16)), v = u32(std::strtoul(at + 1, &at, 16));
+            ee.w32(a, v);
+            at += *at == ',';
+        }
     std::map<u32, u32> calls;
     bool in_port = false;
+    u32 sent = 0;
     std::vector<u32> todo;
     for (u32 a : kBuilders)
         if (!only || a == std::strtoul(only, nullptr, 16))
@@ -205,11 +219,13 @@ DIFF_TEST(draw_builders, "every call of a ported builder of the display list in 
             std::array<u8, 0x4000> pad;
             std::memcpy(pad.data(), e.host_ptr(Ee::kScratchBase, 0x4000), pad.size());
             in_port = true;
+            fight::draw_list_open(true);
             fight::dispatch_set_outside(nested);
             fight::dispatch_set_sp(sp - port->frame);
             fight::draw_list_set(at);
             const fight::Ret pr = fight::run_port(*port, ram, a, f, t, sp - port->frame);
             in_port = false;
+            fight::draw_list_open(false);
             const u32 end = fight::draw_list_at();
             std::vector<u8> ported(ram.begin(), ram.begin() + kEnd);
             std::memcpy(ram.data(), before.data(), before.size());
@@ -220,6 +236,7 @@ DIFF_TEST(draw_builders, "every call of a ported builder of the display list in 
             const CallResult r = e.call_nested(addr, args, sp);
             e.hle(addr, [self](Ee& x) { (*self)(x); }, "builder");
             ctx.sample();
+            sent += e.r32(kFrom + 0x10) - at;
             const u32 orig_end = e.r32(kFrom + 0x10);
             ctx.expect_eq(orig_end - at, end - at, [&] { return what + ": bytes in the list"; });
             if (port->result == fight::Result::integer)
@@ -230,6 +247,12 @@ DIFF_TEST(draw_builders, "every call of a ported builder of the display list in 
             for (const auto& w : kWork)
                 std::memcpy(ported.data() + w.from, theirs.data() + w.from, w.to - w.from);
             u32 bad = 0;
+            if (const char* to = std::getenv("T4R_DRAW_DUMP"); to && theirs != ported) // both lists of the last mismatch
+                for (const auto* v : {&theirs, &ported})
+                    if (FILE* f = std::fopen((std::string(to) + (v == &theirs ? ".orig" : ".ours")).c_str(), "wb")) {
+                        std::fwrite(v->data() + at, 1, orig_end - at, f);
+                        std::fclose(f);
+                    }
             for (u32 x = 0; x < kEnd && bad < 6; x += 4)
                 if (const u32 o = rd32(theirs, x), p = rd32(ported, x); o != p) {
                     ++bad;
@@ -250,6 +273,7 @@ DIFF_TEST(draw_builders, "every call of a ported builder of the display list in 
     for (const auto& [a, n] : calls)
         line += " " + hex32(a).substr(4) + "x" + std::to_string(n);
     ctx.note("calls:" + line);
+    ctx.note("in the list: " + std::to_string(sent / 16) + " qwords");
     line.clear();
     for (const auto& [a, n] : s_missing)
         line += " " + hex32(a).substr(4) + "x" + std::to_string(n);

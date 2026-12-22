@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "base/ee_float.h"
+#include "fight/draw_list.h"
 #include "fight/frame.h"
 #include "fight/vec4.h"
 
@@ -32,18 +33,50 @@ struct Out {
     }
 };
 
-void reg(u8 r, u64 v) {
+bool to_list() { return !g_sink && draw_list_open(); }
+
+void reg(std::span<u8> ram, u8 r, u64 v) {
     if (g_sink)
         g_sink->push_back({LayoutGsCmd::kReg, r, v, {}});
+    else if (to_list())
+        draw_register(ram, r, v);
 }
 
-void sprite(const s32 rgba[4], const s32 uv0[4], const s32 xyz0[4], const s32 uv1[4], const s32 xyz1[4]) {
-    if (!g_sink)
-        return;
+LayoutGsCmd sprite(const s32 rgba[4], const s32 uv0[4], const s32 xyz0[4], const s32 uv1[4], const s32 xyz1[4]) {
     LayoutGsCmd c{LayoutGsCmd::kSprite, 0, 0, {}};
     for (int k = 0; k < 4; k++)
         c.q[k] = rgba[k], c.q[4 + k] = uv0[k], c.q[8 + k] = xyz0[k], c.q[12 + k] = uv1[k], c.q[16 + k] = xyz1[k];
-    g_sink->push_back(c);
+    return c;
+}
+
+// fn @ 0x1D92B0 and 0x1D9410(n, strips): as many a packet as the scratchpad's buffer holds.
+void sprites(std::span<u8> ram, const std::vector<LayoutGsCmd>& all) {
+    if (g_sink)
+        g_sink->insert(g_sink->end(), all.begin(), all.end());
+    if (!to_list())
+        return;
+    for (size_t k = 0; k < all.size();) {
+        const u32 n = u32(std::min<size_t>(all.size() - k, 101)), qwords = 5 * n + 1;
+        Packet p;
+        p.w(0x10000000 | qwords, 0, 0x10000000, 0x50000000 | qwords).w(n, 0x51AB4000, 0x43431, 0);
+        for (const size_t end = k + n; k < end; k++)
+            for (u32 j = 0; j < 20; j += 4)
+                p.w(u32(all[k].q[j]), u32(all[k].q[j + 1]), u32(all[k].q[j + 2]), u32(all[k].q[j + 3]));
+        p.send(ram);
+    }
+}
+
+// fn @ 0x1EE850: one rectangle to the GS's memory.
+void transfer(Packet& p, u32 data, u32 base, u32 width, u32 format, u32 w, u32 h, u32 x, u32 y, u32 qwords) {
+    p.w(0x10000005, 0, 0x10000000, 0x51000005).w(0x8004, 0x10000000, 0xE, 0);
+    p.d(u64(base) << 32 | u64(width) << 48 | u64(format) << 56, 0x50).d(u64(x) << 32 | u64(y) << 48, 0x51).d(u64(w) | u64(h) << 32, 0x52).d(0, 0x53);
+    for (;; qwords -= 0x7FFF, data += 0x7FFF0) {
+        const u32 n = std::min(qwords, 0x7FFFu);
+        const bool last = qwords <= 0x7FFF;
+        p.w(0x10000001, 0, 0x10000000, 0x51000001).w(n | (last ? 0x8000 : 0), 0x08000000, 0, 0).ref(data, n, 0x10000000, 0x51000000 | n);
+        if (last)
+            break;
+    }
 }
 
 // The next primitive: +0x30 plus 16 bytes per UV quad.
@@ -62,43 +95,65 @@ u32 next_group(ByteSpan ram, u32 g) {
 // CBP with CSM cleared and CLD = 1 (0x1EEA78 per level, then 0x1EEC50 when there is a CLUT).
 void upload_picture(std::span<u8> ram, u32 pic, u32 base) {
     const u32 levels = ram[pic + 0x11];
+    Packet p;
+    u32 data = pic + rd16(ram, pic + 0xC);
     for (u32 i = 0; i < levels; i++) {
         const u64 tex0 = rd64(ram, pic + 0x18);
         const u32 psm = u32(tex0 >> 20) & 0x3F;
         const u32 w = rd16(ram, pic + 0x14) >> i, h = rd16(ram, pic + 0x16) >> i;
+        u32 width = u32(tex0 >> 14) & 0x3F;
         if (i == 0) {
             wr64(ram, pic + 0x18, (tex0 & ~0x3FFFull) | (base & 0x3FFF));
         } else {
             const u32 at = pic + (i < 4 ? 0x30 : 0x38), k = 20 * (i < 4 ? i - 1 : i - 4);
             wr64(ram, at, (rd64(ram, at) & ~(0x3FFFull << k)) | (u64(base) << k));
+            width = u32(rd64(ram, at) >> (k + 14)) & 0x3F;
         }
+        const u32 bytes = rd32(ram, levels == 1 ? pic + 8 : pic + 0x40 + 4 * i);
+        transfer(p, data, base, width, psm, w, h, 0, 0, bytes >> 4);
+        data += bytes;
         base += obj_swizzle_tail_offset(psm, w, h);
     }
-    if (rd32(ram, pic + 4) != 0) {
+    if (const u32 size = rd32(ram, pic + 4); size != 0) {
         u64 tex0 = rd64(ram, pic + 0x18);
         tex0 = (tex0 & 0xFFF8001FFFFFFFFFull) | (u64(base & 0x3FFF) << 37);
         wr64(ram, pic + 0x18, (tex0 & 0x1F7FFFFFFFFFFFFFull) | 0x2000000000000000ull);
+        const u32 kind = ram[pic + 0x12], bits = ram[pic + 0x13], colours = rd16(ram, pic + 0xE), format = u32(tex0 >> 51) & 0xF;
+        const u32 depth = kind & 0x3F, rows = (colours + 15) >> 4;
+        u32 from = pic + rd16(ram, pic + 0xC) + rd32(ram, pic + 8);
+        if (depth >= 1 && depth <= 3) {
+            if (((kind & 0xC0) == 0 && bits == 5) || ((kind & 0xC0) == 0x40 && bits == 4)) {
+                transfer(p, from, base, 1, format, 16, rows, 0, 0, size >> 4);
+            } else if (((kind & 0xC0) == 0 && bits == 4) || ((kind & 0xC0) == 0x80 && (bits == 4 || bits == 5))) {
+                static constexpr u32 kBytes[4] = {0, 0x20, 0x30, 0x40}; // sixteen colours
+                for (u32 i = 0; i < rows; i++, from += kBytes[depth])
+                    transfer(p, from, base, 1, format, 8, 2, 8 * (i & 1), i & ~1u, (size >> 4) / (colours >> 4));
+            }
+        }
     }
+    p.w(0x10000002, 0, 0x10000000, 0x50000002).w(0x8001, 0x10000000, 0xE, 0).d(0, 0x3F);
+    if (to_list())
+        p.send(ram);
 }
 
 // §2.4.
-void set_registers(ByteSpan ram, u32 state, u32 pic) {
+void set_registers(std::span<u8> ram, u32 state, u32 pic) {
     const u64 tex1 = rd64(ram, pic + 0x20);
-    reg(0x48, rd32(ram, state + 0x14) ? rd64(ram, state + 0x18) : 0x5180Bull);
+    reg(ram, 0x48, rd32(ram, state + 0x14) ? rd64(ram, state + 0x18) : 0x5180Bull);
     u64 alpha = 0x2A;
     if (rd32(ram, state)) {
         static constexpr u64 kModes[8] = {0x44, 0x48, 0x42, 0x89, 0x54, 0x58, 0x52, 0x98};
         const u32 mode = rd32(ram, state + 4);
         alpha = mode < 8 ? kModes[mode] : mode == 8 ? rd64(ram, state + 8) : 0x44;
     }
-    reg(0x43, alpha);
-    reg(0x09, 0);
-    reg(0x07, rd64(ram, pic + 0x18));
-    reg(0x15, rd32(ram, state + 0x10) ? tex1 | 0x60 : tex1);
+    reg(ram, 0x43, alpha);
+    reg(ram, 0x09, 0);
+    reg(ram, 0x07, rd64(ram, pic + 0x18));
+    reg(ram, 0x15, rd32(ram, state + 0x10) ? tex1 | 0x60 : tex1);
 }
 
 // §2.5 step 2 (0x235A50): one corner and its UV quad.
-void corner(ByteSpan ram, const vec::Mat& m, bool divide, u32 prim, u32 t, s32 xyz[4], s32 uv[4]) {
+u32 corner(ByteSpan ram, const vec::Mat& m, bool divide, u32 prim, u32 t, s32 xyz[4], s32 uv[4]) {
     vec::V4 v = vec::vec_mat(m, vec::load(ram, (prim + 0x10) & ~15u));
     const u32 q = ee::div(kOne, v.v[3]);
     if (divide)
@@ -112,6 +167,15 @@ void corner(ByteSpan ram, const vec::Mat& m, bool divide, u32 prim, u32 t, s32 x
     const u32 at = (prim + 0x30 + 16 * t) & ~15u;
     for (int k = 0; k < 4; k++)
         uv[k] = s32(rd32(ram, at + 4 * k));
+    return q;
+}
+
+vec::V4 primitive_colour(ByteSpan ram, u32 p) {
+    vec::V4 c = vec::scale4(vec::load(ram, (p + 0x20) & ~15u), k256);
+    c.v[3] = ee::mul(c.v[3], rd32(ram, kFade));
+    for (u32& x : c.v)
+        x = u32(ee::to_fixed(ee::max(ee::min(x, k255), 0), 0));
+    return c;
 }
 
 // §2.6: 0x1D92B0's range test.
@@ -122,21 +186,17 @@ bool in_range(const s32 c[4]) {
 // §2.5: the sprite path for texture t of the group whose first primitive is p.
 void draw_sprite(std::span<u8> ram, const vec::Mat& m, bool divide, u32 p, u32 t) {
     const ByteSpan r(ram);
-    const vec::V4 col = vec::load(r, (p + 0x20) & ~15u);
-    u32 c[4];
-    for (int k = 0; k < 4; k++)
-        c[k] = ee::mul(col.v[k], k256);
-    c[3] = ee::mul(c[3], rd32(r, kFade));
+    const vec::V4 colour = primitive_colour(r, p);
     s32 rgba[4];
     for (int k = 0; k < 4; k++)
-        rgba[k] = ee::to_fixed(ee::max(ee::min(c[k], k255), 0), 0);
+        rgba[k] = s32(colour.v[k]);
     s32 xyz[2][4], uv[2][4];
     corner(r, m, divide, p, t, xyz[0], uv[0]);
     corner(r, m, divide, next_prim(r, p), t, xyz[1], uv[1]);
     const s32 dx = s32(u32(xyz[1][0]) - u32(xyz[0][0]));
     if (std::abs(dx) < 0x400) {
         if (in_range(xyz[0]) && in_range(xyz[1]))
-            sprite(rgba, uv[0], xyz[0], uv[1], xyz[1]);
+            sprites(ram, {sprite(rgba, uv[0], xyz[0], uv[1], xyz[1])});
         return;
     }
     const int a = dx < 0 ? 1 : 0, b = 1 - a; // a: the left corner
@@ -146,26 +206,54 @@ void draw_sprite(std::span<u8> ram, const vec::Mat& m, bool divide, u32 p, u32 t
     s32 uv0[4], xyz0[4], uv1[4], xyz1[4];
     for (int k = 0; k < 4; k++)
         uv0[k] = uv[a][k], xyz0[k] = xyz[a][k], uv1[k] = uv[b][k], xyz1[k] = xyz[b][k];
+    std::vector<LayoutGsCmd> strips;
     for (; width > 0x400; width -= 0x400) {
         uv0[0] = u, xyz0[0] = x;
         u += step, x += 0x400;
         uv1[0] = u, xyz1[0] = x;
-        sprite(rgba, uv0, xyz0, uv1, xyz1);
+        strips.push_back(sprite(rgba, uv0, xyz0, uv1, xyz1));
     }
     uv0[0] = u, xyz0[0] = x;
-    sprite(rgba, uv0, xyz0, uv[b], xyz[b]);
+    strips.push_back(sprite(rgba, uv0, xyz0, uv[b], xyz[b]));
+    sprites(ram, strips);
+}
+
+// Types 3 to 10 (0x235B20 to 0x235E80): triangles (3, 4, 7, 8) and four corners, a colour each (the even types), a picture
+// from 7 on with float coordinates.
+void draw_corners(std::span<u8> ram, const vec::Mat& m, bool divide, u32 type, u32 p, u32 t) {
+    const bool four = type == 5 || type == 6 || type >= 9, smooth = type % 2 == 0;
+    vec::V4 place[4], colour[4], st[4];
+    if (!smooth)
+        colour[0] = primitive_colour(ram, p);
+    for (u32 k = 0; k < (four ? 4u : 3u); k++, p = next_prim(ram, p)) {
+        const u32 to = k < 2 || !four ? k : 5 - k; // around, so the last two swap in the strip
+        s32 xyz[4], uv[4];
+        const u32 q = corner(ram, m, divide, p, t, xyz, uv);
+        for (u32 j = 0; j < 4; j++)
+            place[to].v[j] = u32(xyz[j]), st[to].v[j] = ee::mul(u32(uv[j]), q);
+        if (smooth)
+            colour[to] = primitive_colour(ram, p);
+    }
+    draw_polygon(ram, four ? 4 : 3, smooth, place, colour, type >= 7 ? st : nullptr);
 }
 
 } // namespace
 
 void layout_set_sink(std::vector<LayoutGsCmd>* sink) { g_sink = sink; }
 
-void layout_register(u8 r, u64 value) { reg(r, value); }
+void layout_register(std::span<u8> ram, u8 r, u64 value) { reg(ram, r, value); }
+
+void draw_picture(std::span<u8> ram, u32 picture, u32 base) { upload_picture(ram, picture, base); }
 
 void layout_flat(std::span<u8> ram, u32 a, u32 b, u32 colour) {
     for (u32 p : {a, b})
         if (rd32(ram, p + 8) > 0xFFFF0 || rd32(ram, p) > 0xFFFF || rd32(ram, p + 4) > 0xFFFF)
             return;
+    if (to_list()) {
+        Packet p;
+        p.w(0x10000004, 0, 0x10000000, 0x50000004).w(1, 0x31A34000, 0x441, 0).ram(ram, colour, 1).ram(ram, a, 1).ram(ram, b, 1).send(ram);
+        return;
+    }
     if (!g_sink)
         return;
     LayoutGsCmd c{LayoutGsCmd::kFlat, 0, 0, {}};
@@ -236,25 +324,34 @@ void layout_object_matrices(std::span<u8> ram, u32 world, StepCall call) {
 bool layout_draw(std::span<u8> ram, u32 obj, u32 world, u32 fade, StepCall call) {
     const ByteSpan r(ram);
     const u32 type = rd32(r, obj), proj = rd32(r, obj + 0x58);
-    if ((type >= 3 && type <= 10) || proj > 2)
+    const s32 groups = s32(rd32(r, obj + 0xC));
+    if (groups > 0 && proj > 2)
         return false;
     layout_object_matrices(ram, world, call);
     wr32(ram, kFade, fade);
+    if (proj > 2)
+        return true;
     static constexpr u32 kMats[3] = {kM0, kM1, kM2};
     const vec::Mat m = vec::load_m(r, kMats[proj]);
     const bool divide = proj != 0;
     wr32(ram, kDivide, divide ? 1u : 0u);
     u32 g = obj + 0x60;
-    for (s32 n = s32(rd32(r, obj + 0xC)); n > 0; n--) {
+    for (s32 n = groups; n > 0; n--) {
         const u32 textures = rd32(r, g + 0xC), list = rd32(r, g + 4), first = rd32(r, g + 8);
         for (u32 t = 0; t < textures; t++) {
             const u32 state = rd32(r, list + 16 * t + 8), pic = rd32(r, list + 16 * t + 0xC);
             upload_picture(ram, pic, Out{ram, call}(0x2142D0, {10}));
             if (g_sink)
                 g_sink->push_back({LayoutGsCmd::kPicture, 0, pic, {}});
-            set_registers(r, state, pic);
-            if (type != 1 && type != 2)
+            set_registers(ram, state, pic);
+            if (type >= 3 && type <= 10) {
+                if (to_list()) // the sink has no such shapes
+                    draw_corners(ram, m, divide, type, first, t);
+            }
+            else if (type != 1 && type != 2)
                 draw_sprite(ram, m, divide, first, t);
+            if (to_list())
+                draw_flush(ram);
         }
         g = next_group(r, g);
     }

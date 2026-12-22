@@ -6427,11 +6427,10 @@ film or demo when the menu times out; the story's interludes to confirm.
 - **New: `src/gs`** draws the game's own VIF1 chain ([specs/gs_core.md](specs/gs_core.md)). With the developer
   VU1 interpreter it reproduces the original's frame on six save states (compared by eye with their
   screenshots). It replaces the rebuilt scene of `src/scene` and `src/render`.
-- **Ported, `0x196940` and the fighters' passes:** `src/fight/draw_list`, `draw_fighters`, `draw_nodes`, `draw_scene`
-  ([specs/draw_pass.md](specs/draw_pass.md) §4 to §6): stage, clipping, shadows, water, props, bystanders, sprites, fog, blur.
+- **Ported, `0x196940` and the fighters' passes:** `src/fight/draw_list`, `draw_fighters`, `draw_nodes`, `draw_scene`, `draw_effects`
+  ([specs/draw_pass.md](specs/draw_pass.md) §4 to §7): stage, clipping, shadows, water, props, bystanders, sprites, fog, blur, trails, hit rings.
   **Verified** by `draw_builders` on eight captures: every packet and all RAM equal to the original's, 0 mismatches. Not reached by
   the captures: `0x209EE0`, `0x209E88`, `0x23E400`. Nothing of it is in the app yet.
-- **Next:** the rest of the frame (`0x20DB98`, `0x246DC8`, `0x247F80`, `0x248498`, `0x249A68`, `0x1FEFE0`, `0x250988` and the 2D of
-  `0x27FDE8`), the engine's own versions of the VU1 programs, then connect all to the app and measure.
+- **Next:** the 2D's own emitters (`0x250988`, `0x22B6A0`, `0x27FDE8`; the layouts already write to the list), the engine's own versions of the VU1 programs, then connect all to the app and measure.
 - The movie player works, but mode 8 (films) and mode 13 (the demo) are not in the app's flow yet, and mode 2
   cancels the timeout. That is why nothing plays.

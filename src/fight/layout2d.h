@@ -23,8 +23,10 @@ struct LayoutGsCmd {
 
 // Where the draw records (null: nowhere). The front screen sets it around a frame; the tests around a call.
 void layout_set_sink(std::vector<LayoutGsCmd>* sink);
-// fn @ 0x1D7060(register, value): one register write (0x41 SCISSOR_2 too), into the sink.
-void layout_register(u8 reg, u64 value);
+// fn @ 0x1D7060(register, value): one register write (0x41 SCISSOR_2 too), into the sink or the display list.
+void layout_register(std::span<u8> ram, u8 reg, u64 value);
+// fn @ 0x1DCDD0(picture, base) and 0x1DCE38: the picture's levels and palette to the GS's memory from `base` on.
+void draw_picture(std::span<u8> ram, u32 picture, u32 base);
 // fn @ 0x1D9568(a*, b*, colour*): a sprite of one colour; nothing when a corner is out of the GS's range.
 void layout_flat(std::span<u8> ram, u32 a, u32 b, u32 colour);
 
@@ -42,8 +44,8 @@ void mat_scale_rows3(std::span<u8> ram, u32 dst, u32 m, u32 s);
 void layout_camera(std::span<u8> ram, u32 view, u32 proj, StepCall call);
 // fn @ 0x2356F0(world*): the three object matrices (§2.2).
 void layout_object_matrices(std::span<u8> ram, u32 world, StepCall call);
-// fn @ 0x236018(obj, world*; f12 fade): the object's draw (§2.3–2.6). False (nothing done): a primitive type
-// 3..10 or a projection other than 0..2, which the port declines.
+// fn @ 0x236018(obj, world*; f12 fade): the object's draw (§2.3–2.6). False (nothing done): a projection other
+// than 0..2, which the port declines. Types 3..10 go to the display list only.
 bool layout_draw(std::span<u8> ram, u32 obj, u32 world, u32 fade, StepCall call);
 // fn @ 0x236EB8(obj): the draw with the object's own matrix and fade, when +0x52 is set.
 void layout_draw_visible(std::span<u8> ram, u32 obj, StepCall call);

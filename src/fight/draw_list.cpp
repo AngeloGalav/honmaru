@@ -6,10 +6,13 @@ namespace t4r::fight {
 
 namespace {
 thread_local u32 s_at = kDrawList;
+thread_local bool s_open = false;
 }
 
 u32 draw_list_at() { return s_at; }
 void draw_list_set(u32 at) { s_at = at; }
+bool draw_list_open() { return s_open; }
+void draw_list_open(bool open) { s_open = open; }
 
 void draw_send(std::span<u8> ram, const void* from, u32 qwords) {
     const u8* p = static_cast<const u8*>(from);
@@ -50,6 +53,35 @@ void draw_strip(std::span<u8> ram, u32 n, const vec::V4* places, const vec::V4* 
             at.v[3] = 0x8000;
         p.v(sts[k]).v(colours[k]).v(at);
     }
+    p.send(ram);
+}
+
+void draw_quad(std::span<u8> ram, const vec::V4* places, const vec::V4* colours, const vec::V4* sts) { draw_polygon(ram, 4, true, places, colours, sts); }
+
+void draw_polygon(std::span<u8> ram, u32 n, bool smooth, const vec::V4* places, const vec::V4* colours, const vec::V4* sts) {
+    const auto off = [&](u32 k) { return places[k].v[2] >= 0xFFFF1 || places[k].v[0] >= 0x10000 || places[k].v[1] >= 0x10000; };
+    if (off(1) || off(2) || (n == 3 && off(0)))
+        return;
+    const bool none = off(0), last = n == 4 && off(3);
+    u32 regs[2] = {0, 0}, count = 0;
+    const auto reg = [&](u32 r) { regs[count / 8] |= r << (4 * (count % 8)), count++; };
+    Packet p;
+    p.w(0, 0, 0, 0).w(0, 0, 0, 0);
+    for (u32 k = 0; k < n; k++) {
+        const bool left = (k == 0 && none) || (k == 3 && last);
+        if (sts)
+            reg(2), p.v(left ? vec::V4{} : sts[k]);
+        if (smooth || k == 0)
+            reg(1), p.v(left && smooth ? vec::V4{} : colours[k]);
+        reg(4);
+        p.v(left ? vec::V4{} : places[k]);
+        if ((k == 2 && none) || (k == 3 && last)) // not a triangle with the corner left out
+            p[4 * p.qwords() - 1] = 0x8000;
+    }
+    const u32 prim = n | (smooth ? 8 : 0) | (sts ? 0x10 : 0) | 0x240; // triangle or strip, blended, context 2
+    const u32 tag[8] = {0x10000000 | (count + 1), 0, 0x10000000, 0x50000000 | (count + 1), 1, count << 28 | prim << 15 | 0x4000, regs[0], regs[1]};
+    for (u32 k = 0; k < 8; k++)
+        p[k] = tag[k];
     p.send(ram);
 }
 

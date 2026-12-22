@@ -16,6 +16,9 @@ constexpr u32 kDrawList = 0x100000, kDrawListEnd = 0x180000;
 // Where the next packet goes: the scratchpad channel's own address register in the original. One per thread.
 u32 draw_list_at();
 void draw_list_set(u32 at);
+// Whether the 2D goes to the list (or to layout2d.h's sink).
+bool draw_list_open();
+void draw_list_open(bool open);
 
 // fn @ 0x1803B0: `qwords` more at the end of the list.
 void draw_send(std::span<u8> ram, const void* from, u32 qwords);
@@ -58,5 +61,10 @@ void draw_register(std::span<u8> ram, u32 reg, u64 value);
 void draw_flush(std::span<u8> ram);
 // fn @ 0x1DA3E8(n, places, colours, sts): a strip on the screen.
 void draw_strip(std::span<u8> ram, u32 n, const vec::V4* places, const vec::V4* colours, const vec::V4* sts);
+// fn @ 0x1D8ED8(places, colours, sts): four corners in a strip; nothing when one of the middle two is off the GS's plane.
+void draw_quad(std::span<u8> ram, const vec::V4* places, const vec::V4* colours, const vec::V4* sts);
+// The same for three or four corners, with one colour (`smooth` false) or one each, with a picture or without (`sts` null):
+// 0x1D7770, 0x1D7DA0, 0x1D7A70, 0x1D80C0, 0x1D8410, 0x1D8B28, 0x1D8778, 0x1D8ED8. A triangle needs all its corners.
+void draw_polygon(std::span<u8> ram, u32 n, bool smooth, const vec::V4* places, const vec::V4* colours, const vec::V4* sts);
 
 } // namespace t4r::fight
