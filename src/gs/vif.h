@@ -27,7 +27,7 @@ class Vif1 {
   protected:
     virtual void run(u32 pc) = 0;             // MSCAL, in instruction pairs
     virtual void micro(u32, const u8*, u32) {} // MPG: address, code, instruction pairs
-    void xgkick(u32 qword);                   // PATH1 from VU1's memory
+    virtual void xgkick(u32 qword);           // PATH1 from VU1's memory
     Gs& gs_;
     u32 next_pc_ = 0; // where MSCNT continues
 

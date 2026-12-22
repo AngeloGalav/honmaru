@@ -124,7 +124,7 @@ XYZF2  = (ftoi4(c.x·Q), ftoi4(c.y·Q), ftoi4(c.z·Q + zbias), ftoi0(fog) << 4)
 ```
 
 - **Depth bias** (verified): the stored Z is `c.z·Q + zbias`, where `zbias` is the third component of the input `(s, t, zbias)` qword, unscaled.
-  It is added after the divide, before the guard-band test.
+  It is added after the divide and after the guard-band test (corrected 2026-12-22, [vu1_programs.md](vu1_programs.md)).
 - **F field** = `ftoi0(fog)` in bits 4..11 of word 3. **Z** = `ftoi4` of the depth, in bits 4..27 of word 2.
 - **Guard band** (verified): each screen vertex `v = (sx, sy, Z)` is tested with `v·vf02 − 1` against ±1.
   It is inside when `0 ≤ sx, sy ≤ 4094` and `0 ≤ Z ≤ 65536`. The clip history keeps the last three
@@ -203,7 +203,7 @@ Every stored colour goes through `min(·, 255)` and then `ftoi0`.
 scroll is advanced per tick by `fn 0x00181108` from the instance record's +0x94/+0x98; flag-0x2 floor
 polygons are clipped on the EE before upload. See [water.md](water.md).
 
-**Not decoded:** 0x312 (inferred to be character skinning, see
+**Decoded since, in [vu1_programs.md](vu1_programs.md):** 0x312 (inferred to be character skinning, see
 [character_render.md](character_render.md)), 0x3B9 and 0x780. All three run every frame: per the VIF MSCAL count, 0x318 is called 116 times in attract, 0x3B9 26 times in attract and 80 times in mid_fight, 0x780 6 and 4 times (`build/vp_mscals.py`). An earlier draft named "0x37B"; that was a misreading.
 
 ## 3. GS side: screen and depth (verified from the GS dump A+D registers and the vertex values)

@@ -18,6 +18,7 @@ chain itself.
 | `src/gs/vram.*` | 4 MB local memory; page, block and pixel order of every format |
 | `src/gs/gs.*` | GIF packets, registers, transfers, CLUT buffer, vertex kick, rasteriser |
 | `src/gs/vif.*` | DMA chain walk (CNT, NEXT, REF, REFS, CALL, RET, END, TTE), VIF1 codes, UNPACK, double buffering |
+| `src/gs/geometry.*` | the engine's versions of the VU1 programs ([vu1_programs.md](vu1_programs.md)) |
 | `tools/gsreplay/vu1.*` | VU1 interpreter: the reference for the engine's own versions of the programs; tools only |
 
 - Colour and depth buffers are kept in raster order and written back to local memory when something else reads

@@ -186,7 +186,7 @@ pos = Σ_k ( (w_k·p) · M_k(3×3) + w_k·M_k.row3 )   k = 0.. while a_k ≠ 0, 
 nrm = Σ_k  (w_k·n) · M_k(3×3)
 c   = (pos, 1) · P                              (P = q2..5)
 fog = clamp(q11.w + q10.w · c.w, 0, 255)
-Q   = 1 / c.w
+Q   = 1 / c.w           (out2.w is 1 / (c.w − b): vu1_programs.md §2)
 out1 = (c.x·Q, c.y·Q, c.z / (c.w − b), fog)    screen xyz, depth with the bias in w units
 n̂   = nrm · rsqrt(nrm·nrm)    (ERLENG)
 out2 = (n̂, Q)

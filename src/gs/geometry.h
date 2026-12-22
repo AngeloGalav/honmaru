@@ -1,0 +1,56 @@
+#pragma once
+
+// The game's geometry programs, the engine's own versions: what VU1 does with the batches of a display list
+// (docs/specs/vu1_programs.md). They read and write the same data memory as the original, so a packet sent by a later
+// call, or a word the original leaves from an earlier batch, comes out the same.
+
+#include "gs/vif.h"
+
+namespace t4r::gs {
+
+typedef float F4 __attribute__((vector_size(16)));
+typedef s32 I4 __attribute__((vector_size(16)));
+
+class Geometry : public Vif1 {
+  public:
+    using Vif1::Vif1;
+
+  protected:
+    void run(u32 pc) override;
+
+  private:
+    enum class Stage { plain, scroll, lit };
+    void stage(Stage kind);              // 0x295, 0x456, 0x65
+    void light_strip(u32 in, u32 out, u32 n); // the second pass of 0x65
+    void reflection();                   // 0x3ED
+    void projected(bool cull);           // 0x37D, 0x780
+    void skin(u32 at);                   // 0x58D, 0x588
+    void segment();                      // 0x654
+    void two_bones();                    // 0x318
+    void silhouette();                   // 0x3B9
+    void particles();                    // 0x4D5, 0x560
+    void load_instance();                // 0x53
+
+    F4 f(u32 q) const { return *reinterpret_cast<const F4*>(mem + (q & 1023) * 16); }
+    I4 i(u32 q) const { return *reinterpret_cast<const I4*>(mem + (q & 1023) * 16); }
+    s32 w(u32 q, u32 k) const { return reinterpret_cast<const s32*>(mem + (q & 1023) * 16)[k]; }
+    void set(u32 q, F4 v) { *reinterpret_cast<F4*>(mem + (q & 1023) * 16) = v; }
+    void set(u32 q, I4 v) { *reinterpret_cast<I4*>(mem + (q & 1023) * 16) = v; }
+    void set(u32 q, u32 k, s32 v) { reinterpret_cast<s32*>(mem + (q & 1023) * 16)[k] = v; }
+    void copy(u32 to, u32 from, u32 n);
+    void judge(F4 v); // the guard band: one more judgement
+    bool turned(F4 p); // the sign of the triangle's area over the last three places, and the next history
+
+    F4 clip_from_model_[4]{}, lights_[3]{}, colours_[4]{}, view_[4]{}, light0_{};
+    F4 last_[2]{};       // the previous two places (stage and two-bone strips)
+    F4 last_char_[2]{};  // the same of the fighters' strips
+    u32 history_ = 0;    // the clip judgements, six bits each
+    u32 kick_ = 0;       // the packet a later call sends
+    u32 segment_header_ = 0;
+    struct {
+        F4 tag[5], rgb, fade, origin, box, slope, st;
+        s32 mask, time;
+    } dust_{};
+};
+
+} // namespace t4r::gs

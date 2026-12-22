@@ -16,7 +16,8 @@ target_link_libraries(t4r_disc PUBLIC t4r_base)
 
 # The Graphics Synthesizer: GIF packets, local memory, the threaded rasteriser (docs/specs/gs_core.md).
 find_package(Threads REQUIRED)
-add_library(t4r_gs STATIC src/gs/vram.cpp src/gs/gs.cpp src/gs/vif.cpp)
+add_library(t4r_gs STATIC src/gs/vram.cpp src/gs/gs.cpp src/gs/vif.cpp src/gs/geometry.cpp)
+set_source_files_properties(src/gs/geometry.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-frounding-math")
 target_link_libraries(t4r_gs PUBLIC t4r_base Threads::Threads)
 
 # SDK libm: the game's own math library routines (docs/specs/sdk_libm.md).
