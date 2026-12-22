@@ -55,6 +55,7 @@
 #include "fight/replay_director.h"
 #include "fight/pause_control.h"
 #include "fight/pause_page.h"
+#include "fight/move_list.h"
 #include "fight/replay_progress_pump.h"
 #include "fight/fighter_sweep.h"
 #include "fight/round_loss_pause.h"
@@ -889,6 +890,7 @@ const Port kTable[] = {
     P(0x1A9008, 0, none, "pause_commands_ask", wr16(c.ram, 0x3580CC, u16(c.arg(1))); wr32(c.ram, 0x3580BC, c.arg(0)); return kVoid;),
     P(0x1A9030, 0, none, "pause_restart_ask", wr32(c.ram, 0x3580C0, c.arg(0)); return kVoid;),
     P(0x1A9040, 0, none, "pause_page_set", wr32(c.ram, 0x3580C4, c.arg(0)); return kVoid;),
+    P(0x1A9050, 0, none, "replay_pause_ask", wr32(c.ram, 0x3580D0, c.arg(0)); return kVoid;),
     P(0x1A9060, 0x10, none, "practice_clear", practice_clear(c.ram, hook_call_f); return kVoid;),
     P(0x1A90A0, 0, integer, "flow_get_3580e0", return I(s32(flow_get_3580e0(c.ram)));),
     P(0x1A90E0, 0, integer, "flow_get_3580b0", return I(s32(flow_get_3580b0(c.ram)));),
@@ -917,6 +919,7 @@ const Port kTable[] = {
     P(0x1AA110, 0, integer, "flow_get_2ae608", return I(s32(rd32(c.ram, 0x2AE608)));),
     P(0x1AA170, 0, integer, "flow_get_2ae610", return I(s32(rd16(c.ram, 0x2AE610)));),
     P(0x1AA360, 0, integer, "flow_get_2ae620", return I(s32(rd32(c.ram, 0x2AE620)));),
+    P(0x1AA398, 0, integer, "seat_moveset", return I(s32(rd32(c.ram, 0x2AE624 + 4 * (rd16(c.ram, c.arg(0) + 0x3E) & 1))));),
     P(0x1AA5F0, 0, none, "word_2ae640_clear", wr32(c.ram, 0x2AE640, 0); return kVoid;),
     P(0x1AA600, 0x10, none, "move_shares", move_shares(c.ram, hook_call_f, c.arg(0), c.arg(1)); return kVoid;),
     P(0x1AA720, 0x10, none, "fighter_move_shares", step_call(c.ram, 0x1AA600, c.arg(0), 0x2AE644 + (rd16(c.ram, c.arg(0) + 0x3E) & 1) * 0x180); return kVoid;),
@@ -927,7 +930,10 @@ const Port kTable[] = {
     P(0x1AABD8, 0xA0, none, "move_names_draw", move_names_draw(c.ram, hook_call_f); return kVoid;),
     P(0x1AAED0, 0x40, none, "players_names_reset",
       players_names_reset(c.ram, hook_call_f, c.arg(0)); return kVoid;),
+    P(0x1AAFA0, 160, integer, "move_list_gather", return I(s32(move_list_gather(c.ram, c.arg(0), c.arg(1), hook_call_f)));),
+    P(0x1AB1F0, 0, integer, "move_rate", return I(s32(u32(rd16(c.ram, 0x2AE644 + 2 * (rd16(c.ram, c.arg(1) + 0x36) % 0xC0) + 0x180 * (rd16(c.ram, c.arg(0) + 0x3E) & 1)))));),
     P(0x1AB230, 0, none, "word_2ae638_clear", wr32(c.ram, 0x2AE638, 0); return kVoid;),
+    P(0x1AB240, 944, none, "move_list_frame", move_list_frame(c.ram, c.arg(0), c.arg(1), c.sp, hook_call_f); return kVoid;),
     P(0x1AC0C0, 0, integer, "char_model_index", return I(char_model_index(c.ram, c.arg(0)));),
     P(0x1AC100, 0, wide, "flow_move_request", return W(flow_move_request(c.ram, c.arg(0)));),
     P(0x1AC2C8, 0, integer, "pause_block", return I(s32(0x2AEF78u));),
@@ -948,6 +954,8 @@ const Port kTable[] = {
               return u32(dispatch(ram, addr, a, n).v0);
           })));),
     P(0x1AC798, 0x10, none, "versus_clear", versus_clear(c.ram, hook_call_f); return kVoid;),
+    P(0x1AD318, 0, none, "move_record_set", wr32(c.ram, 0x2AF2A0 + 4 * u32(s32(c.arg(0)) % 0xC0), c.arg(1)); return kVoid;),
+    P(0x1AD340, 0, integer, "move_record_get", return I(s32(rd32(c.ram, 0x2AF2A0 + 4 * u32(s32(c.arg(0)) % 0xC0))));),
     P(0x1AD430, 0, none, "word_2af5ac_set", wr32(c.ram, 0x2AF5AC, c.arg(0)); return kVoid;),
     P(0x1AD440, 0, integer, "flow_get_2af5ac", return I(s32(flow_get_2af5ac(c.ram)));),
     P(0x1AD450, 0, none, "word_2af5b0_set", wr32(c.ram, 0x2AF5B0, c.arg(0)); return kVoid;),
@@ -955,6 +963,7 @@ const Port kTable[] = {
     P(0x1AD4A0, 0, none, "word_2af140_set", wr32(c.ram, 0x2AF140, c.arg(0)); return kVoid;),
     P(0x1AD4B0, 0, integer, "flow_get_2af140", return I(s32(flow_get_2af140(c.ram)));),
     P(0x1AD4C0, 0, none, "word_2af144_set", wr32(c.ram, 0x2AF144, c.arg(0)); return kVoid;),
+    P(0x1AD518, 0, none, "word_2af14c_set", wr32(c.ram, 0x2AF14C, c.arg(0)); return kVoid;),
     P(0x1AD560, 0, integer, "practice_word_2af5c0", return I(s32(rd32(c.ram, 0x2AF5C0)));),
     P(0x1AD788, 0, integer, "flow_wall_gate_2ae618_2af140",
       return I(s32(flow_wall_gate_2ae618_2af140(c.ram)));),
@@ -1070,6 +1079,7 @@ const Port kTable[] = {
     P(0x1B4FC8, 0, integer, "req_list_has", return I(req_list_has(c.ram, c.arg(0), u16(c.arg(1))));),
     P(0x1B5088, 0xA0, integer, "req_condition",
       return I(req_condition(c.ram, c.arg(0), c.arg(1), c.arg(2)));),
+    P(0x1B7308, 48, integer, "is_violet", return I(s32(u32(rd16(c.ram, c.arg(0) + 0x42) == 0x12 || (rd16(c.ram, c.arg(0) + 0x42) == 15 && hook_call(c.ram, 0x1E2F80, {u32(s32(s16(rd16(c.ram, c.arg(0) + 0x48))))}) - 2 < 2))));),
     P(0x1B7390, 0x30, integer, "is_combot_free", return I(s32(u32(rd16(c.ram, c.arg(0) + 0x42) == 15 && hook_call(c.ram, 0x1E2F80, {u32(s32(s16(rd16(c.ram, c.arg(0) + 0x48))))}) < 2)));),
     P(0x1B73F8, 0, none, "line_plane_drop", line_plane_drop(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3)); return kVoid;),
     P(0x1B74D0, 0x70, none, "line_plane_drop_swapped", line_plane_drop(c.ram, c.arg(0), c.arg(2), c.arg(1), c.arg(3)); return kVoid;),
@@ -3119,6 +3129,9 @@ const Port kTable[] = {
     P(0x249E78, 0x110, none, "menu_frame_loaded", menu_frame_loaded(c.ram, hook_call_f, c.arg(0), c.sp); return kVoid;),
     P(0x24A690, 0x10, none, "player_name_reset",
       player_name_reset(c.ram, hook_call_f, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x24A718, 0, integer, "move_list_moving", return I(s32(u32(move_list_moving(c.ram, c.arg(0)))));),
+    P(0x24BA98, 0, none, "move_list_page", wr32(c.ram, 0x3573B0, 0); wr32(c.ram, 0x3573AC, 1); return kVoid;),
+    P(0x24BAA8, 288, none, "move_list_window", move_list_window(c.ram, c.arg(0), c.arg(1), c.arg(2), s32(c.arg(3)), s32(c.arg(4)), c.sp, hook_call_f); return kVoid;),
     P(0x24C6F0, 1296, none, "fight_windows", fight_windows(c.ram, c.sp, hook_call_f); return kVoid;),
     P(0x24CA18, 0x70, none, "menu_palette", menu_palette(c.ram, hook_call_f); return kVoid;),
     P(0x24CB90, 0x60, none, "page_darken", page_darken(c.ram, hook_call_f, c.farg(0)); return kVoid;),
@@ -3166,6 +3179,7 @@ const Port kTable[] = {
     P(0x251088, 0, integer, "flow_get_1d40e80", return I(s32(flow_get_1d40e80(c.ram, c.arg(0))));),
     P(0x2510A8, 0, none, "flow_set_1d40e80_if_lt",
       flow_set_1d40e80_if_lt(c.ram, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x251300, 32, none, "clip_rows", clip_rows(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), hook_call_f); return kVoid;),
     P(0x251378, 0xB0, none, "others_alloc", others_alloc(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x2515B8, 0, none, "zero3_set_one_f", zero3_set_one_f(c.ram, c.arg(0)); return kVoid;),
     P(0x251690, 0, none, "clear_2d8790", clear_2d8790(c.ram); return kVoid;),

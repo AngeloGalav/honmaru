@@ -430,4 +430,4 @@ wanted, +0xC of +0x20 the scroll and +0x10 where it goes, +0x18 the row picked, 
 apart: picked and still, else), +0x2C the rows' places, +0x30 and +0x34 the scissor's y and height, +0x38 negative hides object 300,
 +0x44 draw this frame (cleared). Objects from 400 on are left out of the last row. Last, the list `[0x3573A0]` and, once the panels
 have slid in, the help text `[0x357AE8]` in the box at `0x1CE5C60`; text 0xE1 starts after an icon of text 0xE0 (`0x248818`).
-What opens them is not ported yet: the pause menu `0x1A9B60` (with `0x1AB240`, `0x24BAA8`, `0x24A750`) and practice's `0x1AD968`.
+They are opened by the pause menu's list of moves (pause_control.md) and by practice's `0x1AD968`, not ported yet.

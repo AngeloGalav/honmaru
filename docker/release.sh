@@ -45,7 +45,7 @@ options|fight|arcade|...` (start at a screen).
 
 **What to expect.** `./play.sh "<iso>"` (or `./t4r "<iso>"`) starts like the console: the notice, the opening
 film, the main menu; left alone, the menu goes on to the logo and the demo fights. Start pauses a fight and
-goes on with it (the pause menu itself isn't drawn yet). Start + Select leaves a mode.
+opens the pause menu, with the command list and the controller setup. Start + Select leaves a mode.
 
 There is no sound outside the films. **Read KNOWN_DIFFERENCES.md** for what is missing.
 

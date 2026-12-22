@@ -16,6 +16,7 @@
 #include "disc/disc.h"
 #include "disc/elf.h"
 #include "base/ee_float.h"
+#include "fight/move_list.h"
 #include "fight/boot.h"
 #include "fight/dispatch.h"
 #include "fight/fight_end.h"
@@ -215,10 +216,19 @@ void draw_text_queue(std::span<const u8> ram, const TextPrinter& text, u32* px, 
         std::string s;
         for (u32 i = r + 11; i < r + 2 * size && ram[i]; i++)
             s += char(ram[i]);
-        text.draw(px, w, h, s16(rd16(ram, r + 2)), s16(rd16(ram, r + 4)), ram[r + 8], ram[r + 9], ram[r + 10], s,
-                  [&](int x, int y, int code, int alpha) { return draw_icon(ram, px, w, h, x, y, u32(code), alpha); });
+        // The list of moves scrolls inside a window: a clip holds for what was queued after it.
+        int top = 0, bottom = h;
+        for (const fight::TextClip& c : fight::text_clips)
+            if (end != 0 && c.from <= r)
+                top = std::clamp(c.y0, 0, h), bottom = std::clamp(c.y1, top, h);
+        const std::vector<u32> above(px, px + size_t(top) * w);
+        text.draw(px, w, bottom, s16(rd16(ram, r + 2)), s16(rd16(ram, r + 4)), ram[r + 8], ram[r + 9], ram[r + 10], s,
+                  [&](int x, int y, int code, int alpha) { return draw_icon(ram, px, w, bottom, x, y, u32(code), alpha); });
+        std::copy(above.begin(), above.end(), px);
         r += 2 * size;
     }
+    if (end != 0)
+        fight::text_clips.clear();
 }
 
 } // namespace
@@ -286,6 +296,8 @@ bool FrontScreen::init(Engine& eng, std::string& err) {
         // The console starts on the notice (main mode 5), then the opening film and the title.
         if (const char* at = std::getenv("T4R_BOOT_MODE"); !boot(eng, err, at ? u32(std::atoi(at)) : 5))
             return false;
+        if (rd32(seed_, 0x357D38) != 5 && rd32(seed_, 0x357D3C) != 5)
+            wr32(seed_, 0x357D94, 0); // the notice says the resident files are in: without it, here
         return enter(seed_);
     }
     std::ifstream f(path, std::ios::binary);
@@ -671,6 +683,8 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
                 p = v;
             }
     }
+    if (live_menu_) // the story scene's draw 0x249A68 clears its flag every frame, in the frames drawn without it too
+        wr32(ram_, 0x2D6C40, 0);
     std::vector<int> column(size_t(fb.width()));
     for (int x = 0; x < fb.width(); x++)
         column[size_t(x)] = x * 640 / fb.width();

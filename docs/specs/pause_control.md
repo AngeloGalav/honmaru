@@ -100,3 +100,27 @@ Side-effecting, **ported** — called through the dispatcher hook: `0x222F80`
 (`tools/diffharness/diff_pause_control.cpp`): the control block, the demo byte, the enable
 words, the pad bits, the state table, `0x35606C`, `0x2AF140`, kind, and the sound gate word
 are randomized; full-RAM restore between runs.
+
+## A paused frame `0x1A9B60` (**verified**: `paused_frames`)
+
+u32 `0x3580B8` counts two frames of opening. One page is open at a time: `0x3580BC` the list of moves, `0x3580C0` the controller setup,
+`0x3580C4` a plain page (texts 0xE3, 0xE4), else the menu (`0x1BE5D0` and `0x26EB50` in practice). Start sets bit 1 of `0x3580A4`, which
+ends the pause. `0x1A9450` moves among the lines: menu 1 for kind 9; 2 (no difficulty) in kinds 5, 6, 8 or when both sides are people; else 0.
+
+## The page (**verified**: `pause_page`, `pause_page_keys`, `pause_page_plain`, `pause_page_draw`)
+
+- Block `0x1E346B0`: +4 the layout (file 0x6B), +9 draw this frame, +0xD the line moved, +0xE the line, +0xF the last one, +0x10 the help
+  said, +0x24 plain page, +0x28 controller setup, +0x30 opening, +0x3C the menu. The slide's matrices from `0x1E34700`, 0x40 each.
+- `0x2702B0` opens it; `0x2729B0` slides it in for 17 frames (u32 `0x357690`) and returns 1 meanwhile; `0x2705E0` is its frame:
+  `0x2707C0` the kind's colours (from `0x32D1D0`), `0x2708A0` the lines, or `0x271AA0` the controller setup; `0x2723C8` draws it. The
+  setup and the plain page lie 448 and 896 above the screen, and are moved down by that.
+- The setup: s8 `0x357C18 + p` the line; u32 `0x1E34670 + 0x20 p + 4 k` the attack of each button; `0x271348` changes it with left and
+  right while the button is held. `0x1E2688` steps the menus at `0x2B9DF0` (0x18 bytes each); 2 on their last entry leaves.
+
+## The list of moves `0x1AB240(fighter, other)` (**verified**: `move_list_frames`)
+
+- `0x1AAFA0` gathers the moves from the move set (+0x154, 0x38 bytes each, +0x158 the count) by the s16 at +0x32: 0, 5, 6 always; 1 for
+  Violet's file and character 18; 2 for the character without a move set of its own; 8 in practice, which adds its 3 recordings.
+- u32 `0x2AE62C + 4 seat` the move picked. Up and down go by one, left and right by 4, or by 2 with a window for each player.
+- `0x24BAA8` steps the window (layout2d.md): it scrolls a frame at a time, 4 frames a row or 1 when more than a row behind, prints name and
+  command, and with L2 or R2 held how often each move hit (`0x1AB1F0`). `0x251300` and `0x1DC660` clip what is printed to it.

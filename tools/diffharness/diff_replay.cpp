@@ -769,6 +769,44 @@ DIFF_TEST(pause_page, "0x2702B0, 0x2729B0, 0x2705E0: the pause menu's page vs th
 DIFF_TEST(pause_page_keys, "0x271AA0, 0x1E2A98: the page of the buttons vs the ports (a fight's RAM)") { run_pause_page(ctx, 1); }
 DIFF_TEST(pause_page_plain, "0x273468: the page without lines vs the ports (a fight's RAM)") { run_pause_page(ctx, 2); }
 
+DIFF_TEST(move_list_frames, "0x1AB240, the paused fight's list of moves scrolled for many frames, vs the ports (a fight's RAM)") {
+    Bench b{ctx, {}, {}, {}, {}};
+    b.zeroed_all = true;
+    if (!b.open({}, {0x2248A0u}))
+        return;
+    auto& rng = ctx.rng;
+    const auto pick = [&](std::initializer_list<u32> v) { return v.begin()[rng.range(0, int(v.size()) - 1)]; };
+    for (int run = 0; run < 8; run++) {
+        auto& s = b.start;
+        s = b.state;
+        const u32 one = rd32(s, 0x2A9420), two = rd32(s, 0x2A9424);
+        s[one + 0x19D] = 0, s[two + 0x19D] = u8(run & 1); // both sides of the page, or one
+        if (rd32(s, 0x2A8BF8) == 7)
+            wr32(s, 0x2AF1F8, run >= 4 ? 2 : 0); // practice's choice of moves to record
+        if (run == 7)
+            wr16(s, one + 0x42, 0x12); // the character without moves of its own
+        for (int f = 0; f < 36; f++) {
+            for (u32 p = 0; p < 2; p++) {
+                const u32 way = pick({0, 0x1000, 0x4000, 0x4000, 0x4000, 0x2000, 0x2000, 0x8000});
+                wr32(s, 0x356020 + 4 * p, way | pick({0, 0, 4, 8}));
+                wr32(s, 0x356028 + 4 * p, pick({0, 0, 0, 0, 0x40, 0x100, 0x10, 0x20}));
+                wr32(s, 0x356030 + 4 * p, way), wr32(s, 0x356038 + 4 * p, way);
+            }
+            s[0x1CD58C1] = u8(rng.range(0, 19) == 0);
+            for (u32 k = 0; k < 3; k++) // the frame's queues start empty: the packets, the icons, the text
+                wr32(s, 0x1D40E80 + 4 * k, rd32(b.state, 0x1D40E80 + 4 * k));
+            for (u32 k = 0; k < 5; k++)
+                std::memcpy(s.data() + 0x36B550 + 0x230 * k, b.state.data() + 0x36B550 + 0x230 * k, 0x230);
+            wr32(s, 0x1CD07A0, rd32(b.state, 0x1CD07A0));
+            for (u32 p = 0; p < (run & 1 ? 1u : 2u); p++) {
+                b.run(0x1AB240, {p ? two : one, p ? one : two}, "run " + std::to_string(run) + " frame " + std::to_string(f));
+                std::memcpy(s.data(), b.orig.data(), kCompareEnd);
+            }
+        }
+    }
+    b.close();
+}
+
 DIFF_TEST(ending_frames, "main mode 9, the champion's screen and the staff's names, and the screens before the title vs the ports") {
     Bench b{ctx, {}, {}, {}, {}};
     b.zeroed_all = true;

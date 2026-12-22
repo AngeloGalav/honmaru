@@ -6449,9 +6449,12 @@ film or demo when the menu times out; the story's interludes to confirm.
   (`T4R_QUICK_WINS=1`). Story has scenes only before the first fight and after the last (modes.md).
 - **Fixed on the way:** the fade was stepped twice a frame; pictures were cached by address and never read again (old slides, old VS
   faces); the select's video was drawn once with the fight's scales; the fast `fmadd` lost the overflow rule (caught by 8 tests).
-- **Pause:** `0x1A9B60` ported (`paused_frames`), and `pause_menu_tick` chose the wrong menu with two human players (fixed).
-  `0x24C6F0`, the windows of moves, is ported and drawn (`fight_windows`), but nothing opens them yet.
+- **Pause:** the menu, the command list and the controller setup are ported and drawn. **Verified**: `paused_frames`, `pause_page`,
+  `pause_page_keys`, `pause_page_plain`, `pause_page_draw`, `move_list_frames`, `fight_windows`, 0 mismatches; and viewed, with "return
+  to mode select". `pause_menu_tick` chose the wrong menu with two human players (fixed). Practice's menu (`0x1BE5D0`, `0x26EB50`,
+  `0x26D508`, `0x26F500`) and its recording (`0x1AD968`, `0x24A750`) are not ported.
+- A crash after skipping a story's prologue: the scene's drawn flag (`0x2D6C40`) outlived the scene. The app now clears it every frame,
+  as `0x249A68` does.
 - The menu's entries were tried one by one: `docs/KNOWN_DIFFERENCES.md` has the list.
 
-**Next step:** the pause menu (`0x2729B0`, `0x2702B0`, `0x2705E0`, `0x2708A0`, `0x271AA0`, drawn by `0x2723C8`), since its lines answer while
-invisible; then the sound (J8.7); then the list of moves (`0x1AB240`, `0x24BAA8`), practice and training, the options' pages, Tekken Force.
+**Next step:** the sound (J8.7); then practice and training, the options' pages, the Theater, Tekken Force.

@@ -17,8 +17,8 @@ What the build does differently from the PS2 original, as of 2026-12-22 (tried o
 
 ## In a fight
 
-- **The pause menu isn't drawn.** Start pauses and Start goes on, but its lines (command list, restart, quit) are invisible, and
-  up, down and the buttons still move and choose among them.
+- The pause menu, its command list and its controller setup are the game's own, except in PRACTICE and TRAINING, whose own menus are
+  missing: there Start only pauses and goes on.
 - **No sound** outside the films.
 
 ## The picture
