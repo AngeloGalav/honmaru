@@ -324,7 +324,11 @@ DIFF_TEST(loader_service, "fn_00203E00 (the slot servicer) vs t4r::fight::res_se
 
 DIFF_TEST(loader_hooks, "fn_00202D78 / fn_00203978 (the post-load hooks) vs t4r::fight::res_loaded_hook (stubbed callees)") {
     Ee* ee = &ctx.ee;
-    auto prep = [ee](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+    // Kinds whose callee reads the file itself: here with nothing read; with their files in diff_rig_load.cpp.
+    const auto needs_file = [](u32 k) {
+        return k <= 3 || (k >= 6 && k <= 9) || (k >= 0xE && k <= 0x19) || k == 0x1B || k == 0x1E || k == 0x20 || k == 0x44;
+    };
+    auto prep = [ee, needs_file](std::span<u8> ram, Rng& r, bool loads) -> std::vector<u32> {
         stub_iop(*ee, 1, true);
         // Every callee the hooks reach, logged; the ported ones run as ports and originals.
         stub_all(*ee, {{0x20F6B8, 1}, {0x20A228, 3}, {0x214240, 1}, {0x202208, 1}, {0x20E610, 1}, {0x20E518, 1},
@@ -338,11 +342,11 @@ DIFF_TEST(loader_hooks, "fn_00202D78 / fn_00203978 (the post-load hooks) vs t4r:
         wr32(ram, kLog, 0);
         wr32(ram, 0x1CC9254, r.u32_() | 1); // what 0x215580 clears
         wr32(ram, 0x1B33AE0, r.chance(0.5) ? 1 : 0); // 0x20B730: the second sound bank
-        // A slot of any kind but the declined fighter ones, its fields random.
+        // A slot of any kind but a story scene's texts (diff_story_scene.cpp), its fields random.
         u32 kind;
         do
             kind = u32(r.range(0, 72));
-        while (kind == 9 || (kind >= 0x12 && kind <= 0x19) || kind == 0x1E || kind == 0x20);
+        while (kind == 0x3E);
         const u32 i = u32(r.range(57, 119));
         const u32 S = slot_at(i);
         wr16(ram, S + 2, u16(kind));
@@ -364,6 +368,8 @@ DIFF_TEST(loader_hooks, "fn_00202D78 / fn_00203978 (the post-load hooks) vs t4r:
             wr32(ram, S + 0x3C, u32(r.range(1, 0x4000)));
             wr32(ram, 0x39B248 + 4 * kind, 0xFFFFFFFF);
         }
+        if (loads && needs_file(kind))
+            wr32(ram, S + 0x3C, u32(r.range(-1, 0)));
         return {S};
     };
     // The parent's buffer: a block table at a known place, for the block path.
@@ -377,11 +383,11 @@ DIFF_TEST(loader_hooks, "fn_00202D78 / fn_00203978 (the post-load hooks) vs t4r:
     };
     run_state(ctx, 0x202D78, 500, [&](std::span<u8> ram, Rng& r) -> std::vector<u32> {
         parents(ram);
-        return prep(ram, r);
+        return prep(ram, r, true);
     });
     run_state(ctx, 0x203978, 300, [&](std::span<u8> ram, Rng& r) -> std::vector<u32> {
         parents(ram);
-        return prep(ram, r);
+        return prep(ram, r, false);
     });
 }
 

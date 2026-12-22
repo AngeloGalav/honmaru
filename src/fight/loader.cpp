@@ -7,6 +7,7 @@
 #include "base/ee_float.h"
 #include "fight/dispatch.h"
 #include "fight/frame.h"
+#include "fight/rig_load.h"
 
 namespace t4r::fight {
 
@@ -353,24 +354,8 @@ u32 res_read_cap(std::span<u8> ram, StepCall call, u32 kind) {
 }
 
 
-bool res_loaded_hook(std::span<u8> ram, StepCall call, u32 S, u32 sp) {
+void res_loaded_hook(std::span<u8> ram, StepCall call, u32 S, u32 sp) {
     const s16 kind = s16(rd16(ram, S + 2));
-    switch (kind) { // the fighter kinds this port leaves to the original (loader.md §3.4)
-    case 9:
-    case 0x12:
-    case 0x13:
-    case 0x14:
-    case 0x15:
-    case 0x16:
-    case 0x17:
-    case 0x18:
-    case 0x19:
-    case 0x1E:
-    case 0x20:
-        return false;
-    default:
-        break;
-    }
     const Out out{ram, call};
     const u32 count_at = sp; // the original keeps the count at 0(sp)
     wr32(ram, count_at, rd32(ram, S + 0x3C));
@@ -423,7 +408,7 @@ bool res_loaded_hook(std::span<u8> ram, StepCall call, u32 S, u32 sp) {
         default:
             break;
         }
-        return true;
+        return;
     }
     switch (ukind) {
     case 0:
@@ -543,9 +528,9 @@ bool res_loaded_hook(std::span<u8> ram, StepCall call, u32 S, u32 sp) {
         out(0x1FECD0, {data});
         break;
     default:
+        rig_file_loaded(ram, call, S, ukind, data); // the fighters' own
         break;
     }
-    return true;
 }
 
 void res_reloaded_hook(std::span<u8> ram, StepCall call, u32 S, u32 sp) {

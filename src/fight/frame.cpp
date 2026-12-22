@@ -4640,13 +4640,10 @@ u32 flow_walk_link_236848(std::span<u8> ram, u32 nodes, u32 list) {
 }
 
 void obj_list_collect_sort_apply(std::span<u8> ram) {
-    // The first jal's delay slot runs before fn 0x20CAB8 does, on the lui's v0 = 0x2C0000, so s1 is
-    // the word 0x2C6E88. The second jal's delay slot captures fn 0x20CAB8(2)'s result before fn
-    // 0x2062E0 runs, so that call happens but nothing reads its address.
     const u32 s1 = rd32(ram, 0x2C6E88);
     const u32 s2 = flow_get_1b33b08(ram, 2);
-    const u32 s0 = s2;  // the same v0, read again in the beqz delay slot
-    if (s1 == 0 || s2 == 0 || s0 == 0)
+    const u32 s0 = block_1b21640_ptr();
+    if (s1 == 0 || s2 == 0)
         return;
     wr32(ram, s0, s0 + 4);  // an empty list: the cursor starts at the record area
     obj_list_60_collect_8(ram, rd32(ram, s1 + 0x34), rd32(ram, s1 + 0x38), s2, s0);
@@ -5422,6 +5419,7 @@ u32 flow_build_1d42af0_table(std::span<u8> ram, u32 h, u32 sp) {
         }
     }
     wr32(ram, 0x357BD0u, s0);
+    wr32(ram, 0x1D43670u, s4);  // the end of the chains built, for the next caller
     const u32 b4 = flow_get_3579b4(ram);
     if (b4 != 0)
         return b4;

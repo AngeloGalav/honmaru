@@ -12922,15 +12922,15 @@ DIFF_TEST(obj_list_stage_items_20ae10,
 DIFF_TEST(obj_list_collect_sort_apply,
           "fn_0020AEC8 vs t4r::fight::obj_list_collect_sort_apply") {
     ctx.iterations = std::min(ctx.iterations, 150);
-    constexpr u32 kList = 0x1B21640, kLbase = 0x1B22000, kKey = 0x1B23000;
+    constexpr u32 kFile = 0x1B2A000, kLbase = 0x1B22000, kKey = 0x1B23000;
     constexpr u32 kS1 = 0x1B30000, kIt1 = 0x1B31000, kIt2 = 0x1B32000;
     std::vector<u8> ram(0x1B3E000);
     for (int it = 0; it < ctx.iterations; ++it) {
         ctx.ee.reset();
         Ee& ee = ctx.ee;
         Rng& r = ctx.rng;
-        // u32@0x2C6E88 names the two tables; u32@0x1B33B18 is the list block
-        ee.w32(0x1B33B18, kList);
+        // u32@0x2C6E88 names the two tables; u32@0x1B33B18 is the stage's link file
+        ee.w32(0x1B33B18, kFile);
         ee.w32(0x2C6E88, r.chance(0.1) ? 0u : kS1);
         for (u32 a = kS1; a < kS1 + 0x60; a += 4) ee.w32(a, u32(r.range(0, 0xFFFFFFFF)));
         ee.w32(kS1 + 0x34, u32(r.range(0, 3)));  // count and base of the stride-0x60 items
@@ -12943,8 +12943,8 @@ DIFF_TEST(obj_list_collect_sort_apply,
         ee.w32(0x1B3D6E0, 0x1B00000u);
         ee.w32(0x2C6EA4, u32(r.range(0, 3)));  // the pool slot counter
         const s32 nEnt = r.range(0, 4);
-        ee.w32(kList + 0x50, u32(nEnt));  // the entry table both collects look keys up in
-        ee.w32(kList + 0x54, kLbase);
+        ee.w32(kFile + 0x50, u32(nEnt));  // the entry table both collects look keys up in
+        ee.w32(kFile + 0x54, kLbase);
         for (s32 k = 0; k < nEnt; k++) {
             const u32 blk = 0x20000 + 0x200 * u32(k);
             ee.w32(kLbase + 0x70 * u32(k) + 0x60, u32(k));
@@ -12977,7 +12977,7 @@ DIFF_TEST(obj_list_collect_sort_apply,
             {0x2C6E80, 0x10},  {0x1B30000, 0x60},  {0x1B31000, 0x180}, {0x1B32000, 0x400},
             {0x20000, 0x900},  {0x30000, 0x700},  {0xAA00, 0xB00},     {0x2C6EA0, 8},
             {0x357D38, 4},     {0x1AFE000, 0x2000}, {0x1B00000, 0x2000}, {0x1B3D6D8, 12},
-            {0x1B33B00, 0x40}};
+            {0x1B33B00, 0x40}, {kFile, 0x60}};
         for (auto [at, len] : regions) ee.read_bytes(at, ram.data() + at, len);
         ee.call(0x0020AEC8, {});
         fight::obj_list_collect_sort_apply(ram);

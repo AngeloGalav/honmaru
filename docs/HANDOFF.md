@@ -6302,3 +6302,17 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
 - **Text fixes that touch every screen**: fonts 6 to 8 used the width table of the font before them and were added to the picture
   instead of blended; both corrected (text.md §5.1). The pad-button icons are drawn (text.md §6).
 
+## 2026-12-22 — J8.5: a fight's start (states 10, 12) and every file of a fight, from the disc
+
+- States 10 and 12 are ported (`src/fight/round_begin.{h,cpp}`, `docs/specs/fight_states.md` §6): the rounds' set-up, the
+  entrances, the score, the sounds. Tests `begin_*` (captures story_battle, practice_mode).
+- The loader's post-load hook `0x202D78` has no declined kind left: the fighters' files are in `src/fight/rig_load.{h,cpp}`
+  and the stages' in `src/fight/stage_load.{h,cpp}` (`docs/specs/loader.md` §8, §9).
+- **Verified:** `hooks_rig` (28 files), `hooks_stage` (18) and `hooks_other` (48) replay RAM images taken just before each hook of an
+  Arcade match: 0 mismatches. `hooks_stage` on all 24 stage numbers (8 kinds each): 0 mismatches. The images come
+  from the disc by the app's own loading; they stay in `build/`.
+- Two older ports were wrong and are fixed: `0x20AEC8` wrote its list into the stage's link file, and `0x2569C0` did not store the
+  end of its chains (loader.md §9.5).
+- The Arcade flow now runs from the title to state 13 in the game's own RAM. State 13 (`0x1DFE80`, the fight's frame) is still
+  the old stand-in on screen: **the next step** is to run it, and the round-end states, on that RAM.
+

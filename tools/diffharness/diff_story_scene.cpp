@@ -47,6 +47,17 @@ void scene(std::span<u8> ram, Rng& r) { // any moment of a scene
         wr32(ram, at, r.chance(0.6) ? 0 : r.chance(0.6) ? 0x20 : 0x800);
 }
 
+// Only a capture with a scene's texts loaded (slot 0x62, kind 0x3E) can run these.
+bool has_scene(DiffContext& ctx) {
+    std::vector<u8> state;
+    if (!load_fight_state(ctx, state))
+        return false;
+    const bool loaded = rd32(state, slot(0x62) + 0x1C) == 3 && rd16(state, slot(0x62) + 2) == 0x3E;
+    if (!loaded)
+        ctx.note("skipped: no story scene in this capture");
+    return loaded;
+}
+
 void run(DiffContext& ctx, u32 addr, int iters, u32 arg) {
     run_state(ctx, addr, iters, [arg](std::span<u8> ram, Rng& r) -> std::vector<u32> {
         scene(ram, r);
@@ -57,6 +68,8 @@ void run(DiffContext& ctx, u32 addr, int iters, u32 arg) {
 } // namespace
 
 DIFF_TEST(scene_states, "mode 4's states 25-27 (0x249B50, 0x249C50, 0x249D10): a story scene's files vs t4r::fight") {
+    if (!has_scene(ctx))
+        return;
     for (u32 addr : {0x249B50u, 0x249C50u, 0x249D10u})
         run(ctx, addr, 60, G);
     run_state(ctx, 0x224C60, 60, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
@@ -68,10 +81,14 @@ DIFF_TEST(scene_states, "mode 4's states 25-27 (0x249B50, 0x249C50, 0x249D10): a
 }
 
 DIFF_TEST(scene_play, "mode 4's state 28 (0x249940): a frame of a story scene, any moment vs t4r::fight") {
+    if (!has_scene(ctx))
+        return;
     run(ctx, 0x249940, 400, G);
 }
 
 DIFF_TEST(scene_parts, "a story scene's steps, fade, time lines and subtitles (0x249480 and below) vs t4r::fight") {
+    if (!has_scene(ctx))
+        return;
     for (u32 addr : {0x249260u, 0x2490A8u, 0x249150u, 0x2493B0u, 0x2493F8u, 0x248CD0u, 0x248EC0u, 0x248F20u, 0x248DE0u,
                      0x248C98u, 0x248D88u})
         run_state(ctx, addr, 60, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
@@ -88,6 +105,8 @@ DIFF_TEST(scene_parts, "a story scene's steps, fade, time lines and subtitles (0
 }
 
 DIFF_TEST(scene_text, "0x249808: a scene's texts laid out from their file vs t4r::fight") {
+    if (!has_scene(ctx))
+        return;
     run_state(ctx, 0x249808, 40, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
         for (u32 k = 0; k < 8; k++)
             wr32(ram, S + 8 + 4 * k, r.u32_());

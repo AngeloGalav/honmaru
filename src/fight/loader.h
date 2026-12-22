@@ -39,7 +39,7 @@ u32 res_record_row(std::span<const u8> ram, u32 file, u32 kind);                
 u32 res_issue(std::span<u8> ram, u32 dest, u32 file, u32 kind);                 // 0x197160
 u32 res_read_cap(std::span<u8> ram, StepCall call, u32 kind);                   // 0x205C10
 // 0x202D78. Returns false (and does nothing) for the fighter kinds it does not handle (§3.4).
-bool res_loaded_hook(std::span<u8> ram, StepCall call, u32 S, u32 sp);
+void res_loaded_hook(std::span<u8> ram, StepCall call, u32 S, u32 sp);
 void res_reloaded_hook(std::span<u8> ram, StepCall call, u32 S, u32 sp);        // 0x203978
 void res_service(std::span<u8> ram, StepCall call);                             // 0x203E00
 u32 pair_sort(std::span<u8> ram, u32 pairs, s32 n, u32 ascending);              // 0x22B5D0

@@ -176,8 +176,7 @@ data 0. With c ≥ 1, by kind (jump table `0x3112B0`):
 | 9, 0x12–0x18, 0x19, 0x1E, 0x20 | fighter set-ups (through `0x2A9420[+6]`, or the demo fighter for 99) |
 | other | nothing |
 
-The port handles every kind but the fighter ones in the last-but-one row; for those it declines and the
-original runs (PORTING_CHECKLIST §1). They are the fight's, not the front end's.
+The fighter files are §8, the stage files §9.
 
 `0x203978(S)` (the record was still in place): c = +0x3C; when c > 0, `0x202CE8(&c, S)`, and when still
 c > 0, by kind: 0 `0x20F7F0()`, 1–2 `0x20AB20(s8 +0xA)`, 0xE–0x10 `0x20CAD0(s8 +9)` then, when s8 +9 = 2,
@@ -322,7 +321,7 @@ parent indices are all −1; the test gives some objects parents.
 | `loader_requests` | `0x214A70`, `0x2152E0`, `0x215358`, `0x214B50`, `0x214BA8` |
 | `loader_pump` | `0x214CB8` with a scripted sector read whose checksum passes or fails |
 | `loader_service` | `0x203E00` on the quiet front-end slots (hooks that do nothing) in every state |
-| `loader_hooks` | `0x202D78`, `0x203978` for every handled kind, their callees logged by stubs |
+| `loader_hooks` | `0x202D78`, `0x203978` for every kind, on made-up slots; kinds whose routine reads the file itself only with nothing read |
 | `front_layout_build` | `0x248298`, `0x235850`, `0x2480C8`, `0x277F10` (§5) |
 | `front_requests` | §5.2–5.3's requests and setters |
 
@@ -465,3 +464,96 @@ The stage's ids 4, 0x44, 9, 0xA, 0x12 are at + 0, 0, `0x7C4E80`, `0x7D4E80`, `0x
 fighter's second id (0x30 + i) is at the block's size less 0x40. `0x19AC20` points the ten replay records (0x70 bytes at buffer
 0x72) at their poses (buffer 0x71, `0xB9A0` each, half per fighter) and at 0x400 bytes each of buffer 0x73; fighter + `0xD80` =
 the first record + 0x48 + 16*i.
+
+## 8. A fighter's files (kinds 9, 0x12-0x19, 0x1E, 0x20)
+
+Status: **verified** 2026-12-22 (`hooks_rig`: RAM images taken just before each hook of an Arcade match, both fighters, replayed
+through the original and the port). Port: `src/fight/rig_load.{h,cpp}`.
+
+Whose file: s16 slot +6 is the fighter, 99 the intro's figure. The hook keeps {demo?, fighter, rig pointer, 13*fighter, bones,
+costume} at `0x39B368`; the rig is u32 [fighter + `0xF08`].
+
+| Routine | What it does |
+| --- | --- |
+| `0x251378(n)` | Tekken Force's other fighters: their records, from the heap |
+| `0x200530(file, rig)` | binds the model: header offsets, `0x1FFEC8` (its parts), `0x1FFBC8` (buffers), `0x2006D8` (its GS packets moved to the rig's texture base) |
+| `0x1FFD78(rig, file)` | bones from the file, parents by `0x253F50` (first child, next sibling) |
+| `0x243AA0(rig)`, `0x2438A0` | the body's boxes from the bones |
+| `0x244090(rig)`, `0x243DB8` | the joints of the chains (hair, belts) |
+| `0x244130(rig, file)` | the textures' upload list; a texture address in a GS register is moved by the rig's base (14 bits at 0 and at 37) |
+| `0x245080`, `0x244D40`, `0x244508`, `0x245210` | cloth: offsets, model, the weights of each vertex |
+| `0x256CE0`, `0x2566E8` | the chains' own model and its packets |
+| `0x209868(model, matrix, blend)` | a model's header, packets and vertices; also used by the stage |
+
+## 9. A stage's files (kinds 0-3, 6, 8, 0xE-0x11, 0x1B, 0x44)
+
+Status: **verified** 2026-12-22 (`hooks_stage`: images of every stage number 0-23 replayed; `0x213890`: `hooks_other`). Port:
+`src/fight/stage_load.{h,cpp}`. "Room" is the heap `0x213E70(2, bytes, tag, align)`. Offsets in files become addresses, 0 stays 0.
+
+### 9.1 Models, kind 0: `0x20F6B8(file)`
+
+Next model number (u32 `0x3579B8`) = 1; the late list at `0x1B34900` empty (+0xC4, +0xC0 = itself, +0x8C, +0x88 = 0); `0x209170`. Each
+block i of the file: empty, then u32 `0x1B348D0 + 4i` = 0; else `0x20EA88(that rig, block, 2, 0, i)`:
+
+- once per block (byte +0x10). `0x209828` first. n = +0x7C, parts (0xA0 each) +0x80, textures +0x84.
+- Room for n models of 0xC0 (tag `0x40001 + i`); rig +0x80 = file, +0x230 = n, +0x234 = models, two empty draw lists at
+  +0x90 and +0x160.
+- A model: +0xA0 = its number, +0x84 = its part, then the stage's exceptions (below), its matrix (`0x20E950`), +0x70 = part +0xC, +0x74 =
+  1.0, +0x98 its texture word, +0xA5 = u32 [`0x3569E0` + 4 * part byte +0x90], +0x80 = rig +0x238, +0xA6 = not bit 11 of part +0x50,
+  `0x20E9E8`, `0x209E00(model, 0, matrix, 0)`. With u32 `0x3569E8` set, the four vectors at `0x1B349D0` go through its matrix.
+- It joins the end of draw list +0xA5 when that is 1 or bit 7 of part +0x50 is clear, else the front of the late list.
+- Last, models that follow each other with one number (s16 part +0x8C, 0 = none) form a group: `0x1B348E0` = {groups, members, counts,
+  members' list, each group's start}, and part +0x9C, an index in the group, becomes the parent model (-1: none).
+
+Exceptions by stage and model number: stage 4 (0xBE; 0x113, 0x118, 0x119; 0x1A4, 0x1A5) and stage 3 (0x1D3-0x276) set draw flags and fade
+distances; stage 10 (0x6F-0xB0) also gives some models a matrix made from two vectors at `0x2C7F90`-`0x2C81D0`. The port's table
+(`stage_model_quirk`) lists them all.
+
+### 9.2 Colliders, kinds 1 and 2: `0x20A228(file, which, kind)`
+
+Entry `0x2C6E88 + 12*which` = {file, kind, file +0x30}. Header offsets at +0x30, +0x38, +0x40 ... +0x94. Faces: +0x34 of 0x60 bytes at +0x38
+(offsets +0x44, +0x54). Moving objects: +0x3C of 0x80 bytes at +0x40 (offsets +0x44, +0x54). Kinds 3 and 9 of object +0x40 get a body
+in room `0x40056 + which`: 0xC0 or 0xB0 bytes and 0x50 per box. The body keeps the object's place (+0x50) and matrix (+0x60); the object's
+place goes through its matrix (xyz only, w kept) and so do each box's five points. Cells: +0x74 rings at +0x78, filled from u16 lists
+at +0x7C {count, face numbers} with 12-byte nodes (room `0x40054 + which`).
+
+### 9.3 Lights, kind 6: `0x206B50(file)`
+
+Lights (+0x38, 0x30 bytes at +0x3C: position, direction +0x10, colour +0x20, kind +0x2E, fighter +0x2F) and ambients (+0x44, 0x20 bytes at
++0x48, kind +0x1E). Kind 0 goes twice, in the two buffers at `0x1B21790 + 0x50*i` (room for three lights at least), colours times 255; a light of
+fighter 1-3 also in that fighter's list. Kinds 1 and 3 go in `0x1B21770` and `0x1B21830` (kind 3's colours times 255, no empty rooms). Kind 4
+is the clear colour `0x1B218F0`. Counts at `0x1B21908`.
+
+### 9.4 Chains, kind 8: `0x256BE0(file)`
+
+Each block (32 at most, more is error (3, 5)) is prepared by `0x2566E8` and kept in `0x1D42AF0 + 12*i`.
+
+### 9.5 Links and repeated models, kinds 0xE-0x10
+
+`0x20CB18(file, which, kind)` keeps the file at `0x1B33B08 + 8*which` and relocates it once (`0x20C6A8`). For which = 2 `0x20C730` turns the links
+of types 2 and 3 from a model's number into the first such model of the three rigs, and lists every link's target (room `0x40051 + which`).
+
+Then `0x209348`: sets of models drawn many times (+0x60 of them at +0x64). A set of 0x140 bytes copies its models; the packed number +0x134
+says how they repeat. From 100000000 a grid (`0x23D458`): the digits are T XX ZZ RR CC = type, steps in x, steps in z, rows, columns; a step is the
+smallest distance between two models. From 10000 a ring (`0x23E0C0`): digits 3-4 the step count, 1-2 the copies, by angle about the set's place.
+`0x20AEC8` then collects the colliders tied to links in the list `0x1B21640`.
+
+**Corrected 2026-12-22:** the older port of `0x20AEC8` wrote that list into the link file (its test gave both the same address), and the
+older `0x2569C0` never stored the end of the chains it had built (`0x1D43670`). Both are fixed.
+
+### 9.6 Animated textures, kinds 0x11 and 0x1B
+
+A file is n pairs to tables of n pairs, all offsets. `0x2341A8` (stage): one list of records per rig (`0x1FEF68`); a room holds 0x20 bytes per
+record, 0x10 per table and 0x40 per picture after the first; `0x233CE0` fills a table; `0x233E38` starts each record at a random half picture and
+builds its two GS registers. `0x23A500` (a fighter's) does the tables only, at `0x1CDB1B0 + 0x30*fighter`.
+
+### 9.7 Places, kind 3: `0x214240(file)`
+
+Records (+0x30 of them at +0x34, each +0x18 bytes long) are sorted by the bits of +0x10: bit 0 chained at `0x1B3D72C`, bits 12, 13, 15, 16, 1, 14 into
+lists 1-6 at `0x1B3D770 + 8*k` {count, list}.
+
+### 9.8 The fight's 2D, kind 0x44: `0x213890(file)`
+
+Its pictures are packed (`0x1DCC00`), its layout relocated (`0x235850`), and `0x2125A8` keeps each known object by its number +0x54 in a word
+of its own between `0x1B34ADC` and `0x1B34D9C`. Most of the messages also move down 448 or 896 lines, out of the picture, until they are
+wanted. The port's table `kHud` has the numbers.

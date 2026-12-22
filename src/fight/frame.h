@@ -1889,10 +1889,9 @@ void obj_list_copy_50(std::span<u8> ram, u32 dst, u32 src);
 // not u32@a: writes 3 to u8@(obj+0x5D) and writes (v == 1) to the u8 at
 // (u32@(u32@(obj+0x58)+0x6C))+0x1D. Meaning unknown (a record/ghost list, fighter_setup.md).
 void obj_list_set_5d_1d(std::span<u8> ram, u32 a);
-// fn @ 0x20AEC8(): rebuilds a record list. With s1 = u32@0x2C6E88 (the first jal's delay slot runs
-// on the lui's v0, not on fn 0x20CAB8's result) and s0 = s2 = flow_get_1b33b08(2) — fn 0x2062E0's
-// call happens but its address is captured too early to be used — and nothing at all when any of
-// the three is 0: it empties the list (u32@s0 = s0 + 4), collects the stride-0x60 items of
+// fn @ 0x20AEC8(): rebuilds a record list. With s1 = u32@0x2C6E88, s2 = flow_get_1b33b08(2)
+// (the stage's link file) and the list s0 = 0x1B21640 (fn 0x2062E0), and nothing at all when s1 or s2
+// is 0: it empties the list (u32@s0 = s0 + 4), collects the stride-0x60 items of
 // the two tables s1+0x34/0x38 and s1+0x3C/0x40 into it (the jals 0x20ACD0 and 0x20AE10, whose
 // results are dropped), sorts it with sort_records_by_48 and finishes with obj_list_set_5d_1d.
 void obj_list_collect_sort_apply(std::span<u8> ram);
