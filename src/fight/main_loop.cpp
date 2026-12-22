@@ -519,7 +519,7 @@ void main_loop_tail(std::span<u8> ram, StepCall call) {
     out(0x1EFFA8);
     if (out(0x215E50, {8}) != 0)
         out(0x240228);
-    for (u32 step : {0x22CAA0u, 0x233768u, 0x1978D0u, 0x215648u, 0x2157D8u, 0x20A1E0u, 0x223EB8u, 0x214CB8u})
+    for (u32 step : {0x22CAA0u, 0x233768u, 0x1978D0u, 0x215648u, 0x2157D8u, 0x20A1E0u, 0x228D90u, 0x222958u, 0x223EB8u, 0x214CB8u})
         out(step);
 }
 

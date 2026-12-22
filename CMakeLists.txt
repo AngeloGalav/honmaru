@@ -64,7 +64,7 @@ option(T4R_BUILD_ENGINE "Build the engine (t4r_engine and the t4r app)" ON)
 if(T4R_BUILD_ENGINE)
   find_package(SDL3 CONFIG REQUIRED)
   add_library(t4r_engine STATIC
-    src/vfs/vfs.cpp src/input/pad.cpp src/audio/audio.cpp
+    src/vfs/vfs.cpp src/input/pad.cpp src/audio/audio.cpp src/audio/sound_system.cpp
     src/scene/fight_scene.cpp src/scene/tex_atlas.cpp src/scene/fight_char.cpp src/scene/text.cpp src/scene/hud.cpp src/scene/hud_lists.cpp src/scene/gs_sprites.cpp src/scene/backdrop.cpp src/scene/layout_raster.cpp src/scene/fight_state.cpp
     src/save/sysdata.cpp src/save/rankings.cpp src/save/cardfile.cpp
     src/app/framebuffer.cpp src/app/browser.cpp src/app/fight_screen.cpp src/app/text_screen.cpp src/app/game_picture.cpp src/app/menu_screen.cpp src/app/select_screen.cpp src/app/mode_screen.cpp src/app/options_screen.cpp src/app/title_screen.cpp src/app/movie_screen.cpp src/app/engine.cpp)

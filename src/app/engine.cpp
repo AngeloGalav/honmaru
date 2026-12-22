@@ -89,6 +89,8 @@ bool Engine::init(const Options& opt, std::string& err) {
     std::string aerr;
     if (!audio_.open(aerr)) // not fatal: headless runs have no real audio
         std::fprintf(stderr, "audio: %s (continuing without sound)\n", aerr.c_str());
+    if (!sound_.open(opt.iso, vfs_->disc(), opt.frames <= 0 && opt.shot_path.empty() && !std::getenv("T4R_UNPACED"), aerr))
+        std::fprintf(stderr, "sound: %s\n", aerr.c_str());
     if (opt.screen == "browser")
         push_screen(std::make_unique<BrowserScreen>());
     else if (opt.screen == "fight") {
@@ -170,6 +172,7 @@ bool Engine::init(const Options& opt, std::string& err) {
 
 Engine::~Engine() {
     stack_.clear();
+    sound_.close();
     audio_.close(); // before SDL_Quit: the stream belongs to the audio subsystem
     if (window_)
         SDL_DestroyWindow((SDL_Window*)window_);
@@ -256,7 +259,8 @@ int Engine::run() {
         if (stack_.empty())
             quit_ = true;
         render_and_present();
-        if (opt_.frames > 0 && ++frames >= opt_.frames)
+        sound_.frame();
+        if (++frames >= opt_.frames && opt_.frames > 0)
             quit_ = true;
         if (paced) {
             const Uint64 now = SDL_GetTicksNS();

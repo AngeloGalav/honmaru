@@ -1423,6 +1423,7 @@ const Port kTable[] = {
     P(0x1E2090, 0, integer, "option_guard_damage", return I(s32(c.ram[0x36C2BB]));),
     P(0x1E20A0, 0, integer, "option_cursor", return I(s32(c.ram[0x36C2BC]));),
     P(0x1E20B0, 0, integer, "option_quick_select", return I(s32(c.ram[0x36C2BD]));),
+    P(0x1E20C0, 0, integer, "option_stereo", return I(c.ram[0x36C2BE]);),
     P(0x1E20F0, 0, integer, "rumble_on", return I(s32(u32(c.ram[0x36C2C1 + c.arg(0)])));),
     P(0x1E2108, 0, integer, "options_byte_3", return I(s32(c.ram[0x36C2E3]));),
     P(0x1E2118, 0, integer, "option_autosave", return I(s32(c.ram[0x36C2EA]));),

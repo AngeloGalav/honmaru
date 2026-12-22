@@ -15,8 +15,8 @@ or from the scratch commands given. Outputs go to `build/` (they are game data).
   44.1 kHz) streamed into two SPU2 voices. (verified, §5)
 - The EE talks to an IOP driver over **SIF RPC on client `0x01CCA440`**: a per-frame byte-coded command stream
   (RPC `0x100`), disc reads (RPC `0x200`) and a few other commands (§6). (verified by reading)
-- ko_match1's music is record 278 at byte offset ≈ `0x2A19400`. Which track that is, and how the track is
-  chosen per stage, is still **unknown** (§7).
+- The driver's track tables, its command bytes and its streams are read and reimplemented (§6.2, §9), and the engine plays them
+  through a native SPU2 (§8). ko_match1's music, record 278 at `0x2A19400`, is track 29 of bank 0x2F.
 
 ## 2. Where the sound data is on the disc
 
@@ -209,12 +209,12 @@ All go through the SDK's RPC call (`0x00281D98`) with in-buffer `0x01CC9F80` (16
 |---|---|---|---|
 | `0x100` | `0x00222958` | `0x001969F8` (main loop) | **per-frame command stream**: in `0x01CCA040` (0x80 bytes), out `0x01CCA000` (0x20) |
 | `0x200` | `0x00223360` | `0x00214CB8` (read thread) | DATA.BIN sector read `{lba, buffer, size, priority}` |
-| `0x600` | `0x00223400` | `0x00214BA8` | unknown |
-| `0x1100` | `0x00223778` | — (no static caller) | unknown |
-| `0x2100` | `0x002227F8` | `0x00214958` | unknown (boot/driver setup, inferred) |
-| `0x2200` | `0x00222898` | — | unknown |
-| `0x3000`, `0x3100`, `0x3200`, `0x3300` | `0x002230A0`, `0x00223140`, `0x002234A0`, `0x002231E0` | `0x00227BD8` family | unknown (inferred: stream/music control, used by the same routine) |
-| `0x8000` | `0x00222AD0` | `0x00223B08` | unknown |
+| `0x600` | `0x00223400` | `0x00214BA8` | cancels a disc read |
+| `0x1100` | `0x00223778` | — (no static caller) | how many streams play |
+| `0x2100` | `0x002227F8` | `0x00214958` | a music file's first sector {0–2, sector} |
+| `0x2200` | `0x00222898` | — | a voice kind's base |
+| `0x3000`, `0x3100`, `0x3200`, `0x3300` | `0x002230A0`, `0x00223140`, `0x002234A0`, `0x002231E0` | `0x00227BD8` family | a film's sound: start, end, the ring's data to the EE, (0x3300: nothing) |
+| `0x8000` | `0x00222AD0` | `0x00223B08` | starts the driver |
 
 ### 6.2 The per-frame command stream
 
@@ -238,10 +238,27 @@ high nibble selects the command and the low nibble often carries a channel. Oper
 | `0xC0 \| n` | 3 | `0x002236A8` |
 | `0xD0` | 5 | `0x00222C98` |
 
-`0xA0`–`0xC0` are emitted every frame by `0x00223820` (called first by the RPC wrapper) from a state block at
-`0x01CCA4A8`–`0x01CCA8EC` (inferred: per-channel volume/pan/pitch state). The meaning of each opcode
-(sample key-on, stop, volume, music) is **unknown**: what it does needs the IOP driver read, or a stream log
-correlated with sounds.
+What each one does (**verified**: `sound_driver_run`, §9.5):
+
+| Bytes | Meaning |
+|---|---|
+| `10`, `11` | stereo, mono |
+| `20\|n` v | level of category n: 0 voices, 1 music, 2 film, 3 (sent, not used by a stream) |
+| `30\|n` bank track kind | load a stream and hold it (n < 8 the music, n ≥ 8 voice stream n − 8) |
+| `40\|n` bank track kind | play it at once |
+| `50\|n` bank track back | an interlude in the music, bank 0 = back to what played (§9.4) |
+| `60\|n` | stop |
+| `70\|n` s16 level, s16 frames | fade to a level (0..0x80); −1 = fade out, then stop; frames ≤ 0 = at once |
+| `88\|n` b b | send voice stream n's volume again |
+| `90` s32 | < 0 stop the music, else release a held one |
+| `A0` voice, L, R | a voice's volumes |
+| `A8` voice, pitch, L, R, address (24 bits) | sets a voice for a sample |
+| `B0\|core` mask (24 bits) | key off |
+| `B8` mask core 0, mask core 1 | the voices that go to the reverb |
+| `C0\|core` mask | key on |
+| `D0` mode, depth (s16), delay, feedback | reverb, both cores |
+
+A voice's byte is core | voice << 1. Mono: both sides get (L + R)·0x5F/200.
 
 `0x002249E0(id)` maps a sound id to the kind the caller puts in the `0x40 | n` operand: it scans the four
 0x10-byte records at `0x01CCA468` (just before the state block above) for `u32@+4 == id` and returns `u32@+8`,
@@ -254,7 +271,10 @@ value 4 is returned). The caller `0x00224A48` compares the kind with 4 and 8. `0
 The 0x20-byte reply: `+0x4`/`+0x8` go to `0x00223EA0`, `+0x10`/`+0x14` are stored at `0x00357A08`/`0x00357A0C`,
 `+0x18`/`+0x1C` go to `0x002153F8`, and `+0xC` is a status word whose bits 8 and 9 trigger `0x002286D0` and
 `0x002286E0`, and whose bits 10 and 11 are stored at `0x00356EF4`/`0x00356EF8`. (verified by reading)
-Inferred: music/stream position and status flow back here.
+Status bits (**verified** by reading the driver): 0x100 a film's sound is over, 0x200 the held music is loaded, 0x400 a film's sound runs, 0x800
+the music plays, 0x1000 << n voice stream n has ended (once; `0x225198` keeps them at `0x1CCA8F0`). `+0x4`/`+0x8` are the cores' ENDX;
+`+0x10`..`+0x17` the console's clock (binary-coded decimal: status, second, minute, hour, 0, day, month, year; the captures' bytes
+match their file times); `+0x18` the disc reader's state.
 
 ### 6.3 Sound requests: `0x2248A0` → `0x224758` → `0x224140` (verified 2026-12-16, code read; ported, diff tests `sound_request*`)
 
@@ -298,14 +318,24 @@ sp+0 / sp+4):
    `{ch, u16 s+4, L', R', mute != 0, addr}`, with `L' = R' = 0` when `t1` (a3) is non-zero; then
    `u32@(B + 0x234) = 1`, `B + 0x228 += 0x18`, `B + 0x21C += 1`. Return 1 either way.
 
+### 6.4 The frame's exchange (ported 2026-12-22, `src/fight/sound_frame.cpp`, test `sound_frame_steps`)
+
+- `0x222958`, after `0x280620` and `0x228D90` and before `0x223EB8` in the main loop: writes the lists (`0x223820`), drops the whole buffer when
+  it holds more than 0x7C bytes, sends 0x80 bytes, takes the 0x20-byte reply (§6.2), empties the buffer.
+- `0x223820`: the key-on list (`0x1CCA4A8`, 24 bytes: channel, pitch, L, R, reverb, address; count `0x1CCA8D4`), then key on per core, the volume
+  list (`0x1CCA628`, 12 bytes, count `0x1CCA8DC`), the key-off list (`0x1CCA5C8`, two masks, count `0x1CCA8D8`), and the reverb masks when `0x1CCA8EC`.
+- 36 channels: 0–11 are core 1's voices 0–11, 12–35 core 0's 0–23. Core 1's voices 16, 17 and 20–23 are the streams'.
+- Start (`0x223B08`, `0x222AD0`): banks and voice files marked empty, RPC 0x8000, the four levels of `0x2CC790`, stereo or mono, and the music and
+  voice streams 1–3 faded out.
+- Voice files (banks 1–0x2E) are read from the **game's RAM**: base of kind k at `0x1CCAC98 + 4k` (`0x228EA0`; 0 → `0x1B3D800`, 2 → `0x1C1E800`,
+  3 → `0x1C73800`, kind 1 set by the loader), plus 0x800·sector. The driver asks through its own RPC to the EE; `0x228D90` answers.
+- Music by id: `0x31ACA8 + 0x18·id` {bank, track, interlude bank, interlude track, flag}, 43 ids. `0x222EF0` fades to 0 at once and plays it.
+- Main menu, title, options: no music (the captures' `0x356EF8` is 0 there, and the ported code asks for none).
+
 ## 7. Open
 
-- **Music track table:** a sector or byte table of track starts in records 276–278 was searched in the ELF, EE RAM
-  and IOP RAM (strides 4–32, sectors and bytes) and **not found**. The IOP RAM words that look like
-  record-278 sectors (e.g. `0xCD84`) are IOP code. Next: read the `0x3000`–`0x3300` callers (`0x00227BD8`), and
-  take a save at the start of a stage's music and compare.
 - How a stage picks its stage bank slot and its music; which copy of a character bank is loaded.
-- Entry bytes +6/+7; bank 10's layout; the ADSR registers; the opcode meanings.
+- Entry bytes +6/+7; bank 10's layout.
 
 Ruled out: a VAG/VAGp or Namco header on the banks (none, they start with a frame); a sample table in the bank
 record or in its neighbours (the table is in the program); in IOP RAM (no table of the live starts in any unit:
@@ -326,10 +356,77 @@ The decode path produces real audio (WAVs in `build/snd/`, never committed):
 running across blocks (each channel is one continuous encode split into blocks, inferred from §5.2's
 contiguous ring matches; the smooth result supports it).
 
-## 8. Reproduce
+## 8. The chip as the game uses it (`src/audio/spu2`)
+
+Two cores of 24 voices at 48 kHz, core 0's output into core 1's external input at full level. The driver sets both master volumes to
+0x3F00 (of 0x3FFF) and every voice dry.
+
+### 8.1 Envelopes
+
+Nobody writes an ADSR register after the sound library's start, which sets both to 0 (**verified**: read in the library's module; ko_match1's voices
+hold exactly that envelope's steps): full level in 3 samples, a dip to 0x800 and back in 7, off in 2.
+
+### 8.2 Interpolation
+
+The chip's 512-entry gaussian kernel, computed from its known closed form (a windowed sinc, each phase's four taps corrected to one sum,
+0x7F80; peak 0x59B3 at entry 511). **Inferred**: from public hardware documentation, not from the game.
+
+### 8.3 Reverb
+
+The PlayStation reverb at 24 kHz with a half-band filter each way. The presets are the sound library's: 10 rows of 0x44 bytes at its module's
+0x4180 (a mask word, then dAPF1, dAPF2, vIIR, vCOMB1–4, vWALL, vAPF1, vAPF2, the 20 offsets in 8-byte units, vLIN, vRIN), work area sizes at 0x4158
+(units of 8 bytes) up to `0x1DFFFF` and `0x1FFFFF`. Modes 7 and 8 (echo, delay) set mLSAME, mRSAME, dLSAME, mLCOMB1, mRAPF1, mLAPF1 from the delay and
+vWALL = feedback·0x102. **Verified**: `sound_reverb_set`, the library's own routine against ours, every register.
+**Not verified**: the chip's own arithmetic (filter taps and rounding are from public documentation).
+
+## 9. The I/O processor's sound driver (`src/audio/sound_driver`)
+
+### 9.1 Where it is
+
+The program holds the I/O processor's modules at VA `0x2E3B00`: Namco LZ, then every byte inverted, 236,096 bytes. At 0x24900 Sony's sound library
+(libsd 2430), at 0x2AC40 the game's driver `zsiopdrv` (its address 0 is at 0x2ACE0 in the image). The engine reads both at run time.
+
+### 9.2 Track tables
+
+`0x9810 + 8·bank` → rows of 16 bytes: u32 {channels in the top 4 bits, first sector}, u32 bytes, s8 next track (−1 stop, −2 back to the stored one),
+u32 volume (0..0x3FFF). Banks 0x2F, 0x30, 0x31 = DATA.BIN records 278, 277, 276 (their sectors by RPC 0x2100, 0–2): 53, 24 and 9 tracks. Bank 0x32: the
+films' sound, 28. Banks 1–0x2E: voices, mono, 22 kHz.
+
+### 9.3 Streams
+
+- Music on core 1's voices 16 (left) and 17 (right), pitch 0xEB2, rings `0x1BC000`/`0x1BC400` in two halves of 0x200 bytes, data in 0x200-byte
+  blocks left, right. Four voice streams on voices 20–23, pitch 0x759, rings `0x1B8000 + 0x200n`, halves of 0x100.
+- The six voices are keyed on once, at the start, and loop for good; block flags 6, 2 … 2, 3 are written into each half. The chip's address
+  interrupt on voice 20 (every 975 samples, 20.3 ms) sends the other half of all six, zeros for a stream that doesn't play.
+- Buffers 0x50000 (music; reads of up to 0x20000, at least 0x10000) and 0x8000 (up to 0x8000, at least 0x4000). A 120 Hz clock steps the reads and the
+  fades (frames·2 ticks). A stream starts at the next half once 0x800 bytes are in. A start on a busy stream stops it first. Late data stops it.
+- Volume: ((track·level)/128·fade)/128, 0..0x3FFF; a negative one stops the stream. Mono: both sides 2·v·0x41/200.
+- A music start with `40` fades in over 1 frame, a changed track (`50`) over 5.
+
+### 9.4 Interludes
+
+`50 bank track back`: with bank 0x2F and none stored, keeps {the playing bank, `back`, or the playing track's next one when `back` = 0xFF} and, unless
+`track` = 0xFF, changes to `track`. With bank 0: back to the stored one. A track whose next is −2 goes back by itself.
+
+### 9.5 Check
+
+`sound_driver_run` runs the original driver's own code in the interpreter, its library calls going to one copy of our chip, next to ours on
+another, from the same random commands: every output sample and every reply equal, six seeds of 12 runs of 900 frames
+(2026-12-22). The commands only ask for tracks that exist: past a music bank's last row the driver reads one-channel rows, where the two differ
+(the game's 43 requests and its interludes never go there). Not covered: the films' sound (`0x3000`–`0x3200`;
+the app plays the films itself) and the disc's delays (reads are answered at once on both sides).
+
+### 9.6 In the app
+
+`src/audio/sound_system`: the device's thread pulls PCM, a small thread reads the disc, the game's thread sends the commands and serves the reads from
+RAM. `--frames` runs render one field a frame; `T4R_SOUND_WAV=<file>` keeps the sound, `T4R_SOUND_DEBUG=1` prints each frame's bytes.
+
+## 10. Reproduce
 
 ```sh
 I="/game/SLUS-20328 (1.00).iso"
+docker/dev.sh ./build/dev/t4r_diffharness "$I" sound_driver_run      # §9; also sound_reverb_set (§8.3)
+docker/dev.sh sh -c 'T4R_FIGHT_STATE=<capture>/ee.bin ./build/dev/t4r_diffharness "$0" sound_frame_steps' "$I"   # §6.4
 docker/dev.sh python3 -I tools/sound/t4snd.py banks "$I"                          # §2, §3
 docker/dev.sh python3 -I tools/sound/t4snd.py wav "$I" 34 0 build/snd/king_s0.wav # §3.1
 # SPU2.bin from the save, with host python3 (zstd members):

@@ -209,7 +209,7 @@ DIFF_TEST(sound_driver_run, "the I/O processor's sound driver, its own code, vs 
                 say({r.chance(0.3) ? 0x30u : 0x40u, bank, track, 4});
             }
             if (r.chance(0.02))
-                say({0x50, r.chance(0.4) ? 0u : 0x2Fu, r.chance(0.2) ? 0xFFu : u32(r.range(0, 0x2E)), r.chance(0.5) ? 0xFFu : u32(r.range(0, 0x2E))});
+                say({0x50, r.chance(0.4) ? 0u : 0x2Fu, r.chance(0.2) ? 0xFFu : u32(r.range(0, 0x2E)), r.chance(0.5) ? 0xFFu : u32(r.range(0, 8))}); // a way back that is a track in each music bank
             if (r.chance(0.01))
                 say({0x60});
             if (r.chance(0.03)) {

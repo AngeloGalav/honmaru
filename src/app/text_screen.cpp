@@ -22,6 +22,7 @@
 #include "fight/fight_end.h"
 #include "fight/input.h"
 #include "fight/main_loop.h"
+#include "fight/sound_frame.h"
 #include "input/pad.h"
 #include "fight/layout2d.h"
 #include "scene/gs_sprites.h"
@@ -36,8 +37,8 @@ fight::Ret menu_outside(std::span<u8>, u32 addr, const u32*, u32, const u32*, u3
     // growing over the frame and is drawn once at its end (hud.md §5.3).
     if (addr == 0x22B6A0)
         return fight::Ret{};
-    // The sound requests (no sound here yet) and the memory card's start-up.
-    if (addr == 0x224C60 || addr == 0x224B78 || addr == 0x231B00)
+    // The memory card's start-up.
+    if (addr == 0x231B00)
         return fight::Ret{1};
     static std::vector<u32> seen;
     if (std::find(seen.begin(), seen.end(), addr) == seen.end()) {
@@ -50,13 +51,54 @@ fight::Ret menu_outside(std::span<u8>, u32 addr, const u32*, u32, const u32*, u3
 // What the ported loader leaves outside (loader.md §4.4): the IOP's sector read, answered at once from the
 // user's disc, its done poll, and calls with nothing to do here.
 const Disc* g_disc = nullptr;
+SoundSystem* g_sound = nullptr;
+
+// The game's calls to the I/O processor's sound driver (sound.md §6.1). True when it was one.
+bool sound_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, fight::Ret& ret) {
+    ret = fight::Ret{};
+    const auto call = [&](u32 function, u32 in, u32 bytes, u32 out, u32 room) {
+        if (g_sound && u64(in) + bytes <= ram.size() && u64(out) + room <= ram.size())
+            g_sound->call(function, ByteSpan(ram).subspan(in, bytes), ram.subspan(out, room));
+    };
+    switch (addr) {
+    case fight::kRpcCall:
+        if (n >= 7)
+            call(a[1], a[3], a[4], a[5], a[6]);
+        return true;
+    case 0x2227F8: { // where a music file starts
+        u8 in[8];
+        wr32(in, 0, a[0]), wr32(in, 4, a[1]);
+        if (g_sound)
+            g_sound->call(0x2100, in, {});
+        return true;
+    }
+    case 0x222788: // the link is up
+        wr32(ram, 0x356EF0, 1);
+        return true;
+    case 0x228D90: // the driver's reads from the game's RAM
+        if (g_sound)
+            g_sound->serve_memory(ram);
+        return true;
+    case fight::kRpcBusy:
+    case 0x223400: // a read taken back: they are over at once here
+        return true;
+    default: return false;
+    }
+}
 
 bool loader_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, fight::Ret& ret) {
     ret = fight::Ret{};
     switch (addr) {
     case 0x223360: { // (sector in DATA.BIN, destination, bytes, mode); mode 0 reads to EE RAM
-        if (n < 4 || a[3] != 0 || !g_disc)
-            return true; // IOP memory (sound banks)
+        if (n < 4 || !g_disc)
+            return true;
+        if (a[3] == 6 && g_sound && a[1] < audio::Spu2::kRamSize && a[2] <= audio::Spu2::kRamSize - a[1]) { // a sound bank
+            Bytes bank(a[2]);
+            g_disc->iso().read_at((u64(g_disc->data_bin().lba) + a[0]) * Disc::kSector, bank.data(), bank.size());
+            g_sound->load_bank(a[1], bank);
+        }
+        if (a[3] != 0)
+            return true;
         if (a[1] >= ram.size() || a[2] > ram.size() - a[1]) {
             std::fprintf(stderr, "front: read of %u bytes to 0x%X is out of RAM\n", a[2], a[1]);
             return true;
@@ -68,11 +110,9 @@ bool loader_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, fight::Ret
         ret.v0 = 1;
         return true;
     case 0x228E60:
-    case 0x228EA0:
-    case 0x280620: // the cache flush
         return true;
     default:
-        return false;
+        return sound_outside(ram, addr, a, n, ret);
     }
 }
 
@@ -133,15 +173,7 @@ void loop_tail(std::span<u8> ram) {
 }
 
 // Mode 4 (fight_states.md).
-fight::Ret fight_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf, u32 sp) {
-    switch (addr) {
-    case 0x224758: // the VS screen's two sounds
-    case 0x224EF0:
-        return fight::Ret{};
-    default:
-        return main_menu_outside(ram, addr, a, n, f, nf, sp);
-    }
-}
+constexpr auto fight_outside = main_menu_outside;
 
 // Puts the select screen back to its entrance: the flags, the frame counter and each part's state.
 void reset_select_entrance(std::span<u8> ram) {
@@ -338,6 +370,7 @@ bool FrontScreen::init(Engine& eng, std::string& err) {
 bool FrontScreen::boot(Engine& eng, std::string& err, u32 mode) {
     seed_.assign(0x2000000, 0);
     g_disc = &eng.vfs().disc();
+    g_sound = &eng.sound();
     fight::dispatch_set_outside(main_menu_outside);
     fight::dispatch_set_sp(0x01FFFF00);
     if (!fight::boot_ram(seed_, eng.vfs().disc().boot_elf(), fight::hook_call_f, mode, err))
@@ -453,8 +486,8 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
         std::string err;
         g_disc = &eng.vfs().disc();
         const u32 mode = rd32(ram_, 0x357D38);
-        wr32(ram_, 0x357A00, 0x1CCA040); // the sound commands of the last frame are gone: no sound here yet
-        wr32(ram_, 0x357A04, 0);
+        g_sound = &eng.sound();
+        g_sound->ensure_started(ram_);
         if (std::getenv("T4R_FIGHT_DEBUG") && mode != shown_mode_)
             std::fprintf(stderr, "f%d mode %u kind %u\n", frame_, mode, rd32(ram_, 0x2A8BF8));
         if (mode != shown_mode_) {
@@ -504,8 +537,6 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
             fight::dispatch_set_outside(fight_outside);
             const u32 st = rd32(ram_, 0x357D44);
             fight::main_loop_mode(ram_, fight::hook_call_f);
-            if (rd32(ram_, 0x357D44) == 28 && rd32(ram_, 0x2D6CE4) == 3) // no sound yet (J8.7): a story voice is over at once
-                wr32(ram_, 0x1CCA8F0, rd32(ram_, 0x1CCA8F0) | 0x2000);
             if (std::getenv("T4R_FIGHT_DEBUG") && st >= 9) {
                 const u32 p1 = rd32(ram_, 0x2A9420), p2 = rd32(ram_, 0x2A9424);
                 std::fprintf(stderr, "f%d state %u -> %u round %u timer %d health %d %d moves %X %X\n", frame_, st, rd32(ram_, 0x357D44),
@@ -531,6 +562,7 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
             if (const u32 step = rd32(ram_, 0x1CCAB40); step == 1) {
                 wr32(ram_, 0x1CCAB40, 4);
                 film_how_ = 0;
+                eng.sound().film();
                 auto s = std::make_unique<MovieScreen>();
                 const auto skips = [this](u32 pressed) { return (film_how_ = fight::film_skips(ram_, pad_game_raw(pressed, 0, 0), 0)) != 0; };
                 if (s->init(eng, int(rd32(ram_, 0x1CCABA8)), err, skips))

@@ -11,6 +11,7 @@
 #include "app/framebuffer.h"
 #include "app/screen.h"
 #include "audio/audio.h"
+#include "audio/sound_system.h"
 #include "input/pad.h"
 #include "vfs/vfs.h"
 
@@ -59,7 +60,8 @@ public:
     int run();
 
     Vfs& vfs() { return *vfs_; }
-    AudioDevice& audio() { return audio_; }
+    AudioDevice& audio() { return audio_; }    // the films'
+    SoundSystem& sound() { return sound_; } // the game's own
     // The pad bits held this frame (virtual pad + the --pad script) and the full pad state:
     // the fight screen feeds these through the ported pad pipeline every frame (input.md).
     uint32_t pad_held() const { return held_; }
@@ -94,6 +96,7 @@ public:
     Pad pad_;
     uint32_t held_ = 0; // pad + script bits held on the current frame
     AudioDevice audio_;
+    SoundSystem sound_;
     Framebuffer fb_;
     std::vector<std::unique_ptr<Screen>> stack_;
     bool quit_ = false;

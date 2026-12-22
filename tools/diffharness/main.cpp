@@ -167,6 +167,8 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (!selftest && disc.empty()) { usage(); return 2; }
+    if (!disc.empty())
+        setenv("T4R_DISC", disc.c_str(), 0); // for the tests that read files of the disc
 
     LoadedProgram prog;
     if (!selftest) {

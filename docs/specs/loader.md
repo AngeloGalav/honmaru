@@ -234,7 +234,7 @@ disc). Types 2 and 4 read to the IOP (sound banks; slot 60 kind 35 has destinati
 Only `0x223360` (sector read to EE or IOP memory), `0x228E50` (IOP done), `0x228E60`, `0x280620` (cache
 flush), `0x228EA0`, `0x2227F8` and `0x223400` are not ported. The engine answers mode 0 by copying the
 record's raw sectors into RAM at the destination at once and reports the IOP done; the ported pump then
-decodes and checks them as the original does. Modes 6 and 7 (IOP memory) write nothing to EE RAM. A read
+decodes and checks them as the original does. Mode 6 writes to the sound chip's RAM (sound.md §3), mode 7 to I/O processor memory: nothing in EE RAM. A read
 therefore takes two pump frames instead of the disc's many; screens wait on the slot status, so only their
 waiting time changes.
 

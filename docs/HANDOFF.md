@@ -6501,3 +6501,23 @@ Run the rest with `docker/dev.sh sh build/scratch/<script>`:
   must be the original's, or nested routines read other leftover stack words.
 - `verify.sh <harness copy> <out> <jobs>` runs the full suite, about an hour. `one.sh` and `pg.sh` show single tests side by side.
 - `--frames` runs are not paced: measure real speed without it.
+
+## 2026-12-22 — J8.7: the sound plays in the app
+
+**State.** The game's own sound requests now reach a native version of its I/O processor driver and of the sound chip (sound.md §6.4, §8, §9). The
+stand-ins for sound in `text_screen.cpp` are gone. Pieces: `src/audio/spu2`, `src/audio/sound_driver`, `src/fight/sound_frame`, `src/audio/sound_system` (threads, disc).
+
+- **Verified**: `sound_driver_run` (the original driver's own code, sample by sample, six seeds), `sound_reverb_set` (every register), `sound_frame_steps`
+  (590 samples), `main_loop_frames` with `0x222958` in it (20 frames each from practice, story and survival).
+- **Verified** without a sound card (`T4R_SOUND_WAV`, `T4R_SOUND_DEBUG=1`): menus give their effects and no music; the select screen plays bank 0x31 track 0; a
+  fight starts its stage's track, the announcer's and fighters' voice files, the interlude at a round's end and the fade after it; the story's narration
+  files play in turn; the attract demo has music. In real time through SDL's disk driver: no gaps but the loads.
+- **Not verified**: nobody has listened to it, no real sound card, no side by side with a recording of the console. The chip's own arithmetic (interpolation,
+  reverb filter) is from public documentation: both sides of the test use the same chip model. Sound in practice, training and the options' pages: none, as
+  those screens are stand-ins. The films' sound doesn't go through the driver.
+- The two driver tests used to pass with 0 samples when `T4R_DISC` wasn't set. The harness now sets it from its argument.
+
+**Tests.** v16 (c2f4ef5): 1,519 jobs, 1,514 pass; the 5 failures are `record_scan`, `mode4_challenger`, `pause_page_draw` (practice_mode; the last fixed since),
+`layout_small`, `layout_draw` (character_select). v17, with the sound: running, `build/scratch/v17.out`.
+
+**Next: Tekken Force** (Angelo, 2026-12-22: "1. audio 2. tekken force"): tekken_force.md §5.

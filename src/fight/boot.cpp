@@ -494,6 +494,7 @@ bool boot_ram(std::span<u8> ram, ByteSpan raw, StepCall call, u32 mode, std::str
     const Out out{ram, call};
     static_init(ram, call);
     // 0x229968 without its hardware setup.
+    out(0x223B08);
     for (u32 i = 0; i < 120; i++)
         set(ram, {{0x1CC9060 + 4 * i, 0}, {0x1CC9240 + 4 * i, 1}, {0x1CC9420 + 4 * i, 0}});
     clear(ram, {0x1CC92D0, 0x1CC9250, 0x1CC9254, 0x1CC9258, 0x1CC929C, 0x3579E8, 0x3579EC});
