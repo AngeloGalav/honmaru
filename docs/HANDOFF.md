@@ -2,6 +2,23 @@
 
 Current state of the Tekken 4 matching decomp. Update after every significant result; keep earlier entries.
 
+## 2026-12-22: graphics first (J8.6), and the display list drawn as it is
+
+Angelo (2026-12-22): before Tekken Force, make the picture as accurate as possible (effects, people, props,
+water, clothes, textures, z-fighting) and fast; then sound; then the other modes and menus with the original's
+flow. His list: missing effects and stage life; missing clothes and broken textures; flickering; a leftover
+square between the character select and the fight; the previous slide showing in the prologue's fades; the story
+loading screen stuck from the third fight; the opponent standing inside the player in the intros; no opening
+film or demo when the menu times out; the story's interludes to confirm.
+
+- **New: `src/gs`** draws the game's own VIF1 chain ([specs/gs_core.md](specs/gs_core.md)). With the developer
+  VU1 interpreter it reproduces the original's frame on six save states (compared by eye with their
+  screenshots). It replaces the rebuilt scene of `src/scene` and `src/render`.
+- **Next:** port the draw pass `0x196940` (about 95 routines, 6,000 instructions), write the engine's own
+  versions of the VU1 programs, then connect both to the app and measure.
+- The movie player works, but mode 8 (films) and mode 13 (the demo) are not in the app's flow yet, and mode 2
+  cancels the timeout. That is why nothing plays.
+
 ## 2026-12-02 — environment ready, decompilation not started
 
 - Toolchain image `tekken4-dd:local` (decompdecomp `v1.0.14-rr.1`) builds. `decomp setup` installed m2c,

@@ -14,6 +14,11 @@ target_include_directories(t4r_base PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 add_library(t4r_disc STATIC src/disc/iso9660.cpp src/disc/elf.cpp src/disc/data_bin.cpp src/disc/lz.cpp src/disc/tim2.cpp src/disc/texpkt.cpp src/disc/gs_vram.cpp src/disc/maptk4.cpp src/disc/chrtk4.cpp src/disc/chrmesh.cpp src/disc/skeleton.cpp src/disc/motion.cpp src/disc/motiondec.cpp src/disc/disc.cpp)
 target_link_libraries(t4r_disc PUBLIC t4r_base)
 
+# The Graphics Synthesizer: GIF packets, local memory, the threaded rasteriser (docs/specs/gs_core.md).
+find_package(Threads REQUIRED)
+add_library(t4r_gs STATIC src/gs/vram.cpp src/gs/gs.cpp src/gs/vif.cpp)
+target_link_libraries(t4r_gs PUBLIC t4r_base Threads::Threads)
+
 # SDK libm: the game's own math library routines (docs/specs/sdk_libm.md).
 add_library(t4r_sdk STATIC src/sdk/atan2.cpp src/sdk/rand.cpp src/sdk/modf.cpp src/sdk/fmod.cpp src/sdk/trig.cpp src/sdk/acos.cpp src/sdk/asin.cpp src/sdk/sqrt.cpp src/sdk/vu0.cpp src/sdk/cvt.cpp)
 target_link_libraries(t4r_sdk PUBLIC t4r_base)

@@ -1,0 +1,1154 @@
+#include "gs/gs.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <condition_variable>
+#include <cstring>
+#include <mutex>
+#include <thread>
+
+namespace t4r::gs {
+
+namespace {
+constexpr int kBand = 16;                 // rows per band
+constexpr int kMaxRows = 2048, kBands = kMaxRows / kBand;
+constexpr int kSpan = 64;                 // pixels shaded at a time
+inline u32 bits(u64 v, int lo, int n) { return u32(v >> lo) & ((1ull << n) - 1); }
+inline u64 q64(const u8* p) { u64 v; std::memcpy(&v, p, 8); return v; }
+inline u32 q32(const u8* p) { u32 v; std::memcpy(&v, p, 4); return v; }
+inline float qf(const u8* p) {
+    u32 v = q32(p);
+    if ((v & 0x7F800000) == 0x7F800000) // no infinities on this machine
+        v = (v & 0x80000000) | 0x7F7FFFFF;
+    float f;
+    std::memcpy(&f, &v, 4);
+    return f;
+}
+bool is16(u32 psm) { return psm == kCT16 || psm == kCT16S || psm == kZ16 || psm == kZ16S; }
+bool is24(u32 psm) { return psm == kCT24 || psm == kZ24; }
+bool indexed(u32 psm) { return psm == kT8 || psm == kT4 || psm == kT8H || psm == kT4HL || psm == kT4HH; }
+} // namespace
+
+// A texture level decoded into raster order: 8-bit indices (with a palette per draw state) or colours.
+struct Texture {
+    int x0 = 0, y0 = 0, w = 0, h = 0; // the decoded rectangle
+    std::vector<u8> idx;
+    std::vector<u32> rgba;
+};
+
+struct Surface {
+    u32 page = 0, width = 0, psm = 0; // base in 8 KB pages, width in 64-pixel units
+    int stride = 0, rows = 0;
+    std::vector<u32> px;
+    bool dirty = false;
+    u32 first_page() const { return page; }
+    u32 end_page() const {
+        const PsmInfo& i = psm_info(psm);
+        return page + ((u32(rows) + (1u << i.page_h) - 1) >> i.page_h) * (width >> (i.page_w - 6));
+    }
+};
+
+struct Axis { // one coordinate's wrap rule
+    u32 mode = 0;
+    int size = 1, lo = 0, hi = 0;
+    int operator()(int u) const {
+        switch (mode) {
+        case 0: return u & (size - 1);
+        case 1: return u < 0 ? 0 : u >= size ? size - 1 : u;
+        case 2: return u < lo ? lo : u > hi ? hi : u;
+        default: return (u & lo) | hi;
+        }
+    }
+};
+
+struct DrawState {
+    Surface *fb = nullptr, *zb = nullptr;
+    int x0, y0, x1, y1; // scissor, inclusive
+    bool tme = false, fge = false, abe = false, fst = false, linear = false, tcc = false, zwrite = false;
+    u32 tfx = 0;
+    std::shared_ptr<const Texture> tex;
+    std::shared_ptr<const std::array<u32, 256>> pal;
+    Axis u, v;
+    float tw = 1, th = 1;
+    bool ate = false, date = false, datm = false, colclamp = true, pabe = false, fba = false;
+    u32 atst = 1, aref = 0, afail = 0, ztst = 1;
+    u32 ba = 0, bb = 0, bc = 0, bd = 0, fix = 0;
+    u32 fog[3]{};
+    u32 fbmsk = 0, zmax = 0xFFFFFFFF;
+    bool fb16 = false, fb24 = false;
+};
+
+// ---- Threads --------------------------------------------------------------------------------------
+
+class Workers {
+  public:
+    Workers(const Gs* gs, int n) : gs_(gs) {
+        for (int i = 1; i < n; i++)
+            threads_.emplace_back([this] { loop(); });
+    }
+    ~Workers() {
+        {
+            std::lock_guard l(m_);
+            quit_ = true;
+            generation_++;
+        }
+        cv_.notify_all();
+        for (std::thread& t : threads_)
+            t.join();
+    }
+    void run(const std::vector<int>& bands) {
+        {
+            std::lock_guard l(m_);
+            bands_ = &bands;
+            next_ = 0;
+            busy_ = int(threads_.size());
+            generation_++;
+        }
+        cv_.notify_all();
+        work();
+        std::unique_lock l(m_);
+        done_.wait(l, [this] { return busy_ == 0; });
+    }
+
+  private:
+    void work() {
+        for (;;) {
+            const size_t i = next_.fetch_add(1);
+            if (i >= bands_->size())
+                return;
+            gs_->raster_band((*bands_)[i]);
+        }
+    }
+    void loop() {
+        u64 seen = 0;
+        for (;;) {
+            {
+                std::unique_lock l(m_);
+                cv_.wait(l, [&] { return generation_ != seen; });
+                seen = generation_;
+                if (quit_)
+                    return;
+            }
+            work();
+            std::lock_guard l(m_);
+            if (--busy_ == 0)
+                done_.notify_one();
+        }
+    }
+    const Gs* gs_;
+    std::vector<std::thread> threads_;
+    std::mutex m_;
+    std::condition_variable cv_, done_;
+    const std::vector<int>* bands_ = nullptr;
+    std::atomic<size_t> next_{0};
+    int busy_ = 0;
+    u64 generation_ = 0;
+    bool quit_ = false;
+};
+
+Gs::Gs(int threads) : bands_(size_t(kBands)), cache_(256) {
+    if (threads <= 0)
+        threads = std::clamp(int(std::thread::hardware_concurrency()), 1, 12);
+    workers_ = std::make_unique<Workers>(this, threads);
+}
+Gs::~Gs() = default;
+
+// ---- GIF ------------------------------------------------------------------------------------------
+
+void Gs::gif(const u8* d, size_t qwc, int path) {
+    Path& p = path_[path & 3];
+    size_t i = 0;
+    while (i < qwc) {
+        if (p.nloop == 0) {
+            const u64 lo = q64(d + 16 * i), hi = q64(d + 16 * i + 8);
+            i++;
+            p.nloop = bits(lo, 0, 15), p.eop = bits(lo, 15, 1), p.flg = bits(lo, 58, 2), p.nreg = bits(lo, 60, 4), p.regs = hi, p.reg = 0;
+            if (p.nreg == 0)
+                p.nreg = 16;
+            packed_q_ = 1.0f;
+            if (p.nloop && bits(lo, 46, 1) && p.flg == 0)
+                write(0x00, bits(lo, 47, 11));
+            continue;
+        }
+        if (p.flg == 0) {
+            packed(u32(p.regs >> (4 * p.reg)) & 15, d + 16 * i, p);
+            i++;
+            if (++p.reg == p.nreg)
+                p.reg = 0, p.nloop--;
+        } else if (p.flg == 1) {
+            for (int h = 0; h < 2 && p.nloop; h++) {
+                const u32 r = u32(p.regs >> (4 * p.reg)) & 15;
+                if (r < 0xE)
+                    write(u8(r), q64(d + 16 * i + 8 * size_t(h)));
+                if (++p.reg == p.nreg)
+                    p.reg = 0, p.nloop--;
+            }
+            i++;
+        } else {
+            const size_t n = std::min<size_t>(p.nloop, qwc - i);
+            image(d + 16 * i, n * 16);
+            i += n, p.nloop -= u32(n);
+        }
+    }
+}
+
+void Gs::packed(u32 reg, const u8* q, Path&) {
+    switch (reg) {
+    case 0x1:
+        rgba_[0] = q[0], rgba_[1] = q[4], rgba_[2] = q[8], rgba_[3] = q[12];
+        q_ = packed_q_;
+        break;
+    case 0x2: s_ = qf(q), t_ = qf(q + 4), packed_q_ = qf(q + 8); break;
+    case 0x3: u_ = u16(q32(q) & 0x3FFF), v_ = u16(q32(q + 4) & 0x3FFF); break;
+    case 0x4: kick(s32(q32(q) & 0xFFFF), s32(q32(q + 4) & 0xFFFF), q32(q + 8) >> 4 & 0xFFFFFF, q32(q + 12) >> 4 & 0xFF, !(q[13] & 0x80)); break;
+    case 0x5: kick(s32(q32(q) & 0xFFFF), s32(q32(q + 4) & 0xFFFF), q32(q + 8), fog_, !(q[13] & 0x80)); break;
+    case 0xA: fog_ = u8(q32(q + 12) >> 4); break;
+    case 0xE: write(q[8] & 0x7F, q64(q)); break;
+    case 0xF: break;
+    default: write(u8(reg), q64(q)); break;
+    }
+}
+
+void Gs::write(u8 r, u64 v) {
+    auto set = [&](u64& dst) {
+        if (dst != v)
+            dst = v, state_dirty_ = true;
+    };
+    const int c = r & 1; // most context registers come in pairs, context 1 first
+    switch (r) {
+    case 0x00:
+        set(regs.prim);
+        queued_ = 0, strip_ = 0;
+        break;
+    case 0x01:
+        rgba_[0] = u8(v), rgba_[1] = u8(v >> 8), rgba_[2] = u8(v >> 16), rgba_[3] = u8(v >> 24);
+        {
+            const u32 qb = u32(v >> 32);
+            q_ = qf(reinterpret_cast<const u8*>(&qb));
+        }
+        break;
+    case 0x02: {
+        const u32 sb = u32(v), tb = u32(v >> 32);
+        s_ = qf(reinterpret_cast<const u8*>(&sb)), t_ = qf(reinterpret_cast<const u8*>(&tb));
+        break;
+    }
+    case 0x03: u_ = u16(v & 0x3FFF), v_ = u16((v >> 16) & 0x3FFF); break;
+    case 0x04: case 0x0C: kick(s32(v & 0xFFFF), s32(v >> 16 & 0xFFFF), u32(v >> 32) & 0xFFFFFF, u32(v >> 56), r == 0x04); break;
+    case 0x05: case 0x0D: kick(s32(v & 0xFFFF), s32(v >> 16 & 0xFFFF), u32(v >> 32), fog_, r == 0x05); break;
+    case 0x06: case 0x07:
+        load_clut(v);
+        set(regs.ctx[c].tex0);
+        break;
+    case 0x08: case 0x09: set(regs.ctx[c].clamp); break;
+    case 0x0A: fog_ = u8(v >> 56); break;
+    case 0x14: case 0x15: set(regs.ctx[c].tex1); break;
+    case 0x16: case 0x17: { // TEX2: the CLUT half of TEX0
+        constexpr u64 kMask = 0xFFFFFFE003F00000ull;
+        v = (regs.ctx[c].tex0 & ~kMask) | (v & kMask);
+        load_clut(v);
+        set(regs.ctx[c].tex0);
+        break;
+    }
+    case 0x18: case 0x19: set(regs.ctx[c].xyoffset); break;
+    case 0x1A: set(regs.prmodecont); break;
+    case 0x1B: set(regs.prmode); break;
+    case 0x1C: regs.texclut = v; break;
+    case 0x22: set(regs.scanmsk); break;
+    case 0x34: case 0x35: set(regs.ctx[c].miptbp1); break;
+    case 0x36: case 0x37: set(regs.ctx[c].miptbp2); break;
+    case 0x3B: set(regs.texa); break;
+    case 0x3D: set(regs.fogcol); break;
+    case 0x40: case 0x41: set(regs.ctx[c].scissor); break;
+    case 0x42: case 0x43: set(regs.ctx[c].alpha); break;
+    case 0x44: regs.dimx = v; break;
+    case 0x45: regs.dthe = v; break;
+    case 0x46: set(regs.colclamp); break;
+    case 0x47: case 0x48: set(regs.ctx[1 - c].test); break;
+    case 0x49: set(regs.pabe); break;
+    case 0x4A: case 0x4B: set(regs.ctx[c].fba); break;
+    case 0x4C: case 0x4D: set(regs.ctx[c].frame); break;
+    case 0x4E: case 0x4F: set(regs.ctx[c].zbuf); break;
+    case 0x50: regs.bitbltbuf = v; break;
+    case 0x51: regs.trxpos = v; break;
+    case 0x52: regs.trxreg = v; break;
+    case 0x53: regs.trxdir = v; start_transfer(); break;
+    case 0x54: image(reinterpret_cast<const u8*>(&v), 8); break;
+    default: break; // TEXFLUSH and the signal registers
+    }
+}
+
+// ---- Transfers ------------------------------------------------------------------------------------
+
+void Gs::touch(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h) {
+    if (!w || !h)
+        return;
+    const PsmInfo& i = psm_info(psm);
+    const u32 span = bw >> (i.page_w - 6);
+    stamp_++;
+    u32 lo = ~0u, hi = 0;
+    for (u32 py = y >> i.page_h; py <= (y + h - 1) >> i.page_h; py++)
+        for (u32 px = x >> i.page_w; px <= (x + w - 1) >> i.page_w; px++) {
+            const u32 p = (bp >> 5) + py * span + px;
+            page_stamp_[p & 511] = stamp_;
+            if (bp & 31)
+                page_stamp_[(p + 1) & 511] = stamp_;
+            lo = std::min(lo, p), hi = std::max(hi, p + 1);
+        }
+    release_overlaps(lo, hi, nullptr, true);
+}
+
+void Gs::start_transfer() {
+    const u64 b = regs.bitbltbuf, p = regs.trxpos, r = regs.trxreg;
+    xfer_.active = false;
+    if (bits(regs.trxdir, 0, 2) == 2)
+        return local_copy();
+    if (bits(regs.trxdir, 0, 2) != 0)
+        return;
+    xfer_ = {true, bits(b, 56, 6), bits(b, 32, 14), bits(b, 48, 6), bits(p, 32, 11), bits(p, 48, 11), bits(r, 0, 12), bits(r, 32, 12), 0, 0, 0, 0};
+    stats.transfers++;
+    if (!xfer_.w || !xfer_.h)
+        xfer_.active = false;
+    else
+        touch(xfer_.psm, xfer_.bp, xfer_.bw, xfer_.x, xfer_.y, xfer_.w, xfer_.h);
+}
+
+void Gs::image(const u8* d, size_t n) {
+    Transfer& t = xfer_;
+    if (!t.active)
+        return;
+    const u32 pb = psm_info(t.psm).bits;
+    const u32 mask = pb == 32 ? ~0u : (1u << pb) - 1;
+    size_t i = 0;
+    Vram::Row row = Vram::row(t.psm, t.bp, t.bw, t.y + t.py);
+    u64 acc = t.carry;
+    u32 have = t.bits;
+    while (t.active) {
+        while (have < pb) {
+            if (i >= n) {
+                t.carry = u32(acc), t.bits = have;
+                return;
+            }
+            acc |= u64(d[i++]) << have;
+            have += 8;
+        }
+        vram_.write_at(t.psm, row.at((t.x + t.px) & 2047), u32(acc) & mask);
+        acc >>= pb, have -= pb;
+        if (++t.px == t.w) {
+            t.px = 0;
+            if (++t.py == t.h)
+                t.active = false;
+            else
+                row = Vram::row(t.psm, t.bp, t.bw, (t.y + t.py) & 2047);
+        }
+    }
+}
+
+void Gs::local_copy() {
+    const u64 b = regs.bitbltbuf, p = regs.trxpos, r = regs.trxreg;
+    const u32 w = bits(r, 0, 12), h = bits(r, 32, 12);
+    const u32 sp = bits(b, 24, 6), sb = bits(b, 0, 14), sw = bits(b, 16, 6), dp = bits(b, 56, 6), db = bits(b, 32, 14), dw = bits(b, 48, 6);
+    const u32 sx = bits(p, 0, 11), sy = bits(p, 16, 11), dx = bits(p, 32, 11), dy = bits(p, 48, 11), dir = bits(p, 59, 2);
+    if (!w || !h)
+        return;
+    sync();
+    touch(dp, db, dw, dx, dy, w, h);
+    stats.transfers++;
+    for (u32 j = 0; j < h; j++) {
+        const u32 y = (dir & 1) ? h - 1 - j : j;
+        const Vram::Row rs = Vram::row(sp, sb, sw, (sy + y) & 2047), rd = Vram::row(dp, db, dw, (dy + y) & 2047);
+        for (u32 i = 0; i < w; i++) {
+            const u32 x = (dir & 2) ? w - 1 - i : i;
+            vram_.write_at(dp, rd.at((dx + x) & 2047), vram_.read_at(sp, rs.at((sx + x) & 2047)));
+        }
+    }
+}
+
+// ---- CLUT -----------------------------------------------------------------------------------------
+
+void Gs::load_clut(u64 tex0) {
+    const u32 psm = bits(tex0, 20, 6), cbp = bits(tex0, 37, 14), cpsm = bits(tex0, 51, 4), csm = bits(tex0, 55, 1),
+              csa = bits(tex0, 56, 5), cld = bits(tex0, 61, 3);
+    if (!indexed(psm))
+        return;
+    bool load = false;
+    switch (cld) {
+    case 1: load = true; break;
+    case 2: load = true, cbp0_ = cbp; break;
+    case 3: load = true, cbp1_ = cbp; break;
+    case 4: load = cbp0_ != cbp, cbp0_ = cbp; break;
+    case 5: load = cbp1_ != cbp, cbp1_ = cbp; break;
+    default: break;
+    }
+    if (!load)
+        return;
+    const u32 n = psm == kT8 || psm == kT8H ? 256 : 16;
+    const u32 base = (csa & 15) * 16;
+    // A palette may sit where something was drawn.
+    release_overlaps(cbp >> 5, (cbp >> 5) + 1, nullptr, false);
+    bool changed = false;
+    for (u32 i = 0; i < n; i++) {
+        u32 x, y, c;
+        if (csm == 0) {
+            if (n == 256)
+                x = (i & 7) | (i >> 1 & 8), y = (i >> 5) * 2 | (i >> 3 & 1);
+            else
+                x = i & 7, y = i >> 3;
+            c = vram_.read(cpsm, cbp, 1, x, y);
+        } else {
+            c = vram_.read(cpsm, cbp, bits(regs.texclut, 0, 6), bits(regs.texclut, 6, 6) * 16 + i, bits(regs.texclut, 12, 10));
+        }
+        if (is16(cpsm))
+            c = ct16_to_32(c, bits(regs.texa, 0, 8), bits(regs.texa, 32, 8), bits(regs.texa, 15, 1));
+        u32& slot = clut_[(base + i) & 255];
+        changed |= slot != c;
+        slot = c;
+    }
+    if (changed)
+        palette_ = nullptr, state_dirty_ = true;
+}
+
+// ---- Surfaces -------------------------------------------------------------------------------------
+
+namespace {
+void load_surface(Surface& s, const Vram& m, int y0, int y1) {
+    for (int y = y0; y < y1; y++) {
+        const Vram::Row r = Vram::row(s.psm, s.page * 32, s.width, u32(y));
+        for (int x = 0; x < s.stride; x++)
+            s.px[size_t(y) * size_t(s.stride) + size_t(x)] = m.read_at(s.psm, r.at(u32(x)));
+    }
+}
+void store_surface(const Surface& s, Vram& m) {
+    for (int y = 0; y < s.rows; y++) {
+        const Vram::Row r = Vram::row(s.psm, s.page * 32, s.width, u32(y));
+        for (int x = 0; x < s.stride; x++)
+            m.write_at(s.psm, r.at(u32(x)), s.px[size_t(y) * size_t(s.stride) + size_t(x)]);
+    }
+}
+} // namespace
+
+// The surfaces sharing pages with [page0, page1): written back, and forgotten when `drop`.
+void Gs::release_overlaps(u32 page0, u32 page1, const Surface* keep, bool drop) {
+    for (size_t i = 0; i < surfaces_.size();) {
+        Surface* s = surfaces_[i].get();
+        if (s == keep || s->first_page() >= page1 || s->end_page() <= page0) {
+            i++;
+            continue;
+        }
+        if (s->dirty) {
+            flush();
+            store_surface(*s, vram_);
+            s->dirty = false;
+            stamp_++;
+            for (u32 p = s->first_page(); p < s->end_page(); p++)
+                page_stamp_[p & 511] = stamp_;
+        }
+        if (drop) {
+            flush();
+            surfaces_.erase(surfaces_.begin() + long(i));
+            state_dirty_ = true;
+        } else {
+            i++;
+        }
+    }
+}
+
+Surface* Gs::surface(u32 page, u32 width, u32 psm, int rows) {
+    const u32 ph = 1u << psm_info(psm).page_h;
+    rows = int((u32(rows) + ph - 1) & ~(ph - 1));
+    Surface* s = nullptr;
+    for (auto& p : surfaces_)
+        if (p->page == page && p->width == width && p->psm == psm)
+            s = p.get();
+    if (!s) {
+        surfaces_.push_back(std::make_unique<Surface>());
+        s = surfaces_.back().get();
+        s->page = page, s->width = width, s->psm = psm, s->stride = int(width) * 64;
+    }
+    if (s->rows < rows) {
+        flush(); // the pixels move
+        const int old = s->rows;
+        s->px.resize(size_t(rows) * size_t(s->stride));
+        s->rows = rows;
+        release_overlaps(s->first_page(), s->end_page(), s, true);
+        load_surface(*s, vram_, old, rows);
+    }
+    return s;
+}
+
+// ---- Textures -------------------------------------------------------------------------------------
+
+std::shared_ptr<const Texture> Gs::texture(const Context& c) {
+    const u32 tbp = bits(c.tex0, 0, 14), tbw = std::max(1u, bits(c.tex0, 14, 6)), psm = bits(c.tex0, 20, 6);
+    const int tw = 1 << std::min(10u, bits(c.tex0, 26, 4)), th = 1 << std::min(10u, bits(c.tex0, 30, 4));
+    // The rectangle the wrap rules can reach.
+    auto range = [](u32 mode, int n, int lo, int hi, int& a, int& b) {
+        a = 0, b = n - 1;
+        if (mode == 2)
+            a = std::min(lo, hi), b = std::max(lo, hi);
+        else if (mode == 3)
+            a = hi, b = hi | lo;
+    };
+    int x0, x1, y0, y1;
+    range(bits(c.clamp, 0, 2), tw, int(bits(c.clamp, 4, 10)), int(bits(c.clamp, 14, 10)), x0, x1);
+    range(bits(c.clamp, 2, 2), th, int(bits(c.clamp, 24, 10)), int(bits(c.clamp, 34, 10)), y0, y1);
+    const bool idx = indexed(psm);
+    const u64 texa = idx || psm == kCT32 || psm == kZ32 ? 0 : (regs.texa & 0x000000FF000080FFull);
+    const std::array<u64, 2> key{u64(tbp) | u64(tbw) << 14 | u64(psm) << 20 | u64(texa & 0xFF) << 26 | u64(texa >> 15 & 1) << 34 | u64(texa >> 32) << 35,
+                                 u64(x0) | u64(x1) << 16 | u64(y0) << 32 | u64(y1) << 48};
+    auto& bucket = cache_[(key[0] * 0x9E3779B97F4A7C15ull ^ key[1] * 0xC2B2AE3D27D4EB4Full) >> 56];
+    Cached* hit = nullptr;
+    for (Cached& e : bucket)
+        if (e.key == key)
+            hit = &e;
+    if (!hit) {
+        bucket.push_back({});
+        hit = &bucket.back();
+        hit->key = key;
+        const PsmInfo& i = psm_info(psm);
+        const u32 span = tbw >> (i.page_w - 6);
+        for (u32 py = u32(y0) >> i.page_h; py <= u32(y1) >> i.page_h; py++)
+            for (u32 px = u32(x0) >> i.page_w; px <= u32(x1) >> i.page_w; px++) {
+                const u32 p = (tbp >> 5) + py * span + px;
+                hit->pages.push_back(p & 511);
+                if (tbp & 31)
+                    hit->pages.push_back((p + 1) & 511);
+            }
+        std::sort(hit->pages.begin(), hit->pages.end());
+        hit->pages.erase(std::unique(hit->pages.begin(), hit->pages.end()), hit->pages.end());
+    }
+    // Something drawn there and not yet in memory?
+    for (size_t i = 0; i < surfaces_.size(); i++) {
+        const Surface& s = *surfaces_[i];
+        if (!s.dirty)
+            continue;
+        auto lo = std::lower_bound(hit->pages.begin(), hit->pages.end(), s.first_page());
+        if (lo != hit->pages.end() && *lo < s.end_page())
+            release_overlaps(s.first_page(), s.end_page(), nullptr, false);
+    }
+    bool stale = !hit->tex;
+    for (u32 p : hit->pages)
+        stale |= page_stamp_[p] > hit->stamp;
+    if (!stale)
+        return hit->tex;
+    auto t = std::make_shared<Texture>();
+    t->x0 = x0, t->y0 = y0, t->w = x1 - x0 + 1, t->h = y1 - y0 + 1;
+    const size_t n = size_t(t->w) * size_t(t->h);
+    stats.textures++, stats.texels += n;
+    if (idx)
+        t->idx.resize(n);
+    else
+        t->rgba.resize(n);
+    const u32 ta0 = bits(texa, 0, 8), ta1 = bits(texa, 32, 8);
+    const bool aem = bits(texa, 15, 1);
+    for (int y = 0; y < t->h; y++) {
+        const Vram::Row r = Vram::row(psm, tbp, tbw, u32(y0 + y));
+        const size_t o = size_t(y) * size_t(t->w);
+        if (psm == kT8) {
+            for (int x = 0; x < t->w; x++)
+                t->idx[o + size_t(x)] = vram_.mem[r.at(u32(x0 + x))];
+        } else if (idx) {
+            for (int x = 0; x < t->w; x++)
+                t->idx[o + size_t(x)] = u8(vram_.read_at(psm, r.at(u32(x0 + x))));
+        } else {
+            for (int x = 0; x < t->w; x++) {
+                u32 c32 = vram_.read_at(psm, r.at(u32(x0 + x)));
+                if (is16(psm))
+                    c32 = ct16_to_32(c32, ta0, ta1, aem);
+                else if (is24(psm))
+                    c32 |= (aem && c32 == 0) ? 0 : ta0 << 24;
+                t->rgba[o + size_t(x)] = c32;
+            }
+        }
+    }
+    hit->tex = t;
+    hit->stamp = stamp_;
+    return t;
+}
+
+// ---- Drawing --------------------------------------------------------------------------------------
+
+void Gs::kick(s32 x, s32 y, u32 z, u32 f, bool draw) {
+    const u64 pm = bits(regs.prmodecont, 0, 1) ? regs.prim : regs.prmode;
+    const Context& c = regs.ctx[bits(pm, 9, 1)];
+    Vertex v;
+    v.x = x - s32(bits(c.xyoffset, 0, 16)), v.y = y - s32(bits(c.xyoffset, 32, 16)), v.z = z;
+    std::memcpy(v.rgba, rgba_, 4);
+    v.fog = u8(f);
+    if (bits(pm, 8, 1))
+        v.s = float(u_) / 16.0f, v.t = float(v_) / 16.0f, v.q = 1.0f;
+    else
+        v.s = s_, v.t = t_, v.q = q_;
+    const u32 type = bits(regs.prim, 0, 3);
+    static constexpr int kNeed[8] = {1, 2, 2, 3, 3, 3, 2, 0};
+    const int need = kNeed[type];
+    if (!need)
+        return;
+    if (queued_ == 3)
+        queue_[0] = queue_[1], queue_[1] = queue_[2], queued_ = 2;
+    queue_[size_t(queued_++)] = v;
+    if (queued_ < need)
+        return;
+    if (draw) {
+        if (type == 4 || type == 5 || type == 3)
+            emit(queue_.data(), 3);
+        else
+            emit(queue_.data(), need);
+    }
+    switch (type) {
+    case 2: queue_[0] = queue_[1], queued_ = 1; break;                    // line strip
+    case 4: queue_[0] = queue_[1], queue_[1] = queue_[2], queued_ = 2; break; // triangle strip
+    case 5: queue_[1] = queue_[2], queued_ = 2; break;                    // fan
+    default: queued_ = 0; break;
+    }
+}
+
+void Gs::emit(const Vertex* v, int n) {
+    const u64 pm = bits(regs.prmodecont, 0, 1) ? regs.prim : regs.prmode;
+    s32 lo_x = v[0].x, hi_x = v[0].x, lo_y = v[0].y, hi_y = v[0].y;
+    for (int i = 1; i < n; i++) {
+        lo_x = std::min(lo_x, v[i].x), hi_x = std::max(hi_x, v[i].x);
+        lo_y = std::min(lo_y, v[i].y), hi_y = std::max(hi_y, v[i].y);
+    }
+    const u64 sc = regs.ctx[bits(pm, 9, 1)].scissor;
+    const int sx0 = int(bits(sc, 0, 11)), sx1 = int(bits(sc, 16, 11)), sy0 = int(bits(sc, 32, 11)), sy1 = int(bits(sc, 48, 11));
+    if (hi_x < sx0 * 16 || lo_x > sx1 * 16 + 15 || hi_y < sy0 * 16 || lo_y > sy1 * 16 + 15)
+        return;
+    const u32 type = bits(regs.prim, 0, 3);
+    if (n == 3) {
+        const s64 area = s64(v[1].x - v[0].x) * (v[2].y - v[0].y) - s64(v[2].x - v[0].x) * (v[1].y - v[0].y);
+        if (area == 0 || ((lo_y + 15) >> 4) > ((hi_y + 15) >> 4) - 1 || ((lo_x + 15) >> 4) > ((hi_x + 15) >> 4) - 1)
+            return; // covers no pixel centre
+    }
+    const u32 st = draw_state();
+    if (st == ~0u)
+        return;
+    const DrawState& d = *states_[st];
+    Prim p;
+    p.state = st;
+    p.kind = n == 3 ? 0 : type == 6 ? 1 : n == 2 ? 2 : 3;
+    p.flat = !bits(pm, 3, 1) || p.kind == 1;
+    for (int i = 0; i < n; i++)
+        p.v[i] = v[i];
+    const int y0 = std::max(d.y0, (lo_y + 15) >> 4), y1 = std::min(d.y1, n == 3 || p.kind == 1 ? ((hi_y + 15) >> 4) - 1 : (hi_y + 15) >> 4);
+    if (y0 > y1)
+        return;
+    const u32 id = u32(prims_.size());
+    prims_.push_back(p);
+    stats.prims++;
+    d.fb->dirty = true;
+    if (d.zb && d.zwrite)
+        d.zb->dirty = true;
+    for (int b = y0 / kBand; b <= y1 / kBand; b++)
+        bands_[size_t(b)].push_back(id);
+    if (prims_.size() > 200000)
+        flush();
+}
+
+u32 Gs::draw_state() {
+    if (!state_dirty_ && !states_.empty())
+        return u32(states_.size()) - 1;
+    const u64 pm = bits(regs.prmodecont, 0, 1) ? regs.prim : regs.prmode;
+    const Context c = regs.ctx[bits(pm, 9, 1)];
+    auto d = std::make_shared<DrawState>();
+    d->x0 = int(bits(c.scissor, 0, 11)), d->x1 = int(bits(c.scissor, 16, 11)), d->y0 = int(bits(c.scissor, 32, 11)), d->y1 = int(bits(c.scissor, 48, 11));
+    const u32 fbw = bits(c.frame, 16, 6), fpsm = bits(c.frame, 24, 6);
+    if (!fbw)
+        return ~0u;
+    d->x1 = std::min(d->x1, int(fbw) * 64 - 1);
+    d->ate = bits(c.test, 0, 1), d->atst = bits(c.test, 1, 3), d->aref = bits(c.test, 4, 8), d->afail = bits(c.test, 12, 2);
+    d->date = bits(c.test, 14, 1), d->datm = bits(c.test, 15, 1);
+    d->ztst = bits(c.test, 16, 1) ? bits(c.test, 17, 2) : 1;
+    d->zwrite = !bits(c.zbuf, 32, 1);
+    if (d->x1 < d->x0 || d->y1 < d->y0)
+        return ~0u;
+    d->tme = bits(pm, 4, 1), d->fge = bits(pm, 5, 1), d->abe = bits(pm, 6, 1), d->fst = bits(pm, 8, 1);
+    if (d->tme) {
+        const u32 psm = bits(c.tex0, 20, 6);
+        d->tex = texture(c); // before the surfaces: it may write them back
+        if (indexed(psm)) {
+            const u32 csa = psm == kT8 || psm == kT8H ? 0 : bits(c.tex0, 56, 5) & 15;
+            if (!palette_ || palette_key_ != csa) {
+                auto p = std::make_shared<std::array<u32, 256>>();
+                for (u32 i = 0; i < 256; i++)
+                    (*p)[i] = clut_[(csa * 16 + i) & 255];
+                palette_ = p, palette_key_ = csa;
+            }
+            d->pal = palette_;
+        }
+        d->tcc = bits(c.tex0, 34, 1), d->tfx = bits(c.tex0, 35, 2);
+        d->u = {bits(c.clamp, 0, 2), 1 << std::min(10u, bits(c.tex0, 26, 4)), int(bits(c.clamp, 4, 10)), int(bits(c.clamp, 14, 10))};
+        d->v = {bits(c.clamp, 2, 2), 1 << std::min(10u, bits(c.tex0, 30, 4)), int(bits(c.clamp, 24, 10)), int(bits(c.clamp, 34, 10))};
+        d->tw = d->fst ? 1.0f : float(d->u.size), d->th = d->fst ? 1.0f : float(d->v.size);
+        d->linear = bits(c.tex1, 5, 1); // MMAG; MMIN differs only for textures with mipmaps
+    }
+    const u32 rows = u32(d->y1) + 1;
+    d->fb = surface(bits(c.frame, 0, 9), fbw, fpsm, int(rows));
+    const u32 zpsm = bits(c.zbuf, 24, 4) | 0x30;
+    const u32 zpage = bits(c.zbuf, 0, 9);
+    if (d->ztst >= 2 || d->zwrite) {
+        d->zb = surface(zpage, fbw, zpsm, int(rows));
+        d->fb = surface(bits(c.frame, 0, 9), fbw, fpsm, int(rows)); // unchanged, unless the depth buffer overlapped it
+        if (std::none_of(surfaces_.begin(), surfaces_.end(), [&](const auto& s) { return s.get() == d->zb; }))
+            d->zb = nullptr, d->zwrite = false, d->ztst = 1; // both on the same pages: the colours win
+    }
+    d->zmax = is16(zpsm) ? 0xFFFF : is24(zpsm) ? 0xFFFFFF : 0xFFFFFFFF;
+    d->fb16 = is16(fpsm), d->fb24 = is24(fpsm);
+    d->fbmsk = u32(c.frame >> 32);
+    d->colclamp = bits(regs.colclamp, 0, 1), d->pabe = bits(regs.pabe, 0, 1), d->fba = bits(c.fba, 0, 1);
+    d->ba = bits(c.alpha, 0, 2), d->bb = bits(c.alpha, 2, 2), d->bc = bits(c.alpha, 4, 2), d->bd = bits(c.alpha, 6, 2), d->fix = bits(c.alpha, 32, 8);
+    for (int i = 0; i < 3; i++)
+        d->fog[i] = bits(regs.fogcol, 8 * i, 8);
+    states_.push_back(std::move(d));
+    stats.states++;
+    state_dirty_ = false;
+    return u32(states_.size()) - 1;
+}
+
+void Gs::flush() {
+    if (prims_.empty()) {
+        if (!states_.empty())
+            states_.clear();
+        state_dirty_ = true;
+        return;
+    }
+    std::vector<int> used;
+    for (int b = 0; b < kBands; b++)
+        if (!bands_[size_t(b)].empty())
+            used.push_back(b);
+    workers_->run(used);
+    for (int b : used)
+        bands_[size_t(b)].clear();
+    prims_.clear();
+    states_.clear();
+    state_dirty_ = true;
+    stats.flushes++;
+}
+
+void Gs::sync() {
+    flush();
+    for (auto& s : surfaces_)
+        if (s->dirty) {
+            store_surface(*s, vram_);
+            s->dirty = false;
+            stamp_++;
+            for (u32 p = s->first_page(); p < s->end_page(); p++)
+                page_stamp_[p & 511] = stamp_;
+        }
+}
+
+void Gs::vram_changed() {
+    flush();
+    surfaces_.clear();
+    stamp_++;
+    page_stamp_.fill(stamp_);
+    state_dirty_ = true;
+}
+
+void Gs::read_frame(u32 fbp, u32 fbw, u32 psm, int w, int h, u32* out) {
+    flush();
+    const Surface* s = nullptr;
+    for (auto& p : surfaces_)
+        if (p->page == fbp && p->width == fbw && p->psm == psm && p->rows >= h && p->stride >= w)
+            s = p.get();
+    if (!s)
+        sync();
+    for (int y = 0; y < h; y++) {
+        const Vram::Row r = Vram::row(psm, fbp * 32, fbw, u32(y));
+        for (int x = 0; x < w; x++) {
+            u32 c = s ? s->px[size_t(y) * size_t(s->stride) + size_t(x)] : vram_.read_at(psm, r.at(u32(x)));
+            if (is16(psm))
+                c = ct16_to_32(c, 0, 0, false);
+            out[size_t(y) * size_t(w) + size_t(x)] = c | 0xFF000000;
+        }
+    }
+}
+
+// ---- Rasteriser -----------------------------------------------------------------------------------
+
+namespace {
+
+struct Grad { // an attribute's plane: value at the first vertex and its steps per pixel
+    float at, dx, dy;
+};
+
+struct Setup {
+    Grad z, r, g, b, a, f, s, t, q;
+    float ox, oy; // the first vertex in pixels
+    double zat, zdx, zdy;
+};
+
+inline int fdiv16(s64 num, s64 den) { // ceil(num / den) with den > 0
+    return int(num >= 0 ? (num + den - 1) / den : -((-num) / den));
+}
+
+struct Span {
+    int n;
+    alignas(32) u32 z[kSpan];
+    alignas(32) s32 r[kSpan], g[kSpan], b[kSpan], a[kSpan], f[kSpan];
+    alignas(32) s32 u[kSpan], v[kSpan];
+    alignas(32) s32 tr[kSpan], tg[kSpan], tb[kSpan], ta[kSpan];
+    alignas(32) s32 dr[kSpan], dg[kSpan], db[kSpan], da[kSpan];
+    alignas(32) s32 cover[kSpan], zpass[kSpan]; // write colour, write depth (0 or -1)
+    alignas(32) s32 rgb_only[kSpan];
+};
+
+inline s32 clamp255(s32 v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+
+template <class Fetch> void sample(const DrawState& d, Span& s, Fetch fetch) {
+    const Texture& t = *d.tex;
+    auto tex = [&](int x, int y) {
+        // The decoded rectangle holds everything the wrap rules can reach.
+        x = d.u(x) - t.x0, y = d.v(y) - t.y0;
+        if (unsigned(x) >= unsigned(t.w) || unsigned(y) >= unsigned(t.h))
+            return u32(0);
+        return fetch(size_t(y) * size_t(t.w) + size_t(x));
+    };
+    if (!d.linear) {
+        for (int i = 0; i < s.n; i++) {
+            if (!s.cover[i] && !s.zpass[i])
+                continue;
+            const u32 c = tex(s.u[i] >> 4, s.v[i] >> 4);
+            s.tr[i] = s32(c & 255), s.tg[i] = s32(c >> 8 & 255), s.tb[i] = s32(c >> 16 & 255), s.ta[i] = s32(c >> 24);
+        }
+        return;
+    }
+    for (int i = 0; i < s.n; i++) {
+        if (!s.cover[i] && !s.zpass[i])
+            continue;
+        const int u = s.u[i] - 8, v = s.v[i] - 8;
+        const u32 fx = u32(u & 15), fy = u32(v & 15);
+        const int x = u >> 4, y = v >> 4;
+        const u32 c00 = tex(x, y), c10 = tex(x + 1, y), c01 = tex(x, y + 1), c11 = tex(x + 1, y + 1);
+        const u32 w11 = fx * fy, w10 = fx * 16 - w11, w01 = fy * 16 - w11, w00 = 256 - w11 - w10 - w01;
+        // Two channels at a time: each product fits 16 bits.
+        const u32 rb = (c00 & 0xFF00FF) * w00 + (c10 & 0xFF00FF) * w10 + (c01 & 0xFF00FF) * w01 + (c11 & 0xFF00FF) * w11;
+        const u32 ga = (c00 >> 8 & 0xFF00FF) * w00 + (c10 >> 8 & 0xFF00FF) * w10 + (c01 >> 8 & 0xFF00FF) * w01 + (c11 >> 8 & 0xFF00FF) * w11;
+        s.tr[i] = s32(rb >> 8 & 255), s.tb[i] = s32(rb >> 24), s.tg[i] = s32(ga >> 8 & 255), s.ta[i] = s32(ga >> 24);
+    }
+}
+
+// One run of up to kSpan covered pixels of a row.
+#if defined(__x86_64__) && defined(__GNUC__) && !defined(__clang__) && !defined(T4R_NO_CLONES)
+__attribute__((target_clones("avx2", "default")))
+#endif
+void shade(const DrawState& d, const Setup& st, bool flat, const u8* flat_rgba, int x, int y, int n) {
+    Span s;
+    s.n = n;
+    const float fx = float(x) - st.ox, fy = float(y) - st.oy;
+    u32* zrow = d.zb ? d.zb->px.data() + size_t(y) * size_t(d.zb->stride) + size_t(x) : nullptr;
+    u32* crow = d.fb->px.data() + size_t(y) * size_t(d.fb->stride) + size_t(x);
+
+    // Depth.
+    const double z0 = st.zat + st.zdx * (double(x) - double(st.ox)) + st.zdy * (double(y) - double(st.oy));
+    const double zmax = double(d.zmax);
+    for (int i = 0; i < n; i++) {
+        double z = z0 + st.zdx * i;
+        z = z < 0 ? 0 : z > zmax ? zmax : z;
+        s.z[i] = u32(s64(z));
+    }
+    s32 any = 0;
+    if (d.ztst == 1) {
+        for (int i = 0; i < n; i++)
+            s.cover[i] = -1;
+        any = -1;
+    } else if (d.ztst == 0) {
+        return;
+    } else if (d.ztst == 2) {
+        for (int i = 0; i < n; i++)
+            any |= s.cover[i] = -s32(s.z[i] >= zrow[i]);
+    } else {
+        for (int i = 0; i < n; i++)
+            any |= s.cover[i] = -s32(s.z[i] > zrow[i]);
+    }
+    if (d.date) { // destination alpha test
+        any = 0;
+        const u32 bit = d.fb16 ? 0x8000 : 0x80000000;
+        for (int i = 0; i < n; i++)
+            any |= s.cover[i] &= -s32(((crow[i] & bit) != 0) == d.datm);
+    }
+    if (!any)
+        return;
+    for (int i = 0; i < n; i++)
+        s.zpass[i] = s.cover[i], s.rgb_only[i] = 0;
+
+    // Colour and fog.
+    if (flat) {
+        for (int i = 0; i < n; i++)
+            s.r[i] = flat_rgba[0], s.g[i] = flat_rgba[1], s.b[i] = flat_rgba[2], s.a[i] = flat_rgba[3];
+    } else {
+        auto lerp = [&](const Grad& g, s32* out) {
+            const float v0 = g.at + g.dx * fx + g.dy * fy;
+            for (int i = 0; i < n; i++) {
+                const float v = v0 + g.dx * float(i);
+                out[i] = clamp255(s32(v));
+            }
+        };
+        lerp(st.r, s.r), lerp(st.g, s.g), lerp(st.b, s.b), lerp(st.a, s.a);
+    }
+
+    if (d.tme) {
+        const float s0 = st.s.at + st.s.dx * fx + st.s.dy * fy, t0 = st.t.at + st.t.dx * fx + st.t.dy * fy, q0 = st.q.at + st.q.dx * fx + st.q.dy * fy;
+        const float su = d.tw * 16.0f, sv = d.th * 16.0f;
+        for (int i = 0; i < n; i++) {
+            const float fi = float(i);
+            float q = q0 + st.q.dx * fi;
+            q = q == 0.0f ? 1.0f : q;
+            const float iq = 1.0f / q;
+            float u = (s0 + st.s.dx * fi) * iq * su, v = (t0 + st.t.dx * fi) * iq * sv;
+            u = u < -1e8f ? -1e8f : u > 1e8f ? 1e8f : u;
+            v = v < -1e8f ? -1e8f : v > 1e8f ? 1e8f : v;
+            const s32 iu = s32(u), iv = s32(v);
+            s.u[i] = iu - s32(float(iu) > u), s.v[i] = iv - s32(float(iv) > v); // floor
+        }
+        if (d.pal) {
+            const u8* idx = d.tex->idx.data();
+            const u32* pal = d.pal->data();
+            sample(d, s, [=](size_t o) { return pal[idx[o]]; });
+        } else {
+            const u32* px = d.tex->rgba.data();
+            sample(d, s, [=](size_t o) { return px[o]; });
+        }
+        switch (d.tfx) {
+        case 0: // MODULATE
+            for (int i = 0; i < n; i++) {
+                const s32 r = s.tr[i] * s.r[i] >> 7, g = s.tg[i] * s.g[i] >> 7, b = s.tb[i] * s.b[i] >> 7;
+                s.r[i] = r > 255 ? 255 : r, s.g[i] = g > 255 ? 255 : g, s.b[i] = b > 255 ? 255 : b;
+            }
+            if (d.tcc)
+                for (int i = 0; i < n; i++) {
+                    const s32 a = s.ta[i] * s.a[i] >> 7;
+                    s.a[i] = a > 255 ? 255 : a;
+                }
+            break;
+        case 1: // DECAL
+            for (int i = 0; i < n; i++)
+                s.r[i] = s.tr[i], s.g[i] = s.tg[i], s.b[i] = s.tb[i];
+            if (d.tcc)
+                for (int i = 0; i < n; i++)
+                    s.a[i] = s.ta[i];
+            break;
+        default: // HIGHLIGHT, HIGHLIGHT2
+            for (int i = 0; i < n; i++) {
+                const s32 af = s.a[i];
+                s.r[i] = clamp255((s.tr[i] * s.r[i] >> 7) + af), s.g[i] = clamp255((s.tg[i] * s.g[i] >> 7) + af),
+                s.b[i] = clamp255((s.tb[i] * s.b[i] >> 7) + af);
+                if (d.tcc)
+                    s.a[i] = d.tfx == 2 ? clamp255(s.ta[i] + af) : s.ta[i];
+            }
+            break;
+        }
+    }
+    if (d.fge) {
+        const float f0 = st.f.at + st.f.dx * fx + st.f.dy * fy;
+        const s32 fr = s32(d.fog[0]), fg = s32(d.fog[1]), fb = s32(d.fog[2]);
+        for (int i = 0; i < n; i++) {
+            const s32 f = clamp255(s32(f0 + st.f.dx * float(i)));
+            s.r[i] = (s.r[i] * f + fr * (256 - f)) >> 8, s.g[i] = (s.g[i] * f + fg * (256 - f)) >> 8, s.b[i] = (s.b[i] * f + fb * (256 - f)) >> 8;
+        }
+    }
+
+    // Alpha test: what a failing pixel still writes.
+    if (d.ate && d.atst != 1) {
+        const s32 ref = s32(d.aref);
+        for (int i = 0; i < n; i++) {
+            const s32 a = s.a[i];
+            bool pass = false;
+            switch (d.atst) {
+            case 2: pass = a < ref; break;
+            case 3: pass = a <= ref; break;
+            case 4: pass = a == ref; break;
+            case 5: pass = a >= ref; break;
+            case 6: pass = a > ref; break;
+            case 7: pass = a != ref; break;
+            default: break;
+            }
+            if (pass)
+                continue;
+            switch (d.afail) {
+            case 0: s.cover[i] = s.zpass[i] = 0; break;
+            case 1: s.zpass[i] = 0; break;
+            case 2: s.cover[i] = 0; break;
+            default: s.zpass[i] = 0, s.rgb_only[i] = -1; break;
+            }
+        }
+    }
+
+    // Destination.
+    const bool dst16 = d.fb16;
+    if (dst16)
+        for (int i = 0; i < n; i++) {
+            const u32 c = crow[i];
+            s.dr[i] = s32((c & 0x1F) << 3), s.dg[i] = s32((c >> 5 & 0x1F) << 3), s.db[i] = s32((c >> 10 & 0x1F) << 3), s.da[i] = (c & 0x8000) ? 0x80 : 0;
+        }
+    else
+        for (int i = 0; i < n; i++) {
+            const u32 c = crow[i];
+            s.dr[i] = s32(c & 255), s.dg[i] = s32(c >> 8 & 255), s.db[i] = s32(c >> 16 & 255), s.da[i] = d.fb24 ? 0x80 : s32(c >> 24);
+        }
+
+    if (d.abe) {
+        alignas(32) s32 k[kSpan];
+        for (int i = 0; i < n; i++)
+            k[i] = d.bc == 0 ? s.a[i] : d.bc == 1 ? s.da[i] : s32(d.fix);
+        alignas(32) s32 on[kSpan];
+        for (int i = 0; i < n; i++)
+            on[i] = d.pabe ? -s32(s.a[i] >= 128) : -1;
+        auto blend = [&](s32* cs, const s32* cd) {
+            static constexpr s32 zero[kSpan] = {};
+            const s32* A = d.ba == 0 ? cs : d.ba == 1 ? cd : zero;
+            const s32* B = d.bb == 0 ? cs : d.bb == 1 ? cd : zero;
+            const s32* D = d.bd == 0 ? cs : d.bd == 1 ? cd : zero;
+            alignas(32) s32 out[kSpan];
+            for (int i = 0; i < n; i++)
+                out[i] = ((A[i] - B[i]) * k[i] >> 7) + D[i];
+            if (d.colclamp)
+                for (int i = 0; i < n; i++)
+                    out[i] = clamp255(out[i]);
+            else
+                for (int i = 0; i < n; i++)
+                    out[i] &= 255;
+            for (int i = 0; i < n; i++)
+                cs[i] = (out[i] & on[i]) | (cs[i] & ~on[i]);
+        };
+        blend(s.r, s.dr), blend(s.g, s.dg), blend(s.b, s.db);
+    }
+
+    // Write.
+    const s32 fba = d.fba ? 0x80 : 0;
+    if (dst16) {
+        const u32 msk = ct32_to_16(d.fbmsk);
+        for (int i = 0; i < n; i++) {
+            const u32 c = u32(s.r[i] >> 3) | u32(s.g[i] >> 3) << 5 | u32(s.b[i] >> 3) << 10 | u32((s.a[i] | fba) >> 7) << 15;
+            const u32 m = msk | u32(s.rgb_only[i] & 0x8000) | ~u32(s.cover[i]);
+            crow[i] = (crow[i] & m) | (c & ~m);
+        }
+    } else {
+        const u32 msk = d.fbmsk | (d.fb24 ? 0xFF000000 : 0);
+        for (int i = 0; i < n; i++) {
+            const u32 c = u32(s.r[i]) | u32(s.g[i]) << 8 | u32(s.b[i]) << 16 | u32(s.a[i] | fba) << 24;
+            const u32 m = msk | (u32(s.rgb_only[i]) & 0xFF000000) | ~u32(s.cover[i]);
+            crow[i] = (crow[i] & m) | (c & ~m);
+        }
+    }
+    if (d.zwrite && zrow)
+        for (int i = 0; i < n; i++)
+            zrow[i] = (zrow[i] & ~u32(s.zpass[i])) | (s.z[i] & u32(s.zpass[i]));
+}
+
+void run(const DrawState& d, const Setup& st, bool flat, const u8* rgba, int x0, int x1, int y) {
+    for (int x = x0; x <= x1; x += kSpan)
+        shade(d, st, flat, rgba, x, y, std::min(kSpan, x1 - x + 1));
+}
+
+Setup setup(const Vertex* v, double inv) {
+    const double x1 = (v[1].x - v[0].x) / 16.0, y1 = (v[1].y - v[0].y) / 16.0, x2 = (v[2].x - v[0].x) / 16.0, y2 = (v[2].y - v[0].y) / 16.0;
+    auto grad = [&](double a, double b, double c) {
+        const double e1 = b - a, e2 = c - a;
+        return Grad{float(a), float((e1 * y2 - e2 * y1) * inv), float((e2 * x1 - e1 * x2) * inv)};
+    };
+    Setup s;
+    s.ox = float(v[0].x) / 16.0f, s.oy = float(v[0].y) / 16.0f;
+    const double e1 = double(v[1].z) - double(v[0].z), e2 = double(v[2].z) - double(v[0].z);
+    s.zat = double(v[0].z) + 1e-6, s.zdx = (e1 * y2 - e2 * y1) * inv, s.zdy = (e2 * x1 - e1 * x2) * inv;
+    // A hair above, so that a constant attribute does not truncate one unit down.
+    constexpr double kEps = 1.0 / 1024;
+    auto byte = [&](int k) { return grad(v[0].rgba[k] + kEps, v[1].rgba[k] + kEps, v[2].rgba[k] + kEps); };
+    s.r = byte(0), s.g = byte(1), s.b = byte(2), s.a = byte(3);
+    s.f = grad(v[0].fog + kEps, v[1].fog + kEps, v[2].fog + kEps);
+    s.s = grad(v[0].s, v[1].s, v[2].s), s.t = grad(v[0].t, v[1].t, v[2].t), s.q = grad(v[0].q, v[1].q, v[2].q);
+    s.z = {};
+    return s;
+}
+
+void triangle(const DrawState& d, const Vertex* in, bool flat, int by0, int by1) {
+    const u8* rgba = in[2].rgba;
+    const Vertex* v[3] = {&in[0], &in[1], &in[2]};
+    std::sort(v, v + 3, [](const Vertex* a, const Vertex* b) { return a->y < b->y; });
+    const s64 area = s64(in[1].x - in[0].x) * (in[2].y - in[0].y) - s64(in[2].x - in[0].x) * (in[1].y - in[0].y);
+    const Setup st = setup(in, 256.0 / double(area));
+    const s64 dx = v[2]->x - v[0]->x, dy = v[2]->y - v[0]->y; // the long edge
+    // Is the middle vertex right of the long edge?
+    const bool right = (s64(v[1]->x) - v[0]->x) * dy > (s64(v[1]->y) - v[0]->y) * dx;
+    const int y0 = std::max({by0, d.y0, (v[0]->y + 15) >> 4}), y1 = std::min({by1, d.y1, ((v[2]->y + 15) >> 4) - 1});
+    auto edge = [](const Vertex* a, const Vertex* b, int y) { // first pixel at or right of the edge on row y
+        const s64 h = b->y - a->y;
+        return fdiv16(s64(a->x) * h + (s64(y) * 16 - a->y) * (b->x - a->x), h * 16);
+    };
+    for (int y = y0; y <= y1; y++) {
+        const int xl = edge(v[0], v[2], y);
+        const int xs = y * 16 < v[1]->y ? edge(v[0], v[1], y) : edge(v[1], v[2], y);
+        const int a = std::max(d.x0, right ? xl : xs), b = std::min(d.x1, (right ? xs : xl) - 1);
+        if (a <= b)
+            run(d, st, flat, rgba, a, b, y);
+    }
+}
+
+void sprite(const DrawState& d, const Vertex* in, int by0, int by1) {
+    Vertex a = in[0], b = in[1];
+    Setup st{};
+    const u8* rgba = in[1].rgba;
+    if (a.x == b.x || a.y == b.y)
+        return;
+    st.ox = float(a.x) / 16.0f, st.oy = float(a.y) / 16.0f;
+    st.zat = double(b.z), st.f = {float(b.fog), 0, 0};
+    const float w = float(b.x - a.x) / 16.0f, h = float(b.y - a.y) / 16.0f;
+    const float qa = a.q == 0 ? 1 : a.q, qb = b.q == 0 ? 1 : b.q;
+    st.s = {a.s / qa, (b.s / qb - a.s / qa) / w, 0};
+    st.t = {a.t / qa, 0, (b.t / qb - a.t / qa) / h};
+    st.q = {1, 0, 0};
+    const int x0 = std::max(d.x0, (std::min(a.x, b.x) + 15) >> 4), x1 = std::min(d.x1, ((std::max(a.x, b.x) + 15) >> 4) - 1);
+    const int y0 = std::max({by0, d.y0, (std::min(a.y, b.y) + 15) >> 4}), y1 = std::min({by1, d.y1, ((std::max(a.y, b.y) + 15) >> 4) - 1});
+    if (x0 > x1)
+        return;
+    for (int y = y0; y <= y1; y++)
+        run(d, st, true, rgba, x0, x1, y);
+}
+
+void line(const DrawState& d, const Vertex* in, bool flat, int by0, int by1) {
+    const int dx = in[1].x - in[0].x, dy = in[1].y - in[0].y;
+    const bool steep = std::abs(dy) > std::abs(dx);
+    const int len = std::max(std::abs(dx), std::abs(dy));
+    const int n = std::max(1, (len + 15) >> 4);
+    for (int i = 0; i < n; i++) {
+        const float k = len ? std::min(1.0f, float(i * 16) / float(len)) : 0.0f;
+        const int px = (in[0].x + int(float(dx) * k) + 8) >> 4, py = (in[0].y + int(float(dy) * k) + 8) >> 4;
+        (void)steep;
+        if (py < std::max(by0, d.y0) || py > std::min(by1, d.y1) || px < d.x0 || px > d.x1)
+            continue;
+        Setup st{};
+        auto mix = [&](float a, float b) { return Grad{a + (b - a) * k, 0, 0}; };
+        st.ox = float(px), st.oy = float(py);
+        st.zat = double(in[0].z) + (double(in[1].z) - double(in[0].z)) * double(k);
+        st.r = mix(in[0].rgba[0], in[1].rgba[0]), st.g = mix(in[0].rgba[1], in[1].rgba[1]);
+        st.b = mix(in[0].rgba[2], in[1].rgba[2]), st.a = mix(in[0].rgba[3], in[1].rgba[3]);
+        st.f = mix(in[0].fog, in[1].fog), st.s = mix(in[0].s, in[1].s), st.t = mix(in[0].t, in[1].t), st.q = mix(in[0].q, in[1].q);
+        shade(d, st, flat, in[1].rgba, px, py, 1);
+    }
+}
+
+} // namespace
+
+void Gs::raster_band(int band) const {
+    const int y0 = band * kBand, y1 = y0 + kBand - 1;
+    for (u32 id : bands_[size_t(band)]) {
+        const Prim& p = prims_[id];
+        const DrawState& d = *states_[p.state];
+        switch (p.kind) {
+        case 0: triangle(d, p.v, p.flat, y0, y1); break;
+        case 1: sprite(d, p.v, y0, y1); break;
+        case 2: line(d, p.v, p.flat, y0, y1); break;
+        default: {
+            const int px = (p.v[0].x + 8) >> 4, py = (p.v[0].y + 8) >> 4;
+            if (py < std::max(y0, d.y0) || py > std::min(y1, d.y1) || px < d.x0 || px > d.x1)
+                break;
+            Setup st{};
+            st.ox = float(px), st.oy = float(py), st.zat = double(p.v[0].z);
+            st.f = {float(p.v[0].fog), 0, 0}, st.s = {p.v[0].s, 0, 0}, st.t = {p.v[0].t, 0, 0}, st.q = {p.v[0].q, 0, 0};
+            shade(d, st, true, p.v[0].rgba, px, py, 1);
+        }
+        }
+    }
+}
+
+} // namespace t4r::gs
