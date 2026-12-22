@@ -484,6 +484,10 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
         }
         // One frame of the original's loop: the pads, the mode's handler, then the loop tail's swap.
         const u32 pad = pad_game_raw(eng.pad_held(), eng.pad_state().lx, eng.pad_state().ly);
+        // The pad driver's record of port 0 (input.md): a DualShock 2 is there. Port 1 stays empty.
+        for (u32 k = 0; const u32 v : {0x30u, 0x73u, 6u, 2u})
+            wr32(ram_, 0x1CC9C80 + 4 * k++, v);
+        wr16(ram_, 0x1CC9C90, u16(pad));
         fight::dispatch_set_sp(0x01FFFF00);
         std::string err;
         g_disc = &eng.vfs().disc();

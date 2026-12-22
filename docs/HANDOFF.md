@@ -6535,3 +6535,16 @@ stand-ins for sound in `text_screen.cpp` are gone. Pieces: `src/audio/spu2`, `sr
 - Ported after that: `0x1DC508` (button pictures), `0x221CF0`, `0x18CAF8`, `0x239520` (debris that flies); 0 mismatches.
 
 **Tests.** v17 (before the Tekken Force work): 1,522 jobs, 1,518 pass, the 4 known failures. The full suite hasn't run since.
+
+### 2026-12-22, build `20261222c` for Angelo; practice on hold
+
+- **Angelo's word (2026-12-22):** hold practice for now; they want to try the new build, and its flow must be the original's, intro included.
+- Build: `build/release/t4r-linux-x86_64-20261222c` in the main checkout, from `09d09b6` plus this commit (made in a clean worktree, so without
+  the practice drawing). Tried as packaged, offscreen, frames looked at: with no input the notice, the opening film (120 s), the logo, a demo
+  fight, the records, a second demo, the logo again; with Start, the film skipped to the menu; STORY's prologue and first fight, ARCADE and
+  SURVIVAL's first fights, TEAM's select, TRAINING's fight, TEKKEN FORCE's first waves, the pause pages, OPTIONS' first page.
+  Each of these runs' sound was written to a file and isn't silent; nobody has listened to it on a real card.
+- Fixed: the app never filled the pad driver's record of port 0 (input.md), so the game took player 1's pad for missing: the logo said INSERT
+  COIN instead of PRESS P1 START BUTTON (checked against the `title_press_start` screenshot).
+- Practice (J8.8): the page of settings and the recorded moves are in (`09d09b6`, `docs/specs/practice.md`). Its drawing
+  (`src/fight/practice_page.*`, tests `practice_page`, `practice_lines`) is written but not committed, and practice.md has no §3/§4 for it yet.

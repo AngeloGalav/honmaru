@@ -47,7 +47,7 @@ options|fight|arcade|...` (start at a screen).
 film, the main menu; left alone, the menu goes on to the logo and the demo fights. Start pauses a fight and
 opens the pause menu, with the command list and the controller setup. Start + Select leaves a mode.
 
-There is no sound outside the films. **Read KNOWN_DIFFERENCES.md** for what is missing.
+The fights, the menus and the films have sound. **Read KNOWN_DIFFERENCES.md** for what is missing or not checked yet.
 
 The game: https://github.com/AngeloGalav/honmaru — source, docs and the research trail. Tekken is
 a trademark of Bandai Namco Entertainment; this project is not affiliated with or endorsed by it.

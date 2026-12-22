@@ -20,7 +20,7 @@ What the build does differently from the PS2 original, as of 2026-12-22 (tried o
 - The pause menu, its command list and its controller setup are the game's own, except in PRACTICE and TRAINING, whose own menus are
   missing: there Start only pauses and goes on.
 - The sound (hits, voices, announcer, menus, stages, music) is the game's own requests on a native version of its driver and sound chip. The older
-  stand-in screens (PRACTICE, TRAINING, the pages under OPTIONS) are still silent.
+  stand-in pages under OPTIONS are still silent. It hasn't been compared by ear with the console yet.
 
 ## The picture
 

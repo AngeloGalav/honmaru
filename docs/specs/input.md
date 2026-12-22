@@ -69,6 +69,10 @@ The pad driver (`fn @ 0x00221110`) stores `~((byte2 << 8) | byte3)` of the butto
 `0x1CC9C80 + 0x14p + 0x10` — the two DS2 button bytes byte-swapped — and the pad read
 `fn @ 0x00221540` returns that u16. So the raw word is (verified, four independent checks):
 
+(The rest of the port's record, with a DualShock 2 in: +0 = 0x30, +4 = 0x73, +8 = 6, +0xC = 2; all 0 on an empty port. Verified in
+the 13 captures of 2026-12-22. `0x221580(p)`, the "is there a pad" of the prompts, the menus and the pause page, answers −1 unless +0
+is 0x30; `0x221560(p)` answers +0xC, 2 for a pad that rumbles.)
+
 | bit | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
 | --- | - | - | - | - | - | - | - | - |
 | | L1 | L2 | R1 | R2 | Triangle | Circle | Cross | Square |
