@@ -93,7 +93,7 @@ Kind 10 skips the VS screen and the 2D.
   999) in Survival, fixed texts in Practice and kind 8. Numbers are centred by their digit count (`0x27FC40`).
 - **VS files.** Slot `0x56` the common part. Kind 9: `0x5A` = `0x1C` + (level & 3), `0x5B` = `0x20`. Others: `0x5A` and
   `0x5B` the portraits of the two characters (`0x24F0F0(0x1E2FF8(file))`; on the right `0xE`, `0x12` and `0xC` become `0x18`,
-  `0x19` and `0x1A`), `0x5C` the "VS", `0x54` the names. The portraits are packed and are unpacked with `0x197CC8`.
+  `0x19` and `0x1A`), `0x5C` the coloured glass over the portraits, `0x54` the small faces of the teams. The portraits are packed and are unpacked with `0x197CC8`.
 - **Sharing.** Motions (`0x1B33A90`, by move set) and voices (`0x1B33AE0`, by voice set) each have two
   places that remember the set they hold. A set still held is not read again; two equal new sets are read once and the block's
   first word is set.
@@ -102,6 +102,25 @@ Kind 10 skips the VS screen and the 2D.
   asks again for both sides, all files are released and state `0x17` follows. The count `0x3578B4` falls by 1 per frame, or
   by 110 while a face button is held and it is under `0x302`; with sound on, each of the last eight seconds plays
   `0x10C4 - n`.
+
+### 3.1 The stage's files (`0x202948`, every frame; verified: `load_stage`)
+
+The word `0x3569A8` is the step; `0x202930` sets it to 1. Above 5, or 0: nothing.
+
+- 1 and 2: `0x39B238` = 0, the five lists `0x311900`, `0x311910`, `0x3569B0`, `0x311948`, `0x3569B8` are marked empty
+  (`0x202000(list, 0)`), and the step goes on to 4 at once. 3 goes to 4.
+- 4: nothing while `0x2027D0()` is non-zero (the files are there). Otherwise the first four lists are requested
+  (`0x202130(list, 0, stage, n)`) and slot `0x11` with (stage, shared, `0x224DB0(2, 1)`); step 5. n is the stage, except in
+  the third list and slot `0x11`, where it is the shared one: stage 11 uses 9, 13 to 15 use 12.
+- 5: once `0x2027D0()` is non-zero: `0x240168()`, `0x233338()`, step 0.
+
+`0x240168` runs once (`0x357338`). Stages 6 and 11 only: `0x357A9C` = 13, `0x357AA0` = 0, `0x357AA4` = the shape (`0x2D31E8` /
+`0x2D32C8`), a block of area 2 sized by `0x23F678` = ((word 0 + word `0x70`) * `0x108` + `0x2C8`) rounded up to 16, built by `0x23F980`
+(**not ported**). Others: `0x35733C` = 0.
+
+`0x233338` runs once (`0x357274`): flag `0x20` in byte 11 of the 17 pictures named at `0x2D3100`, then the effects' pool. Wanted: 4,096
+points of `0xC0` bytes and `0x400` rows of `0xC0`. Both counts are scaled by min(1, (room in area 2 - 16) / wanted), as unsigned
+conversions. `0x357268` = points, `0x357264` = the pool (0 when points < 2), `0x23E908(rows' address, rows)`.
 
 ## 4. The VS screen (`0x1F9DE8`; verified: `vs_screen*`, `vs_heading`)
 
@@ -116,7 +135,7 @@ non-zero once flag `0x80` is up, which lets state 7 end.
 | 0 | `0x10000` | the two backdrops (parts 0, 1) |
 | 1 | `0x20000` | the four bars (4, 5, 2, 3), the teams (11, 12) |
 | 31 | `0x40000` | the portraits |
-| 61 | `0x180000` | the names (8, 9) and the caption (7) |
+| 61 | `0x180000` | the letters V and S (8, 9) and the caption (7) |
 | 70 | `0x200000` | the emblem (10) |
 | 81 | | fade to white, 5 frames |
 | 86 | `0x400000` | fade back, 20 frames, and the flash (6) |
@@ -140,3 +159,8 @@ texture coordinates at `+0x70` (half a texel in; the size from TEX0), colour at 
 
 **Teams (`0x1F9A50`).** Four members to a row; a frame (`0x1A`) and the member's face. Beaten ones (the count of results at
 `0x2A8C40` won by the other side, or 3) are dark; places not picked yet show picture `0x18`.
+
+**Draw order.** The heading's text goes into the picture before the lists; the lists cover it where they overlap.
+
+**The fade (`0x250DA8`; verified: `fade_step`)** runs after everything else and covers the whole picture. `0x250AC0` draws
+it as one flat rectangle with the colour at `0x1CE6624` and the alpha at `0x1CE6614`.

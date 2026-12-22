@@ -452,6 +452,104 @@ void voice_files_request(std::span<u8> ram, StepCall call, u32 p0, u32 p1) {
     }
 }
 
+// ---- the stage's files -----------------------------------------------------------------------------------
+
+void stage_files_pump(std::span<u8> ram, StepCall call) {
+    const Out out{ram, call};
+    constexpr u32 kStep = 0x3569A8;
+    constexpr u32 kLists[5] = {0x311900, 0x311910, 0x3569B0, 0x311948, 0x3569B8};
+    const u32 stage = out(0x197A98);
+    const u32 step = rd32(ram, kStep);
+    if (step == 0 || step > 5)
+        return;
+    if (step == 5) { // all read: build what the files don't hold
+        if (out(0x2027D0) == 0)
+            return;
+        out(0x240168);
+        out(0x233338);
+        wr32(ram, kStep, 0);
+        return;
+    }
+    if (step <= 2) {
+        wr32(ram, 0x39B238, 0);
+        for (u32 list : kLists)
+            out(0x202000, {list, 0});
+    }
+    wr32(ram, kStep, 4);
+    if (out(0x2027D0) != 0)
+        return;
+    // Some stages share another one's models and sounds.
+    const u32 shared = stage == 11 ? 9 : stage >= 13 && stage <= 15 ? 12 : stage;
+    for (u32 i = 0; i < 4; i++)
+        out(0x202130, {kLists[i], 0, stage, i == 2 ? shared : stage});
+    out.load(0x11, stage, shared, out(0x224DB0, {2, 1}));
+    wr32(ram, kStep, 5);
+}
+
+void stage_water_build(std::span<u8> ram, StepCall call) {
+    const Out out{ram, call};
+    if (rd32(ram, 0x357338) != 0)
+        return;
+    wr32(ram, 0x357338, 1);
+    const u32 stage = out(0x197A98);
+    if (stage != 6 && stage != 11) {
+        wr32(ram, 0x35733C, 0);
+        return;
+    }
+    const u32 shape = stage == 6 ? 0x2D31E8 : 0x2D32C8;
+    wr32(ram, 0x357A9C, 0xD);
+    wr32(ram, 0x357AA0, 0);
+    wr32(ram, 0x357AA4, shape);
+    const u32 size = out(0x23F678, {shape});
+    const u32 to = out(0x213E70, {2, size, 0x70004, 0x10});
+    out(0x23F980, {to, shape, size});
+}
+
+void stage_effect_flags(std::span<u8> ram, StepCall call) {
+    const Out out{ram, call};
+    for (u32 i = 0; i < 17; i++) {
+        const u32 r = out(0x23F580, {rd32(ram, 0x2D3100 + 4 * i)});
+        ram[r + 0xB] |= 0x20;
+    }
+}
+
+void stage_effects_build(std::span<u8> ram, StepCall call, u32 sp) {
+    const Out out{ram, call};
+    if (rd32(ram, 0x357274) != 0)
+        return;
+    const auto real = [](u32 v) { // an unsigned word, halved and doubled when its top bit is set
+        if (s32(v) >= 0)
+            return ee::F::raw(ee::from_int(s32(v)));
+        const ee::F f = ee::F::raw(ee::from_int(s32((v & 1) | (v >> 1))));
+        return f + f;
+    };
+    out(0x23F5A8);
+    constexpr u32 kPoint = 0xC0;
+    u32 rows = out(0x23E900);
+    const u32 row = out(0x23E8F8);
+    // The effects' pool: 4,096 points and the rows, all scaled down to the room left in area 2.
+    ee::F scale = real(out(0x213F18, {2}) - 0x10) / real(rows * row + 0xC0000);
+    const ee::F one{1.0f};
+    if (one < scale)
+        scale = one;
+    const s32 points = ee::to_int((ee::F{4096.0f} * scale).bits);
+    rows = u32(ee::to_int((ee::F::raw(ee::from_int(s32(rows))) * scale).bits));
+    wr32(ram, sp, rows);
+    wr32(ram, sp + 4, row);
+    wr32(ram, 0x357268, u32(points));
+    u32 pool = 0;
+    if (points >= 2)
+        pool = out(0x213E70, {2, u32(points) * kPoint + rows * row, 0x70005, 0x10});
+    wr32(ram, 0x357264, pool);
+    if (pool == 0) {
+        out(0x23E908, {0, 0});
+        return;
+    }
+    wr32(ram, 0x357274, 1);
+    out(0x23E908, {u32(points) * kPoint + pool, rows});
+    out(0x233548);
+}
+
 // ---- the fight's 2D --------------------------------------------------------------------------------------
 
 void hud_request(std::span<u8> ram, StepCall call) {

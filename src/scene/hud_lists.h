@@ -51,7 +51,14 @@ public:
     // file 0x76, pictures from file 0x75, each drawn as 0x24F450 does. Resets the count.
     void draw_title_and_reset(std::span<u8> ram, u32* px, int w, int h);
 
+    // The VS screen before a fight (0x1FA4E0, fight_states.md §4): the deep sprites 0x68, the portrait panels 0x6D,
+    // the flat sprites 0x67 and the teams' tinted ones 0x86. Lets the next frame be made; resets the counts.
+    void draw_vs_and_reset(std::span<u8> ram, u32* px, int w, int h);
+
 private:
+    // 0x250438: a list of 0xA0-byte quads, pictures from the table at `tab`.
+    void quads(std::span<u8> ram, u32 list, u32 count_at, u32 tab, u32* px, int w, int h);
+    void sprites(std::span<u8> ram, u32 list, u32 count_at, u32 tab, u32* px, int w, int h);
     const RamPicture& picture(std::span<const u8> ram, u32 hdr);
     std::map<u32, RamPicture> cache_;
 };

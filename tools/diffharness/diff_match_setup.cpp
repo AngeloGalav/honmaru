@@ -139,6 +139,8 @@ DIFF_TEST(match_states, "mode 4's states 0, 2 and 3 (0x1DECA0, 0x1DEFE8, 0x1DF1E
         prep(ram, r, 0);
         wr32(ram, 0x357A00, 0x1CCA040);
         wr32(ram, 0x356270, 0x36C140 + 2 * u32(r.range(0, 5)));
+        for (u32 i = 0; i < 12; i++)
+            ram[0x36C140 + i] = u8(r.range(0, 0x1E));
         return {G};
     });
 }

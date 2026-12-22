@@ -14,7 +14,7 @@ u32 vs_step(std::span<u8> ram, StepCall call);                     // 0x1F9DE8
 void vs_backdrops(std::span<u8> ram, StepCall call);               // 0x1F8DC8, parts 0 and 1
 void vs_emblem(std::span<u8> ram, StepCall call);                  // 0x1F93A8, part 10
 void vs_flash(std::span<u8> ram, StepCall call);                   // 0x1F9558, part 6
-void vs_names(std::span<u8> ram, StepCall call);                   // 0x1F96C8, parts 8 and 9
+void vs_letters(std::span<u8> ram, StepCall call);                   // 0x1F96C8, parts 8 and 9
 void vs_bars(std::span<u8> ram, StepCall call);                    // 0x1F9028, parts 4, 5, 2 and 3
 void vs_caption(std::span<u8> ram, StepCall call);                 // 0x1F98F0, part 7
 void vs_teams(std::span<u8> ram, StepCall call);                   // 0x1F9A50, parts 11 and 12

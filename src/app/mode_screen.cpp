@@ -50,6 +50,7 @@ bool ModeScreen::init_preselected(Engine& eng, int kind, const Picks& pk, std::s
     team1_ = pk.team0;
     team2_ = pk.team1;
     pick_stage_ = pk.stage;
+    own_ladder_ = pk.fights;
     if (kind_ == 4 && team2_.empty()) // the CPU team: random fighters, as many as the player's
         for (size_t i = 0; i < std::max<size_t>(team1_.size(), 1); i++)
             team2_.push_back(random_opponent());
@@ -138,6 +139,10 @@ void ModeScreen::build_story(Engine& eng) {
 }
 
 void ModeScreen::build_ladder(Engine& eng) {
+    if (!own_ladder_.empty()) {
+        fights_ = own_ladder_;
+        return;
+    }
     switch (kind_) {
     case 0:
         build_arcade();

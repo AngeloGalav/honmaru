@@ -13,6 +13,7 @@
 #include "app/png.h"
 #include "disc/disc.h"
 #include "disc/elf.h"
+#include "base/ee_float.h"
 #include "fight/boot.h"
 #include "fight/dispatch.h"
 #include "fight/input.h"
@@ -103,6 +104,9 @@ fight::Ret main_menu_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, c
 // The live select's outside: the menus', plus the backdrop video's player.
 BackdropVideo* g_backdrop = nullptr;
 
+// The fade 0x250AC0 would draw this frame: its colour and level (0..128), or level 0.
+u32 g_fade[4] = {};
+
 fight::Ret select_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf, u32 sp) {
     switch (addr) {
     case 0x226E88: // the player starts on the loaded stream
@@ -123,6 +127,28 @@ fight::Ret select_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, cons
 void loop_tail(std::span<u8> ram) {
     fight::dispatch(ram, 0x1978D0, nullptr, 0);
     fight::dispatch(ram, 0x214CB8, nullptr, 0);
+}
+
+// Mode 4 (fight_states.md): state 10 on isn't ported, so the live flow stops when it is asked for.
+fight::Ret fight_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf, u32 sp) {
+    switch (addr) {
+    case 0x1DF830: // state 10: the older fight takes over
+        return fight::Ret{};
+    case 0x224758: // the VS screen's two sounds
+    case 0x224EF0:
+        return fight::Ret{};
+    default:
+        return main_menu_outside(ram, addr, a, n, f, nf, sp);
+    }
+}
+
+fight::Ret fade_outside(std::span<u8> ram, u32 addr, const u32*, u32, const u32*, u32, u32) {
+    if (addr == 0x250AC0) {
+        for (u32 i = 0; i < 3; i++)
+            g_fade[i] = ram[0x1CE6624 + i];
+        g_fade[3] = u32(std::max(0, ee::to_int(rd32(ram, 0x1CE6614))));
+    }
+    return fight::Ret{};
 }
 
 // Puts the select screen back to its entrance: the flags, the frame counter and each part's state.
@@ -246,7 +272,7 @@ bool FrontScreen::init(Engine& eng, std::string& err) {
     else
         std::fprintf(stderr, "front: no backdrop video (%s)\n", berr.c_str());
     const u32 seed_mode = rd32(seed_, 0x357D38);
-    if ((seed_mode == 2 || seed_mode == 3 || seed_mode == 6) && !std::getenv("T4R_MENU_STATIC") && !std::getenv("T4R_MENU_RUN")) {
+    if ((seed_mode == 2 || seed_mode == 3 || seed_mode == 4 || seed_mode == 6) && !std::getenv("T4R_MENU_STATIC") && !std::getenv("T4R_MENU_RUN")) {
         live_menu_ = true;
         if (seed_mode == 2)
             menu_seed_ = seed_;
@@ -310,6 +336,23 @@ ModeScreen::Picks select_picks(std::span<const u8> ram) {
     return pk;
 }
 
+// The same with what mode 4 has set up: the ladder's opponents and stages, or this fight's.
+ModeScreen::Picks fight_picks(std::span<u8> ram) {
+    ModeScreen::Picks pk = select_picks(ram);
+    constexpr u32 G = 0x2A8BF8;
+    const u32 kind = rd32(ram, G), human = ram[G + 0x29];
+    const auto call = [&](u32 addr, std::initializer_list<u32> a) { return u32(fight::hook_call(ram, addr, a)); };
+    const auto file_of = [&](u32 p) { return int(rd16(ram, rd32(ram, 0x2A9420 + 4 * p) + 0x48)); };
+    if (ram[G + 0x27] == 1 && (kind == 0 || kind == 2 || kind == 5)) {
+        const u32 own = call(0x1E5070, {human});
+        for (u32 i = 0; i < ram[G + 0x24]; i++)
+            pk.fights.push_back({int(call(0x1E7AF8, {own, i})), int(call(0x1E7B78, {i}))});
+    } else if (kind != 4) {
+        pk.fights.push_back({file_of(human ^ 1), int(rd32(ram, 0x357D5C))});
+    }
+    return pk;
+}
+
 void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
     fb.clear(rgba(0, 0, 0));
     Bytes once;
@@ -348,6 +391,7 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
             }
             fight::dispatch_set_outside(main_menu_outside);
             fight::dispatch(ram_, 0x202638, nullptr, 0); // the picked fighters' files
+            fight::dispatch(ram_, 0x202948, nullptr, 0); // the stage's
             fight::dispatch(ram_, 0x203E00, nullptr, 0);
         }
         if (mode == 3) {
@@ -371,19 +415,21 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
             fight::dispatch_set_outside(select_outside);
             fight::dispatch(ram_, 0x1E4A68, nullptr, 0);
             g_backdrop = nullptr;
-            const bool fight = rd32(ram_, 0x357D3C) == 4;
             fight::dispatch_set_outside(main_menu_outside);
-            if (!fight)
-                loop_tail(ram_);
-            if (fight) { // 0x197888(4, 0): the fight, with the picks
-                wr32(ram_, 0x357D3C, 0xE);
+            loop_tail(ram_); // 0x197888(4, 0) goes on to the fight mode
+        } else if (mode == 4) {
+            wr32(ram_, 0x1CD07A0, 0x1CD07A8); // the text queue
+            fight::dispatch_set_outside(fight_outside);
+            fight::dispatch(ram_, 0x1DEB40, nullptr, 0);
+            const bool loaded = rd32(ram_, 0x357D48) == 10;
+            loop_tail(ram_);
+            if (loaded) { // from state 10 on, the older fight, with the picks and the game's own ladder
                 auto s = std::make_unique<ModeScreen>();
-                if (s->init_preselected(eng, int(rd32(ram_, 0x2A8BF8)), select_picks(ram_), err)) {
+                if (s->init_preselected(eng, int(rd32(ram_, 0x2A8BF8)), fight_picks(ram_), err))
                     eng.push_screen(std::move(s));
-                    away_ = true;
-                } else {
+                else
                     std::fprintf(stderr, "front: fight: %s\n", err.c_str());
-                }
+                away_ = true;
             }
         } else {
             fight::dispatch(ram_, 0x1E0AA0, nullptr, 0);
@@ -446,7 +492,14 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
     // 0x250988 by mode: the title (1) draws the video then its overlay 0x1F03B8; the select screen (6)
     // the video then the lists.
     backdrop_.draw(ram, px.data(), 640, 448);
-    if (rd32(ram, 0x357D38) == 1)
+    const u32 state = rd32(ram, 0x357D44);
+    if (rd32(ram, 0x357D38) == 4) {
+        if ((state >= 6 && state <= 8) || state == 0x17) {
+            if (have_text_) // its heading, which 0x22B6A0 draws before the lists: the backdrop darkens it
+                draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
+            lists_.draw_vs_and_reset(ram, px.data(), 640, 448);
+        }
+    } else if (rd32(ram, 0x357D38) == 1)
         lists_.draw_title_and_reset(ram, px.data(), 640, 448);
     else
         lists_.draw_and_reset(ram, px.data(), 640, 448);
@@ -458,6 +511,20 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
         draw_text_queue(ram, text_, px.data(), 640, 448);
     if (have_text_)
         draw_glyph_packets(ram, kPacketStart1, rd32(ram, kPacketPtr1), text_, px.data(), 640, 448);
+    if (live_menu_) { // the fade, over everything (0x250DA8)
+        g_fade[3] = 0;
+        fight::dispatch_set_outside(fade_outside);
+        fight::dispatch(ram_, 0x250DA8, nullptr, 0);
+        if (const int a = int(g_fade[3]); a > 0)
+            for (u32& p : px) {
+                u32 v = 0xFF000000;
+                for (int k = 0; k < 3; k++) {
+                    const int d = int(p >> (8 * k) & 0xFF);
+                    v |= u32(std::clamp(((int(g_fade[k]) - d) * a >> 7) + d, 0, 255)) << (8 * k);
+                }
+                p = v;
+            }
+    }
     for (int y = 0; y < fb.height(); y++)
         for (int x = 0; x < fb.width(); x++)
             fb.pixels()[size_t(y) * fb.width() + x] = px[size_t(y * 448 / fb.height()) * 640 + x * 640 / fb.width()];

@@ -276,6 +276,47 @@ const RamPicture& FrontLists::picture(std::span<const u8> ram, u32 hdr) {
     return it->second;
 }
 
+// 0x250438: a 4-vertex strip; corner k at +0x10 + 0x10k (x, y u16 in 1/16 px with the 2048
+// offset, z, w as an integer, 0 meaning 1); (u, v) floats at +0x70 + 8k in texture units of the
+// TEX0 size; colour +0x90..0x92; alpha scale +0x94; flags +4 (blend bits 0-1, bit 5 bilinear).
+void FrontLists::quads(std::span<u8> ram, u32 list, u32 count_at, u32 tab, u32* px, int w, int h) {
+    const u32 base = table(ram, list);
+    const s32 n = s32(rd32(ram, count_at));
+    for (s32 i = 0; i < n; i++) {
+        const u32 q = base + 0xA0 * u32(i);
+        const u32 hdr = rd32(ram, tab + 0x20 * rd32(ram, q) + 0x18);
+        const RamPicture& p = picture(ram, hdr);
+        if (p.w == 0)
+            continue;
+        const u64 tex0 = u64(rd32(ram, hdr + 0x18)) | (u64(rd32(ram, hdr + 0x1C)) << 32);
+        const double TW = double(1u << ((tex0 >> 26) & 15)), TH = double(1u << ((tex0 >> 30) & 15));
+        const u32 flags = rd32(ram, q + 4);
+        const HudBlend bl(flags, rd32(ram, q + 0x94), ram[q + 0x90], ram[q + 0x91], ram[q + 0x92]);
+        double X[4], Y[4], S[4], T[4], Q[4];
+        for (u32 k = 0; k < 4; k++) {
+            const u32 c = q + 0x10 + 0x10 * k;
+            X[k] = rd16(ram, c) / 16.0 - 1728.0;
+            Y[k] = rd16(ram, c + 4) / 16.0 - 1824.0;
+            double wk = double(s32(rd32(ram, c + 0xC)));
+            if (wk == 0)
+                wk = 1;
+            Q[k] = 1.0 / wk;
+            S[k] = f32(ram, q + 0x70 + 8 * k) * TW / wk;
+            T[k] = f32(ram, q + 0x74 + 8 * k) * TH / wk;
+        }
+        const bool smooth = (flags & 0x20) != 0;
+        triangle_stq(px, w, h, p, X, Y, S, T, Q, smooth, bl);
+        triangle_stq(px, w, h, p, X + 1, Y + 1, S + 1, T + 1, Q + 1, smooth, bl);
+    }
+    wr32(ram, count_at, 0);
+}
+
+void FrontLists::sprites(std::span<u8> ram, u32 list, u32 count_at, u32 tab, u32* px, int w, int h) {
+    auto pic_of = [&](u32 hdr) -> const RamPicture& { return picture(ram, hdr); };
+    sprites28(ram, table(ram, list), s32(rd32(ram, count_at)), table(ram, tab), px, w, h, pic_of, false);
+    wr32(ram, count_at, 0);
+}
+
 void FrontLists::draw_and_reset(std::span<u8> ram, u32* px, int w, int h) {
     static constexpr u32 kCounts[7] = {0x3568B8, 0x3568C4, 0x3568C8, 0x3568C0, 0x3568CC, 0x3568D0, 0x3568BC};
     if (rd32(ram, 0x357AFC) != 2) { // 0x24F0B0: not uploaded, the lists are dropped
@@ -283,52 +324,43 @@ void FrontLists::draw_and_reset(std::span<u8> ram, u32* px, int w, int h) {
             wr32(ram, a, 0);
         return;
     }
-    auto pic_of = [&](u32 hdr) -> const RamPicture& { return picture(ram, hdr); };
-    // 0x250438: a 4-vertex strip; corner k at +0x10 + 0x10k (x, y u16 in 1/16 px with the 2048
-    // offset, z, w as an integer, 0 meaning 1); (u, v) floats at +0x70 + 8k in texture units of the
-    // TEX0 size; colour +0x90..0x92; alpha scale +0x94; flags +4 (blend bits 0-1, bit 5 bilinear).
-    auto quads = [&](u32 list, u32 count_at, u32 tab) {
-        const u32 base = table(ram, list);
-        const s32 n = s32(rd32(ram, count_at));
-        for (s32 i = 0; i < n; i++) {
-            const u32 q = base + 0xA0 * u32(i);
-            const u32 hdr = rd32(ram, tab + 0x20 * rd32(ram, q) + 0x18);
-            const RamPicture& p = picture(ram, hdr);
-            if (p.w == 0)
-                continue;
-            const u64 tex0 = u64(rd32(ram, hdr + 0x18)) | (u64(rd32(ram, hdr + 0x1C)) << 32);
-            const double TW = double(1u << ((tex0 >> 26) & 15)), TH = double(1u << ((tex0 >> 30) & 15));
-            const u32 flags = rd32(ram, q + 4);
-            const HudBlend bl(flags, rd32(ram, q + 0x94), ram[q + 0x90], ram[q + 0x91], ram[q + 0x92]);
-            double X[4], Y[4], S[4], T[4], Q[4];
-            for (u32 k = 0; k < 4; k++) {
-                const u32 c = q + 0x10 + 0x10 * k;
-                X[k] = rd16(ram, c) / 16.0 - 1728.0;
-                Y[k] = rd16(ram, c + 4) / 16.0 - 1824.0;
-                double wk = double(s32(rd32(ram, c + 0xC)));
-                if (wk == 0)
-                    wk = 1;
-                Q[k] = 1.0 / wk;
-                S[k] = f32(ram, q + 0x70 + 8 * k) * TW / wk;
-                T[k] = f32(ram, q + 0x74 + 8 * k) * TH / wk;
-            }
-            const bool smooth = (flags & 0x20) != 0;
-            triangle_stq(px, w, h, p, X, Y, S, T, Q, smooth, bl);
-            triangle_stq(px, w, h, p, X + 1, Y + 1, S + 1, T + 1, Q + 1, smooth, bl);
+    sprites(ram, 0x7B, 0x3568B8, 0x7A, px, w, h);
+    quads(ram, 0x83, 0x3568C4, table(ram, 0x82), px, w, h);
+    quads(ram, 0x86, 0x3568C8, table(ram, 0x85), px, w, h);
+    quads(ram, 0x7D, 0x3568C0, table(ram, 0x7A), px, w, h);
+    quads(ram, 0x80, 0x3568CC, table(ram, 0x7F), px, w, h);
+    quads(ram, 0x89, 0x3568D0, table(ram, 0x88), px, w, h);
+    sprites(ram, 0x7C, 0x3568BC, 0x7A, px, w, h);
+}
+
+void FrontLists::draw_vs_and_reset(std::span<u8> ram, u32* px, int w, int h) {
+    constexpr u32 kFlat = 0x3568E8, kDeep = 0x3568EC, kPanels = 0x3568F0, kTinted = 0x3568F4;
+    if (rd32(ram, 0x357AFC) == 2) { // 0x24F0B0: the pictures are uploaded
+        wr32(ram, 0x357920, 0);     // the step may make the next frame
+        sprites(ram, 0x68, kDeep, 0x66, px, w, h);
+        quads(ram, 0x6D, kPanels, table(ram, 0x6C), px, w, h);
+        sprites(ram, 0x67, kFlat, 0x66, px, w, h);
+        const u32 base = table(ram, 0x86), pictures = table(ram, 0x85);
+        for (s32 i = 0; i < s32(rd32(ram, kTinted)); i++) {
+            const u32 r = base + 0x28 * u32(i), pic = rd32(ram, r), flags = rd32(ram, r + 4);
+            const RamPicture& p = picture(ram, rd32(ram, pictures + 0x20 * pic + 0x18));
+            // 0x24FD40: a face, 48 x 50 pixels of its picture in the entry's colour; the frame 0x1A as 0x24F450.
+            const bool frame = pic == 0x1A;
+            const int tw = frame ? p.w * 16 : 0x300, th = frame ? p.h * 16 : 800;
+            const int hx = int(u32(tw) * rd32(ram, r + 0x14) >> 9), hy = int(u32(th) * rd32(ram, r + 0x18) >> 9);
+            int u0 = 0, u1 = tw - 8, v0 = 0, v1 = th - 8;
+            if (flags & 8)
+                std::swap(u0, u1);
+            if (flags & 0x10)
+                std::swap(v0, v1);
+            const HudBlend bl(flags, rd32(ram, r + 0x1C), frame ? 0x80 : ram[r + 0x22], frame ? 0x80 : ram[r + 0x21],
+                              frame ? 0x80 : ram[r + 0x20]);
+            const int x = s32(rd32(ram, r + 8)), y = s32(rd32(ram, r + 0xC));
+            sprite(px, w, h, p, x - hx, y - hy, x + hx, y + hy, u0, v0, u1, v1, bl);
         }
-        wr32(ram, count_at, 0);
-    };
-    auto sprites = [&](u32 list, u32 count_at, u32 tab) {
-        sprites28(ram, table(ram, list), s32(rd32(ram, count_at)), table(ram, tab), px, w, h, pic_of, false);
-        wr32(ram, count_at, 0);
-    };
-    sprites(0x7B, 0x3568B8, 0x7A);
-    quads(0x83, 0x3568C4, table(ram, 0x82));
-    quads(0x86, 0x3568C8, table(ram, 0x85));
-    quads(0x7D, 0x3568C0, table(ram, 0x7A));
-    quads(0x80, 0x3568CC, table(ram, 0x7F));
-    quads(0x89, 0x3568D0, table(ram, 0x88));
-    sprites(0x7C, 0x3568BC, 0x7A);
+    }
+    for (u32 at : {kFlat, kDeep, kPanels, kTinted})
+        wr32(ram, at, 0);
 }
 
 void FrontLists::draw_title_and_reset(std::span<u8> ram, u32* px, int w, int h) {

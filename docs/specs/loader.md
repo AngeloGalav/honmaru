@@ -352,7 +352,7 @@ Status: **verified** 2026-12-19 (listings; diff tests `mode_release`, `mode_area
 | --- | --- |
 | 1, 2, 3, 5 | `0x2048E0()`, `0x2050C0()` |
 | 6 | `0x204930()` when old = 4, else `0x2048E0()`; then `0x205390()` |
-| 4, 9 / 7 / 8 / 0xB / 0xD | `0x205540` / `0x205630` / `0x205688` / `0x2056F0` / `0x205788`: **not ported**, the port declines |
+| 4, 9 / 7 / 8 / 0xB / 0xD | `0x205540` / `0x205630` / `0x205688` / `0x2056F0` / `0x205788` (§7.7) |
 | other | nothing |
 
 ### 7.3 Release
@@ -438,3 +438,30 @@ and one track (`0x2DFCDC`).
 **Corrected 2026-12-19:** `0x1EF298` keeps every descriptor bit but 37–50 (mask `0xFFF8001FFFFFFFFF`). The
 older port masked with `0xFFFF00000000FFFF`; its test marked the wrong slot word as loaded, so the body never
 ran. Both are fixed.
+
+### 7.7 The modes that fight, the movies, the ranking and the Theater
+
+Status: **verified** 2026-12-22 (`mode_switch`, every mode and game kind). Port: `src/fight/mode_switch.cpp`.
+
+- `0x205540(old)`: `0x1F0340`, `0x1FE5B8`, list `0x3569C0` flagged. From 4 or 7 nothing more. From 6 or 8 `0x204930`, else
+  `0x2048E0`; then `0x205320(old != 8)`.
+- `0x205630(old)`: from 4 nothing; else `0x2048E0`, `0x205320(old != 8)`.
+- `0x205688(new, old)`: from 4 `0x204930`; from 1, 2, 5, 0xD nothing; else `0x2048E0`. Then `0x205408(old)`: `0x2028B8`, and buffers
+  0x95, 0x96 = `0xB17440`, `0x1137440` from mode 4, or `0x129DB40`, `0x18BDB40` from 5 and 0xD.
+- `0x2056F0(old)`: `0x204970` from 9, 0xC, and from 4 unless the game kind is 7 to 9; else `0x2048E0`. Then `0x206000(0xB17440)`,
+  `0x204C48(0x77C0C0)`.
+- `0x205788(old)`: from 4 `0x2048E0`, `0x2050C0`; from 1, 2, 8 `0x204868`, `0x2048A8`, `0x204AB8(0xD867C0)`; else nothing.
+- `0x204970` = `0x2046F0(8)`, `0x204738`, `0x2047A8`, `0x204868`, `0x2048A8`.
+
+`0x205320(fighters)` by game kind, 0 to 10; b = `0x77C0C0`. At the end, when asked for: `0x20B028`, `0x20B668`, `0x19AC20`.
+
+| Kind | Routine | Buffers |
+| --- | --- | --- |
+| 7 | `0x2051A0` | stage at `0xAA1800`; fighters at b + `0x145780`*i; 0x33 at `0xA06FC0` and nine ids `0x990C0` after it; 0x40 = `0xAA00C0`; replay at `0x1A34AC0` |
+| 9 | `0x205268` | 0x97 = `0x1473E40`; stage (`0x206110`) at `0xA06FC0`; fighters as kind 7; replay at `0x1A52B40` |
+| other | `0x2050E8` | stage and sounds at `0xB17440`; fighters at b + `0x1CD9C0`*i; replay at `0x1AAA700` |
+
+The stage's ids 4, 0x44, 9, 0xA, 0x12 are at + 0, 0, `0x7C4E80`, `0x7D4E80`, `0x814E80` (`0x206110`: `0x75A640`, `0x883640`, `0xA6CE40`). A
+fighter's second id (0x30 + i) is at the block's size less 0x40. `0x19AC20` points the ten replay records (0x70 bytes at buffer
+0x72) at their poses (buffer 0x71, `0xB9A0` each, half per fighter) and at 0x400 bytes each of buffer 0x73; fighter + `0xD80` =
+the first record + 0x48 + 16*i.

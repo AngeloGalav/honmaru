@@ -231,7 +231,7 @@ void vs_flash(std::span<u8> ram, StepCall call) {
     p.draw(kFlat);
 }
 
-void vs_names(std::span<u8> ram, StepCall call) {
+void vs_letters(std::span<u8> ram, StepCall call) {
     const Screen s{ram, call};
     for (u32 i : {8u, 9u}) {
         const Part p(s, i);
@@ -254,7 +254,7 @@ void vs_names(std::span<u8> ram, StepCall call) {
                 p.state(p.state() + 1);
             }
         }
-        for (u32 k = 0; k < 2; k++) // the name, then its shadow
+        for (u32 k = 0; k < 2; k++) // the letter, then the light on it
             s(0x1F7B78, {(i == 8 ? 9 : 7) + k, 2 - k, p.word(8), p.word(0xC), p.word(0x10), 0x100, 0x100}, p.word(0x1C));
     }
 }

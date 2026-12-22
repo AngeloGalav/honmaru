@@ -25,6 +25,7 @@ public:
         int slot0 = -1, file0 = -1, slot1 = -1, file1 = -1;
         std::vector<int> team0, team1;
         int stage = -1; // the stage picked on the select, or -1
+        std::vector<std::pair<int, int>> fights; // the game's own ladder {opponent file, stage}; empty = built here
     };
     // Starts after the select: the kind's ladder and fights with these picks (its own select skipped).
     bool init_preselected(Engine&, int kind, const Picks&, std::string& err);
@@ -61,6 +62,7 @@ private:
     int fight_result_ = 0; // written by the fight screen: 0 not over, 1 P0 won, 2 P1 won, 3 tie
     int used_[22] = {};    // select slots already fought (ladders do not repeat opponents)
     int excluded_[22] = {}; // story ladder excluded slots (modes.md §5.3)
+    std::vector<std::pair<int, int>> own_ladder_; // init_preselected's fights
     int pick_stage_ = -1; // the ported select's stage pick (init_preselected)
     std::string err_;
 };

@@ -45,6 +45,7 @@ void players_names_reset(std::span<u8> ram, StepCall call, u32 force);  // 0x1AA
 void player_name_reset(std::span<u8> ram, StepCall call, u32 i, u32 full); // 0x24A690
 
 // The screen fade: a held colour, and the fade from it (0x250C78 is in select_draw.h).
+void front_fade_step(std::span<u8> ram, StepCall call);                  // 0x250DA8, once a frame
 void front_fade_hold(std::span<u8> ram, u32 level, u32 r, u32 g, u32 b); // 0x250D40
 void front_fade_in(std::span<u8> ram, u32 n, u32 r, u32 g, u32 b);       // 0x250CD8
 

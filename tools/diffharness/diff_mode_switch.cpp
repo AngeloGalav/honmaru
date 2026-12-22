@@ -108,8 +108,8 @@ DIFF_TEST(mode_film, "the film object's resets 0x2674B0 / 0x267690 / 0x268400 / 
 DIFF_TEST(mode_switch, "fn_001978D0 (the loop tail's mode and sub-state switch) and fn_00205B48 (its resources) vs t4r::fight") {
     run_state(ctx, 0x205B48, 150, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
         shake(ram, r);
-        static const u32 kNew[] = {0, 1, 2, 3, 5, 6, 6, 6, 0xA, 0xC, 0xE};
-        const u32 now = kNew[r.range(0, 10)];
+        const u32 now = u32(r.range(0, 0xE));
+        wr32(ram, 0x2A8BF8, u32(r.range(0, 11)));
         wr32(ram, kMode, now);
         return {now, r.chance(0.4) ? 4 : u32(r.range(0, 13))};
     });
@@ -123,8 +123,8 @@ DIFF_TEST(mode_switch, "fn_001978D0 (the loop tail's mode and sub-state switch) 
     // Between the front end's modes, and the sub-state alone, as the loop calls it.
     run_state(ctx, 0x1978D0, 300, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
         shake(ram, r);
-        static const u32 kNew[] = {0xE, 0xE, 0xE, 0, 1, 2, 3, 5, 6, 6, 0xA, 0xC};
-        wr32(ram, kMode + 4, kNew[r.range(0, 11)]);
+        static const u32 kNew[] = {0xE, 0xE, 0xE, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0xA, 0xB, 0xC, 0xD};
+        wr32(ram, kMode + 4, kNew[r.range(0, 16)]);
         wr32(ram, kMode + 0x10, r.chance(0.3) ? 0x1F : r.chance(0.5) ? u32(r.range(15, 18)) : u32(r.range(0, 0x1E)));
         wr32(ram, kMode + 0x58, r.u32_());
         for (u32 o : {0x4u, 0x14u, 0x18u, 0x1Cu, 0x20u, 0x28u, 0x2Cu}) // the film object's mode, to see it re-entered

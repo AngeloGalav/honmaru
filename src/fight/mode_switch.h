@@ -16,7 +16,20 @@ namespace t4r::fight {
 // nothing) for a new mode whose arm is not ported (§7.2).
 void mode_switch(std::span<u8> ram, StepCall call);                         // 0x1978D0
 void request_mode(std::span<u8> ram, StepCall call, u32 mode);              // 0x196F60
-bool mode_resources(std::span<u8> ram, StepCall call, u32 now, u32 before); // 0x205B48
+void mode_resources(std::span<u8> ram, StepCall call, u32 now, u32 before); // 0x205B48
+// The buffers of the modes that fight, from the mode before (loader.md §7.8).
+void fight_resources(std::span<u8> ram, StepCall call, u32 before);        // 0x205540, modes 4 and 9
+void quick_select_resources(std::span<u8> ram, StepCall call, u32 before); // 0x205630, mode 7
+void movie_resources(std::span<u8> ram, StepCall call, u32 before);        // 0x205688, mode 8
+void movie_buffers(std::span<u8> ram, StepCall call, u32 before);          // 0x205408
+void ranking_resources(std::span<u8> ram, StepCall call, u32 before);      // 0x2056F0, mode 0xB
+void ranking_buffers(std::span<u8> ram, u32 base);                         // 0x204C48
+void theater_resources(std::span<u8> ram, StepCall call, u32 before);      // 0x205788, mode 0xD
+void fight_buffers(std::span<u8> ram, StepCall call, u32 fighters);        // 0x205320
+void fight_buffers_common(std::span<u8> ram, StepCall call, u32 fighters); // 0x2050E8
+void fight_buffers_practice(std::span<u8> ram, StepCall call, u32 fighters); // 0x2051A0
+void fight_buffers_force(std::span<u8> ram, StepCall call, u32 fighters);  // 0x205268
+void replay_buffers(std::span<u8> ram, StepCall call);                     // 0x19AC20
 
 // Release (§7.3).
 void buffers_clear(std::span<u8> ram, u32 keep);                  // 0x2046F0

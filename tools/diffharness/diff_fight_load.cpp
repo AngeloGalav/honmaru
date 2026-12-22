@@ -83,6 +83,32 @@ DIFF_TEST(load_states_wait, "mode 4's states 7, 9 and 11 (0x1DF620, 0x1DF7B8, 0x
     state(ctx, 0x1DF920, 60);
 }
 
+DIFF_TEST(load_stage, "0x202948, 0x240168, 0x233338: the stage's files, asked for and built vs t4r::fight") {
+    const auto setup = [](std::span<u8> ram, Rng& r) {
+        loaded(ram, r, 0.5);
+        const u32 stages[] = {6, 9, 11, 12, 13, 14, 15};
+        wr32(ram, 0x357D5C, r.chance(0.6) ? stages[r.range(0, 6)] : u32(r.range(0, 25)));
+        wr32(ram, 0x357338, r.chance(0.2));
+        wr32(ram, 0x357274, r.chance(0.2));
+        wr32(ram, 0x357D38, 4);
+        const u32 area = 0x1B3D6C0 + 12 * 2; // the area the builders take from: tight or roomy
+        const u32 start = 0x1000000, room = r.chance(0.5) ? 0x200000 : u32(r.range(0, 0x120)) << 12;
+        wr32(ram, area + 4, start);
+        wr32(ram, area, start + room);
+        wr32(ram, area + 8, start + room);
+    };
+    run_state(ctx, 0x202948, 90, [&](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        setup(ram, r);
+        wr32(ram, 0x3569A8, u32(r.range(0, 6)));
+        return {};
+    });
+    for (u32 addr : {0x240168u, 0x233338u})
+        run_state(ctx, addr, 60, [&](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+            setup(ram, r);
+            return {};
+        });
+}
+
 DIFF_TEST(load_challenger, "0x1BC198, 0x1E8878: a second player joins, the join countdown vs t4r::fight") {
     run_state(ctx, 0x1BC198, 60, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
         prep(ram, r);
@@ -179,6 +205,19 @@ void vs_frames(DiffContext& ctx, u32 kind) {
 DIFF_TEST(vs_screen, "the VS screen's frame (0x1F9DE8): every part, panel and list vs t4r::fight") { vs_frames(ctx, 0); }
 DIFF_TEST(vs_screen_team, "the VS screen's frame (0x1F9DE8) in Team Battle vs t4r::fight") { vs_frames(ctx, 4); }
 DIFF_TEST(vs_screen_force, "the VS screen's frame (0x1F9DE8) in Tekken Force vs t4r::fight") { vs_frames(ctx, 9); }
+
+DIFF_TEST(fade_step, "0x250DA8: a frame of the screen fade (its drawing 0x250AC0 left out) vs t4r::fight") {
+    run_state(ctx, 0x250DA8, 120, [&ctx](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        ctx.ee.hle(0x250AC0, [](Ee&) {}, "fade_draw"); // it waits for the DMA
+        const u32 B = 0x1CE6610, n = u32(r.range(1, 20));
+        wr32(ram, B, r.chance(0.8));
+        wr32(ram, B + 4, ee::from_host(float(r.uniform(0, 128))));
+        wr32(ram, B + 8, ee::from_host(float(r.uniform(-40, 40))));
+        wr32(ram, B + 0xC, u32(r.range(0, 20)));
+        wr32(ram, B + 0x10, n);
+        return {};
+    });
+}
 
 DIFF_TEST(vs_heading, "the VS screen's heading and frame (0x1DF300) for every game kind vs t4r::fight") {
     for (u32 kind = 0; kind <= 10; kind++)

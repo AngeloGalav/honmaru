@@ -6285,3 +6285,17 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
   open in order. Set the bits in order and run `0x1E2CC0`, as `diff_match_setup.cpp` does.
 - **Next:** the VS screen's drawer `0x1FA4E0` (about 1,300 instructions unported under it), state 10 `0x1DF830`
   (about 950), state 12 `0x1DF968` (about 500), then run `0x1DEB40` in the app in mode 4.
+
+## 2026-12-22 — J8.5: the VS screen runs in the app, from the disc
+
+- **Verified.** The full suite on the ladders commit (f471afa): 1422 of 1425 pass; the three failures are the known
+  ones (`record_scan` on practice_mode, `layout_small` and `layout_draw` on character_select).
+- **Verified** (diff tests `load_stage`, `fade_step`, `mode_switch`): the stage's file pump `0x202948`, the screen fade
+  `0x250DA8`, and the mode switch's resources for every mode (loader.md §7.7).
+- **Seen in the app** (`--screen front`): after the Arcade select, mode 4 runs on the live RAM through states 0 to 8: VS
+  screen, loading, white fade; then the older fight starts with the game's own opponent and stage. VS Battle
+  reaches loading as well.
+- **Still stand-ins.** From state 10 on, the older `ModeScreen` fight. The stage's water (`0x23F980`) and the loader hooks of
+  the fight's kinds aren't ported, so their files load without set-up.
+- **Broken in this commit:** Story stops at state 25, its opening scene (`0x249B50` to `0x249D10`, `0x249940`). Next step.
+

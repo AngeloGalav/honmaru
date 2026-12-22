@@ -274,6 +274,22 @@ void front_fade_hold(std::span<u8> ram, u32 level, u32 r, u32 g, u32 b) {
     fade_colour(ram, r, g, b);
 }
 
+void front_fade_step(std::span<u8> ram, StepCall call) {
+    if (rd32(ram, kFade) != 1)
+        return;
+    call(ram, 0x250AC0, nullptr, 0, nullptr, 0); // over the whole screen, at the level it has now
+    u32 level = ee::add(rd32(ram, kFade + 4), rd32(ram, kFade + 8));
+    if (ee::compare(level, 0) <= 0)
+        level = 0;
+    if (ee::compare(level, k128) >= 0)
+        level = k128;
+    wr32(ram, kFade + 4, level);
+    const u32 n = rd32(ram, kFade + 0xC) + 1;
+    wr32(ram, kFade + 0xC, n);
+    if (s32(n) >= s32(rd32(ram, kFade + 0x10)))
+        wr32(ram, kFade, 0);
+}
+
 void front_fade_in(std::span<u8> ram, u32 n, u32 r, u32 g, u32 b) {
     if (n == 0)
         return;
