@@ -6272,3 +6272,16 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
 - **Next step:** port states 0 to 3 with their 47 or so helpers (2,300 instructions), test them on the captures, then
   states 4 to 9 with the loader hooks. In the app, `FrontScreen::draw` should run `0x1DEB40` in mode 4 instead of
   opening `ModeScreen`.
+
+### Mode 4's states 0 to 9 and 11, and the VS screen (J8.5, 2026-12-22)
+
+- **Ported and verified** (docs/specs/fight_states.md): the handler `0x1DEB40`, the next fight of every game kind
+  (`src/fight/match_setup.*`), the loading states (`src/fight/fight_load.*`) and the VS screen's animation
+  (`src/fight/vs_draw.*`). Tests `match_next*`, `match_states`, `load_*`, `vs_screen*`, `vs_heading`: 0 mismatches on
+  the captures tried (main_menu, story_battle, team_battle, tekken_force, loading_screen_before_match_match2; not every test
+  on every one).
+- **Not wired in the app yet.** After the character select the app still opens the old `ModeScreen`.
+- **A trap for tests:** random progress bits make the original divide by zero or call address 0, because costumes always
+  open in order. Set the bits in order and run `0x1E2CC0`, as `diff_match_setup.cpp` does.
+- **Next:** the VS screen's drawer `0x1FA4E0` (about 1,300 instructions unported under it), state 10 `0x1DF830`
+  (about 950), state 12 `0x1DF968` (about 500), then run `0x1DEB40` in the app in mode 4.

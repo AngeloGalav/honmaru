@@ -78,16 +78,16 @@ u32 slots_open(std::span<u8> ram, StepCall call, s32 count, u32 left, u32 to, u3
     const Out out{ram, call};
     u32 n = 0;
     for (s32 i = 0; i < count; i++) {
-        if (rd32(ram, left + 4 * u32(i)) == kGone)
+        const u32 slot = rd32(ram, left + 4 * u32(i)); // i itself, or gone
+        if (slot == kGone)
             continue;
-        const u32 slot = u32(i);
         if (rule == 0 && out(0x1E2DD8, {slot}) == 0)
             continue;
         if (rule == 1 && out(0x1E9E28, {slot}) == 0)
             continue;
         if (rule == 2 && (out(0x1E9E60, {slot}) == 0 || i == 16))
             continue;
-        wr32(ram, to + 4 * n++, slot);
+        wr32(ram, to + 4 * n++, u32(i));
     }
     return n;
 }

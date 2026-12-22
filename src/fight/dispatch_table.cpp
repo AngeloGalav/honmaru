@@ -70,6 +70,9 @@
 #include "fight/boot.h"
 #include "fight/front_hooks.h"
 #include "fight/ladders.h"
+#include "fight/match_setup.h"
+#include "fight/fight_load.h"
+#include "fight/vs_draw.h"
 #include "fight/mode_launch.h"
 #include "fight/main_menu.h"
 #include "fight/options_menu.h"
@@ -413,12 +416,14 @@ const Port kTable[] = {
       mode_switch(c.ram, hook_call_f); return kVoid;),
     P(0x197A18, 0, none, "flow_set_submode", flow_set_submode(c.ram, c.arg(0)); return kVoid;),
     P(0x197A28, 0, integer, "flow_submode", return I(s32(flow_submode(c.ram)));),
+    P(0x197A38, 0, integer, "flow_pending_state", return I(s32(rd32(c.ram, 0x357D48)));),
     P(0x197A48, 0, integer, "pad_active_p2", return I(pad_active_p2(c.ram));),
     P(0x197A58, 0, none, "flow_set_play", flow_set_play(c.ram, c.arg(0)); return kVoid;),
     P(0x197A68, 0, none, "global_357D58_set", global_357D58_set(c.ram, c.arg(0)); return kVoid;),
     P(0x197A78, 0, integer, "global_357D58_get", return I(s32(global_357D58_get(c.ram)));),
     P(0x197A88, 0, none, "flow_set_357d5c", wr32(c.ram, 0x357D5C, c.arg(0)); return kVoid;),
     P(0x197A98, 0, integer, "flow_get_357d5c", return I(s32(flow_get_357d5c(c.ram)));),
+    P(0x197AA8, 0x10, none, "stage_set_call", hook_call(c.ram, 0x197A88, {c.arg(0)}); return kVoid;),
     P(0x197AC8, 0, none, "flow_set_357d60", wr32(c.ram, 0x357D60, c.arg(0)); return kVoid;),
     P(0x197AD8, 0, integer, "flow_get_357d60", return I(s32(flow_get_357d60(c.ram)));),
     P(0x197AE8, 0, none, "flow_set_357d64", wr32(c.ram, 0x357D64, c.arg(0)); return kVoid;),
@@ -465,6 +470,7 @@ const Port kTable[] = {
       round_fighter_reset(c.ram, c.arg(0), c.arg(1), c.arg(2), RoundHooks{hook_call}); return kVoid;),
     P(0x19A330, 0, integer, "flow_get_357788", return I(s32(flow_get_357788(c.ram)));),
     P(0x19AAA8, 0, integer, "flow_replay_mode", return I(s32(flow_replay_mode(c.ram)));),
+    P(0x19AAC8, 0, integer, "addr_357dc0", return I(s32(0x357DC0));),
     P(0x19B030, 0, none, "flow_ring_357dc0_pair",
       flow_ring_357dc0_pair(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x19B0D8, 0, integer, "input_sync_round_reset",
@@ -718,6 +724,7 @@ const Port kTable[] = {
           return kDecline;
       pause_control(c.ram, hook_call); return kVoid;),
     P(0x1A9ED0, 0x10, none, "replay_progress_pump", replay_progress_pump(c.ram, hook_call); return kVoid;),
+    P(0x1A9F38, 0, none, "clear_3577f0", wr32(c.ram, 0x3577F0, 0); return kVoid;),
     P(0x1A9F40, 0, integer, "flow_dec_3577f4_if_3577f0_1_or_3",
       return I(flow_dec_3577f4_if_3577f0_1_or_3(c.ram));),
     P(0x1AA008, 0, integer, "flow_3577f0_gate_call_250cd8",
@@ -904,6 +911,7 @@ const Port kTable[] = {
     P(0x1BBC08, 0, integer, "round_tie_break", return I(s32(round_tie_break(c.ram)));),
     P(0x1BBE70, 0, none, "round_score", round_score(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x1BC090, 0x70, none, "round_loss_pause", round_loss_pause(c.ram, hook_call); return kVoid;),
+    P(0x1BC198, 0x60, integer, "challenger_check", return I(s32(challenger_check(c.ram, hook_call_f)));),
     P(0x1BC808, 0, none, "round_state3", round_state3(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x1BCB08, 0, none, "round_live",
       round_live(c.ram, c.arg(0), c.arg(1), RoundHooks{hook_call}); return kVoid;),
@@ -1055,14 +1063,37 @@ const Port kTable[] = {
     P(0x1DE7C0, 0x20, none, "step_script_start", hook_call(c.ram, 0x1DE7F8, {}); hook_call(c.ram, 0x1DE808, {c.arg(0), 0x16, 0}); return kVoid;),
     P(0x1DE7F8, 0, none, "step_script_reset", c.ram[0x357878] = c.ram[0x357879] = c.ram[0x35787A] = 0; return kVoid;),
     P(0x1DE808, 0, none, "step_script_load", step_script_load(c.ram, c.arg(1), s32(c.arg(2))); return kVoid;),
+    P(0x1DE990, 0x40, none, "story_line_once", if (c.ram[0x357878] == 0) {
+        c.ram[0x357878] = 1;
+        hook_call(c.ram, 0x1DE808, {c.arg(0), hook_call(c.ram, 0x1E3098, {c.arg(1)}), c.arg(2)});
+      }; return kVoid;),
+    P(0x1DE9E8, 0, none, "step_script_rewind", wr32(c.ram, 0x356270, 0x36C140); return kVoid;),
+    P(0x1DEA00, 0, integer, "step_script_next", return I(s32(step_script_next(c.ram)));),
     P(0x1DEA48, 0x10, integer, "story_fights", return I(s32(rd32(c.ram, 0x2B8E60 + 0x38 * hook_call(c.ram, 0x1E3098, {c.arg(0)}))));),
     P(0x1DEA80, 0x10, integer, "story_fixed_opponents", return I(s32(0x2B8E80 + 0x38 * hook_call(c.ram, 0x1E3098, {c.arg(0)})));),
     P(0x1DEAB0, 0x10, integer, "story_barred", return I(s32(0x2B8E90 + 0x38 * hook_call(c.ram, 0x1E3098, {c.arg(0)})));),
     P(0x1DEAE0, 0x10, integer, "story_third_list", return I(s32(0x2B8E78 + 0x38 * hook_call(c.ram, 0x1E3098, {c.arg(0)})));),
     P(0x1DEB10, 0x10, integer, "story_fixed_stages", return I(s32(0x2B8E88 + 0x38 * hook_call(c.ram, 0x1E3098, {c.arg(0)})));),
+    P(0x1DEB40, 0x20, none, "fight_mode", fight_mode(c.ram, hook_call_f); return kVoid;),
+    P(0x1DECA0, 0x10, integer, "fight_state_start", return I(s32((hook_call(c.ram, 0x1BB6C0, {c.ram[c.arg(0) + 5]}), hook_call(c.ram, 0x23A2E0, {}), hook_call(c.ram, 0x233328, {}),
+                 hook_call(c.ram, 0x197A18, {1}), 1)));),
     P(0x1DECD8, 0x30, none, "players_count", players_count(c.ram, hook_call_f, c.arg(0)); return kVoid;),
+    P(0x1DED90, 0x50, integer, "fight_state_match", return I(s32(fight_state_match(c.ram, hook_call_f, c.arg(0))));),
+    P(0x1DEFE8, 0x10, integer, "fight_state_characters", return I(s32((hook_call(c.ram, 0x1DF0B0, {c.arg(0)}), hook_call(c.ram, 0x1DE9E8, {c.arg(0)}), hook_call(c.ram, 0x197A18, {3}), 1)));),
+    P(0x1DF020, 0x20, none, "match_character_set", match_character_set(c.ram, hook_call_f, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x1DF0B0, 0xA0, none, "match_characters", match_characters(c.ram, hook_call_f, c.arg(0)); return kVoid;),
+    P(0x1DF1E8, 0x10, integer, "fight_state_step", return I(s32(fight_state_step(c.ram, hook_call_f)));),
+    P(0x1DF248, 0x10, integer, "fight_state_vs_request", return I(s32(fight_state_vs_request(c.ram, hook_call_f)));),
+    P(0x1DF2B0, 0x10, integer, "fight_state_vs_setup", return I(s32(fight_state_vs_setup(c.ram, hook_call_f)));),
+    P(0x1DF300, 0x50, integer, "vs_frame", return I(s32(vs_frame(c.ram, hook_call_f, c.arg(0))));),
+    P(0x1DF540, 0x20, integer, "fight_state_files", return I(s32(fight_state_files(c.ram, hook_call_f)));),
+    P(0x1DF620, 0x30, integer, "fight_state_vs", return I(s32(fight_state_vs(c.ram, hook_call_f, c.arg(0))));),
+    P(0x1DF720, 0x10, integer, "fight_state_vs_end", return I(s32(fight_state_vs_end(c.ram, hook_call_f, c.arg(0))));),
+    P(0x1DF7B8, 0x10, integer, "fight_state_hud", return I(s32(fight_state_hud(c.ram, hook_call_f)));),
+    P(0x1DF920, 0x10, integer, "fight_state_wait", return I(s32(fight_state_wait(c.ram, hook_call_f, c.arg(0))));),
     P(0x1DFFD0, 0, integer, "flow_get_3564b8", return I(flow_get_3564b8(c.ram));),
     P(0x1DFFF0, 0, integer, "hud_story_flag", return I(s32(hud_story_flag(c.ram)));),
+    P(0x1E0550, 0x10, integer, "someone_joins", return I(s32(hook_call(c.ram, 0x197A28, {}) == 0x17));),
     P(0x1E05E0, 0x30, integer, "pads_present", return I(pads_present(c.ram, hook_call_f));),
     P(0x1E0630, 0x20, integer, "preload_advance",
       return I(preload_advance(c.ram, hook_call_f, c.arg(0)));),
@@ -1119,6 +1150,10 @@ const Port kTable[] = {
     P(0x1E2CC0, 0x50, none, "unlocks_count", unlocks_count(c.ram, hook_call_f); return kVoid;),
     P(0x1E2DA0, 0x10, integer, "select_entry_call", return I(s32(select_entry_call(c.ram, c.a, c.sp, hook_call_f)));),
     P(0x1E2DD8, 0, integer, "select_slot_unlocked", return I(s32((rd32(c.ram, 0x35789C) >> (c.arg(0) & 31)) & 1));),
+    P(0x1E2DE8, 0, integer, "fighter_slot", return I(s32(s32(s16(rd16(c.ram, 0x30E100 + 0x1C * u32(s32(s16(rd16(c.ram, c.arg(0) + 0x48)))))))));),
+    P(0x1E2E08, 0, integer, "fighter_moves", return I(s32(rd16(c.ram, c.arg(0) + 0x42) == 0x12 ? u32(s32(s16(rd16(c.ram, c.arg(0) + 0x40))))
+                                                    : rd32(c.ram, 0x30E108 + 0x1C * u32(s32(s16(rd16(c.ram, c.arg(0) + 0x48)))))));),
+    P(0x1E2E40, 0, integer, "fighter_file_word_c", return I(s32(rd32(c.ram, 0x30E10C + 0x1C * u32(s32(s16(rd16(c.ram, c.arg(0) + 0x48)))))));),
     P(0x1E2E60, 0, integer, "file_id_10", return I(s32(file_id_10(c.ram, c.arg(0))));),
     P(0x1E2EE0, 0, integer, "slot_name_ptr", return I(s32(slot_name_ptr(c.ram, c.arg(0))));),
     P(0x1E2F10, 0, integer, "select_costume_count", return I(s32(s16(rd16(c.ram, 0x2BA626 + 0xC * c.arg(0)))));),
@@ -1128,6 +1163,8 @@ const Port kTable[] = {
     P(0x1E2FA0, 0, integer, "file_char_id", return I(file_char_id(ByteSpan(c.ram), c.arg(0)));),
     P(0x1E2FC0, 0, integer, "select_entry_by_id", return I(s32(select_entry_by_id(c.ram, c.arg(0))));),
     P(0x1E2FF8, 0, integer, "file_entry_word4", return I(s32(file_entry_word4(c.ram, c.arg(0))));),
+    P(0x1E3020, 0x20, integer, "random_moves", return I(s32(rd32(c.ram, (c.arg(1) == 0 ? 0x30EE48 : 0x30EE90) + 4 * u32(s32(hook_call(c.ram, 0x2A2538, {})) % (c.arg(1) == 0 ? 18 : 15)))));),
+    P(0x1E3080, 0, integer, "copied_file", return I(s32(rd32(c.ram, 0x30EED0 + 4 * c.arg(0))));),
     P(0x1E3098, 0, integer, "file_story", return I(s32(rd32(c.ram, 0x30E114 + 0x1C * c.arg(0))));),
     P(0x1E30B8, 0, integer, "select_cell", return I(s32(0x30F078 + 6 * c.arg(0)));),
     P(0x1E30D8, 0, none, "select_tail_empty", return kVoid;),
@@ -1160,14 +1197,18 @@ const Port kTable[] = {
     P(0x1E4A68, 0x40, none, "select_mode_frame", select_mode_frame(c.ram, hook_call_f); return kVoid;),
     P(0x1E4D70, 0x20, none, "select_field4_set", wr32(c.ram, u32(hook_call(c.ram, 0x1E4FE8, {})) + 4, c.arg(0)); return kVoid;),
     P(0x1E4D98, 0x40, integer, "select_next_costume", return I(s32(select_next_costume(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2))));),
+    P(0x1E4E30, 0x10, integer, "random_of_three", return I(s32(s32(hook_call(c.ram, 0x2A2538, {})) % 3));),
     P(0x1E4EB8, 0x10, none, "options_sides_default", c.ram[0x36C2EB] = 9; c.ram[0x36C2EC] = 10; return kVoid;),
     P(0x1E4EE8, 0x30, none, "select_cell_reset", select_cell_reset(c.ram, hook_call_f, c.arg(0)); return kVoid;),
+    P(0x1E4F68, 0x20, none, "select_cell_restore", const u32 at = u32(hook_call(c.ram, 0x1E4FD8, {})) + 0x68 * c.arg(0);
+      wr32(c.ram, at, hook_call(c.ram, 0x1E2288, {c.arg(0)})); return kVoid;),
     P(0x1E4FB0, 0x20, none, "select_set_8c", wr32(c.ram, 0x36C410 + 0x8C, c.arg(0)); return kVoid;),
     P(0x1E4FD8, 0, integer, "select_players", return I(0x36C340);),
     P(0x1E4FE8, 0, integer, "select_record", return I(0x36C410);),
     P(0x1E4FF8, 0x20, integer, "select_port_absent", return I(s32(((rd32(c.ram, 0x36C410 + 4) >> (c.arg(0) & 31)) ^ 1) & 1));),
     P(0x1E5030, 0x30, integer, "select_port_status", return I(s32((((rd32(c.ram, 0x36C410 + 4) >> (c.arg(0) & 31)) ^ 1) & 1) | (rd32(c.ram, 0x357D84 + 4 * c.arg(0)) << 1)));),
     P(0x1E5070, 0, integer, "flow_player_file", return I(s32(flow_player_file(c.ram, c.arg(0))));),
+    P(0x1E5088, 0, integer, "match_word_3578a8", return I(s32(rd32(c.ram, 0x3578A8 + 4 * c.arg(0))));),
     P(0x1E50A0, 0, none, "select_set_3578a0", wr32(c.ram, 0x3578A0 + 4 * c.arg(0), c.arg(1)); return kVoid;),
     P(0x1E50B8, 0, none, "select_set_3578a8", wr32(c.ram, 0x3578A8 + 4 * c.arg(0), c.arg(1)); return kVoid;),
     P(0x1E50D0, 0x10, integer, "select_rec_80", return I(s32(rd32(c.ram, 0x36C410 + 0x80)));),
@@ -1181,6 +1222,12 @@ const Port kTable[] = {
     P(0x1E6E50, 0, none, "word_strike", wr32(c.ram, c.arg(1) + 4 * c.arg(0), 0xFFFFFFFF); return kVoid;),
     P(0x1E6E68, 0x60, integer, "slots_open", return I(s32(slots_open(c.ram, hook_call_f, s32(c.arg(0)), c.arg(1), c.arg(2), c.arg(3))));),
     P(0x1E6F80, 0x20, none, "select_lists_init", select_lists_init(c.ram); return kVoid;),
+    P(0x1E6FE0, 0x140, none, "match_attract", match_attract(c.ram, hook_call_f, c.sp); return kVoid;),
+    P(0x1E71E0, 0x10, none, "match_theater", for (u32 p = 0; p < 2; p++) {
+        hook_call(c.ram, 0x1E50A0, {p, p == 0 ? 0x26u : 0x5Du});
+        hook_call(c.ram, 0x1E50B8, {p, hook_call(c.ram, 0x1E4E30, {})});
+      }
+      hook_call(c.ram, 0x197A88, {16}); return kVoid;),
     P(0x1E7240, 0x160, none, "ladder_draw", ladder_draw(c.ram, hook_call_f, c.arg(0), c.sp); return kVoid;),
     P(0x1E73B8, 0, none, "force_stages", for (u32 i = 0; i < 4; i++) wr32(c.ram, 0x36C578 + 4 * i, 12 + i); return kVoid;),
     P(0x1E73E8, 0x1A0, none, "ladder_stages", ladder_stages(c.ram, hook_call_f, s32(c.arg(0)), c.arg(1), c.sp); return kVoid;),
@@ -1189,18 +1236,35 @@ const Port kTable[] = {
     P(0x1E7AA8, 0x10, none, "ladder_opponents_arcade", hook_call(c.ram, 0x1E76B8, {c.arg(0), c.arg(1), 0x3566D8, 0x3566E0}); return kVoid;),
     P(0x1E7AD0, 0x10, none, "ladder_opponents_force", hook_call(c.ram, 0x1E76B8, {c.arg(0), c.arg(1), 0x3566E8, 0x3566F0}); return kVoid;),
     P(0x1E7AF8, 0x40, integer, "select_ladder_pair", return I(s32(select_ladder_pair(c.ram, hook_call_f, c.arg(0), c.arg(1))));),
+    P(0x1E7B78, 0, integer, "ladder_stage", return I(s32(rd32(c.ram, 0x36C578 + 4 * u32(s32(c.arg(0)) % 9)) > 25 ? 0 : rd32(c.ram, 0x36C578 + 4 * u32(s32(c.arg(0)) % 9))));),
     P(0x1E7C10, 0, none, "ladder_third_list", ladder_third_list(c.ram, s32(c.arg(1)), c.arg(2)); return kVoid;),
+    P(0x1E7C98, 0x50, integer, "story_costume", return I(s32(story_costume(c.ram, hook_call_f, c.arg(0), c.arg(1))));),
+    P(0x1E7D70, 0xB0, integer, "slots_by_use", return I(s32(slots_by_use(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2), s32(c.arg(3)))));),
+    P(0x1E7E80, 0x2A0, none, "team_fill", team_fill(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2), c.sp); return kVoid;),
+    P(0x1E8368, 0x130, integer, "survival_opponent", return I(s32(survival_opponent(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2), c.sp)));),
+    P(0x1E8558, 0x120, integer, "survival_stage", return I(s32(least_used_stage(c.ram, hook_call_f, c.arg(0), c.arg(1), 0xBC, 2, c.sp)));),
+    P(0x1E86D8, 0x120, integer, "team_stage", return I(s32(least_used_stage(c.ram, hook_call_f, c.arg(0), c.arg(1), 0xD8, 1, c.sp)));),
     P(0x1E8870, 0, none, "flow_clear_3578b4", flow_clear_3578b4(c.ram); return kVoid;),
+    P(0x1E8878, 0x10, integer, "countdown_step", return I(s32(countdown_step(c.ram, hook_call_f, c.arg(0), c.arg(1))));),
     P(0x1E8930, 0, integer, "flow_get_3578b4_if", return I(flow_get_3578b4_if(c.ram, c.arg(0)));),
     P(0x1E8950, 0x30, none, "ladder_arcade", ladder_arcade(c.ram, hook_call_f, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x1E89C8, 0x30, none, "match_arcade", match_arcade(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x1E8B08, 0, none, "flow_round_end_entry0",
       flow_round_end_entry0(c.ram, c.arg(0), [](std::span<u8> ram, u32 addr, const u32*, u32) {
           return u32(dispatch(ram, addr, nullptr, 0).v0);
       });
       return kVoid;),
+    P(0x1E8E10, 0, none, "match_versus_ladder", (void)c; return kVoid;),
+    P(0x1E8E18, 0, none, "match_versus", c.ram[c.arg(0) + 0x15] = c.ram[c.arg(0) + 0x16] = 0; return kVoid;),
+    P(0x1E8F80, 0x50, none, "team_start", team_start(c.ram, hook_call_f, c.arg(0)); return kVoid;),
+    P(0x1E9090, 0x50, none, "match_team", match_team(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x1E9438, 0x40, none, "ladder_story", ladder_story(c.ram, hook_call_f, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x1E9510, 0x30, none, "match_story", match_story(c.ram, hook_call_f, c.arg(0)); return kVoid;),
+    P(0x1E95A0, 0x20, integer, "match_story_costume", return I(s32(hook_call(c.ram, 0x1E7C98, {hook_call(c.ram, 0x1E5070, {c.ram[c.arg(0) + 0x29]}), rd32(c.ram, c.arg(0) + 0x30)})));),
     P(0x1E9728, 0x30, none, "ladder_force", ladder_force(c.ram, hook_call_f, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x1E9798, 0x30, none, "match_force", match_force(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x1E98E8, 0, none, "ladder_none", (void)c; return kVoid;),
+    P(0x1E98F0, 0x30, none, "match_survival", match_survival(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x1E9AE0, 0x160, none, "hud_credit_line",
       hud_credit_line(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.arg(4), c.sp, hook_call_f); return kVoid;),
     P(0x1E9B80, 0x50, none, "hud_credit",
@@ -1218,6 +1282,7 @@ const Port kTable[] = {
     P(0x1E9EE8, 0, integer, "select_table_2bc390", return I(s32(rd32(c.ram, 0x2BC390 + 12 * c.arg(0))));),
     P(0x1E9F08, 0, none, "rankings_cursor_reset", rankings_cursor_reset(c.ram); return kVoid;),
     P(0x1E9F30, 0xA0, none, "rankings_defaults", rankings_defaults(c.ram, hook_call_f); return kVoid;),
+    P(0x1EA418, 0x20, integer, "survival_rank", return I(s32(survival_rank(c.ram, hook_call_f, c.arg(0), c.arg(1))));),
     P(0x1EAA48, 0, none, "flow_bump_36ee5c",
       flow_bump_36ee5c(c.ram, c.arg(0), c.arg(1), [](std::span<u8> ram, u32 addr, const u32*, u32) {
           return u32(dispatch(ram, addr, nullptr, 0).v0);
@@ -1228,6 +1293,8 @@ const Port kTable[] = {
           return u32(dispatch(ram, addr, nullptr, 0).v0);
       });
       return kVoid;),
+    P(0x1EAB50, 0, integer, "addr_36ee28", return I(s32(0x36EE28));),
+    P(0x1EAC90, 0x20, integer, "slot_use", return I(s32(slot_use(c.ram, hook_call_f, c.arg(0))));),
     P(0x1EADD8, 0x40, none, "hud_timeout_pct", hud_timeout_pct(c.ram, c.sp, hook_call_f); return kVoid;),
     P(0x1EAEA0, 0x50, none, "hud_label",
       hud_label(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), hook_call_f); return kVoid;),
@@ -1323,11 +1390,16 @@ const Port kTable[] = {
       hud_plate_push(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.arg(4), c.arg(5), c.arg(6),
                      c.farg(0), hook_call_f); return kVoid;),
     P(0x1F0B50, 0xC0, none, "hud_pips_rest", hud_pips_rest(c.ram, c.arg(0), c.arg(1), hook_call_f); return kVoid;),
+    P(0x1F0DD8, 0, none, "win_marks_reset", for (u32 a : {0x392E70u, 0x392E8Cu})
+        for (u32 k = 0; k < 16; k += 4) wr32(c.ram, a + k, 0); return kVoid;),
     P(0x1F0F50, 0, none, "hud_pip_flag", hud_pip_flag(c.ram, c.arg(0)); return kVoid;),
     P(0x1F0F78, 0xA0, none, "hud_pips", hud_pips(c.ram, hook_call_f); return kVoid;),
     P(0x1F1260, 0, none, "hud_trail_start", hud_trail_start(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
     P(0x1F13E8, 0x70, none, "hud_trail_draw", hud_trail_draw(c.ram, hook_call_f); return kVoid;),
     P(0x1F1628, 0x130, none, "hud_fill", hud_fill(c.ram, c.sp, hook_call_f); return kVoid;),
+    P(0x1F1C10, 0x20, none, "hud_request", hud_request(c.ram, hook_call_f); return kVoid;),
+    P(0x1F1D28, 0x10, integer, "hud_loaded", return I(s32(hud_loaded(c.ram, hook_call_f)));),
+    P(0x1F1DF8, 0x40, none, "hud_pictures", hud_pictures(c.ram, hook_call_f); return kVoid;),
     P(0x1F1EA0, 0x10, none, "release_1f1ea0", for (u32 s : {0x4Du, 0x4Eu, 0x6Bu, 0x6Cu, 0x6Du, 0x6Fu}) hook_call(c.ram, 0x215528, {s});
       hook_call(c.ram, 0x24F078, {}); return kVoid;),
     P(0x1F2100, 0x40, integer, "hud_win_counter",
@@ -1389,6 +1461,24 @@ const Port kTable[] = {
     P(0x1F7670, 0x10, none, "select_release", select_release(c.ram, hook_call_f); return kVoid;),
     P(0x1F7A50, 0x10, integer, "select_flag_52", return I(s32(select_flag_52(c.ram, hook_call_f)));),
     P(0x1F7A70, 0x10, none, "panel_pictures_ready", hook_call(c.ram, 0x1F7630, {}); wr32(c.ram, 0x3568D4, 1); return kVoid;),
+    P(0x1F7A98, 0xA0, none, "vs_list_tinted", vs_list_add(c.ram, hook_call_f, 0x3568F4, 32, 27, 0x86, {c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.arg(4), c.arg(5), c.arg(6), c.farg(0), c.arg(7)}); return kVoid;),
+    P(0x1F7B78, 0x90, none, "vs_list_flat", vs_list_add(c.ram, hook_call_f, 0x3568E8, 12, 12, 0x67, {c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.arg(4), c.arg(5), c.arg(6), c.farg(0)}); return kVoid;),
+    P(0x1F7C48, 0x90, none, "vs_list_deep", vs_list_add(c.ram, hook_call_f, 0x3568EC, 12, 12, 0x68, {c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.arg(4), c.arg(5), c.arg(6), c.farg(0)}); return kVoid;),
+    P(0x1F7D18, 0x90, none, "vs_panel_add", vs_panel_add(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.farg(0), c.farg(1), c.farg(2)); return kVoid;),
+    P(0x1F8048, 0x60, none, "vs_draw_init", vs_draw_init(c.ram, hook_call_f, c.sp); return kVoid;),
+    P(0x1F82F8, 0x150, none, "vs_portraits", vs_portraits(c.ram, hook_call_f, c.sp); return kVoid;),
+    P(0x1F8980, 0xF0, none, "vs_force_picture", vs_force_picture(c.ram, hook_call_f, c.sp); return kVoid;),
+    P(0x1F8DC8, 0xB0, none, "vs_backdrops", vs_backdrops(c.ram, hook_call_f); return kVoid;),
+    P(0x1F9028, 0xC0, none, "vs_bars", vs_bars(c.ram, hook_call_f); return kVoid;),
+    P(0x1F93A8, 0x20, none, "vs_emblem", vs_emblem(c.ram, hook_call_f); return kVoid;),
+    P(0x1F9558, 0x20, none, "vs_flash", vs_flash(c.ram, hook_call_f); return kVoid;),
+    P(0x1F96C8, 0x70, none, "vs_names", vs_names(c.ram, hook_call_f); return kVoid;),
+    P(0x1F98F0, 0x20, none, "vs_caption", vs_caption(c.ram, hook_call_f); return kVoid;),
+    P(0x1F9A50, 0xD0, none, "vs_teams", vs_teams(c.ram, hook_call_f); return kVoid;),
+    P(0x1F9DE8, 0x40, integer, "vs_step", return I(s32(vs_step(c.ram, hook_call_f)));),
+    P(0x1FA028, 0x40, none, "vs_request", vs_request(c.ram, hook_call_f); return kVoid;),
+    P(0x1FA1D0, 0x10, integer, "vs_loaded", return I(s32(vs_loaded(c.ram, hook_call_f)));),
+    P(0x1FA280, 0x50, none, "vs_pictures", vs_pictures(c.ram, hook_call_f); return kVoid;),
     P(0x1FA478, 0x20, none, "release_1fa478", for (u32 s : {0x56u, 0x5Au, 0x5Bu, 0x5Cu, 0x54u}) if (s != 0x5C && s != 0x54 || rd32(c.ram, 0x2A8BF8) != 9) hook_call(c.ram, 0x215528, {s});
       hook_call(c.ram, 0x24F078, {});
       for (u32 a = 0x3568E8; a <= 0x3568F4; a += 4) wr32(c.ram, a, 0); return kVoid;),
@@ -1397,6 +1487,16 @@ const Port kTable[] = {
                               c.arg(6), c.farg(0)); return kVoid;),
     P(0x1FA858, 0, integer, "flow_39ae40_fade_tick",
       return I(s32(flow_39ae40_fade_tick(c.ram)));),
+    P(0x1FAA80, 0x10, none, "demo_hud_request", hook_call(c.ram, 0x201AD0, {0x58, 0, 0, u32(hook_call(c.ram, 0x205CE8, {0x62}))});
+      wr32(c.ram, 0x3568FC, 0); hook_call(c.ram, 0x24F080, {}); return kVoid;),
+    P(0x1FAAB8, 0x10, integer, "demo_hud_loaded", return I(s32(hook_call(c.ram, 0x201A88, {0x58})));),
+    P(0x1FAAD8, 0x20, none, "demo_hud_pictures", if (hook_call(c.ram, 0x24F0A0, {}) != 0) {
+        const u32 from = hook_call(c.ram, 0x205CE8, {0x62});
+        if (hook_call(c.ram, 0x24F220, {from, hook_call(c.ram, 0x205CE8, {0x63}), 5}) == 0) {
+          wr32(c.ram, 0x3568FC, 0);
+          hook_call(c.ram, 0x24F090, {});
+        }
+      }; return kVoid;),
     P(0x1FAB38, 0, none, "flow_set_1cc9060_58_clear_357afc_3568fc",
       flow_set_1cc9060_58_clear_357afc_3568fc(c.ram); return kVoid;),
     P(0x1FB2B8, 0x10, none, "release_1fb2b8", for (u32 s : {0x57u, 0x4Fu, 0x54u}) hook_call(c.ram, 0x215528, {s});
@@ -1464,6 +1564,7 @@ const Port kTable[] = {
       res_list_request(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2), c.arg(3)); return kVoid;),
     P(0x202208, 0, integer, "flow_setup_once_39b230",
       return I(s32(flow_setup_once_39b230(c.ram, c.arg(0))));),
+    P(0x2023C8, 0x10, none, "practice_files", wr32(c.ram, 0x39B240, 0); hook_call(c.ram, 0x202130, {0x3118D8, 0, c.arg(0), c.arg(0)}); return kVoid;),
     P(0x202400, 0x10, none, "flag_partner_slots",
       flag_partner_slots(c.ram, hook_call_f); return kVoid;),
     P(0x202448, 0x10, integer, "fighter_files_loaded", return I(s32(hook_call(c.ram, 0x201F18, {0x311898, c.arg(0) * 13})));),
@@ -1480,10 +1581,18 @@ const Port kTable[] = {
       wr32(c.ram, 0x3569A0 + 4 * c.arg(0), 0); return kVoid;),
     P(0x202638, 0x90, none, "fighter_files_pump", fighter_files_pump(c.ram, hook_call_f); return kVoid;),
     P(0x202728, 0, integer, "flow_get_35796c", return I(s32(flow_get_35796c(c.ram)));),
+    P(0x202730, 0x10, integer, "stage_list_loaded", return I(s32(hook_call(c.ram, 0x201F18, {0x311900, 0})));),
+    P(0x202758, 0x20, integer, "stage_lists_loaded", return I(s32(hook_call(c.ram, 0x201F18, {0x311910, 0}) != 0 && hook_call(c.ram, 0x201F18, {0x3569B0, 0}) != 0 &&
+                   hook_call(c.ram, 0x201F18, {0x311948, 0}) != 0 && hook_call(c.ram, 0x201F18, {0x3569B8, 0}) != 0));),
+    P(0x2027D0, 0x10, integer, "stage_files_loaded", return I(s32(hook_call(c.ram, 0x202730, {}) != 0 && hook_call(c.ram, 0x202758, {}) != 0));),
+    P(0x202810, 0x10, integer, "stage_built", return I(s32(hook_call(c.ram, 0x23F670, {}) != 0 && hook_call(c.ram, 0x233320, {}) != 0));),
+    P(0x202850, 0x10, integer, "stage_ready", return I(s32(hook_call(c.ram, 0x2027D0, {}) != 0 && hook_call(c.ram, 0x202810, {}) != 0));),
     P(0x2028B8, 0x10, none, "flag_stage_slots",
       flag_stage_slots(c.ram, hook_call_f); return kVoid;),
+    P(0x202930, 0, none, "stage_files_wanted", wr32(c.ram, 0x3569A8, 1); return kVoid;),
     P(0x202940, 0, none, "clear_3569a8",
       wr32(c.ram, 0x3569A8, 0); return kVoid;),
+    P(0x202AF8, 0x10, none, "res_slot_reset_by_index", hook_call(c.ram, 0x2019A0, {0x2C1148 + 0x54 * c.arg(0)}); return kVoid;),
     P(0x202B28, 0x30, none, "flag_fighter_extras",
       flag_fighter_extras(c.ram, hook_call_f); return kVoid;),
     P(0x202BD8, 0x50, none, "boot_request_list", boot_request_list(c.ram, hook_call_f); return kVoid;),
@@ -1523,23 +1632,50 @@ const Port kTable[] = {
       release_front(c.ram, hook_call_f); return kVoid;),
     P(0x204930, 0x10, none, "release_keep_fighters",
       release_keep_fighters(c.ram, hook_call_f); return kVoid;),
+    P(0x2049B0, 0, none, "hud_buffers_clear", for (u32 a : {0x1B21518u, 0x1B214D4u, 0x1B214D8u, 0x1B214DCu, 0x1B214E0u, 0x1B214E4u, 0x1B214E8u, 0x1B214ECu, 0x1B21514u, 0x1B21510u}) wr32(c.ram, a, 0); return kVoid;),
+    P(0x2049E8, 0, none, "buffers_1b21608_clear", for (u32 a : {0x1B21610u, 0x1B21608u, 0x1B2160Cu}) wr32(c.ram, a, 0); return kVoid;),
+    P(0x204A00, 0, none, "vs_buffers_clear", for (u32 a : {0x1B215D8u, 0x1B21554u, 0x1B21558u, 0x1B2155Cu, 0x1B21560u, 0x1B21564u, 0x1B21568u, 0x1B2156Cu, 0x1B21570u, 0x1B21574u, 0x1B215D0u, 0x1B215D4u}) wr32(c.ram, a, 0); return kVoid;),
+    P(0x204A40, 0, none, "demo_buffers_clear", for (u32 a : {0x1B21550u, 0x1B21548u, 0x1B2154Cu}) wr32(c.ram, a, 0); return kVoid;),
+    P(0x204AE8, 0, none, "hud_buffers_set", const u32 b = c.arg(0);
+      wr32(c.ram, 0x1B214D4, b); wr32(c.ram, 0x1B214D8, b + 0x11400); wr32(c.ram, 0x1B214DC, b + 0x19E00); wr32(c.ram, 0x1B214E0, b + 0x1A080); wr32(c.ram, 0x1B214E4, b + 0x1A380); wr32(c.ram, 0x1B214E8, b + 0x1AB00); wr32(c.ram, 0x1B214EC, b + 0x1AC40); wr32(c.ram, 0x1B21514, b + 0x1FEC0); wr32(c.ram, 0x1B21510, b + 0x7AFC0); return kVoid;),
+    P(0x204B78, 0, none, "hud_buffers_set_7_9", const u32 b = c.arg(0);
+      wr32(c.ram, 0x1B214D4, b); wr32(c.ram, 0x1B214D8, b + 0x11400); wr32(c.ram, 0x1B214DC, b + 0x19E00); wr32(c.ram, 0x1B214E0, b + 0x1A080); wr32(c.ram, 0x1B214E4, b + 0x1A380); wr32(c.ram, 0x1B214E8, b + 0x1AB00); wr32(c.ram, 0x1B214EC, b + 0x1AC40); wr32(c.ram, 0x1B21514, b + 0x1FEC0); wr32(c.ram, 0x1B21518, b + 0x86740); wr32(c.ram, 0x1B21510, b + 0x599C0); return kVoid;),
     P(0x204D08, 0x30, none, "buffers_front",
       buffers_front(c.ram, c.arg(0)); return kVoid;),
     P(0x204E28, 0, none, "buffers_select",
       buffers_select(c.ram, c.arg(0)); return kVoid;),
+    P(0x204F90, 0, none, "vs_buffers_set", const u32 b = c.arg(0);
+      const bool force = rd32(c.ram, 0x2A8BF8) == 9;
+      wr32(c.ram, 0x1B21554, b); wr32(c.ram, 0x1B21558, b + 0xA8F80); wr32(c.ram, 0x1B2155C, b + 0xA9180); wr32(c.ram, 0x1B21560, b + 0xA9380); wr32(c.ram, 0x1B21564, b + 0x79E00); wr32(c.ram, 0x1B215D8, b + 0xC3700); wr32(c.ram, 0x1B21570, b + 0xA9100); wr32(c.ram, 0x1B21574, b + 0xA9580); wr32(c.ram, 0x1B215D0, b + 0xA9A80); wr32(c.ram, 0x1B215D4, b + 0xC3380);
+      wr32(c.ram, 0x1B21568, b + (force ? 0x93200 : 0x8CC00));
+      wr32(c.ram, 0x1B2156C, force ? 0 : b + 0x9FA00); return kVoid;),
+    P(0x205090, 0, none, "demo_buffers_set", const u32 b = c.arg(0);
+      wr32(c.ram, 0x1B21548, b); wr32(c.ram, 0x1B2154C, b + 0x10D00); wr32(c.ram, 0x1B21550, b + 0x10DC0); return kVoid;),
     P(0x2050C0, 0x10, none, "buffers_front_enter",
       buffers_front_enter(c.ram, hook_call_f); return kVoid;),
     P(0x205390, 0x10, none, "buffers_select_enter",
       buffers_select_enter(c.ram); return kVoid;),
+    P(0x205808, 0x10, none, "hud_buffers", const u32 k = rd32(c.ram, 0x2A8BF8);
+      for (u32 f : {0x2049E8u, 0x204A00u, 0x204A40u}) hook_call(c.ram, f, {});
+      if (k == 7 || k == 9) hook_call(c.ram, 0x204B78, {k == 7 ? 0x1970EC0u : 0x198EF40u});
+      else if (k <= 10) hook_call(c.ram, 0x204AE8, {0x19E6B00}); return kVoid;),
+    P(0x205928, 0x10, none, "vs_buffers", const u32 k = rd32(c.ram, 0x2A8BF8);
+      for (u32 f : {0x2049B0u, 0x2049E8u, 0x204A40u}) hook_call(c.ram, f, {});
+      if (k <= 10) hook_call(c.ram, 0x204F90, {k == 7 ? 0x1970EC0u : k == 9 ? 0x198EF40u : 0x19E6B00u}); return kVoid;),
+    P(0x2059B8, 0x10, none, "demo_buffers", const u32 k = rd32(c.ram, 0x2A8BF8);
+      for (u32 f : {0x2049B0u, 0x2049E8u, 0x204A00u}) hook_call(c.ram, f, {});
+      if (k <= 10) hook_call(c.ram, 0x205090, {k == 7 ? 0x1970EC0u : k == 9 ? 0x198EF40u : 0x19E6B00u}); return kVoid;),
     P(0x205A48, 0, none, "film_buffers_table", film_buffers_table(c.ram); return kVoid;),
     P(0x205B48, 0x10, none, "mode_resources",
       if (!mode_resources(c.ram, hook_call_f, c.arg(0), c.arg(1))) return kDecline; return kVoid;),
     P(0x205C10, 0x30, integer, "res_read_cap", return I(s32(res_read_cap(c.ram, hook_call_f, c.arg(0))));),
     P(0x205CD0, 0, none, "buffer_table_set", buffer_table_set(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x205CE8, 0, integer, "buffer_table_get", return I(s32(buffer_table_get(c.ram, c.arg(0))));),
+    P(0x205D00, 0x30, integer, "fighter_buffer_offset", return I(s32(fighter_buffer_offset(c.ram, hook_call_f, c.arg(0), c.arg(1))));),
     P(0x205DE8, 0, integer, "ext_block_ptr", return I(s32(ext_block_ptr()));),
     P(0x205DF8, 0, integer, "block_5cb000_ptr", return I(s32(block_5cb000_ptr()));),
     P(0x205E08, 0, integer, "block_5cd940_ptr", return I(s32(block_5cd940_ptr()));),
+    P(0x205E58, 0x20, integer, "fighter_buffer", return I(s32(fighter_buffer(c.ram, hook_call_f, s32(c.arg(0)))));),
     P(0x205F60, 0, integer, "block_645240_ptr", return I(s32(block_645240_ptr()));),
     P(0x205F70, 0, integer, "addr_6c4240", return I(s32(0x6C4240));),
     P(0x205F90, 0, integer, "addr_5cfa40", return I(s32(0x5CFA40));),
@@ -1613,8 +1749,10 @@ const Port kTable[] = {
       player_set_moveset(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x20B1C8, 0, integer, "flow_set_moveset_25_slot_1f",
       return I(s32(flow_set_moveset_25_slot_1f(c.ram)));),
+    P(0x20B238, 0xE0, none, "motion_files_request", motion_files_request(c.ram, hook_call_f, c.arg(0), c.arg(1)); return kVoid;),
     P(0x20B668, 0, none, "records_20b668_reset", records_20b668_reset(c.ram); return kVoid;),
     P(0x20B730, 0, integer, "flow_get_1b33ae0", return I(s32(flow_get_1b33ae0(c.ram)));),
+    P(0x20B740, 0xF0, none, "voice_files_request", voice_files_request(c.ram, hook_call_f, c.arg(0), c.arg(1)); return kVoid;),
     P(0x20C318, 0, integer, "obj_chain_flush_records",
       return I(s32(obj_chain_flush_records(c.ram, c.arg(0), c.arg(1), c.arg(2))));),
     P(0x20C488, 0, integer, "obj_chain_flush_end",
@@ -1991,9 +2129,15 @@ const Port kTable[] = {
     P(0x224DB0, 0, integer, "sound_buffer", return I(s32(sound_buffer(c.arg(0), c.arg(1))));),
     P(0x224E28, 0, none, "flow_record_1cca868",
       flow_record_1cca868(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
+    P(0x224EF0, 0, integer, "second_arg", return I(s32(c.arg(1)));),
     P(0x224EF8, 0, none, "flow_record_1cca468",
       flow_record_1cca468(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
     P(0x224FE8, 0, none, "sound_channels_reset", sound_channels_reset(c.ram); return kVoid;),
+    P(0x225068, 0x20, none, "vs_sounds", if (hook_call(c.ram, 0x225108, {1}) != 0)
+        for (u32 s = 0; s < 2; s++) {
+          vs_sound(c.ram, hook_call_f, s);
+        }; return kVoid;),
+    P(0x2250E0, 0x10, none, "sounds_19_20", hook_call(c.ram, 0x224508, {0x13}); hook_call(c.ram, 0x224508, {0x14}); return kVoid;),
     P(0x225108, 0, integer, "flow_eq_0_1_3", return I(s32(flow_eq_0_1_3(c.ram, c.arg(0))));),
     P(0x2251D8, 0, none, "flow_set_f_2cc7ac", flow_set_f_2cc7ac(c.ram, c.farg(0)); return kVoid;),
     P(0x225348, 0x20, none, "select_sound_request", select_sound_request(c.ram, hook_call_f, c.arg(0)); return kVoid;),
@@ -2278,6 +2422,7 @@ const Port kTable[] = {
     P(0x24F108, 0, integer, "front_tab_329f3c", return I(s32(rd32(c.ram, 0x329F3C + 16 * c.arg(0))));),
     P(0x24F120, 0, integer, "front_tab_32a0c0", return I(s32(0x32A0C0 + 3 * (c.arg(0) < 0x1C ? c.arg(0) : 0x1Bu)));),
     P(0x24F148, 0, real, "select_wrap_x", return F(select_wrap_x(c.ram, c.farg(0)));),
+    P(0x24F190, 0x60, integer, "picture_single", return I(s32((picture_single(c.ram, hook_call_f, c.arg(0), c.arg(1), c.sp), 0)));),
     P(0x24F220, 0xA0, integer, "picture_table", return I(s32(picture_table(c.ram, hook_call_f, c.arg(0), c.arg(1), s32(c.arg(2)), c.sp)));),
     P(0x250C38, 0x10, none, "clear_1ce6610", clear_1ce6610(c.ram, hook_call_f); return kVoid;),
     P(0x250C78, 0, none, "front_fade_start",
@@ -2607,11 +2752,15 @@ const Port kTable[] = {
       const u32 slot = 100; return I(hook_call_f(c.ram, 0x201A88, &slot, 1, nullptr, 0));),
     P(0x27DCF0, 0x10, none, "options_request_pages", options_request_pages(c.ram, hook_call_f); return kVoid;),
     P(0x27DDB0, 0x20, integer, "options_pages_loaded", return I(options_pages_loaded(c.ram, hook_call_f) ? 1 : 0);),
+    P(0x27DE30, 0x30, none, "hud_layout_request", const u32 k = rd32(c.ram, 0x2A8BF8);
+      const u32 n = k == 2 ? 0 : k == 3 || k == 4 ? k - 1 : k >= 6 && k <= 9 ? k - 2 : 1;
+      hook_call(c.ram, 0x201AD0, {0x6C, n, n, u32(hook_call(c.ram, 0x205CE8, {0x55}))}); return kVoid;),
     P(0x27DF50, 0, none, "flow_set_1e375e0_pair_6c",
       flow_set_1e375e0_pair(c.ram, c.arg(0), c.arg(1), 0x6C); return kVoid;),
     P(0x27FBB0, 0, integer, "block_1e375e0_ptr", return I(s32(block_1e375e0_ptr()));),
     P(0x27FBC0, 0, integer, "layout_find", return I(layout_find(c.ram, c.arg(0), c.arg(1)));),
     P(0x27FC10, 0x10, none, "layout_draw_id", layout_draw_id(c.ram, c.arg(0), c.arg(1), hook_call_f); return kVoid;),
+    P(0x27FC40, 0, integer, "digits", return I(s32(digits(c.arg(0))));),
     P(0x291CB0, 0, none, "store_v_v_0", store_v_v_0(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x291CC0, 0, integer, "obj_align16_bump_count",
       return I(s32(obj_align16_bump_count(c.ram, c.arg(0))));),
