@@ -5425,3 +5425,747 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
 - **Open:** FMV audio (not in these records; location unknown), the `0x31D690` table, and wiring
   the player into the mode-8 ending flow (which movie, when) — that is the J6 ending integration,
   not J6.5's playback.
+
+
+## 2026-12-17 — J8.1: the secondary animation tick 0x1B11E0 is ported
+
+- **What:** `secondary_anim_step` (`src/fight/frame.cpp`) — the per-frame tick of the fighter's
+  secondary motion layer (`u32 f+0xED4` bank, `f32 f+0xEDC` time, `u16 f+0xEE0` index,
+  `u16 f+0xEE2` phase counter: the fields `skeleton_steps.md` §5.8 samples). It was the biggest
+  live fallback (46 800 hits across the eight captures). Facts in `docs/specs/secondary_anim.md`.
+- **Shape:** gates on `u32 f+0x4C == 0` and `flow_mode() ≠ 6`; decrements `f+0xEE2`; then a phase
+  machine keyed on `s16 f+0x42` (4 and 9), the move record's frame window `u8 rec+0x1D/+0x1E`,
+  the stance bit `0x400` of `u32 f+0xC8`, the mode-9 gate `0x204` of the same word, and
+  `u32 rec+0x28 & 0x1000`. The blend is `f+0xEDC += float(0x35609C)·2⁻¹²` then
+  `c.lt.s float(bank_entry_u16(bank, idx & 0x3FFF)), f+0xEDC` — the time zeroes only strictly past
+  the entry's frame count. Callees `0x1A1558`/`0x1978A0`/`0x185650` were already ported.
+- **Traps (spec §3):** several paths end by jumping onto the shared tail stores at
+  `0x1B1524–0x1B152C`, whose branch delay slots carry the `f+0xEE0`/`f+0xEE2` stores; a **plain**
+  branch's delay slot runs taken or not (so `p == 0` and `p > 3` both write `f+0xEE2 = 2` at
+  `0x1B13B0`), while a `beql`/`bnel` slot runs only when taken — the first hand-trace mixed these
+  up and the diff test caught all four resulting errors. `bc1tl` blocks zero `f+0xEDC` only when
+  the compare is true; `ld $ra` delay slots jump past the tail's own `ld $ra`.
+- **Verified:**
+  - `secondary_anim_step` diff test (tools/diffharness/diff_secondary_anim.cpp): PASS 2000 fuzzed
+    + 144 boundary samples (EDC exactly at the bank count ±1, speed 0) on all eight captures.
+  - Mutation run (build/mut_sad.sh): 10/10 mutants killed (blend compare `<`→`≤`, no decrement,
+    mode gate, `0x1000` bit flips, `EE0`/`EE2` store swaps, window bound, stance bit, mode-9
+    phase bound).
+  - `fight_frame_spine` 600 frames PASS on all nine captures; full suite 1045/1045
+    (`build/suite_par.sh 10`); live mid_fight 300 frames — `0x1B11E0` no longer in the fallback
+    census (top now `0x253FF0` 6000).
+- **Next:** the fallback census in hit order: `0x253FF0` (30 000), `0x255B38`, `0x253440`,
+  `0x297DA8` (SDK libm), `0x1C2B08`, `0x2320E0`, `0x22B6A0`, then the 2401-hit group (camera
+  director `0x216928`, view builder `0x216BB8` among them).
+
+## 2026-12-18 — J8.1: the CPU-AI decision tick 0x253FF0 is ported (with its solver cluster)
+
+- **What:** `cpu_ai_tick` (`src/fight/cpu_ai.cpp`) — the per-frame decision of the CPU fighter:
+  position seed (first two ticks copy `f+0..8`, later ticks the camera-cut matrix product
+  `M2·M1` row 3 via VU0), the screen-projection clamps, the demo-gated camera distance `f20`,
+  the solver parameter triple, three avoidance solvers, the state machine dispatch and the turn
+  decision that writes `s16 ai+0x110`. The cluster `0x255000` (opponent avoidance), `0x255318`
+  (roster avoidance) and `0x255570` (wall avoidance) is ported in the same file; `0x1952B0`
+  (wall object list) and `0x2215C0` (screen projection) stay unported and run through
+  `dispatch()`. Facts in `docs/specs/cpu_ai.md`. It was the biggest live fallback (30 000 hits).
+- **Traps (spec §Quirks, all diff-caught):** the §6 gate's second pointer is **P1** — the `bnel`
+  at `0x2543B0` nullifies its `a0 = sp` delay slot, so `lw v1, 4(a0)` reads `[0x2A9424]`, not a
+  stack word (an earlier draft read `[sp+4]` and passed practice_mode only because its fuzz set
+  P0+0x14C ≠ 0); solver 1's first loop advances `s0` by exactly one on **both** `bc1fl` paths
+  (taken runs the delay `addiu`, not-taken runs `0x255100`), so both position slots are always
+  written; the b1 turn inputs are `[P0] − [fp]` — the `(P0+P1)·0.5` midpoint is overwritten and
+  dead; the b2 step clamp is a **maximum** (`movz` fires when `s2 ≥ 0x801`); `f20` is set to 1.0
+  at the solver-1 entry (the caller's value is dead); the main frame is `0x120`. Two constants
+  (`k2500`, `k3500`) were transcribed wrong in the first draft — the capture bytes are the truth.
+- **Verified:**
+  - `cpu_ai_tick` diff test (tools/diffharness/diff_cpu_ai.cpp): PASS 2000 fuzzed samples on
+    practice_mode and mid_fight (gate fields, positions, radii, matrices, counters fuzzed).
+  - Mutation run (build/mut_cpuai.sh): 9/9 mutants killed (gate P1→P0, b1 step polarity, b2
+    clamp, solver-1 max-clamp→min, b1 f21/f22 swap, no doubling, k2500, demo `&&`→`||`,
+    threshold flip).
+  - Full suite 1046/1046 (`build/suite_par.sh 10`); `fight_frame_spine` 600 frames PASS on all
+    nine captures; live 300-frame census — `0x253FF0` and `0x255B38` no longer in the fallback
+    census (top now `0x253440` 4802).
+- **Next:** the fallback census in hit order: `0x253440`, `0x297DA8` (SDK libm asinf),
+  `0x1C2B08`, `0x2320E0`, `0x22B6A0` (text area — Claude's, skip), then the 2401-hit group
+  (`0x1A4DE0`, `0x1A6270`, `0x1BA7A0`, camera director `0x216928`, view builder `0x216BB8`).
+
+## 2026-12-18 — J8.1: the SDK libm asinf 0x297DA8 is ported
+
+- **What:** `sdk::asinf_errno` / `ieee754_asinf` (`src/sdk/asin.cpp`) — the wrapper `0x297DA8`
+  and its kernel `0x298658`. The head aim (`headaim.cpp`) calls it every frame for the pitch
+  target; it was the second-biggest live fallback (4802 hits). Facts appended to
+  `docs/specs/sdk_libm.md`.
+- **Shape:** structurally the acosf chain — the same version-word/isnanf/`1.0 < fabsf` wrapper
+  gates (EDOM 33, +0.0f on the error path; the `b` at `0x297E80` skips the kernel-result
+  return, same as acosf), the **same A/B polynomial chains** as the acos kernel, and the libm
+  `sqrtf` (`0x299310`, not `sqrt.s`) on the large band. Bands: `|x| == 1` → `x·pio2_hi +
+  x·pio2_lo`; `|x| > 1` → `(x−x)/(x−x)`; `|x| ≤ 0.5` → `x + x·(z·A(z)/B(z))` (tiny `|x| ≤
+  0x31FFFFFF` returns `x` — the FORCE_EVAL add/compare is provably true); `0.5 < |x| < 1` →
+  `t = (1−|x|)·0.5`, `s = sqrtf(t)`, split at 0.975 (`0x3F799999`): `pio2_hi − (2(s+sr) −
+  pio2_lo)` above, the π/4 split path with `s_hi = s & 0xFFFFF000` below; sign fixup by
+  `bgtz` on the raw bits.
+- **Verified:**
+  - Diff tests `sdk_ieee754_asinf`, `sdk_asinf`, `sdk_asinf_errno` (band edges ±1/0.5/0.975/
+    2^-28, subnormals, uniform per band, |x| > 1, Inf/NaN, errno word compared): PASS, 0
+    mismatches, first try.
+  - Mutation run (`build/mut_asin.sh`): 10/10 killed (sign flip, π/2 lo-term, tiny cutoff,
+    0.975 split, s_hi mask, missing ×x, no halving, hardware-sqrt swap, fabsf drop, poly_a
+    constant).
+  - Full suite 1049/1049; `fight_frame_spine` 600 frames PASS on all nine captures; live
+    300-frame census — `0x297DA8` no longer in the fallback census (top now `0x253440` 4802).
+- **Next:** census in hit order: `0x253440` (fighter state helper, calls `0x1A8F70`/`0x2532F0`/
+  `0x253650`), `0x1C2B08` (roster loop over `0x2A9420`, calls `0x1B9DF8`/`0x1B9E08`/`0x1C1150`),
+  `0x2320E0` (writes VU space at `0x7000xxxx`), `0x22B6A0` (text area — Claude's, skip), then
+  the 2401-hit group (`0x1A4DE0`, `0x1A6270`, `0x1BA7A0`, `0x216928`, `0x216BB8`, `0x25B330`).
+
+## 2026-12-18 — J8.1: the fighter animation state machine 0x253440 is ported
+
+- **What:** `fight::fighter_state_pump` / `fight::anim_apply` (`src/fight/fighter_state.cpp`) —
+  the per-fighter animation pump the spine calls every frame (4802 live hits, the biggest
+  fallback) and its sampler `0x2538A0`. The cluster's six small members were already ported in
+  `frame.cpp` (`copy_30f_e60_c0_e78`, `fighter_stage_motion_bones`, `fighter_arm_root_push`,
+  `fighter_set_e6c_e70_e74_window`, `fighter_set_e6c_e70_e74`, `fighter_step_root_push`) and are
+  called directly. Facts in `docs/specs/fighter_state.md`; `quat_matrix_words_to` (yaw.h) is the
+  word form of `quat_matrix` for callers whose matrix sits in the original's stack.
+- **Shape:** the pump: `flow_paused` early-out; the `0x356088` **countdown** (the `sw` in the
+  reset `jal`'s delay slot stores flag−1 *before* the callee runs — not the reset's v0, which is
+  what the first port draft wrongly stored); the `a1`/`s1` likely-branch gate chain over
+  `rec+0x28` bits 0/1, `rec+0x30/0x31` vs `s16@f+0x94`, `u8@f+0x173/0x330/0x257/0x261`,
+  `s16@f+0x15A`; the state dispatch on `u32@f+0xE74` (1: `E98 ≤ 0` or `a1` ends the anim, 2/3:
+  `E98 < E90` keeps it, `s1` ends it early); try-start → reaction → extend; tail apply (`0x2538A0`)
+  vs advance (`0x253D50`) on `u8@f+0x26E`, then the snapshot. The apply: state blocks fill
+  `E9C…EA8` (record pair + frame pair), then one-buffer (state 1) or two-buffer (2/3) motion
+  sampling into the flat scratch `0x2D9020`/`0x2D9190`, root rotated by the node matrix / the
+  first quaternion's matrix, root delta to `f+0xE7C`, `body_write` into the node scratch, and the
+  22×4 `sub4_to` node-difference loop into `[[f+0xF08]+0x1AC]`.
+- **Verified:**
+  - Diff test `fighter_state_pump` (tools/diffharness/diff_fighter_state.cpp): PASS 2000 fuzzed
+    samples on practice_mode and mid_fight (gates, state words, counters, record window bytes,
+    root floats, the `keyframe_scale` factors `f+0x100/0xDB4/0xDB8`, and half the time a random
+    real move record via `moveset_record` — the capture's stance has zero root motion, which
+    made the root rotation blind in the first fuzz). Iterations where the fuzzed state traps the
+    original are skipped.
+  - Mutation run (`build/mut_fstate.sh`): 12/12 killed (reset countdown→0, `st≤0` route, `0x257`
+    a1, `rec+0x31` gate, L5CC `s1` skip, EA4/E98 off-by-one, one-buffer root f4/f3 swap,
+    two-buffer delta swap, EA8 −1, tail apply/advance swap, EA4 delay-slot zero).
+  - Full suite 1050/1050; `fight_frame_spine` 600 frames PASS on all nine captures; live
+    300-frame census — `0x253440` no longer in the fallback census (top now `0x1C2B08` 4800).
+- **Next:** census in hit order: `0x1C2B08` (roster loop over `0x2A9420`, calls
+  `0x1B9DF8`/`0x1B9E08`/`0x1C1150`), `0x2320E0` (writes VU space at `0x7000xxxx`), `0x22B6A0`
+  (text area — Claude's, skip), then the 2401-hit group (`0x1A4DE0`, `0x1A6270`, `0x1BA7A0`,
+  `0x216928`, `0x216BB8`, `0x25B330`).
+
+## 2026-12-18 — J8.1: the record-scan pump 0x1C2B08 + worker 0x1C27E8 are ported (one diff iteration class open)
+
+- **What:** `fight::record_scan_pump` / `fight::record_scan_worker` (`src/fight/record_scan.{h,cpp}`)
+  — the per-frame move-record replay the spine calls twice per fight frame (4800 live hits, the
+  biggest fallback after `0x253440`). Facts in `docs/specs/record_scan.md`. Dispatch entries
+  `P(0x1C27E8, 0x90, …)` / `P(0x1C2B08, 0x60, …)`; the pump routes the worker **through the
+  dispatcher** (as the original's `jal` does) so the worker's `0x90` frame is claimed and the
+  `0x23C178` effect-pair parameter block lands at the original's absolute stack addresses.
+- **Shape:** the pump: `fighter_count`, `fighter_at(0)` (the jal delay slot always zeroes `a0`),
+  the `which == 0` fill of the two tracked objects (`[0x2A9420]`/`[0x2A9424]`), then the worker on
+  each tracked object and on each fighter at `fighter_at(0) + k·0xF20`. The worker: the `flag == 0`
+  clear of `f+0x320`; the kind-3/kind-4 `0x23C178` effect pair gated on `f+0x4C`/`f+0x2C8`/
+  `f+0x2CA`/`0x35601C&1` (stage float triples `+0x22C0`/`+0x2B30`, `cvt.w.s`-truncated into the
+  worker's frame); the `u8@f+0x19B` gate; then phase 1 (wide scan: `0x4000` from-frame, `0x2000`
+  until-frame and exact-frame rows over the frame countdown `s16@f+0x94..0x98`) and phase 2 (the
+  `0x8000` rows over `s16@f+0x9C..0x9E`), each pass feeding matching rows to `0x1C1240`
+  (`req_effect`, ported) through the dispatcher.
+- **Supporting fixes (kept):** `bytes.h` gains `phys()` — the EE segment aliasing (kseg0/kseg1 and
+  the uncached mirrors) that a port must apply to pointers read from RAM, matching the
+  interpreter's `host_ptr`; applied in `record_scan.cpp`, `effects.cpp` (`node_base`, `req_effect`
+  case `0x91`) and `frame.cpp` (`scene_mark_via_1bc`, which now also **declines** when the `+0x1BC`
+  node pointer is a scratchpad address — those writes live outside main RAM). The interpreter's
+  `watch` debug aid now reports aliased addresses too (`ee.cpp` load/store + `load128`/`store128`).
+- **Diff test:** `record_scan` (`tools/diffharness/diff_record_scan.cpp`) fuzzes the gates, frame
+  windows and (half the time, via `moveset_record`) the record bank of the tracked objects and
+  both fighter walks. The original's pump/worker/req_effect machine code preserved callee-saved
+  registers (`f21`, the `s` registers, …) that the nested task chain reads back; the C++ ports do
+  not maintain them, so the test snapshots the interpreter's whole register file (GPR/FPR/VU/
+  fcr31/facc/hi/lo + scratchpad + VU0mem) at each task-queue entry `0x21E890` in the original run
+  and restores it at the matching nested call in the port run (the req_effect call sequences are
+  identical, so the k-th entry matches the k-th).
+- **Verified:**
+  - `record_scan` PASS on mid_fight: 266 samples, 0 mismatches (267 iterations skipped — the
+    fuzzed state trapped the original).
+  - Mutation run (`build/mut_recscan.sh`, each test capped at 240 s — the countdown mutant makes
+    the port loop forever): **9/15 killed**. The six survivors are equivalent on this capture:
+    until-frame off-by-one (no `0x2000` row sits on the boundary frame in mid_fight's banks);
+    `0x320` clear on the wrong flag (`f+0x320` is already 0 in the capture — fuzzing it nonzero
+    shifts the RNG stream and surfaces the blocker below); kind-4-alongside-kind-3 (the extra
+    `0x23C178(4)` call is a no-op on this state); the `29C`-pair `which` gate (the tracked
+    objects' `+0x29C` are already −1); the effect-pair truncation and base-order mutants (the
+    stage triples are zero here, so both are value-identical).
+  - `fight_frame_spine` 600 frames PASS on all nine captures; live 300-frame census — `0x1C2B08`
+    no longer in the fallback census (top now `0x2320E0` 4502).
+  - Full suite 1050/1051 — the one FAIL is `record_scan` on practice_mode (blocker below).
+- **Blocker (open): the nested task chain runs `motion_decode` where the original does not.** On
+  practice_mode the diff fails at iterations 125/278: the worker's `req_effect` nests a task
+  chain (`0x21E890 → … → 0x21B4B8 → jal motion_decode 0x1856B8`); in the original run that call
+  executes ~0 callee instructions and leaves the output slots at `[sp+0x10..]` zero, so the store
+  at `0x21BAA8` (`swc1 $f5,0x74($s0)`) writes `7FFFFFFF`; in the port run the same call runs
+  `motion_decode` fully and writes real floats to `0x2CA810..0x2CA834` (8 words). The interpreter
+  state at the task entry is identical (all 64 GPR/FPR, hi/lo, fcr31/facc, VU regs, scratchpad,
+  VU0mem — the snapshot/restore was verified firing with matching values), and the MD-in args and
+  RAM dumps are identical, yet the original's callee body is absent from the executed-PC trace and
+  the original's call stack at `0x21B4B8` is deeper (`0x1C27E8×4 0x1C1240 0x21E890` vs
+  `0x1C27E8×2`): the original's task queue appears to re-enter the worker/`req_effect`
+  recursively, the port's does not. The same divergence surfaces on mid_fight when the fuzz is
+  perturbed (it 373, same 8-word signature), so it is capture-independent. A `t0/t1` argument
+  channel added for `0x21E890` (the req_effect call site passes its 5th/6th args in `t0/t1`) was
+  **removed again**: it broke the ko_match1 spine (the round-flow call sites pass `a4/a5`
+  differently), and the register snapshot/restore already covers the `t` registers in the diff
+  test. **Next step:** trace the original's chain from the `0x21E890` entry onward (not just the
+  MD window) and diff the task-queue RAM (`0x2CA540` region) after each `req_effect` between the
+  runs — the queue contents at the flush must differ.
+- **Next:** census in hit order: `0x2320E0` (writes VU space at `0x7000xxxx`), `0x22B6A0` (text
+  area — Claude's, skip), then the 2401-hit group (`0x1A4DE0`, `0x1A6270`, `0x1BA7A0`, `0x216928`,
+  `0x216BB8`, `0x25B330`).
+
+## 2026-12-18 — J8.1: the scratchpad allocator 0x2320E0 is ported
+
+- **What:** `P(0x2320E0, 0, integer, "scratch_alloc", …)` — the EE-scratchpad block allocator the
+  ported chains call (`kAlloc`, 4502 live hits). Facts in `docs/specs/scratch_alloc.md`. The
+  original writes only the scratchpad control block (`+0x20..+0x2E`, outside main RAM — the engine
+  models main RAM only), spin-waits on the VU0 hook word at `scratch+0x38` (never set in any flow
+  the engine runs), and returns the constant block base `0x70000050`. Nothing outside the call
+  reads the block (chains.md §0), so the port returns the base and writes nothing; the spec lists
+  the known limit (a future flow that sets the hook word from ported code would need the original).
+- **Verified:**
+  - Diff test `scratch_alloc` (tools/diffharness/diff_scratch_alloc.cpp): PASS 4000 samples — for
+    every mode (0–3 plus out-of-range) and size (0, tiny, 0x150, the `0x3FB0` boundary ±2, random
+    up to 0x7FFFFFFF) the original leaves a noise-filled main-RAM window untouched and the port
+    matches `v0`. No save state needed.
+  - Mutation run (`build/mut_scratchalloc.sh`): 6/6 killed (return 0, base+1, the size, base+size,
+    a main-RAM write, decline).
+  - Full suite 1051/1052 — the one FAIL is still `record_scan` on practice_mode (blocker in the
+    entry above); `fight_frame_spine` 600 frames PASS on all nine captures; live 300-frame census
+    — `0x2320E0` no longer in the fallback census (top now `0x22B6A0` 3204, Claude's text area —
+    skip — then the 2401-hit group).
+- **Next:** census in hit order: `0x22B6A0` (text area — Claude's, skip), then the 2401-hit group
+  (`0x1A4DE0`, `0x1A6270`, `0x1BA7A0`, `0x216928`, `0x216BB8`, `0x25B330`), then the 2400 group.
+
+## 2026-12-19 — J8.1: the fighter distance pass 0x1A4DE0 is ported
+
+- **What:** `P(0x1A4DE0, 0, none, "dist_update", …)` — the per-frame distance pass (2401 live
+  hits): publishes the tracked pair's ground distance (`f32@0x356060`), keeps the arena midpoint
+  (`0x358090`), snaps fighters more than 3712 from that midpoint back onto its ring (θ =
+  wrap(−atan2), the `0x1D6918` Y-rotation matrix with row 3 patched to the midpoint, `r = C +
+  3712·(c,0,−s)`), and fills every fighter's distance fields `+0x1C4..+0x210` (stance discount,
+  FLT_MAX sentinel, demo/pad swap). Facts in `docs/specs/dist_update.md`; port in
+  `src/fight/dist_update.cpp`. It declines when a fighter/opponent pointer resolves outside main
+  RAM. Known limit: the original's sqrt-NaN path calls `sqrtf` (errno write) — not modeled; no
+  engine flow produces NaN positions.
+- **Verified:**
+  - Diff test `dist_update` (tools/diffharness/diff_dist_update.cpp): PASS 1200 samples (mid_fight)
+    — fuzzes positions, stance `+0x42`, input source `+0x19D`, opponent pointers, flow state (the
+    {4,5,6,14,15,16} gate both ways), demo mode, the midpoint, and fighter count 1..15.
+  - Mutation run (`build/mut_distupdate.sh`): 14/14 killed. The last to fall was "no demo 7424":
+    the demo loop writes `q+0x1CC+4i` for i < count, which covers `q+0x20C` when count ≥ 16 — the
+    7424.0 override is invisible at the capture's count 20. The fuzz now shrinks `u32@0x3560E0`
+    and points the recorder base `0x357468` so the opponent is the demo fighter (spec §3).
+  - Full suite 1052/1053 — the one FAIL is still `record_scan` on practice_mode (blocker above);
+    `fight_frame_spine` 600 frames PASS on all nine captures; live 300-frame census — `0x1A4DE0`
+    no longer in the fallback census (37 entries; top `0x22B6A0` 3204 — Claude's text area, skip).
+- **Next:** census in hit order: the rest of the 2401 group (`0x1A6270` — spec and port drafted,
+  pending verification — `0x1BA7A0`, `0x216928`, `0x216BB8`, `0x25B330`), then the 2400 group.
+
+## 2026-12-19 — J8.1: the transition pump 0x1A6270 is ported (and reaction_yaw's speed_smooth)
+
+- **What:** `P(0x1A6270, 0x70, none, "transition_pump_76", …)` — the per-frame transition pump
+  (2401 live hits): per fighter it reads the transition state and drives move_setup, the
+  record-scan worker 0, fighter movement and root_motion_step in the original's order. Facts in
+  `docs/specs/transition_pump.md`; port `transition_pump_76` in `src/fight/transitions.{h,cpp}`.
+  Two thunk entries join the table so the callee frames sit at the original absolute stack
+  addresses: `P(0x1B0C90, 0x10, …, "fighter_movement_thunk")` and
+  `P(0x1C2C18, 0x10, …, "record_scan_worker0_thunk")`.
+- **Latent bug found and fixed:** the ported `reaction_yaw` (`src/fight/yaw.cpp`, 0x1A0D40) had
+  omitted the original's `speed_smooth` call (the jal 0x1A0D7C) — an old comment claimed it was
+  a pure state query, which is false: `speed_smooth` writes `f+0xDB4/DB8/DC0/DBC`. The call is
+  now made after the mode gate, as in the original. `diff_yaw.cpp` forces the plain-lerp path
+  (s16 `f+0x14C` = 0, so the blend paths' `f+0x64`/`f+0xC0` derefs stay out of the synthetic
+  fighter), raises the window to 0x358000 (speed_smooth reads the flow global at 0x357830) and
+  compares `f+0xDB0..0xDC4`.
+- **Verified:**
+  - Diff test `transition_pump` (tools/diffharness/diff_transition_pump.cpp): PASS 1200 samples
+    — fuzzes the transition state, the demo mask 0x3579E0 bits 6/7 (forced set *and* clear),
+    movement slots and root-motion fields.
+  - `fight_reaction_yaw`: PASS 7200 samples after the fix.
+  - Mutation run (`build/mut_transitionpump.sh`): 10/13 killed. The three survivors — "f+0x60
+    not re-read for move_setup", "slot not re-read for movement", "slot not re-read for root
+    motion" — are fields the fuzz cannot vary mid-call (they are constant across one call), so
+    no sample can distinguish the mutant; documented, not fixed.
+  - Full suite 254/255 — the one FAIL is still `record_scan` on practice_mode (blocker above);
+    `fight_frame_spine` 600 frames PASS on all captures; live 300-frame census — `0x1A6270` no
+    longer in the fallback census (top `0x22B6A0` 3204 — Claude's text area, skip — then the
+    2401 group).
+- **Next:** `0x1BA7A0` camera focus slots (spec `docs/specs/camera_focus.md`), then `0x216928`,
+  `0x216BB8`, `0x25B330`, then the 2400 group.
+- **2026-12-19: camera focus pass 0x1BA7A0 ported.**
+  - Spec `docs/specs/camera_focus.md`: the per-frame focus assignment (2401 live hits) — four
+    loops over the fighters (view probe, count focused, clear stale, assign new) with the
+    normal/demo passes, the flow-8 raised probe (height 2000.0, `y + hbase` then `+200.0` in
+    that order), the limit break whose store sits in the limit test's delay slot, the always-set
+    view gate 0x3560F0 (delay slot of the count-0 return), and the `0x7FFFFFFF` variant
+    (`0x1BA670`: equality shortcut, mode-6 gate, `lq f+0xE00` projection, no limit). Ghidra's
+    dataflow was wrong twice (inverted `bc1f` sense on `slot+0x08`; the demo-gate return's
+    delay-slot `ra` restore) — the raw disassembly rules.
+  - Port `src/fight/camera_focus.{h,cpp}` (`camera_focus_update(ram, sp)`), dispatch entry
+    `P(0x1BA7A0, 0xC0, …)`; the probe quad, projected point and view_point_test scratch live on
+    the dispatcher's frame at sp+0x00/0x10/0x20, as on the original's stack.
+  - **Verified:** diff test `camera_focus` PASS 1200 samples (mid_fight; fuzzes modes, slot
+    flags, both limits, the gates, height bases, threshold, equality constant, flow word, demo
+    mode; count shrunk to 0 sometimes). Mutants 11/13 killed; two equivalent survivors: loop
+    2's `slot+0x04`/`slot+0x08` tests are interchangeable (loop 1 just made them equal) and
+    loop 4's limit `break` is redundant behind the top-of-loop `c < limit` continue.
+  - Full suite 1054/1055 (the one FAIL is still `record_scan` on practice_mode, blocker above);
+    `fight_frame_spine` 600 frames PASS on all captures; live 300-frame census — `0x1BA7A0` no
+    longer in the fallback census (top `0x22B6A0` 3204 — Claude's text area, skip — then the
+    2401 group `0x216928`, `0x216BB8`, `0x25B330`).
+- **Next:** `0x216928` (camera director), `0x216BB8` (view builder), `0x25B330`, then the 2400
+  group.
+- **2026-12-19: camera director 0x216928 ported (hooked-callee pattern).**
+  - Spec `docs/specs/camera_director.md`: the per-frame director (2401 live hits, frame 0x90,
+    callers `0x199A84`/`0x19A614`) — prologue (flow_cam_floor_by_side ×2, flow_cam_record_write
+    ×2, the three distance setters, all ported callees called directly); shot selection only for
+    `0 ≤ s3 ≤ 10` (`s3 = flow_mode()==6 ? 1 : s32@0x2A8BF8`; `s3 < 0` runs the tail, no trap —
+    the `bltzl` delay slot is a plain `lw`), gated by `g = flow_get_1cc9620()`: `g ∈ {0,1,2}` →
+    `0x216880`, `0x21F500(tbl,0)`, `flow_set_1cc9620(g+1)`, `0x2172E0(A,B,1)`, `0x21E678`;
+    `g == 3` → `0x2172E0(A,B,0)` when pad-2 active, then `0x21E678`. The tail overwrites the
+    camera position `0x1CC9660` through a flag nest on `w = u32@collision_off_addr()`, the table
+    fields `m = u32@(tbl+0x270)`/`q = u32@(tbl+0x274)` and `F = flow_get_357d5c()` — ported
+    literally (the nest does not reduce: the raw word at 0x216B2C is `bne`, and Ghidra-style
+    text and two of my own reductions were wrong; the interpreter trace settled it).
+  - Port `src/fight/camera_director.{h,cpp}` (`camera_director(ram, a, b, sp, call)`), dispatch
+    entry `P(0x216928, 0x90, none, …)`; the four unported callees (`0x216880`, `0x2172E0` shot
+    selector, `0x21E678`, `0x21DDA8`) go through the dispatcher `hook_call` — they are the new
+    census entries.
+  - **Verified:** diff test `camera_director` PASS 1200 samples on mid_fight **and**
+    practice_mode — fuzzes the demo word (incl. negative), mode word, `0x1CC9620`, pad-2,
+    collision-off, flow word and the table fields; the hook callees run as original code in the
+    interpreter (`call_nested`). Mutants 13/14 killed; the survivor "m ≠ 7 write ignores F win"
+    needs `F ∈ {12..15}` *and* a non-sentinel `0x21DDA8` getter result — the same flow word
+    gates both, so no fuzz sample separates it; documented.
+  - Full suite 1055/1056 (the one FAIL is still `record_scan` on practice_mode, blocker above);
+    `fight_frame_spine` 600 frames PASS on all captures; live 300-frame census — `0x216928` no
+    longer in the fallback census (top `0x22B6A0` 3204 — Claude's text area, skip — then
+    `0x216BB8`, `0x25B330` 2401, the new hooks `0x2172E0/0x21DDA8/0x21E678` 2401, the 2400
+    group).
+- **Next:** `0x216BB8` (view builder), `0x25B330`, then the 2400 group (`0x19C1B0`, `0x1A9100`,
+  `0x1A9ED0`, `0x1AEC50`); the shot-selector trio `0x2172E0`/`0x21E678`/`0x21DDA8` are now
+  census entries in their own right.
+- **2026-12-20: view builder 0x216BB8 ported (hooked-callee pattern).**
+  - Spec `docs/specs/camera_view.md`: the per-frame view builder (2401 live hits, no arguments,
+    frame 0xF0, works on the camera block `0x1CC9620`) — §1 staging (fov/eye/look copies, the
+    up-quad copy from `0x317A60`, `0x216768`); §2 focal `320/tanf(fov·π/360)` → `s2+0x70`;
+    §3.1 roll (gate `u32@s2+0x74`): `dist = sqrt(dx²+dz²)` (NaN → the `0x298110` wrapper),
+    `dy` re-aimed through `tanf(atanf(dy/dist) + roll)` where the roll angle is the **u16** at
+    `s2+0x74`, and the negative path is `float(v1 − 65536)` (lui 0xFFFF + addu — the first port
+    had `v1 − 1`, which tan's π-period hid as a few-ulp diff; the interpreter settled it);
+    §3.2 matrix rotation of the diff quad (`0x2161A8` + `vec_mat_to`, gate `u32@s2+0x78`);
+    §3.3 the up vector: straight-down guard (`eye.x==dx && eye.z==dz` keeps the `0x317A60` copy),
+    else rotate `(sin ang, up.z)` by `f21 = float(−(trunc(atan2(dx,dz)·10430.3779) & 0xFFFF))·
+    2π/65536` — the ×10430.3779 before the trunc is **required** (the first port truncated the
+    raw atan2); §4 obj-init `0x1D5EE0` (stack arg at `sp+0` from the delay slot), look-at
+    `0x1D5DF0`, product `0x1D57C0`; §5 the `0x150`-byte backup copy gated by `u32@0x356C20`,
+    then `0x18D3A0`, `0x200ED8`, and the mode≠6 tail `0x216640` → `0x180498` (its v0 returns).
+  - Port `src/fight/camera_view.{h,cpp}` (`camera_view_build(ram, sp, call)`), dispatch entry
+    `P(0x216BB8, 0xF0, integer, …)`; **all** callees go through the dispatcher hook so ported
+    ones run as ports and the five unported ones (`0x297C20` SDK tanf — added to `kFloatResults`,
+    `0x298110`, `0x2161A8`, `0x18D3A0`, `0x180498`) run as original code. gp constants are read
+    from RAM, not literals.
+  - **Verified:** diff test `camera_view` PASS 1200 samples on mid_fight **and** practice_mode
+    (+ extra seeds) — fuzzes eye/look (incl. the straight-down and half-equal guard cases), the
+    yaw/fov/roll/matrix words, the up source and the backup gate. Mutants 16/18 killed; two
+    documented equivalent survivors: dropping the `sp+0` delay-slot store (the hook passes args
+    in registers, so the callee's stack arg is unobservable through the hook) and passing
+    `s2+0x140` instead of `u32@(s2+0x140)` to `0x18D3A0` (it zeroes its a0 at entry).
+  - Full suite 1056/1057 (the one FAIL is still `record_scan` on practice_mode, blocker above);
+    `fight_frame_spine` 600 frames PASS on all captures; live 300-frame census — `0x216BB8` no
+    longer in the fallback census (top `0x22B6A0` 3204 — Claude's text area, skip — then the
+    2401 group `0x2172E0`, `0x21DDA8`, `0x21E678`, `0x25B330`, the new hooks `0x297C20` 2423,
+    `0x180498`/`0x18D3A0` 2401, the 2400 group).
+- **Next:** `0x2172E0` (shot selector, 1113 insns), `0x21E678`, `0x21DDA8`, `0x25B330`, then the
+  2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`, `0x222420`,
+  `0x242040`); the view-builder hooks `0x2161A8`/`0x18D3A0`/`0x180498` join the queue when their
+  gates fire in the live run.
+- **2026-12-20: SDK tanf 0x297C20 ported** (the view builder's biggest hook, 2423 live hits).
+  - Spec `docs/specs/sdk_libm.md` §tanf: wrapper `0x297C20` (direct kernel for `|x| ≤ 0x3F490FDA`,
+    NaN for inf/NaN, else `rem_pio2f` + `kernel_tanf(r, c, ±1)` by quadrant parity) and fdlibm
+    `__kernel_tanf 0x299FF8` (π/2 pole `1/|x|`, the π/4 fold with `pio4_hw = 0x3F490FDA` /
+    `pio4lo_hw = 0x33222168`, the 13-coefficient table at `0x353CF8` in the original's exact
+    Estrin order, the small-band hi/lo reciprocal for n = −1, the upper-band `(n−u)/(n+u)` form
+    with the sign restore).
+  - Port `t4r::sdk::tanf/kernel_tanf` (`src/sdk/trig.cpp`), dispatch entry `P(0x297C20, 0, real,
+    "sdk::tanf", …)`; the reducer `0x298F30` was already ported for sinf/cosf.
+  - **Verified:** diff tests `sdk_tanf` + `sdk_kernel_tan` PASS 1000 samples (the `trig_arg`
+    bands, both `n = ±1`, ±0 pole, the wrapper/fold threshold edges added to `kEdge`). Mutants
+    13/16 killed; three documented equivalent survivors: the wrapper threshold ±1 ulp
+    (`rem_pio2f` is the identity below its own threshold, so the edge words take the same kernel
+    path), dropping the inf/NaN guard (the kernel's own chain also lands on the default NaN),
+    and the hi-split mask `0xFFFFF000 → 0xFFFFE000` (the extra bit is below the final rounding).
+  - Full suite 1058/1059 (the one FAIL is still `record_scan` on practice_mode, blocker above).
+- **Next:** the 2401 group `0x180498` (view record build), `0x18D3A0`, `0x2172E0` (shot selector,
+  1113 insns), `0x21DDA8`, `0x21E678`, `0x25B330`, then the 2400 group (`0x19C1B0`, `0x1A9100`,
+  `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`, `0x222420`, `0x242040`); `0x2161A8` joins when
+  its gate fires in the live run.
+- **2026-12-20: camera render record 0x18D3A0 ported.**
+  - Spec `docs/specs/camera_render.md`: fills the record at `0x2DB530` (six constants/gp floats,
+    a0 zeroed at entry) and calls `0x258DB0(focal, 320, 240, 2040, gp-0x6DD0, block+0x7C,
+    block+0x80)` — the delay-slot subtlety: `daddu s0, v0, zero` runs *before* `0x216800`, so
+    `f17` reads `block+0x7C` (the previous callee's pointer) while `f18` reads `block+0x80`.
+  - Port `src/fight/camera_render.{h,cpp}` (`camera_render_setup`), dispatch entry
+    `P(0x18D3A0, 0x30, none, …)`; the three small callees (`0x216688`, `0x2167E0`, `0x216800`)
+    are ported and called directly; `0x258DB0` (224 insns) goes through the hook — the new
+    census entry.
+  - **Verified:** diff test `camera_render` PASS 1200 samples on mid_fight **and**
+    practice_mode — fuzzes the four gp floats, the focal, block+0x7C/0x80 and the record words
+    (the capture already holds the routine's own writes, so garbage there makes every store
+    observable). Mutants 12/12 killed.
+  - Full suite 1059/1060 (the one FAIL is still `record_scan` on practice_mode, blocker above).
+- **Next:** `0x258DB0` (render-config consumer, 224 insns, the new hook), `0x180498` (view
+  record build), `0x2172E0` (shot selector, 1113 insns), `0x21DDA8`, `0x21E678`, `0x25B330`,
+  then the 2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`,
+  `0x222420`, `0x242040`); `0x2161A8` joins when its gate fires in the live run.
+- **2026-12-20: camera projection setup 0x258DB0 ported.**
+  - Spec section in `docs/specs/camera_render.md`: fills four 0x40-byte records — two
+    normalized column matrices at `0x2DB4F0`/`0x2DB4B0` (eight `vec::normalize3_to(sp, sp)`
+    columns, plus the prologue's raw near at `0x2DB4A8`) and two projection matrices at
+    `0x2DB610`/`0x2DB5D0` (`identity_to` then six stores each; the second scales the near
+    plane by `gp−0x6DE0` = 1.01 only after the first block consumed the raw near). The
+    `lui 0xC000` constant is **−2.0f**, not −1.0 — the `+0x38` term is `−2·(fa·n)/(fa−n)`.
+  - Port `camera_projection` in `src/fight/camera_render.{h,cpp}`, dispatch entry
+    `P(0x258DB0, 0xA0, none, …)`; both callees (`0x1D4E90`, `0x1D59D8`) were already ported,
+    so no hook remains in this routine.
+  - **Verified:** diff test `camera_projection` PASS 1200 samples on mid_fight **and**
+    practice_mode — fuzzes the focal, near, far, both gp floats and the four records, with a
+    10% far==near edge (divide-by-zero). Mutants 14/14 killed. `camera_render` and
+    `camera_view` re-pass with the ported callee chain.
+- **Next:** `0x180498` (view record build), `0x2172E0` (shot selector, 1113 insns),
+  `0x21DDA8`, `0x21E678`, `0x25B330`, then the 2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`,
+  `0x1AEC50`, `0x1BC090`, `0x220D00`, `0x222420`, `0x242040`); `0x2161A8` joins when its gate
+  fires in the live run.
+- **2026-12-20: camera view record build 0x180498 ported.**
+  - Spec `docs/specs/camera_record.md`. Record A (`0x2C66A0`) gets the input quads, the focal
+    products, the view record and one demo fighter entry; the non-demo path fills record B
+    (`0x2C6890`) with one 0x30-byte entry per demo-bit port and the max of the fighters'
+    `+0x168` floats into `A+0x1D4`; the tail always returns `0x2E0000` and divides `1.0` by
+    `A+0x1D4`. The demo path runs only when `demo_replay_gate` (new, `0x25C5A0`) is 0.
+  - The VU0 shuffle is the **transpose** of the slot matrix's first three columns plus a
+    fourth row of negated dot products with `m3.xyz`. Two spec drafts were wrong: the first
+    mixed up `pextlw`/`pextuw` lanes, and `pcpyld d,S,T = (T.w0, T.w1, S.w0, S.w1)` /
+    `pcpyud d,S,T = (S.w2, S.w3, T.w2, T.w3)` (verified against the interpreter,
+    `ee_mmi.cpp`). `vf0` is 0: no EE code in the program ever writes it.
+  - The flow word `0x357988`: the set-to-1 store at `0x18082C` is on the demo-bit-**fail**
+    path only, and the clear at `0x180854` sits in a `bgtzl s3` **delay slot** — it runs only
+    when `flow_test_3579e4(0x10) != 0` **and** at least one port passed (`s3 > 0`); the likely
+    branch nullifies it otherwise. Found by probing the original instruction by instruction.
+  - Ports: `camera_view_record_build` (`0x180498`, frame 0xE0), `demo_replay_gate`
+    (`0x25C5A0`), `demo_pad_fighters` (`0x25C068`), `flow_test_1d83e28` (`0x2632B0`) — all
+    four dispatch entries. `t4r_fight` now links `t4r_disc` (frame.cpp calls
+    `namco_lz_decompress_ram`), which also fixed a latent link-order failure in `t4r_posecmp`.
+  - **Verified:** diff test `camera_view_record` PASS 1600 samples on mid_fight **and**
+    practice_mode (fuzzes mode/submode/recorder block/switch/mask/pair/flag words; 166
+    iterations take the demo path). Mutants 20/20 killed.
+  - Full suite 1061/1062 (the one FAIL is still `record_scan` on practice_mode, blocker
+    above); spine PASS on all captures.
+- **Next:** `0x2172E0` (shot selector, 1113 insns), `0x21DDA8`, `0x21E678`, `0x25B330`, then
+  the 2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`,
+  `0x222420`, `0x242040`); `0x2161A8` joins when its gate fires in the live run.
+- **2026-12-20: camera height clamp family 0x21DDA8 (+ 0x21D118/0x21D2B8) ported.**
+  - Spec `docs/specs/camera_height.md`. `0x21DDA8(tbl, quad)` keeps the camera quad's y inside
+    the stage: it stores `ceiling − 200` when that is below y (`bc1tl` min), then **always**
+    stores `floor + 200` when the floor is not the −max sentinel (the second `bc1f`-style
+    branch keeps its store on both paths — verified by probing the interpreter). The first
+    argument (the camera table `0x2CA540`) is dead everywhere.
+  - `0x21D118` (floor) and `0x21D2B8` (ceiling) switch on the ground-state code `u32@0x357D5C`
+    with 18-entry jump tables: raw stage heights (cases 1, 12–17 floor), clamped heights
+    (`max(h,400)`, `+500`, `max(h,4100)`), fixed floats read from RAM, and two
+    `flow_curve_lookup` curves. Traps found while porting: the ceiling's collision-off gate
+    branches to the **+max load** (`0x21D3B8`, `lui v0,0x35` sits in the branch delay slot)
+    while the `state >= 0x12` gate lands one instruction later on `mov.s f0, f20` → **0.0**;
+    and rabbitizer prints those COP1 branches correctly (`bc1t` is rt=1, `bc1fl` rt=3 — a
+    hand-decode nearly inverted them).
+  - Port `camera_floor_height` / `camera_ceiling_height` / `camera_quad_clamp` in
+    `src/fight/camera_height.{h,cpp}`; dispatch entry `P(0x21DDA8, 0x30, none, …)` — the
+    director's existing hook now resolves to the port. All five callees were already ported.
+  - **Verified:** diff test `camera_quad_clamp` PASS 900 samples on mid_fight **and**
+    practice_mode (fuzzes the quad, collision flag, all 18 state codes, the gp floats, the
+    curve pairs and the sentinels; y sometimes ±max). Mutants 20/20 killed.
+  - Full suite 1062/1063 (the one FAIL is still `record_scan`, blocker above); spine PASS all.
+- **Next:** `0x21E678` (133 insns), `0x2172E0` (shot selector, 1113 insns), `0x25B330`, then
+  the 2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`,
+  `0x222420`, `0x242040`); `0x2161A8` joins when its gate fires in the live run.
+- **2026-12-20: camera shot record 0x21E678 ported.**
+  - Spec `docs/specs/camera_shot_record.md`. `0x21E678(tbl, A, B)` (the director's post-shot
+    call): early return unless pad 2; `flow_state() == 0xC` inits the `tbl + 0x270` sub-record
+    via `0x21C6C8`; then the tail (three `0x2187B0` sub-record calls + `0x21F050` unless a
+    `+0x1C` gate skips) or the mode switch (`1`: `0x21BD78`; `2`: `0x21BFF8`, args swapped at
+    flow `0x15`); finally `u32@(tbl+4) = 0` when flow is 8.
+  - Trap: the three `lui 0x2D` constants are `0x2CA540`/`0x2CA544`/`0x2CA7B0` (= tbl+0, tbl+4,
+    tbl+0x270) — a hand-decode wrote `0x2AA5xx`/`0x2AA7xx` and the interpreter caught it only
+    via register probes at the gate (`a1 = 0` where the decode demanded 1). Facts, not eyes.
+  - Nested-state facts (new for this routine): the callees inherit registers (all zero below
+    v0/v1/a0-a2 in the original) and some read **uninitialized stack** (`0x2186E8` copies 16 B
+    of its frame into the record; `func_218888`/`func_21B4B8` read frame locals — FLT_MAX vs
+    0.5 writes). The diff test's hook zeroes caller-saved regs before `call_nested`, starts
+    callees at `kStackTop − 0x90`, and snapshots/restores RAM above the compare end.
+  - Port `camera_shot_record` in `src/fight/camera_shot_record.{h,cpp}`, dispatch entry
+    `P(0x21E678, 0x90, none, …)`. Five callees became new census entries: `0x21C6C8`,
+    `0x21BD78`, `0x21BFF8`, `0x2187B0` (13-entry jump table at `0x317AF0`), `0x21F050`.
+  - **Verified:** diff test `camera_shot_record` PASS 1200 samples on mid_fight **and**
+    practice_mode (249 tail + 70 switch paths per capture). Mutants 20/20 killed (m10 needed
+    the sub-record words fuzzed into real jump-table cases 2/10/11 — indices 0/1 are no-ops).
+  - Full suite 1063/1064 (the one FAIL is still `record_scan`, blocker above); spine PASS all.
+- **Next:** `0x25B330` (641 insns), `0x2172E0` (shot selector, 1113 insns), then
+  the 2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`,
+  `0x222420`, `0x242040`); `0x2161A8` joins when its gate fires in the live run.
+- **2026-12-20: camera focus weight 0x25B330 ported.**
+  - Spec `docs/specs/camera_focus_weight.md`. The per-frame task refreshing every fighter's view
+    state `slot = u32 f+0xF0C`: the focus weight `f32 slot+0x4C`, the move short `u16 slot+0x16`
+    (via the gate `0x25ABA0`) and the `slot+0x48`/`slot+0x10` clears. Entry: `s4 = flow_paused()`
+    (its `daddu` is the next jal's delay slot), early return unless `357784` or `3579E0&0x800`;
+    demo branch = two unrolled loops (submode `0x13`: 1000/500, else `f32@355E04`/1000); else
+    block 3 (`357D5C == 8`: char-id jump table `0x32A5A0[id−2]`, case A angle-wrap/approach,
+    case B the same weight at the 0.125 rate) or block 4 (stage-table height ramp:
+    `f20 = 357818·0.25 + 357814·0.75`, `h = [[slot+0x28]+0x50C]`, approach or
+    `max(0, 1−(h−f20)/(f22−f20))` clamped to 1).
+  - Traps: the "stale registers" of an earlier decode were **plain-branch delay slots**, which
+    always run — `s0 = slot+0x4C` (beqz delay, both jump-table cases), `s3 = slot+0x4C` (bc1f
+    delay, every path), `a0 = 0` (bc1f delay, both approach calls). And the demo anchor vec is
+    a **triple** dereference, `[[[0x2A9420]+0xF08]+0x18C]+0x7C0` — the missing deref showed up
+    only as a `f21` mismatch in the diff test (orig 4078.7 vs port 0). The gate's
+    `sh v0, 0x16(slot)` is the jal's delay slot: the PRE-call `v0` (move id), not the return.
+  - Gate `0x25ABA0` (309 insns) hooked — reads only a0/a1 (verified: no register read before
+    definition except a0/a1/sp/gp); it is a new census entry, as are its callees' paths. The
+    approach helper `0x25B2E0` was already ported (`approach_clamp`, frame.cpp).
+  - Port `camera_focus_weight` in `src/fight/camera_focus_weight.{h,cpp}`, dispatch entry
+    `P(0x25B330, 0xD0, none, …)`.
+  - **Verified:** diff test `camera_focus_weight` PASS 1200 samples on mid_fight, practice_mode,
+    survival, ko_match1, mid_fight2 and 504 on attract_demo (fuzzes the flow words, the gp
+    floats, the camera matrix (zero/identity/random), the demo anchor chain, the `slot+0x28`
+    height table, char ids of both cases, and an explicit "s3 == 0" scenario so the approach
+    rates are observable). Mutants 36/36 killed.
+  - Full suite 1064/1065 (the one FAIL is still `record_scan`, blocker above); spine PASS all.
+- **Next:** `0x2172E0` (shot selector, 1113 insns), then the 2400 group (`0x19C1B0`,
+  `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`, `0x222420`, `0x242040`);
+  `0x2161A8` joins when its gate fires in the live run.
+- **2026-12-20: camera shot helpers 0x215E88 / 0x21D9E0 / 0x21E310 ported.**
+  - Spec `docs/specs/camera_shot_helpers.md`. The three internal helpers the shot selector
+    `0x2172E0` runs below it (none is a census entry itself — they run only through callers):
+    the FOV look-at builder `0x215E88(dst, eye, target, fov)` (half-angle `tanf` computed and
+    **discarded**, up quad `0x317A60`, eye `lq` from `eye & ~15`, `flow_lookat_matrix`);
+    the shot-pair blend and push-out `0x21D9E0(outA, outB, X, Y, Z, W, flag, f12, f13, w)`
+    (`outA = X·w + Z·(1−w)`, return `f12·w + f13·(1−w)`; with flag, `outA` is placed at the
+    blended `flow_dist_3d` distance from `outB` along the normalized difference — the final
+    add bases on `outB`, not the just-written `outA`); the shot distance metric
+    `0x21E310(M, P, obj1, obj2, fov)` (shot-table rows via `flow_copy16_by_3c`, each pushed
+    500.0 **horizontally** (`v.y = 0` after the sub) from `P`; the look-at matrix lands at
+    `sp+0x00` — its `daddu $a0, $sp` is the jal's delay slot — and **both** rows are projected
+    by that matrix; `|Δint(q/16)|` grid diffs → `fx = |Δx|·4000/270 + 1120`, `fy = |Δy|·4000/100`,
+    max, floor 4000, cap `f32@0x355780`).
+  - Traps: an earlier decode called the `0x21E310` projection matrix "stale stack" — it is the
+    look-at matrix itself (three delay-slot `daddu $a1/$a0, $sp`), and the first `quad_scale3`
+    scales by 500.0, not the entry `f12` (the `mov.s $f12, $f20` at `0x21E3CC` is that jal's
+    delay slot, which runs **before** the callee). Both were caught by the diff test, not the
+    disassembly read.
+  - Ports `camera_lookat_fov` / `camera_shot_blend` / `camera_shot_distance` in
+    `src/fight/camera_shot_helpers.{h,cpp}`, dispatch entries `P(0x215E88, 0x70, none, …)`,
+    `P(0x21D9E0, 0xA0, real, …)`, `P(0x21E310, 0x140, real, …)` (both `real` entries added to
+    `kFloatResults`).
+  - **Verified:** diff test `camera_shot_helpers` PASS 1100 samples on mid_fight, attract_demo,
+    practice_mode, ko_match1, story_battle (fuzzes the shot table, row indices incl. negatives,
+    the blend inputs and `w` incl. 0/1, the look-at eye unaligned by 4, the fov, the gp
+    constants, the cap word). Mutants 25/25 killed; 3 provably **equivalent** mutants removed
+    from the battery (π-address — feeds only the discarded `tanf`; dir-w — `flow_lookat_matrix`
+    never reads `dir[3]`; copy16 row swap — the metric is symmetric under it).
+  - Full suite 1065/1066 (the one FAIL is still `record_scan`, blocker above); spine PASS all.
+- **Next:** `0x2172E0` (shot selector, 1113 insns — all 31 callees are now ported), then the
+  2400 group (`0x19C1B0`, `0x1A9100`, `0x1A9ED0`, `0x1AEC50`, `0x1BC090`, `0x220D00`,
+  `0x222420`, `0x242040`); `0x2161A8` joins when its gate fires in the live run.
+- **2026-12-20: camera shot selector 0x2172E0 ported (J8.1 census).**
+  - Spec `docs/specs/camera_shot_select.md`: the selector the director runs to place the camera
+    around the two fighters (frame 0x1C0, 1113 insns) — entry gates (§1: `flow_copy16_by_3c`
+    rows, atan2 yaw delta, demo/flow gates); simple path (§2) and full path (§3: normalize +
+    dot pair, cos15 gates with the flip test, the move-19 reload riding **both** bc1 delay
+    slots so the caller's `a3` is provably dead); §4 merge on `flag = sp+0xA8`; §5/§6 placement
+    (`f21` initial distance from `TBL[0x38]`, two refinement passes through
+    `flow_lerp_pair_by_dist` + `camera_shot_distance`, yaw placement via SDK sinf/cosf); §7
+    common tail (floor via `stage_max_height_floor_1_4`, pitch `atan2f` capped at 0xAAA by the
+    `movz` — a cap, not a floor; `flow_rot_offset_xyz`, ceiling/layer counters, rise terms
+    f23/f24, yaw-diff energy, blend, final stores). Traps: the EE multiply is operand-order
+    asymmetric (the gate-equality scenarios need `v = cos15 + 1ulp`); the G-block fields written
+    are enumerated.
+  - **Stale-stack contract found (§7.1).** The unported `fn_0021B4B8` (reached from the shot
+    record's tail through `fn_002187B0`) reads the selector's frame bytes back as float
+    inputs: `fn_002185D0`'s f21 prologue save (the floor callee, the jal 0x217D14) → `f15`,
+    the blend's f24 save → `f13`, and the `fn_0021CA58` frame the blend's two jal leave at
+    `[base−0x20]`. A missing save reads a stale 0 → divide-by-zero → NaN at 0x2CA818/0x2CA848/
+    0x1CC9668. The ports reproduce all of them (the selector writes the save slots at the
+    floor/blend call sites; `camera_shot_blend` reproduces the `fn_0021CA58` frame via
+    `dist_jal`). General rule recorded in `docs/REVERSE_ENGINEERING.md`.
+  - Port `camera_shot_select(ram, a, b, flag, sp, call)` in
+    `src/fight/camera_shot_select.{h,cpp}`, dispatch entry `P(0x2172E0, 0x1C0, none, …)`; all
+    callees ported.
+  - **camera_director fixes (regression this port exposed):** the director port had dropped the
+    spec §2 `0x21F500(tbl, 0)` clear — invisible while `tbl+0` was already 0, but tekken_force
+    enters with 2 and the shot record's `mode == 0` tail gate depends on the clear (214
+    mismatching iterations). The director diff test now restores the **full** RAM (zeroed
+    stack included) between the two runs, so the port cannot inherit the original run's dirty
+    stack — the §7.1 contract is enforced by the test, not by luck.
+  - **Verified:** diff test `camera_shot_select` PASS 900 samples on all 17 fight captures
+    (fuzzes the gate words, the shot table, the G counters, the flow words; boundary scen
+    1–6); `camera_director` PASS 1200 samples on all 19 fight captures incl. tekken_force;
+    `camera_shot_helpers` PASS 1100 and `camera_shot_record` PASS 1200 on the same sweep.
+    Mutants 30/34 killed, 4 provably equivalent (m13, m29, m30, m33 — proofs in the spec; m33
+    carries the director-chain caveat). Full suite 1066/1067 (the one FAIL is still
+    `record_scan`, blocker above); `fight_frame_spine` 600 frames PASS on all captures and 300
+    on the punch.
+- Spec `docs/specs/replay_director.md` + port `0x19C1B0` (J8.1, 2400-group, done 2026-12-20):
+  the replay/record director — §1 mode gate (1 = record: `*(*0x3577C0+0x1C)++`; 2 = replay over
+  2 fighters stride 0xF20, stream at `f+0xD80` fields [0]=cnt [4]=idx [8]=count [0xC]=frame
+  array); §2 frame loop — five store paths, every one stores `base+idx·4` at `0x3577D0+i·4`;
+  §3 post-replay (state 2→3 countdown 8, kind-7 starter `19BE08(0,1)` clears the mode word);
+  §4 apply block — the `AA060` gate then the delay-slot argument chain (`98DD0(0x19)`,
+  `A9050(1)`, `AD730(f0/f1)`, `AEB38(f0/f1)`, `AA0D0(0)`; each callee sees the **post-delay-slot**
+  `a0`) and then **returns** (the `b` at `0x19C400` skips the tail); §5 tail (`AABD8`, gates
+  `s8@0x3564B8`/`u32@0x2AC868`/`0x356054&0x8F0`, `BB590` called ≤5× vs {1,2,0xB,0x17,0x1A},
+  tick≥3 → `9AAE8(0)`,`DE050(0)`,`DFFD8(0)`,`DFFE0`,`DFFE8`→`97888(v0,v1)` — the DFFE8 jal's
+  delay slot copies DFFE0's return). Port `replay_director(ram, call)` with dispatch entry
+  `P(0x19C1B0, 0xA0, none, …)`; all callees go through the hook (10 already ported).
+  - **Two real bugs found by the diff:** (a) the apply chain returns instead of falling into the
+    tail (first version ran the tail — caught at `0x2AC868`/`0x357D3C`); (b) the pre-existing
+    `scene_mark_via_1bc` port (`0x193A90`, reached via `round_action`) wrote at the `node+0x1C`
+    slot instead of **through** the pointer stored there (the jal's delay slot `lw a0, 0x1C(v0)`)
+    — its old test copied RAM *after* the original ran, so the byte checks were vacuous; test
+    fixed to copy before. The `0x198DD0` dispatch entry now declares frame `0xA0` (the
+    original's) so hook callees run below the right frame base.
+  - **Verified:** diff test `replay_director` PASS on all 26 captures (fuzzes mode/flag/state/
+    countdown/tail gates/tick/kind/getter globals/stream fields; full-RAM restore between runs).
+    Mutants 19/20 killed; the survivor (drop tail `DFFD8`) is masked — `DE050(0)` also clears
+    `0x3564B8` (`0x1E00AC`) in every tail-firing state, probe-verified; proof in the spec.
+    Full suite 1067/1068 (only `record_scan` FAIL, blocker above); `fight_frame_spine` PASS
+    600 frames on all captures + 300 on the punch.
+- Spec `docs/specs/pause_control.md` + port `0x1A9100` (J8.1, 2400-group, done 2026-12-20):
+  the pause control driver — the frame-spine head's step 1, the per-frame manager of the pause
+  control block `0x3580A0`. §1 entry (`0x3580E0 = 0` delay slot); §2 the demo gate
+  `u8@0x2A8BFC` (the replay-active byte, **not** `+8` — an early arithmetic slip, caught by the
+  diff at the sound queue `0x1CCA040`), the per-player enable words `0x357D84/88` gating the
+  pad bits `0x356028/2C & 0x800`, the per-state pause-allow table `0x30A288[state·4]`, reason
+  select `s2 ? 4 : s5 ? 2 : s6 ? 1` with `s2 = 0x3580D0` read then cleared (delay slot);
+  §3 the `0x3580A4` request cancel; §4 dispatch on `0x3580A8` vs `0x3580B0`; §5 unpause edge
+  (sound `0x80`, clears, `0x2155E8(i,1)`×2, kind-8 → `0x2B61F4 = 1`); §6 pause edge (`B4 = 0xFF`
+  delay slot, the three s2 paths with the `0x1AC8F8` nine-word clear and the `BC = 1` delay
+  slot, the quiet gate kind ∈ {9} ∪ states {0x1C, 0xA, 0x18} ∪ (kind 7 && `0x2AF140`), then the
+  sound — it plays **unless** kind 8 && `C8 != 0`, and always with id `0x20`: the `0x1A9348`
+  delay slot overwrites `a0` on both paths (first port played id 1 on the kind-8 path — caught
+  by the diff at the sound queue)); §7 tail (`B0 = AC = A8`, `AC` re-cleared when `0x35606C = 0`).
+  Pure accessor callees inlined (spec table); the two sound routines go through the hook.
+  - **Verified:** diff test `pause_control` PASS 1200 samples on all 26 captures (fuzzes the
+    control block, demo byte, enables, pad bits, state table, kind, `0x35606C`, `0x2AF140`,
+    the cleared words; full-RAM restore). Mutants 26/26 killed (`build/mut_pc.sh`). Full suite
+    1068/1069 (only `record_scan` FAIL, blocker above); `fight_frame_spine` PASS 600 frames on
+    all captures + 300 on the punch.
+- Spec `docs/specs/replay_progress_pump.md` + port `0x1A9ED0` (J8.1, 2400-group, done 2026-12-20):
+  the replay progress pump — the hit phase's closing-path call (`frame_spine.md` §5.4, arg `a0`
+  ignored). Early return when `0x3580BC` (replay pause sub-state) or `0x3580C0` (pause-edge
+  marker) is set; kind 7 → `0x26D640(0x10)` (pure slot poke) and **return**; else
+  `0x270518(0x10)` (progress float → `0x357C34`) + `0x1A9450(0,0)` (the replay UI driver — not
+  a census entry, stays behind the hook; its `a0=a1=0` body runs off `s32@0x3580D4` and the
+  slot-107 state). Callees `0x26D640`/`0x270518`/`0x201A88` already ported.
+  - **Verified:** diff test `replay_progress_pump` PASS 1200 samples on all 26 captures
+    (fuzzes the gates, kind, the `0x270518` inputs, slot-107 state, `0x3580D4/DC`; full-RAM
+    restore). Mutants 11/11 killed (`build/mut_rpp.sh`) — the `0x1A9450` call mutant survived
+    until the fuzz learned `0x3580D4 > 0` (the capture value takes the `blez` epilogue jump).
+    Full suite 1069/1070 (only `record_scan` FAIL, blocker above); `fight_frame_spine` PASS.
+- Spec `docs/specs/fighter_sweep.md` + port `0x1AEC50` (J8.1, 2400-group, done 2026-12-20):
+  the fighter sweep driver — hit phase §5.3.3's fifth call: `0x1AE5F8` over P0, P1 (pointers
+  `0x2A9420/24`, P1 read in the jal delay slot after the P0 call) then the `u32@0x3560E0`
+  extra fighters at `u32@0x2A9428 + i·0xF20` (the `blez` gate runs after the two fighter
+  calls). `0x1AE5F8` (per-fighter hit-phase routine, single caller, not census) stays behind
+  the hook; `0x1B9DF8`/`0x1B9E08` are the pure `fighter_count`/`fighter_at` getters.
+  - **Verified:** diff test `fighter_sweep` PASS 1200 samples on all 26 captures (fuzzes the
+    count/base, the fighter `+0x4C` gate and the `+0x4C0..` copy targets; full-RAM restore).
+    Mutants 8/9 killed (`build/mut_fs.sh`); the survivor (P1 read order) is provably
+    equivalent — watch probe: `0x2A9424` is read-only during the run. Full suite 1070/1071
+    (only `record_scan` FAIL, blocker above); `fight_frame_spine` PASS.
+- Spec `docs/specs/round_loss_pause.md` + port `0x1BC090` (J8.1, 2400-group, done 2026-12-20):
+  the round-loss pause driver — called from `0x1BE1D0` (head step 4) when `round_human_lost`
+  (`0x357828`) ≠ 0; returns when `0x35606C < 2 && flow_state == 4`; per player: `0x1E8878(s0,0)`
+  countdown diff, `0x1DE450(s0,0)` gate (needs the slot word `0x357870+s0·4` ≠ 0 and an active
+  UI slot via `0x201BA0`), sub-mode request `0x357D48 = 0x10`, `s1 = (u8@0x2A8BFE == 0) ?
+  1<<s0 : 3` (movz delay slot), `0x1E4F68`/`0x1E4EE8` on the s2 sign, `0x1E4F68(s0^1)`,
+  `0x1E4D70(s1)`, **pause master `0x3580A0 = 1`**, clear `u8@(0x2A8C0D+s0)`. Pure accessors
+  `0x1BB6C8`/`0x1BB590`/`0x197A18`/`0x1A8FA0` inlined; the five helpers (not census) behind
+  the hook.
+  - **Verified:** diff test `round_loss_pause` PASS 1200 samples on all 26 captures (fuzzes
+    all gates + the `0x1E4F68`/`0x1E4EE8` input bytes; full-RAM restore). Mutants 20/20
+    killed (`build/mut_rlp.sh`) — the s2-path swap needed the `0x36C2EB/EC` fuzz (the capture
+    holds 9/0xA there, the same constants `0x1E4EE8` writes — probe-verified via `ee.watch`
+    on `0x36C340`). Full suite 1071/1072 (only `record_scan` FAIL, blocker above);
+    `fight_frame_spine` PASS.
+- Spec `docs/specs/status_flag_scan.md` + port `0x220D00` (J8.1, 2400-group, done 2026-12-20):
+  the movement phase tail — the fight step driver's `0x19A67C` call: memset two local words,
+  `local[1−i] = 0x220BA0(fighter i, i)` for i=0,1 (the store index `s2−i` is computed before
+  `i++` — a cross), then only when `u32@0x2A8BF8 == 9` the extra-slot loop (`count =
+  u32@0x3560E0`, **signed** slt, `0x220BA0(0x1B9E08(i), 2)` ORed into **both** locals), then
+  per player `s1`: gated on `0x220600(s1)`, dispatch `local[s1]` bits through
+  `0x2206C8(s1, flag)` with table `0x40→0x1B, 1→4, 2→5, 4→6, 8→8, 0x10→9, 0x20→7`. Every
+  callee was already ported (`flow_record_fighter_flag_kinds`, `flow_port_is_player`,
+  `flow_record_kind_for_players` in `frame.cpp`), so the port is pure C++, dispatch entry
+  frame 0. The `0x40`/`0x20` arms are dead in the original (the mask only ever holds
+  0x1|0x2|0x4|0x8|0x10 — `0x220BA0`'s only mask writes are ori with those five).
+  - **Verified:** diff test `status_flag_scan` PASS 1200 samples on all 26 captures (fuzzes
+    the mode gate, count incl. `0xFFFFFFFF`, extra-slot pointers, flag bytes, `+0x29A`,
+    player marker, gate inputs incl. pad actives, and dirties the record slot states
+    `0x31A1E8+16k+8` so every `record_kind_slot_set` write is visible; full-RAM restore).
+    Mutants 23/23 killed (`build/mut_sfs.sh`); two removed as provably equivalent (local
+    init value — overwritten before first read; step-4 port gate — re-checked inside
+    `flow_record_kind_for_players`). Full suite 1072/1073 (only `record_scan` FAIL, blocker
+    above); `fight_frame_spine` PASS.
+- Spec `docs/specs/record_slot_pump.md` + port `0x222420` (J8.1, 2400-group, done 2026-12-20):
+  the record slot pump — `fn_0019A3E8`'s call with `a0`/`a1` = P0/P1 records (delay slot):
+  store `0x1CC9CC0/CC4`, zero `0x1CC9CB8` (jal delay slot), `0x2155C0` returns
+  `collision_off_addr()` and the caller derefs it — `flow_set_f_2cc7ac(0.0f)` when
+  `u32@0x356C08 == 1` else `1.0f`; then 8 slots at `0x1CC9D30+i·0x40`: `jalr u32@(rec+0x38)`
+  with `a0 = rec` when non-zero, then **re-read** `s32 u32@(rec+0x30)` and decrement when
+  `> 0` (signed); finally `jal 0x221700` (six 16-byte records at `0x1CC9CC8`, not census).
+  Capture: slot fns `0x2225F8/0x2225B0/0x221A08/0x221A58` (slot 3 counter `0x106`), four
+  empty. Pure callees inlined; the jalr targets and `0x221700` behind the hook (frame 0x30).
+  - **Verified:** diff test `record_slot_pump` PASS 1200 samples on all 26 captures (fuzzes
+    the collision word, slot fn ptrs/counters, the stored words, the six `0x221700` records,
+    slot 8's counter; full-RAM restore). Mutants 22/22 killed (`build/mut_rsp.sh`) — the
+    store mutants needed the fuzz to dirty the capture's already-equal words. Full suite
+    1073/1074 (only `record_scan` FAIL, blocker above); `fight_frame_spine` PASS.
+- Spec `docs/specs/juggle_wall_tick.md` + port `0x242040` (J8.1, 2400-group, done 2026-12-21):
+  the juggle-wall per-frame processor — prologue counters (`0x357AB4/AB8/ABC`, the `0x35735C`
+  phase sum with the `1.0` wrap), per-player loop (bone counter loop writing the height diff at
+  `+0x68` of both blocks, demo gate, state loop with the arm630/record-builder arms, ceiling
+  gained/lost loops, the big loop with the rand gate/lerps/atan2, the tail's `0x73` move-record
+  call), epilogue `s32@0x35734C += 1` **returned in $v0** (the frame's caller reads it — the entry
+  is `integer`, not `none`). Record loop at 0x242570 runs exactly once (the `bgtzl` after the call
+  is always taken). Reset ticks `0x243568`/`0x2433E8` and `0x2436E8` now declare their real frames
+  (0x70/0x70/0x10) in the table and are called **through the dispatcher** so nested machine code
+  starts at the original's sp (the record builder copies uninitialized stack bytes).
+  - **Verified:** diff test `juggle_wall_tick` PASS 2700 samples on all 26 captures (fuzzes the
+    masks, gates, state, counters, entry fields, timers, skeleton quads, demo bit; arms the 630
+    entries so the reset-tick chain runs; skips menu captures' null skeleton chains). The original
+    carries live callee-saved registers into its nested calls (`$fp` = the side's object block,
+    the reset ticks' loop residues) and the record builder `0x23BA70` saves them into the records
+    — the test replays them: probes at the tick's hook-boundary jal sites snapshot `s0–s7/fp/f20–f31`
+    in the original run, `nested_outside` pops them in call order. Mutants 11/12 killed
+    (`build/mut_jwt.sh`; `cgained skip 2->1` live — gate not hit by the fuzz). Full suite
+    1074/1075 (only `record_scan` FAIL, blocker above); `fight_frame_spine` PASS.
+  - **Blocker (dispatcher register fidelity):** the tick reads its callers' stale `f0`/`s0` (the
+    gate-miss store `swc1 f0, 0(s0)` at 0x2432D8) and leaves `f0`/`v1`/`LO` modified for its
+    caller; the C++ frame chain carries no guest register context, so with the port enabled the
+    spine diverges on captures where the tick runs (attract_demo frame 0: the caller's stale `f0`
+    = 7000.0f leaks into the next routine). The spine therefore excludes `0x242040` from its leaf
+    installs (runs as machine code there, like an unported routine) until the dispatcher can carry
+    caller registers into ports; the port is verified by its own test meanwhile. Same root cause as
+    the `$fp` record divergence the test's register replay works around.
+- **Next:** census order continues: `0x19E7C8`, `0x1AD968`, `0x20DE20`, `0x1FA9E0`, `0x226BE8`,
+  `0x253E28`, `0x23C178`, `0x1A16F8`, `0x1A7F58`, `0x2256B0`, `0x241AD8`, `0x182430`, then the
+  1-hit entries.

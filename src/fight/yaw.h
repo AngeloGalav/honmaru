@@ -24,6 +24,11 @@ void quat_matrix(std::span<u8> ram, u32 out, u32 m);
 // stack local, which the ports hold as an array instead of an address).
 void quat_matrix_words(std::span<u8> ram, u32 out, const u32 q[4]);
 
+// The same again with the matrix as 16 words in hand (callers whose matrix output is the
+// original's own stack, which the ports hold as an array). out[0..11] and out[15] are written,
+// out[12..14] left as they were.
+void quat_matrix_words_to(const u32 q[4], u32 out[16]);
+
 // fn @ 0x252FE0(out, m): the quaternion of the rotation matrix m — the inverse of
 // quat_matrix. With the rows at m+0x00/+0x10/+0x20 (stride 0x10, fourth column unused), the
 // squared components are x² = (m00−m11−m22+1)/4, y² = (−m00+m11−m22+1)/4, z² =

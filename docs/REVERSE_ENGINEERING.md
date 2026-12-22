@@ -78,3 +78,13 @@ the user's own `SLUS_203.28`, and compares their outputs with the reimplementati
 ([dev/DIFF_HARNESS.md](dev/DIFF_HARNESS.md)). It is a developer tool, not part of the shipped game, and needs the
 user's disc to run. Tests contain only addresses, argument layouts and input generators, never original code or
 data.
+
+**The stale-stack contract.** A port must reproduce the guest-frame side effects its machine-code original
+left behind, not just the return values and the arguments' memory. Unported callees below a ported routine
+read stale stack slots as inputs — typically a prologue register save that a later callee loads back as a
+float (`swc1 f21, 0x28(sp)` … `lwc1 f15, 0xB8(sp)`). If the port skips the save, the consumer reads whatever
+the test harness left there (often 0) and diverges — a divide-by-zero NaN deep in the camera chain was the
+symptom in `0x216928`'s family, see `docs/specs/camera_shot_select.md` §7.1). Two consequences: a diff test
+must restore the **full** RAM (stack included, zeroed) between the original and the port run, or the port
+silently inherits the original run's dirty stack; and a "stale stack" note in a spec is a contract to
+reproduce, not noise to ignore.

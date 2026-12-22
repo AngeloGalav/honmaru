@@ -12,8 +12,19 @@
 #include "fight/bones.h"
 #include "fight/body.h"
 #include "fight/body_pose.h"
+#include "fight/camera_director.h"
+#include "fight/camera_focus.h"
+#include "fight/camera_focus_weight.h"
+#include "fight/camera_height.h"
+#include "fight/camera_record.h"
+#include "fight/camera_render.h"
+#include "fight/camera_shot_helpers.h"
+#include "fight/camera_shot_select.h"
+#include "fight/camera_shot_record.h"
+#include "fight/camera_view.h"
 #include "fight/conditions.h"
 #include "fight/demo.h"
+#include "fight/dist_update.h"
 #include "fight/damage.h"
 #include "fight/effects.h"
 #include "fight/facing.h"
@@ -37,8 +48,19 @@
 #include "fight/push.h"
 #include "fight/skeleton_steps.h"
 #include "fight/chains.h"
+#include "fight/cpu_ai.h"
+#include "fight/fighter_state.h"
+#include "fight/record_scan.h"
+#include "fight/replay_director.h"
+#include "fight/pause_control.h"
+#include "fight/replay_progress_pump.h"
+#include "fight/fighter_sweep.h"
+#include "fight/round_loss_pause.h"
+#include "fight/status_flag_scan.h"
+#include "fight/record_slot_pump.h"
 #include "fight/hud_fill.h"
 #include "fight/hud_text.h"
+#include "fight/juggle_wall_tick.h"
 #include "fight/front_push.h"
 #include "fight/select_draw.h"
 #include "fight/front_setup.h"
@@ -71,6 +93,7 @@
 #include "fight/view.h"
 #include "fight/yaw.h"
 #include "sdk/acos.h"
+#include "sdk/asin.h"
 #include "sdk/atan2.h"
 #include "sdk/cvt.h"
 #include "sdk/fmod.h"
@@ -240,6 +263,8 @@ u32 stage_pass1_hook(std::span<u8> ram, u32 centre, u32 radius) {
 }
 
 const Port kTable[] = {
+    P(0x180498, 0xE0, integer, "camera_view_record_build",
+      return I(camera_view_record_build(c.ram, c.arg(0), c.sp));),
     P(0x181108, 0x1B0, none, "stage_object_update",
       stage_object_update(c.ram, c.arg(0), s32(c.arg(1)), StageFadeHooks{stage_pass1_hook}); return kVoid;),
     P(0x1827F8, 0, integer, "opponent_context_ptr", return I(s32(opponent_context_ptr(c.ram, c.arg(0))));),
@@ -311,6 +336,7 @@ const Port kTable[] = {
       return I(s32(head_aim_set_bone2(c.ram, c.arg(0), c.arg(1), c.farg(0), c.farg(1), c.sp)));),
     // The head aim keeps a track flag in its stack frame between frames: it runs at the original's frame.
     P(0x18B5E8, 0x270, none, "head_aim", head_aim(c.ram, c.arg(0), c.sp, HeadAimHooks{hook_call_f}); return kVoid;),
+    P(0x18D3A0, 0x30, none, "camera_render_setup", camera_render_setup(c.ram, hook_call_f); return kVoid;),
     // Pointers outside main RAM (the original 0x18E1E0 works in the scratchpad, 0x70000000) run as
     // the original.
     P(0x18D9E0, 0, none, "euler_matrix", {
@@ -346,8 +372,16 @@ const Port kTable[] = {
             return kDecline;
         return kVoid;
     }),
-    P(0x193A90, 0, integer, "scene_mark_via_1bc",
-      return I(s32(scene_mark_via_1bc(c.ram, c.arg(0), c.arg(1))));),
+    // The node pointer at +0x1BC, or the mark pointer at +(node)0x1C it leads to, can be a
+    // scratchpad address (0x70000000): those accesses live in the interpreter's scratch, outside
+    // main RAM, so such calls run as the original.
+    P(0x193A90, 0, integer, "scene_mark_via_1bc", {
+        const u32 node = rd32(c.ram, phys(c.arg(0)) + 0x1BC);
+        if (phys(node) >= c.ram.size() ||
+            (node != 0 && phys(rd32(c.ram, phys(node) + 0x1C)) >= c.ram.size()))
+            return kDecline;
+        return I(s32(scene_mark_via_1bc(c.ram, c.arg(0), c.arg(1))));
+    }),
     P(0x193F50, 0, integer, "grid_cell_test",
       return I(s32(grid_cell_test(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3))));),
     P(0x194FD8, 0, integer, "scene_add_if_5c_bit",
@@ -407,7 +441,7 @@ const Port kTable[] = {
     P(0x1989C0, 0, integer, "round_move_done", return I(s32(round_move_done(c.ram, c.arg(0))));),
     P(0x198A00, 0, integer, "round_move_done_any",
       return I(s32(round_move_done_any(c.ram, c.arg(0), c.arg(1))));),
-    P(0x198DD0, 0, none, "round_action",
+    P(0x198DD0, 0xA0, none, "round_action", // frame 0xA0: the original's addiu (its hook callees run below it)
       round_action(c.ram, c.arg(0), RoundHooks{hook_call}); return kVoid;),
     P(0x199C78, 0, none, "round_set_6d0", round_set_6d0(c.ram, c.arg(0)); return kVoid;),
     P(0x199D08, 0, none, "fighters_set_6d0", fighters_set_6d0(c.ram, c.arg(0)); return kVoid;),
@@ -437,6 +471,7 @@ const Port kTable[] = {
       return I(s32(flow_record_push_19bed0(c.ram, c.arg(0), c.arg(1), c.arg(2))));),
     P(0x19BF80, 0, integer, "flow_record_run_push_19bf80",
       return I(s32(flow_record_run_push_19bf80(c.ram, c.arg(0), c.arg(1), c.arg(2))));),
+    P(0x19C1B0, 0xA0, none, "replay_director", replay_director(c.ram, hook_call); return kVoid;),
     P(0x19C8F8, 0, integer, "round_prompt_shown", return I(s32(round_prompt_shown(c.ram)));),
     P(0x19D838, 0, none, "input_rings_clear", input_rings_clear(c.ram, c.arg(0)); return kVoid;),
     P(0x19D8D8, 0, integer, "input_history_record",
@@ -578,6 +613,13 @@ const Port kTable[] = {
     P(0x1A4CD0, 0, none, "flow_set_1000_triple", flow_set_1000_triple(c.ram, c.arg(0)); return kVoid;),
     P(0x1A4CE8, 0x30, integer, "flow_fighter_distance",
       return I(flow_fighter_distance(c.ram, FlowDistanceHooks{hook_call_f}));),
+    // The per-frame distance pass: distance globals, arena midpoint, far-fighter snap and the
+    // per-fighter distance fields. Facts: docs/specs/dist_update.md.
+    P(0x1A4DE0, 0, none, "dist_update", {
+        if (!dist_update(c.ram))
+            return kDecline;
+        return kVoid;
+    }),
     P(0x1A54A0, 0, none, "facing_update", facing_update(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x1A5720, 0, none, "fighters_clear_25c_25e", fighters_clear_25c_25e(c.ram); return kVoid;),
     P(0x1A57E0, 0x30, none, "body_push", body_push(c.ram, c.sp, hook_call_f); return kVoid;),
@@ -601,6 +643,9 @@ const Port kTable[] = {
                   dispatch(ram, 0x1C1240, args, 3);
               }});
       return kVoid;),
+    // The 0x76 transition pump for the two tracked fighters. Facts: docs/specs/transition_pump.md.
+    P(0x1A6270, 0x70, none, "transition_pump_76",
+      transition_pump_76(c.ram, hook_call_f); return kVoid;),
     P(0x1A67B0, 0, none, "transition_phase",
       transition_phase(c.ram, TransitionHooks{
                          [](std::span<u8> ram, u32 req, u32 a, u32 b) -> bool {
@@ -653,6 +698,12 @@ const Port kTable[] = {
     P(0x1A90A0, 0, integer, "flow_get_3580e0", return I(s32(flow_get_3580e0(c.ram)));),
     P(0x1A90E0, 0, integer, "flow_get_3580b0", return I(s32(flow_get_3580b0(c.ram)));),
     P(0x1A90F0, 0, none, "flow_set_3580b0", flow_set_3580b0(c.ram, c.arg(0)); return kVoid;),
+    P(0x1A9100, 0x90, none, "pause_control", // frame 0x90: the original's
+      if (rd8(c.ram, 0x2A8BFC) != 0 && // the state table read could run off the end of RAM
+          u64(0x30A288) + u64(rd32(c.ram, 0x357830)) * 4 + 4 > c.ram.size())
+          return kDecline;
+      pause_control(c.ram, hook_call); return kVoid;),
+    P(0x1A9ED0, 0x10, none, "replay_progress_pump", replay_progress_pump(c.ram, hook_call); return kVoid;),
     P(0x1A9F40, 0, integer, "flow_dec_3577f4_if_3577f0_1_or_3",
       return I(flow_dec_3577f4_if_3577f0_1_or_3(c.ram));),
     P(0x1AA008, 0, integer, "flow_3577f0_gate_call_250cd8",
@@ -697,6 +748,7 @@ const Port kTable[] = {
     P(0x1AE4A0, 0, none, "flow_phase7_end_pose", flow_phase7_end_pose(c.ram); return kVoid;),
     P(0x1AEB38, 0, none, "fighter_reset_3a8_pairs",
       fighter_reset_3a8_pairs(c.ram, c.arg(0)); return kVoid;),
+    P(0x1AEC50, 0x50, none, "fighter_sweep", fighter_sweep(c.ram, hook_call); return kVoid;),
     P(0x1AECD8, 0, integer, "turn_clamp", return I(turn_clamp(s32(c.arg(0)), s32(c.arg(1))));),
     P(0x1AED10, 0, integer, "turn_overshoot",
       return I(turn_overshoot(s32(c.arg(0)), s32(c.arg(1)), s32(c.arg(2))));),
@@ -710,6 +762,13 @@ const Port kTable[] = {
     P(0x1AF168, 0xF0, none, "fighter_movement",
       fighter_movement(c.ram, c.arg(0), MovementHooks{hook_call_f}); return kVoid;),
     P(0x1B0C00, 0x50, none, "fighter_step", fighter_step(c.ram, hook_call_f); return kVoid;),
+    // The 0x10-frame thunk of fighter_movement (0x1AF168): its own entry so the callee's frame
+    // lands at the original's absolute stack address (docs/specs/transition_pump.md §2).
+    P(0x1B0C90, 0x10, none, "fighter_movement_thunk", {
+        const u32 x[1] = {c.arg(0)};
+        hook_call_f(c.ram, 0x1AF168, x, 1, nullptr, 0);
+        return kVoid;
+    }),
     P(0x1B0CB0, 0, none, "fighter_copy_e00_630_pos_674",
       fighter_copy_e00_630_pos_674(c.ram, c.arg(0)); return kVoid;),
     P(0x1B0CD8, 0, none, "fighter_pos_delta_640",
@@ -726,6 +785,7 @@ const Port kTable[] = {
     P(0x1B1048, 0x20, none, "speed_mode_schedule", speed_mode_schedule(c.ram, c.arg(0)); return kVoid;),
     P(0x1B1188, 0, integer, "fighter_clear_edc_ee0_ee2",
       return I(s32(fighter_clear_edc_ee0_ee2(c.ram, c.arg(0), c.arg(1))));),
+    P(0x1B11E0, 0, none, "secondary_anim_step", secondary_anim_step(c.ram, c.arg(0)); return kVoid;),
     P(0x1B1AC0, 0, real, "flow_lorenz_step", return F(flow_lorenz_step(c.ram, c.arg(0)));),
     P(0x1B1B50, 0, integer, "flow_lorenz_history_tick",
       return I(s32(flow_lorenz_history_tick(c.ram, c.arg(0))));),
@@ -809,6 +869,10 @@ const Port kTable[] = {
                       FighterInitHooks{hook_call}); return kVoid;),
     P(0x1BA508, 0, integer, "round_extra_fighters_reset",
       return I(s32(round_extra_fighters_reset(c.ram, RoundHooks{hook_call})));),
+    P(0x1BA7A0, 0xC0, none, "camera_focus_update",
+      if (!camera_focus_update(c.ram, c.sp))
+          return kDecline;
+      return kVoid;),
     P(0x1BAE50, 0, real, "flow_get_357814", return F(flow_get_357814(c.ram));),
     P(0x1BAE58, 0, real, "flow_get_357818", return F(flow_get_357818(c.ram));),
     P(0x1BAE60, 0, none, "fighter_extra_pos_copy", fighter_extra_pos_copy(c.ram); return kVoid;),
@@ -823,6 +887,7 @@ const Port kTable[] = {
     P(0x1BBB28, 0, none, "round_match_result", round_match_result(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x1BBC08, 0, integer, "round_tie_break", return I(s32(round_tie_break(c.ram)));),
     P(0x1BBE70, 0, none, "round_score", round_score(c.ram, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x1BC090, 0x70, none, "round_loss_pause", round_loss_pause(c.ram, hook_call); return kVoid;),
     P(0x1BC808, 0, none, "round_state3", round_state3(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x1BCB08, 0, none, "round_live",
       round_live(c.ram, c.arg(0), c.arg(1), RoundHooks{hook_call}); return kVoid;),
@@ -853,6 +918,18 @@ const Port kTable[] = {
     // The frame covers the original's 0xA0; the out-vector hooks scratch at +0x80.
     P(0x1C1240, 0xA0, none, "req_effect",
       req_effect(c.ram, c.arg(0), c.arg(1), c.arg(2), kEffectDispatchHooks); return kVoid;),
+    P(0x1C27E8, 0x90, none, "record_scan_worker",
+      record_scan_worker(c.ram, c.arg(0), c.arg(1), c.sp, hook_call_f); return kVoid;),
+    P(0x1C2B08, 0x60, none, "record_scan_pump",
+      record_scan_pump(c.ram, c.arg(0), hook_call_f); return kVoid;),
+    // The 0x10-frame thunk of record_scan_worker with flag 0 (docs/specs/transition_pump.md §2).
+    // (No brace-init commas here: the P macro would read them as argument separators.)
+    P(0x1C2C18, 0x10, none, "record_scan_worker0_thunk", {
+        u32 x[2] = {c.arg(0)};
+        x[1] = 0;
+        hook_call_f(c.ram, 0x1C27E8, x, 2, nullptr, 0);
+        return kVoid;
+    }),
     P(0x1C2C78, 0, integer, "ai_queue_hit_8022_1c2c78",
       return I(s32(ai_queue_hit_8022_1c2c78(c.ram, c.arg(0))));),
     // The original loads the AI block from the global 0x356178 and returns it in v0.
@@ -1562,6 +1639,8 @@ const Port kTable[] = {
     P(0x215E50, 0, integer, "flow_test_3579e0", return I(s32(flow_test_3579e0(c.ram, c.arg(0))));),
     P(0x215E60, 0, integer, "demo_bit", return I(demo_bit(c.ram, c.arg(0), s32(c.arg(1))) ? 1 : 0);),
     P(0x215E78, 0, integer, "flow_test_3579e4", return I(s32(flow_test_3579e4(c.ram, c.arg(0))));),
+    P(0x215E88, 0x70, none, "camera_lookat_fov",
+      camera_lookat_fov(c.ram, c.sp, c.arg(0), c.arg(1), c.arg(2), c.farg(0)); return kVoid;),
     P(0x2162A8, 0, none, "flow_angle16_rot_matrix",
       flow_angle16_rot_matrix(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x2163A8, 0xE0, none, "flow_rot_offset_xyz",
@@ -1597,6 +1676,10 @@ const Port kTable[] = {
       return I(flow_submode_13_or_1cc9620_lt4(c.ram, [](std::span<u8> ram, u32 addr, const u32*, u32) {
           return u32(dispatch(ram, addr, nullptr, 0).v0);
       }));),
+    P(0x216928, 0x90, none, "camera_director",
+      camera_director(c.ram, c.arg(0), c.arg(1), c.sp, hook_call); return kVoid;),
+    P(0x216BB8, 0xF0, integer, "camera_view_build",
+      return I(s32(camera_view_build(c.ram, c.sp, hook_call_f)));),
     P(0x216FA0, 0, integer, "flow_set_1cc98fc_1", return I(s32(flow_set_1cc98fc_1(c.ram)));),
     P(0x216FB0, 0, integer, "flow_set_1cc9900_5", return I(s32(flow_set_1cc9900_5(c.ram)));),
     P(0x216FC0, 0, none, "flow_clear_1cc98fc", flow_clear_1cc98fc(c.ram); return kVoid;),
@@ -1608,6 +1691,8 @@ const Port kTable[] = {
     P(0x217020, 0, none, "flow_copy_1cc98c0", flow_copy_1cc98c0(c.ram, c.arg(0)); return kVoid;),
     P(0x217038, 0, none, "flow_copy_1cc98d0", flow_copy_1cc98d0(c.ram, c.arg(0)); return kVoid;),
     P(0x217050, 0, real, "flow_get_f_1cc98e0", return F(flow_get_f_1cc98e0(c.ram));),
+    P(0x2172E0, 0x1C0, none, "camera_shot_select",
+      camera_shot_select(c.ram, c.arg(0), c.arg(1), c.arg(2), c.sp, hook_call); return kVoid;),
     P(0x2184E8, 0, integer, "copy_38_3c_from_14c_swap",
       return I(copy_38_3c_from_14c_swap(c.ram, c.arg(0), c.arg(1), c.arg(2)));),
     P(0x218518, 0, integer, "obj_sign_pair_14c",
@@ -1685,6 +1770,12 @@ const Port kTable[] = {
       return kVoid;),
     P(0x21D9A0, 0, integer, "atan2_turn_16",
       return I(s32(atan2_turn_16(c.ram, c.farg(0), c.farg(1))));),
+    P(0x21D9E0, 0xA0, real, "camera_shot_blend",
+      return F(camera_shot_blend(c.ram, c.sp, c.arg(1), c.arg(2), c.arg(3), c.arg(4 + 0),
+                                 c.arg(4 + 1), c.arg(4 + 2), c.arg(4 + 3), c.farg(0), c.farg(1),
+                                 c.farg(2), hook_call));),
+    P(0x21DDA8, 0x30, none, "camera_quad_clamp",
+      camera_quad_clamp(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x21E040, 0, none, "flow_copy_pair_and_clamp_968",
       flow_copy_pair_and_clamp_968(c.ram, c.arg(1), c.arg(2), c.arg(4 + 0), c.arg(4 + 1), c.arg(4 + 2),
                                    c.arg(4 + 3));
@@ -1699,8 +1790,13 @@ const Port kTable[] = {
     P(0x21E280, 0, none, "flow_midpoint_pair",
       flow_midpoint_pair(c.ram, c.arg(1), c.arg(2), c.arg(3), c.arg(4 + 0), c.arg(4 + 1));
       return kVoid;),
+    P(0x21E310, 0x140, real, "camera_shot_distance",
+      return F(camera_shot_distance(c.ram, c.sp, c.arg(1), c.arg(2), c.arg(3), c.arg(4 + 0),
+                                    c.farg(0)));),
     P(0x21E630, 0, none, "flow_reset_block_group",
       flow_reset_block_group(c.ram, c.arg(0)); return kVoid;),
+    P(0x21E678, 0x90, none, "camera_shot_record",
+      camera_shot_record(c.ram, c.arg(0), c.arg(1), c.arg(2), hook_call); return kVoid;),
     P(0x21F500, 0, none, "obj_store_0_call_218460_gate",
       obj_store_0_call_218460_gate(c.ram, c.arg(0), c.arg(1),
           [](std::span<u8> ram, u32 addr, const u32* a, u32 n) {
@@ -1715,6 +1811,7 @@ const Port kTable[] = {
       flow_record_kind_for_players(c.ram, s32(c.arg(0)), c.arg(1)); return kVoid;),
     P(0x220BA0, 0, integer, "flow_record_fighter_flag_kinds",
       return I(s32(flow_record_fighter_flag_kinds(c.ram, c.arg(0), s32(c.arg(1)))));),
+    P(0x220D00, 0, none, "status_flag_scan", status_flag_scan(c.ram); return kVoid;),
     P(0x220EF0, 0, none, "flow_record_all_players",
       flow_record_all_players(c.ram, c.arg(0)); return kVoid;),
     P(0x220F38, 0, none, "flow_record_kinds_by_case",
@@ -1726,6 +1823,8 @@ const Port kTable[] = {
     P(0x221938, 0x40, real, "flow_dist_point_line",
       return F(flow_dist_point_line(c.ram, c.arg(0), c.arg(1), c.arg(2), c.sp));),
     P(0x222408, 0, none, "flow_clear_1cc9cb4_pair", flow_clear_1cc9cb4_pair(c.ram); return kVoid;),
+    P(0x222420, 0x30, none, "record_slot_pump",
+      record_slot_pump(c.ram, c.arg(0), c.arg(1), hook_call); return kVoid;),
     P(0x2224E8, 0x80, none, "sound_channels_fade_line_dist",
       sound_channels_fade_line_dist(c.ram, c.arg(0), c.sp); return kVoid;),
     P(0x2225F8, 0, none, "sound_channels_queue_at",
@@ -1850,6 +1949,10 @@ const Port kTable[] = {
     P(0x22C7A8, 0, integer, "text_queue_terminate", return I(s32(text_queue_terminate(c.ram, c.arg(0))));),
     P(0x231730, 0, integer, "text_busy_byte", return I(s32(c.ram[0x1CD58C1]));),
     P(0x231AE8, 0, integer, "flow_set_1cd58c3_1", return I(s32(flow_set_1cd58c3_1(c.ram)));),
+    // The scratchpad bump allocator: it writes only the scratchpad header (outside main RAM,
+    // unread by the ported flow) and returns the block base; the hook word at scratch+0x38 is
+    // never set in any flow the engine runs. Facts: docs/specs/scratch_alloc.md.
+    P(0x2320E0, 0, integer, "scratch_alloc", return I(0x70000050);),
     P(0x2332E8, 0, none, "flow_clear_node_pool", flow_clear_node_pool(c.ram); return kVoid;),
     P(0x233328, 0, integer, "flow_set_357278_1", return I(s32(flow_set_357278_1(c.ram)));),
     P(0x233510, 0, integer, "flow_calc_356000_gaps", return I(flow_calc_356000_gaps(c.ram));),
@@ -1924,18 +2027,20 @@ const Port kTable[] = {
       return I(s32(fighter_record_31fc40(c.ram, c.arg(0))));),
     P(0x23F580, 0, integer, "flow_addr_320180", return I(s32(flow_addr_320180(c.arg(0))));),
     P(0x23F660, 0, none, "flow_clear_357338_pair", flow_clear_357338_pair(c.ram); return kVoid;),
+    P(0x242040, 0x160, integer, "juggle_wall_tick",
+      return I(s32(juggle_wall_tick(c.ram, c.sp, hook_call)));),
     P(0x2433C0, 0, integer, "flow_request_2409f0", return I(s32(flow_request_2409f0(c.ram)));),
-    P(0x2433E8, 0, integer, "block_2d3630_reset_tick",
+    P(0x2433E8, 0x70, integer, "block_2d3630_reset_tick",
       return I(s32(block_2d3630_reset_tick(c.ram,
           [](std::span<u8> ram, u32 addr, const u32* a, u32 n) {
               return u32(dispatch(ram, addr, a, n).v0);
           })));),
-    P(0x243568, 0, integer, "block_2d3c50_reset_tick",
+    P(0x243568, 0x70, integer, "block_2d3c50_reset_tick",
       return I(s32(block_2d3c50_reset_tick(c.ram,
           [](std::span<u8> ram, u32 addr, const u32* a, u32 n) {
               return u32(dispatch(ram, addr, a, n).v0);
           })));),
-    P(0x2436E8, 0, integer, "obj_call_30_gate_20",
+    P(0x2436E8, 0x10, integer, "obj_call_30_gate_20",
       return I(s32(obj_call_30_gate_20(c.ram, c.arg(0),
           [](std::span<u8> ram, u32 addr, const u32* a, u32 n) {
               return u32(dispatch(ram, addr, a, n).v0);
@@ -2070,16 +2175,21 @@ const Port kTable[] = {
       fighters_stage_bones_20_356088(c.ram); return kVoid;),
     P(0x253400, 0, none, "fighter_stage_bones_20_356088",
       fighter_stage_bones_20_356088(c.ram, c.arg(0)); return kVoid;),
+    P(0x253440, 0, none, "fighter_state_pump",
+      fighter_state_pump(c.ram, c.arg(0)); return kVoid;),
     P(0x253650, 0, integer, "fighter_arm_root_push",
       return I(s32(fighter_arm_root_push(c.ram, c.arg(0))));),
     P(0x253728, 0, integer, "fighter_set_e6c_e70_e74_window",
       return I(s32(fighter_set_e6c_e70_e74_window(c.ram, c.arg(0))));),
     P(0x253840, 0, integer, "fighter_set_e6c_e70_e74",
       return I(s32(fighter_set_e6c_e70_e74(c.ram, c.arg(0))));),
+    P(0x2538A0, 0, none, "anim_apply", anim_apply(c.ram, c.arg(0)); return kVoid;),
     P(0x253D50, 0, none, "fighter_step_root_push",
       fighter_step_root_push(c.ram, c.arg(0)); return kVoid;),
     P(0x253F38, 0, integer, "motion_sample_ptr", return I(s32(motion_sample_ptr(c.arg(0))));),
     P(0x253FD0, 0, integer, "scene_transform_addr", return I(s32(scene_transform_addr(c.ram, c.arg(0))));),
+    P(0x253FF0, 0x500, integer, "cpu_ai_tick",
+      return I(s32(cpu_ai_tick(c.ram, c.arg(0), c.arg(1), c.arg(2), c.sp)));),
     P(0x254EB0, 0, integer, "ai_speed_state", return I(s32(ai_speed_state(c.ram, c.arg(0), c.arg(1))));),
     P(0x254F30, 0, integer, "or_f0_and_set_one", return I(s32(or_f0_and_set_one(c.ram, c.arg(0), c.arg(1))));),
     P(0x255DE0, 0, integer, "copy_30f_e60_c0_e78",
@@ -2109,6 +2219,10 @@ const Port kTable[] = {
     P(0x2586A8, 0x110, none, "costume_nodes", costume_nodes(c.ram, c.arg(0), c.sp, hook_call_f); return kVoid;),
     P(0x258D50, 0, none, "rig_compose_extras_tail",
       rig_compose_extras_tail(c.ram, c.arg(0)); return kVoid;),
+    P(0x258DB0, 0xA0, none, "camera_projection",
+      camera_projection(c.ram, c.sp, c.farg(0), c.farg(1), c.farg(2), c.farg(3), c.farg(4),
+                        c.farg(5), c.farg(6));
+      return kVoid;),
     P(0x2598E8, 0, none, "flow_clear_357460_pair", flow_clear_357460_pair(c.ram); return kVoid;),
     P(0x259C88, 0, none, "table_357bf8_sample",
       table_357bf8_sample(c.ram, c.arg(0), c.arg(1), c.arg(2), c.farg(0)); return kVoid;),
@@ -2124,6 +2238,8 @@ const Port kTable[] = {
       fighters_reset_rig_matrices(c.ram); return kVoid;),
     P(0x25B2E0, 0, real, "approach_clamp",
       return F(approach_clamp(c.arg(0), c.arg(1), c.farg(0), c.farg(1), c.farg(2)));),
+    P(0x25B330, 0xD0, none, "camera_focus_weight",
+      camera_focus_weight(c.ram, c.sp, hook_call); return kVoid;),
     P(0x25BEA8, 0, none, "self_rel_lists_relocate",
       self_rel_lists_relocate(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
     P(0x25BF40, 0, none, "self_rel_relocate_walk",
@@ -2131,8 +2247,10 @@ const Port kTable[] = {
     P(0x25BFD0, 0, none, "self_rel_relocate_pair",
       self_rel_relocate_pair(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
     P(0x25C028, 0, integer, "demo_active", return I(demo_active(c.ram) ? 1 : 0);),
+    P(0x25C068, 0, integer, "demo_pad_fighters", return I(demo_pad_fighters(c.ram));),
     P(0x25C0C0, 0, integer, "fighter_list_base", return I(s32(fighter_list_base(c.ram)));),
     P(0x25C0F0, 0, integer, "demo_fighter", return I(s32(demo_fighter(c.ram, c.arg(0))));),
+    P(0x25C5A0, 0, integer, "demo_replay_gate", return I(demo_replay_gate(c.ram));),
     P(0x25DAB0, 0, none, "flow_set_357468_8_flag",
       flow_set_357468_8_flag(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x25DAD8, 0, integer, "self_rel_pair_finalize",
@@ -2141,6 +2259,7 @@ const Port kTable[] = {
     P(0x2623C8, 0, none, "block_2dcdd0_find4", block_2dcdd0_find4(c.ram, c.arg(0)); return kVoid;),
     P(0x262470, 0, none, "block_2dcdd0_find1_demo",
       block_2dcdd0_find1_demo(c.ram, c.arg(0)); return kVoid;),
+    P(0x2632B0, 0, integer, "flow_test_1d83e28", return I(flow_test_1d83e28(c.ram));),
     P(0x266908, 0, none, "flow_fill_1d83e90", flow_fill_1d83e90(c.ram, c.arg(0)); return kVoid;),
     P(0x267458, 0, integer, "flow_addr_357598", return I(s32(flow_addr_357598()));),
     P(0x267488, 0, integer, "flow_addr_3575a4", return I(s32(flow_addr_3575a4()));),
@@ -2359,7 +2478,9 @@ const Port kTable[] = {
     P(0x297A90, 0, real, "sdk::modff",
       const auto m = sdk::modff(c.farg(0)); wr32(c.ram, c.arg(0), m.second); return F(m.first);),
     P(0x297B30, 0, real, "sdk::sinf", return F(sdk::sinf(c.farg(0)));),
+    P(0x297C20, 0, real, "sdk::tanf", return F(sdk::tanf(c.farg(0)));),
     P(0x297CA8, 0, real, "sdk::acosf_errno", return F(sdk::acosf_errno(c.ram, c.farg(0)));),
+    P(0x297DA8, 0, real, "sdk::asinf_errno", return F(sdk::asinf_errno(c.ram, c.farg(0)));),
     P(0x297EA8, 0, real, "sdk::atan2f", return F(sdk::atan2f(c.farg(0), c.farg(1)));),
     P(0x297FD0, 0x80, real, "fmodf", {
         const auto r = sdk::fmodf(c.ram, c.farg(0), c.farg(1));

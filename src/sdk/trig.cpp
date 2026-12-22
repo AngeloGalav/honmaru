@@ -452,6 +452,92 @@ u32 sinf(u32 x) {
     return 0; // unreachable
 }
 
+u32 kernel_tanf(u32 x, u32 y, s32 n) {
+    const u32 ix = x & 0x7FFFFFFFu;
+    // Tiny band (|x| <= 0x317FFFFF bits, trunc(x) == 0): x == ±0 in an odd quadrant is the
+    // π/2 pole (1/|x| = +inf); otherwise tan is x itself (n = 1) or the reciprocal −1/x.
+    if (!(0x317FFFFFu < ix) && ee::to_int(x) == 0) {
+        if ((ix | u32(n + 1)) == 0u)
+            return ee::div(0x3F800000u, fabsf(x));
+        if (n == 1)
+            return x;
+        return ee::div(0xBF800000u, x);
+    }
+    // Upper band (0x3F2CA13F < ix): fold |x| down to π/4. The small band keeps x's sign (the
+    // polynomial is odd); the upper band negates first and restores the sign at the end.
+    u32 xx = x, yy = y;
+    if (0x3F2CA13Fu < ix) {
+        if (s32(x) < 0)
+            xx = ee::neg(xx), yy = ee::neg(yy);
+        const u32 d = ee::sub(0x3F490FDAu, xx);
+        yy = ee::sub(0x33222168u, yy);
+        xx = ee::add(d, yy);
+        yy = 0u;
+    }
+    // The 13-term table at 0x353CF8 (verified against the disc), in the original's order.
+    const u32 z = ee::mul(xx, xx);
+    const u32 r = ee::mul(z, z);
+    const u32 x3 = ee::mul(z, xx);
+    u32 f4 = ee::mul(r, 0x37D95384u);
+    u32 f5 = ee::mul(r, 0xB79BAE5Fu);
+    const u32 f9 = ee::mul(0x3EAAAAABu, x3);
+    u32 f6 = ee::add(0x3895C07Au, f4);
+    u32 f2 = ee::add(0x38A3F445u, f5);
+    f6 = ee::mul(r, f6);
+    f2 = ee::mul(r, f2);
+    u32 f3 = ee::add(0x398137B9u, f6);
+    u32 f0 = ee::add(0x3A1A26C8u, f2);
+    f3 = ee::mul(r, f3);
+    f0 = ee::mul(r, f0);
+    u32 f7 = ee::add(0x3ABEDE48u, f3);
+    u32 f1 = ee::add(0x3B6B6916u, f0);
+    f7 = ee::mul(r, f7);
+    f1 = ee::mul(r, f1);
+    f4 = ee::add(0x3C11371Fu, f7);
+    f5 = ee::add(0x3CB327A4u, f1);
+    f4 = ee::mul(r, f4);
+    f5 = ee::mul(r, f5);
+    const u32 f8 = ee::add(0x3D5D0DD1u, f4);
+    f3 = ee::add(0x3E088889u, f5);
+    f4 = ee::mul(z, f8);
+    f0 = ee::add(f3, f4);
+    f0 = ee::mul(x3, f0);
+    f0 = ee::add(f0, yy);
+    f0 = ee::mul(z, f0);
+    f3 = ee::add(yy, f0);
+    f3 = ee::add(f3, f9);
+    const u32 u = ee::add(xx, f3); // the merge delay slot: f11 = x + poly on both paths
+    if (!(0x3F2CA13Fu < ix)) {     // small band
+        if (n == 1)
+            return u;
+        // n == −1: hi/lo split of r = −1/u for the corrected reciprocal.
+        const u32 hi_u = u & 0xFFFFF000u;
+        const u32 rv = ee::div(0xBF800000u, u);
+        const u32 hi_r = rv & 0xFFFFF000u;
+        u32 t = ee::add(0x3F800000u, ee::mul(hi_r, hi_u));
+        t = ee::add(t, ee::mul(hi_r, ee::sub(f3, ee::sub(hi_u, x))));
+        return ee::add(hi_r, ee::mul(rv, t));
+    }
+    // Upper band: n − 2·(u − u²/(u + n)), negated back for the original x's sign.
+    const u32 nf = ee::from_int(n);
+    u32 f = ee::div(ee::mul(u, u), ee::add(u, nf));
+    f = ee::sub(f, f3);
+    f = ee::sub(xx, f);
+    f = ee::add(f, f);
+    f = ee::sub(nf, f);
+    return ee::mul(s32(x) < 0 ? 0xBF800000u : 0x3F800000u, f);
+}
+
+u32 tanf(u32 x) {
+    const u32 ix = x & 0x7FFFFFFFu;
+    if (!(0x3F490FDAu < ix))
+        return kernel_tanf(x, 0u, 1);
+    if (0x7F7FFFFFu < ix)
+        return ee::sub(x, x);
+    const RemPio2 q = rem_pio2f(x);
+    return kernel_tanf(q.r, q.c, (u32(q.n) & 1u) ? -1 : 1);
+}
+
 u32 sin_poly(u32 x) {
     using namespace ee;
     // The table at 0x2B6330 (verified against the disc): the public Sony VU0 sinf

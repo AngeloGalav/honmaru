@@ -9,6 +9,7 @@
 
 #include "base/ee_float.h"
 #include "fight/keyframe.h"
+#include "fight/speed.h"
 #include "fight/vec4.h"
 #include "sdk/acos.h"
 #include "sdk/atan2.h"
@@ -107,29 +108,38 @@ void quat_slerp(std::span<u8> ram, u32 dst, u32 qa, u32 qb, u32 frac) {
         wr32(ram, dst + 4 * i, q[i]);
 }
 
-void quat_matrix_words(std::span<u8> ram, u32 out, const u32 q[4]) {
+void quat_matrix_words_to(const u32 q[4], u32 out[16]) {
     // q = the quaternion only: the three 1D4DB8 scales are m[i]*q0, m[i]*q1, m[i]*q2 (the
     // scratch scr0/scr1/scr2 below), and every output word is a sum/difference of two of those
-    // products, doubled or subtracted from 1 as noted.
+    // products, doubled or subtracted from 1 as noted. out[12..14] are left as they were, as
+    // the original leaves them untouched in its stack buffer.
     const u32 q0 = q[0], q1 = q[1], q2 = q[2], q3 = q[3];
     const auto twice = [](u32 x) { return ee::add(x, x); };
     const auto one_minus_2x = [](u32 x) { return ee::sub(ee::sub(kOne, x), x); };
     const u32 s00 = ee::mul(q0, q0), s11 = ee::mul(q1, q1), s22 = ee::mul(q2, q2);
     const u32 p10 = ee::mul(q1, q0), p20 = ee::mul(q2, q0), p30 = ee::mul(q3, q0);
     const u32 p21 = ee::mul(q2, q1), p31 = ee::mul(q3, q1), p32 = ee::mul(q3, q2);
-    wr32(ram, out + 0x00, one_minus_2x(ee::add(s11, s22)));
-    wr32(ram, out + 0x04, twice(ee::sub(p10, p32)));
-    wr32(ram, out + 0x08, twice(ee::add(p20, p31)));
-    wr32(ram, out + 0x0C, kZero);
-    wr32(ram, out + 0x10, twice(ee::add(p10, p32)));
-    wr32(ram, out + 0x14, one_minus_2x(ee::add(s00, s22)));
-    wr32(ram, out + 0x18, twice(ee::sub(p21, p30)));
-    wr32(ram, out + 0x1C, kZero);
-    wr32(ram, out + 0x20, twice(ee::sub(p20, p31)));
-    wr32(ram, out + 0x24, twice(ee::add(p21, p30)));
-    wr32(ram, out + 0x28, one_minus_2x(ee::add(s00, s11)));
-    wr32(ram, out + 0x2C, kZero);
-    wr32(ram, out + 0x3C, kOne);
+    out[0x00 / 4] = one_minus_2x(ee::add(s11, s22));
+    out[0x04 / 4] = twice(ee::sub(p10, p32));
+    out[0x08 / 4] = twice(ee::add(p20, p31));
+    out[0x0C / 4] = kZero;
+    out[0x10 / 4] = twice(ee::add(p10, p32));
+    out[0x14 / 4] = one_minus_2x(ee::add(s00, s22));
+    out[0x18 / 4] = twice(ee::sub(p21, p30));
+    out[0x1C / 4] = kZero;
+    out[0x20 / 4] = twice(ee::sub(p20, p31));
+    out[0x24 / 4] = twice(ee::add(p21, p30));
+    out[0x28 / 4] = one_minus_2x(ee::add(s00, s11));
+    out[0x2C / 4] = kZero;
+    out[0x3C / 4] = kOne;
+}
+
+void quat_matrix_words(std::span<u8> ram, u32 out, const u32 q[4]) {
+    u32 m[16] = {};
+    quat_matrix_words_to(q, m);
+    for (u32 i = 0; i < 12; i++)
+        wr32(ram, out + 4 * i, m[i]);
+    wr32(ram, out + 0x3C, m[15]); // out[12..14] stay untouched, as in the original
 }
 
 void quat_matrix(std::span<u8> ram, u32 out, u32 m) {
@@ -223,8 +233,10 @@ u32 reaction_yaw(std::span<u8> ram, u32 fighter, u32 source, u32 t, u32 frame) {
     const u32 mode = rd32(ram, fighter + 0x4C);
     if (mode != 0 && mode != 6)
         return kZero; // the original returns +0.0f
-    // The original calls fn @ 0x182820 here and discards the result; it is a pure state query
-    // (fn @ 0x1BB590 reads one global), so the call is omitted.
+    // The original's jal 0x182820 (the jal delay slot loads a0 = fighter). speed_smooth is not
+    // a query: it writes +0xDB4/+0xDB8 (and +0xDC0/+0xDBC on the blend paths), so the call is
+    // required here, after the mode gate and before the blend (move_setup.md §fn @ 0x1A0D40).
+    speed_smooth(ram, fighter);
     const u32 blend = ee::compare(t, kZero) <= 0 ? kZero : ee::sub(t, kOne);
     yaw_params(ram, source, frame, fighter, blend);
     return quat_yaw(ram, frame + 0x20);

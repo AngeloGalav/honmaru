@@ -1128,6 +1128,9 @@ u32 block_2c7a40_ptr();
 u32 flow_test_3579e0(ByteSpan ram, u32 mask);
 // fn @ 0x215E78(mask): 1 when u32@0x3579E4 & mask ≠ 0, else 0 (main_loop.md; load-poll flag).
 u32 flow_test_3579e4(ByteSpan ram, u32 mask);
+
+// The original's 0x2632B0: is the demo replay switch at 0x1D83E28 set?
+u32 flow_test_1d83e28(ByteSpan ram);
 // fn @ 0x216528(): clears u32@0x3579F0 and u32@0x3579F4 (round_flow.md §7; meaning unknown).
 void flow_clear_3579f0_pair(std::span<u8> ram);
 // fn @ 0x216538(i): the sound-effect request of requirements 0x01..0x04 (requirements.md):
@@ -2737,5 +2740,12 @@ u32 reaction_step(std::span<u8> ram, u32 a0, u32 a1,
 // 0x207630(id, quad, 2). v0 is 0x207630's, unread by the callers.
 void end_pose_apply(std::span<u8> ram, u32 id, u32 quad,
                     u32 (*call)(std::span<u8>, u32, const u32*, u32));
+// fn @ 0x1B11E0(f): the per-frame tick of the secondary animation layer (secondary_anim.md):
+// the motion bank at u32 f+0xED4 with time f32 f+0xEDC, index u16 f+0xEE0 and phase counter
+// u16 f+0xEE2. Runs only with u32 f+0x4C == 0 and flow_mode() ≠ 6; the phase machine keys on
+// s16 f+0x42 (4 and 9) and on the move record's frame window u8 rec+0x1D/+0x1E, the flag bit
+// 0x400 of u32 f+0xC8 and (for 9) the bits 0x204 of the same word. v0 is a residue no caller
+// reads.
+void secondary_anim_step(std::span<u8> ram, u32 f);
 
 } // namespace t4r::fight

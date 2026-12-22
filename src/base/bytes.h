@@ -48,9 +48,21 @@ inline float rdf(ByteSpan d, size_t o) { return read_le<float>(d, o); }
 template <typename T>
 inline void write_le(std::span<u8> data, size_t offset, T v) {
     if (offset > data.size() || data.size() - offset < sizeof(T))
-        throw FormatError("write past end of buffer");
+        throw FormatError("write past end of buffer @" + std::to_string(offset));
     std::memcpy(data.data() + offset, &v, sizeof(T));
 }
+// EE segment aliasing: kseg0/kseg1 addresses (>= 0x80000000) and the uncached mirrors
+// (0x20000000..0x31FFFFFF) reach the same RAM as their physical address. The interpreter applies
+// this in host_ptr, so a port that dereferences a pointer it read from RAM must apply it too.
+// Never use this on file offsets — only on EE addresses.
+inline u32 phys(u32 a) {
+    if (a >= 0x80000000u)
+        return a & 0x1FFFFFFFu;
+    if (a >= 0x20000000u && a < 0x32000000u)
+        return a & 0xFFFFFFFu;
+    return a;
+}
+
 inline void wr8(std::span<u8> d, size_t o, u8 v) { write_le<u8>(d, o, v); }
 inline void wr16(std::span<u8> d, size_t o, u16 v) { write_le<u16>(d, o, v); }
 inline void wr32(std::span<u8> d, size_t o, u32 v) { write_le<u32>(d, o, v); }

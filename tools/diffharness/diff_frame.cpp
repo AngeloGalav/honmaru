@@ -475,8 +475,14 @@ void diff_leaf(Ee& e, const fight::Port& p) {
 }
 
 void install_leaves(Ee& ee) {
+    // 0x242040 (juggle_wall_tick) reads its callers' stale f0/s0 (the gate-miss store at 0x2432D8)
+    // and leaves f0/v1/LO modified; the C++ frame chain that calls it carries no guest register
+    // context, so the port cannot reproduce those reads in the whole-frame run. It is verified by
+    // its own diff test (diff_juggle_wall_tick.cpp, with the original's register replay) and stays
+    // machine code here until the dispatcher carries caller registers (docs/HANDOFF.md).
+    std::set<u32> skip = {0x00242040};
     for (const fight::Port& p : fight::port_table())
-        if (s_leaf_set.empty() || s_leaf_set.count(p.addr))
+        if ((s_leaf_set.empty() || s_leaf_set.count(p.addr)) && !skip.count(p.addr))
             ee.hle(p.addr, [&p](Ee& e) {
                 if (s_leaf_hits)
                     ++(*s_leaf_hits)[p.addr];
@@ -4279,7 +4285,11 @@ DIFF_TEST(atan2_turn_16, "fn_0021D9A0 vs t4r::fight::atan2_turn_16") {
 
 namespace {
 Ee* s_call30_ee = nullptr;
-u32 call30_hook(std::span<u8>, u32 addr, const u32* args, u32 n) {
+u32 call30_hook(std::span<u8> ram, u32 addr, const u32* args, u32 n) {
+    if (addr == 0x002436E8) { // the reset ticks route the gate through the dispatcher
+        const u32 o = args[0];
+        return fight::obj_call_30_gate_20(ram, o, call30_hook);
+    }
     std::vector<Arg> a;
     for (u32 i = 0; i < n; i++)
         a.push_back(Arg::integer(s64(s32(args[i]))));
@@ -8866,10 +8876,10 @@ DIFF_TEST(scene_mark_via_1bc, "fn_00193A90 vs t4r::fight::scene_mark_via_1bc") {
         if (node) ee.w32(node + 0x1C, node2);
         ee.w8(node2, u8(ctx.rng.range(0, 0xFF)));
         ee.w8(node2 + 1, u8(ctx.rng.range(0, 0xFF)));
+        std::vector<u8> ram(0x359000);
+        ee.read_bytes(0, ram.data(), ram.size()); // pristine: the port must not see the original's writes
         const u64 orig = ctx.ee.call(0x00193A90, {Arg::integer(o), Arg::integer(v)}).v0.lo;
         const u64 orig_a = ee.r8(node2), orig_b = ee.r8(node2 + 1);
-        std::vector<u8> ram(0x359000);
-        ee.read_bytes(0, ram.data(), ram.size());
         const u32 port = fight::scene_mark_via_1bc(ram, o, v);
         ctx.sample();
         ctx.expect_eq(orig, u64(port), [&] { return "result"; });

@@ -213,6 +213,31 @@ void transition_phase_positional(std::span<u8> ram, const TransitionHooks& hooks
     transition_queue_positional(ram, b, rd32(ram, b + 0x60), hooks);
 }
 
+void transition_pump_76(std::span<u8> ram, TransitionCall call) {
+    // Every argument is read at the moment of its call (the original's delay slots), and the slot
+    // pointer is re-read after each callee that could replace the fighter struct (§1).
+    for (u32 i = 0; i < 2; i++) {
+        const u32 slot = 0x2A9420u + 4 * i;
+        const u32 f = rd32(ram, slot);
+        const u32 q[2] = {f, rd32(ram, f + 0x60)};
+        const u32 v = call(ram, 0x1A1A90, q, 2, nullptr, 0);
+        if (v == 1) {
+            const u32 m[2] = {f, rd32(ram, f + 0x60)}; // f+0x60 re-read after the queue call
+            call(ram, 0x1A25A8, m, 2, nullptr, 0);
+            const u32 w[1] = {f};
+            call(ram, 0x1C2C18, w, 1, nullptr, 0);
+            const u32 mv[1] = {rd32(ram, slot)};
+            call(ram, 0x1B0C90, mv, 1, nullptr, 0);
+        } else if (v != 2)
+            continue;
+        const u32 d[2] = {0x40, i};
+        if (call(ram, 0x215E60, d, 2, nullptr, 0)) {
+            const u32 r[1] = {rd32(ram, slot)};
+            call(ram, 0x1833D0, r, 1, nullptr, 0);
+        }
+    }
+}
+
 void pose_ring_reset(std::span<u8> ram, u32 fighter) {
     wr32(ram, fighter + 0xD84, 0);
     for (u32 i = 0; i < 16; i++)

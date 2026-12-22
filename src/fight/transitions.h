@@ -73,6 +73,16 @@ void transition_queue_positional(std::span<u8> ram, u32 f, u32 o, const Transiti
 // fighter+0x60), P0 first on odd frames of 0x35601C, P1 first on even ones.
 void transition_phase_positional(std::span<u8> ram, const TransitionHooks& hooks);
 
+// A call out through the dispatcher (dispatch.h's hook_call_f): what the transition pump uses.
+using TransitionCall = u32 (*)(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf);
+
+// The original's 0x1A6270(): the 0x76 transition pump for the two tracked fighters — the queue
+// result applied (0x1A1A90), and on a queued entry the move setup (0x1A25A8), the record worker
+// with flag 0 (0x1C2C18) and the fighter movement (0x1B0C90); then, for both the queued and the
+// 0x2400-fired outcome, root_motion_step (0x1833D0) when demo_bit(0x40, i) says so. Facts:
+// docs/specs/transition_pump.md.
+void transition_pump_76(std::span<u8> ram, TransitionCall call);
+
 // The original's 0x1B2378: reset the fighter's pose ring (fighter+0xD84 = 0, the sixteen u16 at
 // fighter+0xD88 zeroed).
 void pose_ring_reset(std::span<u8> ram, u32 fighter);

@@ -248,3 +248,83 @@ Ported as `t4r::sdk::acosf/ieee754_acosf` (`src/sdk/acos.cpp`) and
 `t4r::sdk::ieee754_sqrtf` (`src/sdk/sqrt.cpp`); diff tests `sdk_acosf`, `sdk_ieee754_acosf`,
 `sdk_ieee754_sqrtf` (band edges +-1/0.5/2^-122, subnormals, exact squares, negatives,
 inf/NaN).
+
+## asinf (`0x297DA8`) and its kernel (`0x298658`)
+
+Verified 2026-12-18 from the raw disassembly. The head aim (`docs/specs/head_aim.md`) asks for
+`asin(±pitch)`; the fight's live fallback census shows `0x297DA8` at 4802 hits.
+
+Wrapper `0x297DA8`: `r = __ieee754_asinf(x)`, structurally identical to the acosf wrapper above —
+it returns `r` unchanged when the library version word `[0x353D2C]` is -1, when `x` is a NaN bit
+pattern (`0x29A3A0`), or when not `1.0 < fabsf(x)` (the FPU compare, so Inf takes the error path).
+Otherwise the same POSIX error record is built (`0x29F210` widens x to double), `matherr`
+(`0x29A290`) runs unless the version word is 2, `*(u32@0x304B94) = 33` (EDOM), and the branch at
+`0x297E80` skips the `mov.s f0, f21` return — the result is the record's double 0 narrowed:
+**+0.0f** for both signs (same as acosf, same callees).
+
+Kernel `0x298658`: `ix = |x|` as bits (integer AND).
+* `ix == 0x3F800000` (`|x| == 1`): result `= x·pio2_hi + x·pio2_lo` (two muls, one add — the
+  signed ±π/2, `0x298690`–`0x2986B4`).
+* `ix > 0x3F800000` (>1, inf, NaN): `(x - x) / (x - x)` → NaN.
+* `ix <= 0x3EFFFFFF` (small):
+  - `ix <= 0x31FFFFFF` (tiny, `0x298700`–`0x298728`): FORCE_EVAL — `f = x + 0x7149F2CA`
+    (≈4.08e29), and since `1.0 < f` always holds for these magnitudes the original returns `x`.
+    The `bc1f` fallthrough into the polynomial is unreachable (and would run with the `bnel`
+    delay-slot `z = x·x` nullified — the compiler knew it was dead).
+  - else (`0x29872C`): `z = x·x`, `r = (z·A(z))/B(z)` — **the same two chains A/B as the acos
+    kernel** — and result `= x + x·r`.
+* `0x3EFFFFFF < ix < 1` (large, `0x298810`): `t = (1 - |x|)·0.5` (`fabsf 0x297A70`, then
+  `sub`/`mul` by 0.5), `s = sqrtf(t)` (the libm `0x299310`, not `sqrt.s`), `r = (t·A(t))/B(t)`
+  (the A chain's last `mul` is the `jal sqrtf` delay slot). Then two sub-bands on `0x3F799999`
+  (0.975):
+  - `ix > 0x3F799999`: result `= pio2_hi - (2·(s + s·r) - pio2_lo)`.
+  - `ix <= 0x3F799999`: `s_hi = bits(s) & 0xFFFFF000`, `corr = (t - s_hi·s_hi)/(s + s_hi)`,
+    `pi4 = 0x3F490FDB` (full π/4, not split), and
+    `result = pi4 - ((2·s·r - (pio2_lo - 2·corr)) - (pi4 - 2·s_hi))`.
+  - sign fixup at `0x2989C8`: `bgtz` on the raw bits of x — positive keeps the value, else
+    negate (both paths share the delay slot `mov.s f0, f20`).
+
+`pio2_hi = 0x3FC90FDA`, `pio2_lo = 0x33A22168` (the same split π/2 words as acosf).
+
+Ported as `t4r::sdk::asinf/ieee754_asinf/asinf_errno` (`src/sdk/asin.cpp`); diff tests
+`sdk_ieee754_asinf`, `sdk_asinf`, `sdk_asinf_errno` (band edges ±1/0.5/0.975/2^-28, subnormals,
+uniform values per band, negatives, |x| > 1, inf/NaN, errno word compared).
+
+## tanf (`0x297C20`) and its kernel (`0x299FF8`) (verified, 2026-12-20)
+
+Wrapper `0x297C20(f12 = x)` — frame 0x20, `ra` at `sp+0x10`:
+* `ix = bits(x) & 0x7FFFFFFF`.
+* `ix <= 0x3F490FDA` (≈0.7854): direct `kernel_tanf(x, y = +0.0f, n = 1)`.
+* else `ix > 0x7F7FFFFF` (inf/NaN): returns `x − x` (NaN; the `sub.s` sits in the return
+  branch's delay slot).
+* else: `rem_pio2f 0x298F30` (f12 = x, a0 = sp: r at `sp+0`, c at `sp+4`, v0 = n), then
+  `kernel_tanf(r, c, n')` with `n' = 1 − 2·(n & 1)` (even quadrant → +1, odd → −1).
+
+Kernel `0x299FF8(f12 = x, f13 = y, a0 = n ∈ {±1})` — fdlibm `__kernel_tanf`, frame 0x10:
+* `ix = |x|` bits. Tiny band (`ix <= 0x317FFFFF` and `trunc(x) == 0`):
+  * `ix == 0 && n == −1`: returns `1.0f / fabsf(x)` (`fabsf 0x297A70`) → +inf (the π/2 pole);
+  * `n == 1`: returns `x`; else returns `−1.0f / x`.
+* Upper band (`0x3F2CA13F < ix`, ≈0.6744): negate `x` and `y` when x's raw bits are negative
+  (`bgez` on the original bits), then `x = (pio4_hw − x) + (pio4lo_hw − y)`, `y = 0`, with
+  `pio4_hw = 0x3F490FDA`, `pio4lo_hw = 0x33222168`. The small band keeps x's sign (the
+  polynomial is odd).
+* `z = x·x`, `r = z·z`, `x3 = z·x`; the 13-coefficient table at `0x353CF8` (`.data`, fdlibm
+  pS1T..pS13T) evaluated in this exact order:
+  `f9 = T0·x3`; `f4 = r·T12`; `f5 = r·T11`; `f6 = T10 + f4`; `f2 = T9 + f5`; `f6 = r·f6`;
+  `f2 = r·f2`; `f3 = T8 + f6`; `f0 = T7 + f2`; `f3 = r·f3`; `f0 = r·f0`; `f7 = T6 + f3`;
+  `f1 = T5 + f0`; `f7 = r·f7`; `f1 = r·f1`; `f4 = T4 + f7`; `f5 = T3 + f1`; `f4 = r·f4`;
+  `f5 = r·f5`; `f8 = T2 + f4`; `f3 = T1 + f5`; `f4 = z·f8`; `f0 = f3 + f4`; `f0 = x3·f0`;
+  `f0 = f0 + y`; `f0 = z·f0`; `f3 = y + f0`; `f3 = f3 + f9`.
+  Table (bits): T0 `0x3EAAAAAB`, T1 `0x3E088889`, T2 `0x3D5D0DD1`, T3 `0x3CB327A4`,
+  T4 `0x3C11371F`, T5 `0x3B6B6916`, T6 `0x3ABEDE48`, T7 `0x3A1A26C8`, T8 `0x398137B9`,
+  T9 `0x38A3F445`, T10 `0x3895C07A`, T11 `0xB79BAE5F`, T12 `0x37D95384`.
+* Both paths merge at `f11 = x + f3` (the branch delay slot).
+* Small band (`ix <= 0x3F2CA13F`): `n == 1` → return `f11`. Else the hi/lo split:
+  `hi_u = bits(f11) & 0xFFFFF000`, `r = −1.0f / f11`, `hi_r = bits(r) & 0xFFFFF000`,
+  result `= hi_r + r·(1 + hi_r·hi_u + hi_r·(f3 − (hi_u − x)))`.
+* Upper band: `nf = float(n)`, `f0 = f11²/(f11 + nf) − f3`, `f0 = x − f0`, `f0 = 2·f0`,
+  `f0 = nf − f0`, result `= s·f0` where `s = float(1 − ((bits(x) >> 30) & 2))` = ±1 by the
+  sign of the original x (the upper band negated it first).
+
+Ported as `t4r::sdk::tanf/kernel_tanf` (`src/sdk/trig.cpp`); diff tests `sdk_tanf`,
+`sdk_kernel_tan` (the `trig_arg` bands, both `n = ±1`, pole and threshold neighbours).

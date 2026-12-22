@@ -1,7 +1,8 @@
 #pragma once
 
-// The SDK libm sinf/cosf family (J4): the originals' 0x297B30 (sinf), 0x297988 (cosf), their
-// range reducer 0x298F30 and the two polynomial kernels 0x299EF0 / 0x299448. Facts in
+// The SDK libm sinf/cosf/tanf family (J4): the originals' 0x297B30 (sinf), 0x297988 (cosf),
+// 0x297C20 (tanf), their range reducer 0x298F30 and the polynomial kernels 0x299EF0 / 0x299448
+// / 0x299FF8. Facts in
 // docs/specs/sdk_libm.md. Raw IEEE-754 single-precision bits in and out, every arithmetic step
 // through the shared PS2 float model (t4r::ee), so the port and the interpreter agree bit for
 // bit over the whole float range: finite |x| > 201.060546875 goes through the Payne-Hanek
@@ -24,6 +25,13 @@ inline u32 is_nanf(u32 x) { return (0x7F800000u - (x & 0x7FFFFFFFu)) >> 31; }
 
 // sinf (the original's 0x297B30).
 u32 sinf(u32 x);
+
+// tanf (the original's 0x297C20).
+u32 tanf(u32 x);
+
+// __kernel_tanf (the original's 0x299FF8): tan of x (+ correction y) already reduced to
+// |x| <= ~0.6744, or folded to π/4 by the negating upper band; n is the ±1 quadrant sign.
+u32 kernel_tanf(u32 x, u32 y, s32 n);
 
 // __kernel_cosf (the original's 0x299448): cos of a value already reduced to |x| <= pi/4,
 // with y the reduction's correction term. The original's third argument is ignored (it

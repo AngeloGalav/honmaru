@@ -1505,10 +1505,14 @@ u32 block_2d3630_reset_tick(std::span<u8> ram,
         return zero_2d3630_blocks(ram);
     }
     // The tick: two passes, s1 = 0 and 0x310 (the addiu at 0x24350C overwrites the caller's s2
-    // with v1 + 1 before the first check, so the loop runs v1 = 0 then 1 and stops).
+    // with v1 + 1 before the first check, so the loop runs v1 = 0 then 1 and stops). The gate
+    // runs through the dispatcher so its 0x10 frame shifts the nested handler's sp, as the
+    // original's jalr did.
     for (const u32 s1 : {0u, 0x310u})
-        for (u32 i = 0; i < 7; i++)
-            obj_call_30_gate_20(ram, 0x2D3630 + s1 + 0x70 * i, call);
+        for (u32 i = 0; i < 7; i++) {
+            const u32 o = 0x2D3630 + s1 + 0x70 * i;
+            call(ram, 0x2436E8, &o, 1);
+        }
     return 0;  // the slti residue
 }
 
@@ -1519,8 +1523,10 @@ u32 block_2d3c50_reset_tick(std::span<u8> ram,
         return zero_2d3630_blocks(ram);
     }
     for (const u32 s1 : {0u, 0x310u})
-        for (u32 i = 0; i < 7; i++)
-            obj_call_30_gate_20(ram, 0x2D3C50 + s1 + 0x70 * i, call);
+        for (u32 i = 0; i < 7; i++) {
+            const u32 o = 0x2D3C50 + s1 + 0x70 * i;
+            call(ram, 0x2436E8, &o, 1);
+        }
     return 0;
 }
 
@@ -2455,8 +2461,12 @@ u32 scene_node_mark(std::span<u8> ram, u32 node, u32 v) {
 }
 
 u32 scene_mark_via_1bc(std::span<u8> ram, u32 o, u32 v) {
-    const u32 node = rd32(ram, o + 0x1BC);
-    return node == 0 ? 0 : scene_node_mark(ram, rd32(ram, node + 0x1C), v);
+    const u32 node = rd32(ram, phys(o) + 0x1BC);
+    if (node == 0)
+        return 0;
+    // The jal's delay slot (0x193AA8) loads a0 = *(node + 0x1C): the mark lands at the
+    // *pointer* stored there, not at the slot itself.
+    return scene_node_mark(ram, rd32(ram, phys(node) + 0x1C), v);
 }
 
 u32 ai_scan_1400_test(ByteSpan ram, u32 entry) {
@@ -2475,6 +2485,8 @@ u32 block_2c7a40_ptr() { return 0x2C7A40; }
 u32 flow_test_3579e0(ByteSpan ram, u32 mask) { return (rd32(ram, 0x3579E0) & mask) != 0 ? 1 : 0; }
 
 u32 flow_test_3579e4(ByteSpan ram, u32 mask) { return (rd32(ram, 0x3579E4) & mask) != 0 ? 1 : 0; }
+
+u32 flow_test_1d83e28(ByteSpan ram) { return rd32(ram, 0x1D83E28) != 0 ? 1u : 0u; }
 
 void flow_clear_3579f0_pair(std::span<u8> ram) {
     wr32(ram, 0x3579F0, 0);
@@ -6772,6 +6784,141 @@ void flow_frames_to_time(std::span<u8> ram, u32 p) {
     wr32(ram, p + 4, 99);
     wr32(ram, p + 8, 59);
     wr32(ram, p + 0xC, 99);
+}
+
+void secondary_anim_step(std::span<u8> ram, u32 f) {
+    // The speed scale is captured first: the mov.s f20, f0 is the delay slot of the +0x4C gate
+    // (secondary_anim.md §2.1).
+    const u32 speed = move_speed_scale_f(ram);  // raw f32 bits
+    if (rd32(ram, f + 0x4C) != 0)
+        return;
+    if (flow_mode(ram) == 6)
+        return;
+    if (const u32 e = rd16(ram, f + 0xEE2); e != 0)  // §2.2: the beqz targets the store itself
+        wr16(ram, f + 0xEE2, u16(e - 1));
+    const s32 m = s16(rd16(ram, f + 0x42));
+    if (m != 4 && m != 9)
+        return;
+
+    const u32 rec = rd32(ram, f + 0xC0);
+    const s32 frame = s16(rd16(ram, f + 0x94));
+    // §2 step 4: outside when frame < u8 rec+0x1D or u8 rec+0x1E < frame (both signed slt).
+    const bool outside = frame < s32(rd8(ram, rec + 0x1D)) || s32(rd8(ram, rec + 0x1E)) < frame;
+    const bool stance = (rd32(ram, f + 0xC8) & 0x400) != 0;
+
+    // §B the blend: time += speed (the original's operand order), then the bank entry's frame
+    // count compared with c.lt.s float(n) < time — true only strictly past the last frame.
+    auto blend = [&](u32 idx) {
+        wr32(ram, f + 0xEDC, ee::add(rd32(ram, f + 0xEDC), speed));
+        const u32 n = bank_entry_u16(ram, rd32(ram, f + 0xED4), idx & 0x3FFF);
+        return ee::compare(ee::from_int(s32(n)), rd32(ram, f + 0xEDC)) < 0;
+    };
+
+    if (m == 4) {
+        if (!outside || stance) {
+            // §2a step 6, the phase block at 0x1B1278.
+            const u32 p = rd16(ram, f + 0xEE0);
+            if (p == 3) {
+                if (blend(3))
+                    wr32(ram, f + 0xEDC, 0);
+                if ((rd32(ram, rec + 0x28) & 0x1000) == 0)
+                    return;
+                wr16(ram, f + 0xEE2, 0xF);
+                wr16(ram, f + 0xEE0, 2);
+                wr32(ram, f + 0xEDC, 0);  // the b at 0x1B12DC lands on 0x1B152C
+                return;
+            }
+            if (p == 2) {
+                if (blend(p))
+                    wr32(ram, f + 0xEDC, 0);
+                if (rd32(ram, rec + 0x28) & 0x1000)
+                    return;
+                wr16(ram, f + 0xEE2, 2);  // sh $s1 at 0x1B1338
+                wr16(ram, f + 0xEE0, 3);  // the delay slot sh $s2 at 0x1B1340
+                wr32(ram, f + 0xEDC, 0);
+                return;
+            }
+            if (p == 1) {
+                if (!blend(p))
+                    return;
+                wr16(ram, f + 0xEE0, (rd32(ram, rec + 0x28) & 0x1000) ? 2 : 3);
+                wr32(ram, f + 0xEDC, 0);
+                wr16(ram, f + 0xEE2, 2);
+                return;
+            }
+            // p == 0 or p > 3 (0x1B13AC). Both get EE2 = 2: the sh $s1 at 0x1B13B0 is the delay
+            // slot of the bnez, and a plain branch's delay slot runs whether or not it is taken.
+            wr16(ram, f + 0xEE0, 1);
+            wr16(ram, f + 0xEE2, 2);
+            wr32(ram, f + 0xEDC, 0);
+            return;
+        }
+        // §2c: outside with the stance bit clear; p = u16 f+0xEE0 (the beql delay slot).
+        const u32 p = rd16(ram, f + 0xEE0);
+        if (p == 0) {
+            wr32(ram, f + 0xEDC, 0);
+            wr16(ram, f + 0xEE2, 0);
+            return;
+        }
+        if (p == 1) {
+            wr16(ram, f + 0xEE0, 0);
+            wr16(ram, f + 0xEE2, 5);
+            wr32(ram, f + 0xEDC, 0);
+            return;
+        }
+        if (p == 2 || p == 3) {
+            wr16(ram, f + 0xEE0, u16(m));  // the sh $a1 — the mode, 4 here
+            wr16(ram, f + 0xEE2, 2);
+            wr32(ram, f + 0xEDC, 0);
+            return;
+        }
+        if (p != u32(m))
+            return;
+        if (!blend(p))
+            return;
+        wr16(ram, f + 0xEE0, 0);
+        wr16(ram, f + 0xEE2, 2);
+        wr32(ram, f + 0xEDC, 0);
+        return;
+    }
+
+    // m == 9 (§2b). The 0x204 gate (bnel 0x1B1464) lands on the same block as the inside-window
+    // and stance-set outcomes; only "outside with the stance bit clear" takes the other block.
+    if ((rd32(ram, f + 0xC8) & 0x204) == 4 && outside && !stance) {
+        // The block at 0x1B14A4.
+        const u32 p = rd16(ram, f + 0xEE0);
+        if (p == 0) {
+            wr16(ram, f + 0xEE0, 2);
+            wr16(ram, f + 0xEE2, 2);
+            wr32(ram, f + 0xEDC, 0);
+            return;
+        }
+        if (p == 1) {
+            wr16(ram, f + 0xEE2, 0);
+            wr32(ram, f + 0xEDC, 0);
+            return;
+        }
+        if (!blend(p))
+            return;
+        wr16(ram, f + 0xEE0, 1);
+        wr16(ram, f + 0xEE2, 2);
+        wr32(ram, f + 0xEDC, 0);
+        return;
+    }
+    // The block at 0x1B14D0 (gate taken, inside the window, or outside with the stance bit set).
+    {
+        const u32 p = rd16(ram, f + 0xEE0);
+        if (p <= 1) {
+            wr16(ram, f + 0xEE2, 0);
+            wr32(ram, f + 0xEDC, 0);
+            return;
+        }
+        if (!blend(p))
+            return;
+        wr16(ram, f + 0xEE0, 1);
+        wr16(ram, f + 0xEE2, 2);
+        wr32(ram, f + 0xEDC, 0);
+    }
 }
 
 } // namespace t4r::fight
