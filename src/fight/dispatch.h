@@ -14,6 +14,7 @@
 //
 // Adding a port: docs/dev/PORTING_CHECKLIST.md.
 
+#include <initializer_list>
 #include <span>
 
 #include "base/bytes.h"
@@ -85,6 +86,9 @@ bool returns_float(u32 addr);
 // FighterInitHooks: hook_call; HeadAimHooks, SkeletonHooks, MovementHooks: hook_call_f; FrameHooks:
 // hook_call_from). They dispatch at the current sp and return f0 for float callees, else v0.
 u32 hook_call(std::span<u8> ram, u32 addr, const u32* a, u32 n);
+inline u32 hook_call(std::span<u8> ram, u32 addr, std::initializer_list<u32> a) {
+    return hook_call(ram, addr, a.begin(), u32(a.size()));
+}
 u32 hook_call_f(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf);
 u32 hook_call_from(std::span<u8> ram, u32 from, u32 addr, const u32* a, u32 n);
 

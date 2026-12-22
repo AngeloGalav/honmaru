@@ -1254,7 +1254,63 @@ The capture holds two entries:
 
 PRESS P1 START BUTTON is not a sprite: it is the text printer's queue record (font 1, colour 6) at (173, 319).
 
-## 10. Screens not yet mapped
+## 10. From the main menu to the select (verified 2026-12-22: Ghidra, listing, diff tests)
+
+G = `0x2A8BF8`, the game block. "Reset" below: `0x19AAA8()` (u32 `0x2AC868`), non-zero when a demo or replay runs.
+
+### 10.1 The launch `0x1DD7F8(kind, pads)`
+
+1. `0x1E2CC0`; G+0 = kind; bytes G+0x13, +0xE, +0xF, +0x10 = 0; G+0x2B = the FIGHTS option + 1; G+0x30, +0x34 = 0
+   unless a replay runs; G+0x38..+0x40 = 0; G+0x24 = 8 (the ladder's length); the level, time and guard-damage
+   options go to u32 `0x357D68`'s setter, `0x357D70` and `0x357D6C`; u32 `0x356080`, `0x356084` = 0.
+2. Port 1 then 0, for each in `pads`: `0x1DE6A8` (the first port to `0x357D60`, the other to `0x357D64`).
+3. VS (kind 3) sets `pads` = 3. Port 1 then 0: fighter +0x3C and +0x3E = port; the select's and the wins' words
+   reset; `0x197BD8(port, playing)`; `0x197BA8(port, 1)`; the cursor's cell `0x1E4EE8`: 9 or 10, or the saved side
+   cells u8 `0x36C2EB + port` when the CURSOR option is set.
+4. Bytes G+4..+7, +0xB, +0xD = 1; G+8..+0xA = 0; G+0xC = the quick-select option; the step script (10.2) starts.
+5. By kind (flags are bytes at G+):
+
+| Kind | Cleared | Set | Also |
+|---|---|---|---|
+| 1, 10 | 4, 5, 7 | 0xA, 0xB | time 1, mode 4 (no select) |
+| 2 STORY | 5, 0xD | | |
+| 3 VS | 5 | 8, 0xA, 0xC | s16 +0x44 / +0x46 / +0x48 / +0x4A / +0x4C = 0, 100, 0, 100, 0; +0x50..+0x58 = −1 |
+| 4 TEAM | 7 | 0x2B, 6, 8, 9, 0xA, 0xC | +0x44 = 0; 26 words +0xEC = 0; 4 words +0xDC = 26; +0xD8 = 0; without a replay bytes +0x75, +0x82 = 4 (team size) and 21 words +0x84 = 0 |
+| 5 TIME ATTACK | 5..0xA, 0xD | 4; 0x2B = 2 | level 1, time 2, guard damage 0 |
+| 6 SURVIVAL | 5, 6, 8 | 0x2B, 4, 7, 9, 0xA | as 5, plus the used-character lists at +0x54..+0x137 |
+| 7, 8 PRACTICE, TRAINING | 5, 7, 8, 0xA | 0x2B | time 5; training sets `0x356084` = 1 |
+| 9 TEKKEN FORCE | 5, 7, 8, 0xA, 0xD | | guard damage 0, ladder length 4 |
+
+6. A replay: G+5 = 0 and mode 4. Time ≥ 5: `0x356080` = 1. For the select: `0x357828` = G+5, S+4 = 3, the random
+   ladder `0x1E7240(G+0x24)` (table `0x30F2D0`, last fight always character 11), then `0x1DDE48`: mode 6, or 7
+   when u8 G+0xC ≠ 0. TEAM and VS therefore always use mode 7 (`0x1E6BA0`), and so does any other mode with the
+   quick-select option. Last, sound byte 0x60.
+
+The sound byte queue: u32 `0x357A00` is its write pointer, u32 `0x357A04` its count.
+
+### 10.2 The step script
+
+`0x1DE808(_, script, line)` copies one line of a script to `0x36C140` as (code, value) pairs up to code 0x18. A
+script is 0x38 bytes at `0x2B8E60`: count, line pointers, and the value lists of the codes 0x19 (+0xC) and 0x1D
+(+0x14). The lines before the asked one consume their values. The counters end in u8 `0x357879` and `0x35787A`.
+
+### 10.3 The select's files
+
+- Requests `0x1F7410`: slots 0x50, 0x51, 0x53, 0x55, 0x52; `0x1F74D8` waits for all but 0x52 (the big portraits).
+- `0x1F7538` builds the picture tables of files 0x79, 0x7E, 0x84, 0x87 (15, 24, 27, 40 pictures) with `0x24F220`, when
+  `0x357AFC` = 1; then it is 2. The portraits' table (file 0x81, 28 pictures) follows once slot 0x52 is loaded
+  (`0x1F7A70`), which sets u32 `0x3568D4`: the side panels wait for that word (§9.4 state 0).
+- `0x1DD110` gives every picture of a table the same place in GS memory: one is uploaded at a time.
+- `0x1F6B88` sets the draw state of §9; `0x1F7670` lets everything go after the pick.
+
+### 10.4 The fighters' files
+
+The select asks with u32 `0x3569A0 + 4·port` = 1. Each frame the main loop calls `0x202638` just before the resource
+servicer: for a port with 1 or 2 it sets 2, applies `0x202000` to the list `0x311898` + 13·port, requests the files
+of the fighter's file number (+0x48) unless `0x202510` says they are loaded, and clears the word. The select leaves
+sub 2 when both ports' files are loaded (`0x2025C0`).
+
+## 11. Screens not yet mapped
 
 - The old `charsel`/`char2` dumps are attract fights (game kind 10, mode 4); the select screen is §8. The
   `main_menu` save is the attract **VS screen** (STEVE vs PAUL, `Get Ready for the Next

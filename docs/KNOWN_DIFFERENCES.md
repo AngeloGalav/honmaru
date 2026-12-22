@@ -29,13 +29,13 @@ and timer from the ported, diff-tested fight core.
 
 ## Front end
 
-- The default boot (`./t4r <iso>`) runs the ported main menu and options page from the disc alone. The title
-  before them and the character select after them are still the older stand-ins; the logos and the
-  opening movie are skipped, and so is the first run's difficulty choice.
-- The ported character select runs live only from your own save-state RAM images (`play-menus.sh`: main_menu,
-  with character_select beside it).
-- After the select, the ladders (arcade, story) and the fight are still the older screens. The fight
-  view has no capture there, so its camera is far off.
+- The default boot (`./t4r <iso>`) runs the ported main menu, options page and character select from the disc
+  alone, joined by the game's own mode switch. The title before them is still the older stand-in; the logos and
+  the opening movie are skipped, and so is the first run's difficulty choice.
+- TEAM BATTLE and VS BATTLE use a second select in the original (mode 7), as does the QUICK SELECT option. It is
+  not ported: they show the older select.
+- After the select, the ladders (arcade, story) and the fight are still the older screens, not the game's rules.
+  The fight view has no capture there: its camera is far off and the fighters can be out of view.
 - The options sub-pages are the older screens, and their settings are kept apart from the ported page.
 - TEKKEN FORCE and THEATER return to the menu. Idling does not start the attract demo.
 

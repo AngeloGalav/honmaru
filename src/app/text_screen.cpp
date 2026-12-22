@@ -93,69 +93,29 @@ void forget_layouts(std::span<u8> ram) {
         std::fill(ram.begin() + lo, ram.begin() + hi, u8(0xCD));
 }
 
-// The live main menu's outside: the launches become requests to the app (menus.md §2.1).
-s32 g_launch = -1;   // 0x1DD7F8's game kind this frame, or -1
-u32 g_launch_pads = 0; // and its pads: bit p for port p
-
+// The live menus' outside: the loader's disc side, then the common part.
 fight::Ret main_menu_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf, u32 sp) {
-    if (addr == 0x1DD7F8) {
-        g_launch = s32(a[0]);
-        g_launch_pads = n > 1 ? a[1] : 1;
-        return fight::Ret{};
-    }
     if (fight::Ret r; loader_outside(ram, addr, a, n, r))
         return r;
     return menu_outside(ram, addr, a, n, f, nf, sp);
 }
 
-// The live select's outside (menus.md §8.4's list of what is not ported): the fighter files are
-// always ready (the pictures are already in the capture), the ladder builders and the stage unlock
-// checks do nothing, and the backdrop video ticks.
+// The live select's outside: the menus', plus the backdrop video's player.
 BackdropVideo* g_backdrop = nullptr;
 
 fight::Ret select_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf, u32 sp) {
     switch (addr) {
-    case 0x2025C0: // the fighter file has arrived
-    case 0x2025E0:
-        return fight::Ret{1};
+    case 0x226E88: // the player starts on the loaded stream
+        if (std::string err; g_backdrop && !g_backdrop->load(ram, rd32(ram, 0x357D38), err))
+            std::fprintf(stderr, "front: no backdrop video (%s)\n", err.c_str());
+        return fight::Ret{};
     case 0x1FE668: // 0x2272A0(0x80): the backdrop video's frame
         if (g_backdrop)
             g_backdrop->tick();
         return fight::Ret{};
     default:
-        return menu_outside(ram, addr, a, n, f, nf, sp);
+        return main_menu_outside(ram, addr, a, n, f, nf, sp);
     }
-}
-
-// A capture next to the menu capture's folder: <menu>/../<name>/ee.bin, or the env override.
-Bytes sibling_capture(const char* menu_path, const char* env, const char* name, u32 mode) {
-    std::string sp;
-    if (const char* s = std::getenv(env))
-        sp = s;
-    else {
-        const std::string m = menu_path;
-        const size_t k = m.find_last_of('/');
-        const std::string dir = k == std::string::npos ? "." : m.substr(0, k);
-        const size_t k2 = dir.find_last_of('/');
-        sp = (k2 == std::string::npos ? std::string(".") : dir.substr(0, k2)) + "/" + name + "/ee.bin";
-    }
-    std::ifstream sf(sp, std::ios::binary);
-    Bytes b(std::istreambuf_iterator<char>(sf), {});
-    if (b.size() >= 0x2000000 && rd32(b, 0x357D38) == mode)
-        return b;
-    std::fprintf(stderr, "front: no %s capture at %s: its older screen stands in\n", name, sp.c_str());
-    return {};
-}
-
-// The sub-state half of the loop tail 0x1978D0 alone, for the select: its mode changes still go to the app's
-// screens, so the ported switch (fight/mode_switch.h) does not run there yet.
-void swap_submode(std::span<u8> ram) {
-    const u32 pending = rd32(ram, 0x357D48);
-    if (pending == 0x1F)
-        return;
-    wr32(ram, 0x357D4C, rd32(ram, 0x357D44));
-    wr32(ram, 0x357D44, pending);
-    wr32(ram, 0x357D48, 0x1F);
 }
 
 // The loop tail (main_loop.md step 11) as far as the front end needs it: the mode and sub-state switch, then
@@ -292,13 +252,10 @@ bool FrontScreen::init(Engine& eng, std::string& err) {
             menu_seed_ = seed_;
         else if (seed_mode == 6)
             select_seed_ = seed_;
-        if (seed_mode == 2) { // the select's capture, for that entry; the options load from the disc
-            select_seed_ = sibling_capture(path, "T4R_SELECT_SEED", "character_select", 6);
-            if (std::getenv("T4R_MENU_RELOAD")) { // the menu too: back to its first sub-state, no layouts
-                forget_layouts(seed_);
-                wr32(seed_, 0x357D44, 0);
-                menu_seed_ = seed_;
-            }
+        if (seed_mode == 2 && std::getenv("T4R_MENU_RELOAD")) { // back to its first sub-state, no layouts
+            forget_layouts(seed_);
+            wr32(seed_, 0x357D44, 0);
+            menu_seed_ = seed_;
         }
         enter(seed_);
     }
@@ -375,12 +332,22 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
         std::string err;
         g_disc = &eng.vfs().disc();
         const u32 mode = rd32(ram_, 0x357D38);
-        if (mode == 2 || mode == 3) { // the resource servicer (main_loop.md step 9)
+        wr32(ram_, 0x357A00, 0x1CCA040); // the sound commands of the last frame are gone: no sound here yet
+        wr32(ram_, 0x357A04, 0);
+        if (mode != shown_mode_) {
+            shown_mode_ = mode;
+            lists_ = FrontLists{};
+            layout_ = LayoutRaster{};
+            if (mode != 6)
+                backdrop_ = BackdropVideo{};
+        }
+        { // the resource servicer (main_loop.md step 9)
             if (!layouts_settled(ram_)) { // the pictures at those addresses are about to change
                 lists_ = FrontLists{};
                 layout_ = LayoutRaster{};
             }
             fight::dispatch_set_outside(main_menu_outside);
+            fight::dispatch(ram_, 0x202638, nullptr, 0); // the picked fighters' files
             fight::dispatch(ram_, 0x203E00, nullptr, 0);
         }
         if (mode == 3) {
@@ -404,8 +371,11 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
             fight::dispatch_set_outside(select_outside);
             fight::dispatch(ram_, 0x1E4A68, nullptr, 0);
             g_backdrop = nullptr;
-            swap_submode(ram_);
-            if (rd32(ram_, 0x357D3C) == 4) { // 0x197888(4, 0): the fight, with the picks
+            const bool fight = rd32(ram_, 0x357D3C) == 4;
+            fight::dispatch_set_outside(main_menu_outside);
+            if (!fight)
+                loop_tail(ram_);
+            if (fight) { // 0x197888(4, 0): the fight, with the picks
                 wr32(ram_, 0x357D3C, 0xE);
                 auto s = std::make_unique<ModeScreen>();
                 if (s->init_preselected(eng, int(rd32(ram_, 0x2A8BF8)), select_picks(ram_), err)) {
@@ -416,45 +386,27 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
                 }
             }
         } else {
-            g_launch = -1;
             fight::dispatch(ram_, 0x1E0AA0, nullptr, 0);
-            // Options is entered by the game's own switch. The title (the idle return to attract) and
-            // THEATER are not live yet: stay on the menu.
-            if (const u32 to = rd32(ram_, 0x357D3C); to != 0xE && to != 3) {
-                wr32(ram_, 0x357D3C, 0xE);
-                wr32(ram_, 0x357D48, 7);
-                wr32(ram_, 0x356008, 0);
-            }
-            loop_tail(ram_);
-            if (g_launch >= 0 && g_launch != 9 && !select_seed_.empty()) {
-                // The ported select, entered as the game enters it: the kind, the playing ports, and
-                // each player back to state 0 (§8.3), which sets the picks for the kind.
-                // What 0x1DD7F8 sets for the select (modes.md): the kind, the team flag cleared, and per
-                // port 0x357D7C = 1 and 0x357D84 = playing (its pads bit; VS plays both).
-                Bytes sel = select_seed_;
-                wr32(sel, 0x2A8BF8, u32(g_launch));
-                sel[0x2A8C06] = 0;
-                const u32 pads = g_launch == 3 ? 3u : g_launch_pads;
-                for (u32 p = 0; p < 2; p++) {
-                    wr32(sel, 0x357D7C + 4 * p, 1);
-                    wr32(sel, 0x357D84 + 4 * p, (pads >> p) & 1);
-                }
-                for (u32 i = 0; i < 2; i++) {
-                    sel[0x36C340 + 0x68 * i + 0x20] = 0;
-                    sel[0x36C340 + 0x68 * i + 0x21] = 0;
-                }
-                enter(sel);
-            } else if (g_launch >= 0 && g_launch != 9) { // no select capture: the older screens
+            // The game's own switch enters the options (3) and the select (6). The fights that skip the select
+            // (4), the quick select (7) and TEKKEN FORCE go to the older screens or nowhere; the title (the idle
+            // return to attract) and THEATER are cancelled.
+            const u32 to = rd32(ram_, 0x357D3C);
+            const u32 kind = rd32(ram_, 0x2A8BF8);
+            if ((to == 4 || to == 6 || to == 7) && (kind == 9 || to != 6)) {
+                away_ = true;
                 auto s = std::make_unique<ModeScreen>();
-                if (s->init(eng, g_launch, err)) {
+                if (kind != 9 && s->init(eng, int(kind), err))
                     eng.push_screen(std::move(s));
-                    away_ = true;
-                } else {
-                    std::fprintf(stderr, "front: mode %d: %s\n", g_launch, err.c_str());
+                else if (kind != 9)
+                    std::fprintf(stderr, "front: mode %u: %s\n", kind, err.c_str());
+            } else {
+                if (to != 0xE && to != 3 && to != 6) {
+                    wr32(ram_, 0x357D3C, 0xE);
+                    wr32(ram_, 0x357D48, 7);
+                    wr32(ram_, 0x356008, 0);
                 }
+                loop_tail(ram_);
             }
-            if (g_launch == 9)
-                away_ = true; // TEKKEN FORCE is not wired: come back to the menu
         }
         ram = ram_;
     } else if (run_) {

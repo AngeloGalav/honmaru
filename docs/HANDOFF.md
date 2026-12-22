@@ -6208,3 +6208,26 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
 - **Not done:** the first run's difficulty choice counts as already made, because its screen isn't drawn yet.
   Hooks without a port: `0x1DC3A8`/`0x1DC508` (pad icons in texts), `0x213890` (a fight layout), `0x249808`.
 - **Next:** the select by the real mode switch (mode 6), then the title (mode 1), then logos and movies (modes 5, 8).
+
+## 2026-12-22 — J8.5: the character select from the disc, through the game's own launch (verified)
+
+- **Angelo's requirement (D22):** Story Battle, Tekken Force and the rest must work as in the actual game. The
+  older `ModeScreen` ladders and fights do not count as done.
+- Ported (menus.md §10): the launch `0x1DD7F8` for all kinds, the random ladder, the step script, the select's
+  requests, pictures and draw state, the fighters' file pump. Code: `src/fight/mode_launch.{h,cpp}`. The app no
+  longer needs the character_select capture: the menu enters mode 6 with the ported switch `0x1978D0`.
+- **Verified:** tests `mode_launch`, `mode_select_setup`, `mode_select_stream`, `mode_fighter_pump` on main_menu and
+  character_select, `mode_select_pictures` on character_select: 0 mismatches. In the app (`--screen front --frames
+  420 --pad 200:down,230:cross`, with `T4R_FRONT_DUMP`), the RAM has the capture's sub-state, draw flags (0xF001F)
+  and game block (0 of 26 words differ). The screen shows the same portrait, panels, grid and timer as the
+  capture's screenshot (compared by eye). Picking a fighter loads both fighters' files and requests mode 4.
+- Mutants: 33 of 35 caught. The two left cannot be told apart with this disc's data (character 9 is in no ladder
+  pool; every palette has a multiple of 16 colours).
+- The full suite on the commit before (9ad20f3): 1396 of 1399 pass; the 3 failures are the known ones (`record_scan`,
+  `layout_draw`, `layout_small`).
+- **Seen, not fixed:** the fight that follows is the older screen: in a headless run (`VK_DRIVER_FILES` lavapipe,
+  `SDL_VIDEODRIVER=offscreen`) of ARCADE and STORY the stage is far away and no fighter is in view.
+- **Next step:** mode 4 on the same live RAM instead of `ModeScreen`: the loader's per-kind hooks `0x202D78` for the
+  fighter, stage and motion files, the set-up of `0x1DEB40`, the ladder builders (`0x1E8950` arcade, `0x1E9438` story,
+  `0x1E9728`, `0x1E98E8`), then the after-fight flow. Then mode 7 (TEAM, VS), Tekken Force (captures `tekken_force`),
+  Story's intros and endings (`story_battle`, `story_intro_law`).
