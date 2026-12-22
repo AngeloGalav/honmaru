@@ -221,12 +221,32 @@ selects costume k. (verified, captures below; earlier drafts named `0x0036C5E8`,
 
   The full list, with the other rivals and the excluded entries, is printed by `t4flow.py stages`.
 
-### 5.4 Practice (capture)
+### 5.4 How the ladders are built (verified 2026-12-22: Ghidra, listing, test `ladder_builders`)
+
+G = `0x2A8BF8`. The select's decide step calls the kind's builder with (G, the player's file). All do nothing when u8
+G+0xE ≠ 0 (a ladder is running). Otherwise u32 G+0x34 = 1, G+0x30, +0x38, +0x3C, +0x40 = 0, and `0x1DECD8(G)` notes who
+plays: u8 G+0x27 their number, +0x28 their mask, +0x29 the lead's port, +0x2A the other port.
+
+- **Arcade `0x1E8950`:** opponents with the fixed list `0x3566D8` and no barred slots; stages `0x1E7240` (menus.md §10.1).
+- **Story `0x1E9438`:** story s = u32 `0x30E114` + 0x1C·file, entry `0x2B8E60` + 0x38·s. The fight count goes to u8
+  G+0x24. Fixed opponents +0x20, barred slots +0x30, fixed stages +0x28; the list +0x18 fills the bytes `0x36C5E8` (one
+  per fight, 0xFF = none).
+- **Tekken Force `0x1E9728`:** opponents with the fixed list `0x3566E8` (four entries), stages 12, 13, 14, 15.
+
+Opponents `0x1E76B8`: each fixed entry {place, slot, costume mask} takes a random costume the mask allows. The other
+places take, in order, a random slot among 0..18 that is open (bit of u32 `0x35789C`), not the player's own, not barred,
+not fixed and not used yet; its costume starts at random and moves on until it is unlocked and not in the list
+`0x3566C8` (three {slot, costume mask} pairs), else 0.
+
+Stages `0x1E73E8` (story): the fixed ones, then for each of the first 7 other places a random one from the place's pool
+at `0x30F2D0`, never 9 or 11, never one already used.
+
+### 5.5 Practice (capture)
 
 `practice_mode`: kind 7, mode 4: P1 KAZUYA file 57 vs P2 LAW file 5 on stage 0. The ladder arrays are not
 rewritten. (verified, `t4flow.py state`) Practice's menu text is record 9 (text.md §7).
 
-### 5.5 Tekken Force (verified capture, meanings inferred)
+### 5.6 Tekken Force (verified capture, meanings inferred)
 
 `tekken_force` (kind 9): the ladder arrays hold stages **12, 13, 14, 15** and the entries COMBOT/1, KUMA/0,
 KAZUYA/0, HEIHACHI/1. The current fight is P2 = COMBOT file 73 on stage 12, i.e. entry 0. Inferred: stages 12–15

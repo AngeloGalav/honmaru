@@ -69,6 +69,7 @@
 #include "fight/menu_setup.h"
 #include "fight/boot.h"
 #include "fight/front_hooks.h"
+#include "fight/ladders.h"
 #include "fight/mode_launch.h"
 #include "fight/main_menu.h"
 #include "fight/options_menu.h"
@@ -1054,6 +1055,11 @@ const Port kTable[] = {
     P(0x1DE7C0, 0x20, none, "step_script_start", hook_call(c.ram, 0x1DE7F8, {}); hook_call(c.ram, 0x1DE808, {c.arg(0), 0x16, 0}); return kVoid;),
     P(0x1DE7F8, 0, none, "step_script_reset", c.ram[0x357878] = c.ram[0x357879] = c.ram[0x35787A] = 0; return kVoid;),
     P(0x1DE808, 0, none, "step_script_load", step_script_load(c.ram, c.arg(1), s32(c.arg(2))); return kVoid;),
+    P(0x1DEA48, 0x10, integer, "story_fights", return I(s32(rd32(c.ram, 0x2B8E60 + 0x38 * hook_call(c.ram, 0x1E3098, {c.arg(0)}))));),
+    P(0x1DEA80, 0x10, integer, "story_fixed_opponents", return I(s32(0x2B8E80 + 0x38 * hook_call(c.ram, 0x1E3098, {c.arg(0)})));),
+    P(0x1DEAB0, 0x10, integer, "story_barred", return I(s32(0x2B8E90 + 0x38 * hook_call(c.ram, 0x1E3098, {c.arg(0)})));),
+    P(0x1DEAE0, 0x10, integer, "story_third_list", return I(s32(0x2B8E78 + 0x38 * hook_call(c.ram, 0x1E3098, {c.arg(0)})));),
+    P(0x1DEB10, 0x10, integer, "story_fixed_stages", return I(s32(0x2B8E88 + 0x38 * hook_call(c.ram, 0x1E3098, {c.arg(0)})));),
     P(0x1DECD8, 0x30, none, "players_count", players_count(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x1DFFD0, 0, integer, "flow_get_3564b8", return I(flow_get_3564b8(c.ram));),
     P(0x1DFFF0, 0, integer, "hud_story_flag", return I(s32(hud_story_flag(c.ram)));),
@@ -1116,11 +1122,13 @@ const Port kTable[] = {
     P(0x1E2E60, 0, integer, "file_id_10", return I(s32(file_id_10(c.ram, c.arg(0))));),
     P(0x1E2EE0, 0, integer, "slot_name_ptr", return I(s32(slot_name_ptr(c.ram, c.arg(0))));),
     P(0x1E2F10, 0, integer, "select_costume_count", return I(s32(s16(rd16(c.ram, 0x2BA626 + 0xC * c.arg(0)))));),
+    P(0x1E2F30, 0, integer, "slot_costumes", return I(s32(s32(s16(rd16(c.ram, 0x2BA624 + 12 * c.arg(0))))));),
     P(0x1E2F50, 0, integer, "select_table_word", return I(s32(select_table_word(c.ram, c.arg(0), c.arg(1))));),
     P(0x1E2F80, 0, integer, "select_entry_bit", return I(s32(s16(rd16(c.ram, 0x30E100 + 0x1C * c.arg(0) + 2))));),
     P(0x1E2FA0, 0, integer, "file_char_id", return I(file_char_id(ByteSpan(c.ram), c.arg(0)));),
     P(0x1E2FC0, 0, integer, "select_entry_by_id", return I(s32(select_entry_by_id(c.ram, c.arg(0))));),
     P(0x1E2FF8, 0, integer, "file_entry_word4", return I(s32(file_entry_word4(c.ram, c.arg(0))));),
+    P(0x1E3098, 0, integer, "file_story", return I(s32(rd32(c.ram, 0x30E114 + 0x1C * c.arg(0))));),
     P(0x1E30B8, 0, integer, "select_cell", return I(s32(0x30F078 + 6 * c.arg(0)));),
     P(0x1E30D8, 0, none, "select_tail_empty", return kVoid;),
     P(0x1E30E0, 0x40, none, "join_prompts", for (u32 p = 0; p < 2; p++)
@@ -1171,16 +1179,28 @@ const Port kTable[] = {
     P(0x1E5220, 0x10, integer, "select_rec_94", return I(s32(rd32(c.ram, 0x36C410 + 0x94)));),
     P(0x1E6E20, 0, none, "words_count_up", for (s32 k = 0; k < s32(c.arg(0)); k++) wr32(c.ram, c.arg(1) + 4 * u32(k), u32(k)); return kVoid;),
     P(0x1E6E50, 0, none, "word_strike", wr32(c.ram, c.arg(1) + 4 * c.arg(0), 0xFFFFFFFF); return kVoid;),
+    P(0x1E6E68, 0x60, integer, "slots_open", return I(s32(slots_open(c.ram, hook_call_f, s32(c.arg(0)), c.arg(1), c.arg(2), c.arg(3))));),
     P(0x1E6F80, 0x20, none, "select_lists_init", select_lists_init(c.ram); return kVoid;),
     P(0x1E7240, 0x160, none, "ladder_draw", ladder_draw(c.ram, hook_call_f, c.arg(0), c.sp); return kVoid;),
+    P(0x1E73B8, 0, none, "force_stages", for (u32 i = 0; i < 4; i++) wr32(c.ram, 0x36C578 + 4 * i, 12 + i); return kVoid;),
+    P(0x1E73E8, 0x1A0, none, "ladder_stages", ladder_stages(c.ram, hook_call_f, s32(c.arg(0)), c.arg(1), c.sp); return kVoid;),
+    P(0x1E7670, 0, integer, "costume_not_barred", return I(s32(costume_not_barred(c.ram, c.arg(0), s32(c.arg(1)), c.arg(2), c.arg(3))));),
+    P(0x1E76B8, 0x1A0, none, "ladder_opponents", ladder_opponents(c.ram, hook_call_f, c.arg(0), s32(c.arg(1)), c.arg(2), c.arg(3), c.sp); return kVoid;),
+    P(0x1E7AA8, 0x10, none, "ladder_opponents_arcade", hook_call(c.ram, 0x1E76B8, {c.arg(0), c.arg(1), 0x3566D8, 0x3566E0}); return kVoid;),
+    P(0x1E7AD0, 0x10, none, "ladder_opponents_force", hook_call(c.ram, 0x1E76B8, {c.arg(0), c.arg(1), 0x3566E8, 0x3566F0}); return kVoid;),
     P(0x1E7AF8, 0x40, integer, "select_ladder_pair", return I(s32(select_ladder_pair(c.ram, hook_call_f, c.arg(0), c.arg(1))));),
+    P(0x1E7C10, 0, none, "ladder_third_list", ladder_third_list(c.ram, s32(c.arg(1)), c.arg(2)); return kVoid;),
     P(0x1E8870, 0, none, "flow_clear_3578b4", flow_clear_3578b4(c.ram); return kVoid;),
     P(0x1E8930, 0, integer, "flow_get_3578b4_if", return I(flow_get_3578b4_if(c.ram, c.arg(0)));),
+    P(0x1E8950, 0x30, none, "ladder_arcade", ladder_arcade(c.ram, hook_call_f, c.arg(0), c.arg(1)); return kVoid;),
     P(0x1E8B08, 0, none, "flow_round_end_entry0",
       flow_round_end_entry0(c.ram, c.arg(0), [](std::span<u8> ram, u32 addr, const u32*, u32) {
           return u32(dispatch(ram, addr, nullptr, 0).v0);
       });
       return kVoid;),
+    P(0x1E9438, 0x40, none, "ladder_story", ladder_story(c.ram, hook_call_f, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x1E9728, 0x30, none, "ladder_force", ladder_force(c.ram, hook_call_f, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x1E98E8, 0, none, "ladder_none", (void)c; return kVoid;),
     P(0x1E9AE0, 0x160, none, "hud_credit_line",
       hud_credit_line(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.arg(4), c.sp, hook_call_f); return kVoid;),
     P(0x1E9B80, 0x50, none, "hud_credit",
@@ -2016,6 +2036,7 @@ const Port kTable[] = {
       return I(s32(text_copy_sjis(c.ram, c.arg(0), c.arg(1))));),
     P(0x22B258, 0, integer, "text_copy_n", return I(s32(text_copy_n(c.ram, c.arg(0), c.arg(1), c.arg(2))));),
     P(0x22B330, 0, integer, "text_byte_len", return I(text_byte_len(c.ram, c.arg(0)));),
+    P(0x22B4A8, 0, integer, "wrap_range", return I(s32(s32(c.arg(1)) < s32(c.arg(0)) ? c.arg(2) : s32(c.arg(2)) < s32(c.arg(1)) ? c.arg(0) : c.arg(1)));),
     P(0x22B4F8, 0, integer, "text_hex_digit_count", return I(s32(text_hex_digit_count(c.arg(0))));),
     P(0x22B528, 0, integer, "text_frac_digits", return I(text_frac_digits(c.arg(0)));),
     P(0x22B5D0, 0x10, integer, "pair_sort", return I(s32(pair_sort(c.ram, c.arg(0), s32(c.arg(1)), c.arg(2))));),

@@ -6231,3 +6231,18 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
   fighter, stage and motion files, the set-up of `0x1DEB40`, the ladder builders (`0x1E8950` arcade, `0x1E9438` story,
   `0x1E9728`, `0x1E98E8`), then the after-fight flow. Then mode 7 (TEAM, VS), Tekken Force (captures `tekken_force`),
   Story's intros and endings (`story_battle`, `story_intro_law`).
+
+## 2026-12-22 — J8.5: the game's ladders for Arcade, Story and Tekken Force (verified)
+
+- `src/fight/ladders.{h,cpp}` ports the builders `0x1E8950`, `0x1E9438`, `0x1E9728` (modes.md §5.4). Test
+  `ladder_builders`: 530 samples on main_menu and on story_battle, 0 mismatches, every file that has a story. 13 of 19
+  mutants are caught; 4 of the others touch cases the disc's data does not have (a 0xFF costume mask, stage 11 in a
+  pool), and 2 (inferred) need costumes or characters a save unlocks.
+- The live select already calls them, so the game's own RAM now holds the right ladder after a pick. The older
+  `ModeScreen` still builds its own and does not read it.
+- **Size of the rest (measured from the call graph, direct calls only):** the 31 states of mode 4 (table `0x30D320`),
+  the loader's hooks and the handlers of modes 1, 5, 7, 9, 0xB and 0xD reach about 800 unported routines, 60,000
+  instructions. The live-fight state 13 alone is 307 routines, 28,000 instructions.
+- **Next step:** mode 4's states 0 to 5 (set-up and loading) on the live RAM, with the loader's fighter and stage
+  hooks; then 6 to 13 (intro, rounds), 14 to 24 (after the fight), 25 to 28 (`0x249940`..`0x249D10`; state 28 is the
+  one the `story_intro_law` capture is in).
