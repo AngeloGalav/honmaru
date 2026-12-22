@@ -270,11 +270,11 @@ void head_aim(std::span<u8> ram, u32 f, u32 S, const HeadAimHooks& h) {
                     track = (v1 < s32(rd8(ram, rec + 0x1C)) - 0x11) ? 0u : 1u;
             }
         }
-        // The demo on stage 12 with a long enough run forces the track flag off (0x18B8A4..).
+        // Tekken Force's first stage: no tracking until its count passes 0x79 (0x18B8A4..).
         if (h.call(ram, 0x25C028, nullptr, 0, nullptr, 0) != 0 && h.call(ram, 0x197A98, nullptr, 0, nullptr, 0) == 12 &&
             h.call(ram, 0x25C570, nullptr, 0, nullptr, 0) != 0) {
             const u32 block = h.call(ram, 0x25C020, nullptr, 0, nullptr, 0);
-            if (0x79u < rd32(ram, block + 0x1DD4))
+            if (rd32(ram, block + 0x1DD4) <= 0x79u)
                 track = 0;
         }
         if (rd32(ram, kForce) != 0)

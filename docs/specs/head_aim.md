@@ -73,7 +73,7 @@ All fields are arrays indexed by `slot << 2` from the gp base. Verified uses:
   record: `lw f+0xC0` (record) with flag word `+0x28 & 0x2000_0000`, `lw f+0x6BC > 0`,
   `u8 rec+0x30`, `s16 f+0x94` vs `u8 rec+0x31` and `u8 rec+0x1C − 0x11` / `− 0x7` windows — the
   same record-window idiom as the wall reaction (`juggle_walls.md` §5.7). A demo-only extra gate
-  `0x25C570()` / `0x25C020()+0x1DD4 > 0x79` can force the flag off (`0x18B8C8..0x18B8F4`).
+  `0x25C570()` and `0x25C020()+0x1DD4 <= 0x79` force the flag off on stage 12 (`0x18B8C8..0x18B8F4`; corrected 2026-12-22, test `force_waves`).
 
 ## 5. The three smoothing / direction-code blocks
 
