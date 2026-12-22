@@ -6333,3 +6333,12 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
   Force's `0x260A20`, `0x2602C0`, `0x21BFF8`, `0x1C0870`, `0x1B90B8`, `0x1B4198`. In the app these do nothing.
 - **Tools:** `T4R_MODE4_WATCH=<addr>` prints who changes a word and the ports' call chain; `T4R_MODE4_PROBE=<addr>` prints the original's calls.
 - **Next:** the replay, then the states after a fight (14 to 24), then practice and Tekken Force.
+
+## 2026-12-22 — J8.5: the replay's slow motion and the stage's debris
+
+- **Ported** (`src/fight/replay`, [specs/replay_motion.md](specs/replay_motion.md)): `0x198130` and its bones, roots, rig and cloth; `0x2692E8`, the film's sounds,
+  sparks and messages; `0x23F100` / `0x23EA40`, the debris.
+- **Verified:** `mode4_frames` on the eight round-end and replay captures (200 frames, 0 mismatches), and three new tests for what they don't reach:
+  `replay_motion` (200 random moments), `cloth_normals` (4 captures with a cloth), `stage_debris` (all captures; pieces appear in 6).
+- **Not seen in the app yet.** No round has been played to its end there.
+- **Next:** `0x1A8A78` (at a KO), the end of a match (`0x1DC508`, `0x2227F8`), practice (`0x20DE20`, `0x1AD968`, `0x19E7C8`), Tekken Force.

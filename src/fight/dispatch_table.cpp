@@ -82,6 +82,7 @@
 #include "fight/camera_shots.h"
 #include "fight/fight_reset.h"
 #include "fight/hit_sparks.h"
+#include "fight/replay.h"
 #include "fight/mode_launch.h"
 #include "fight/main_menu.h"
 #include "fight/options_menu.h"
@@ -349,6 +350,7 @@ const Port kTable[] = {
       body_write(c.ram, c.arg(1), c.arg(2), c.arg(3)); return kVoid;),
     P(0x183170, 0x110, none, "skeleton_eval", skeleton_eval(c.ram, c.arg(0), c.sp, hook_call_f); return kVoid;),
     P(0x1833D0, 0xC0, none, "root_motion_step", root_motion_step(c.ram, c.arg(0), c.sp, hook_call_f); return kVoid;),
+    P(0x1839E0, 0x70, none, "replay_rig", replay_rig(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x183AD0, 0, integer, "fighter_reset_1b0_quats",
       return I(s32(fighter_reset_1b0_quats(c.ram, c.arg(0))));),
     P(0x183B88, 0xB0, none, "extra_nodes", extra_nodes(c.ram, c.arg(0), hook_call_f); return kVoid;),
@@ -397,6 +399,7 @@ const Port kTable[] = {
       body_collision(c.ram, c.arg(0), c.sp, SkeletonHooks{hook_call_f}); return kVoid;),
     P(0x1896E0, 0, wide, "body_step_history_shift",
       return W(body_step_history_shift(c.ram, c.arg(0)));),
+    P(0x1897D0, 0x60, none, "replay_world", replay_world(c.ram, hook_call_f, c.arg(0), c.sp); return kVoid;),
     P(0x189D18, 0, real, "stage_floor_height", return F(stage_floor_height(c.ram, c.arg(0)));),
     P(0x18A228, 0, real, "stage_layer_max_height", return F(stage_layer_max_height(c.ram, c.arg(0), c.arg(1)));),
     P(0x18A750, 0, real, "stage_layer_min_height", return F(stage_layer_min_height(c.ram, c.arg(0), c.arg(1)));),
@@ -455,6 +458,7 @@ const Port kTable[] = {
             return kDecline;
         return I(s32(scene_mark_via_1bc(c.ram, c.arg(0), c.arg(1))));
     }),
+    P(0x193AB8, 0, none, "cloth_normals", cloth_normals(c.ram, c.arg(0)); return kVoid;),
     P(0x193F50, 0, integer, "grid_cell_test",
       return I(s32(grid_cell_test(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3))));),
     P(0x194FD8, 0, integer, "scene_add_if_5c_bit",
@@ -522,6 +526,7 @@ const Port kTable[] = {
     P(0x197EC0, 0, none, "input_reacquire_thunk",
       input_reacquire(c.ram, c.arg(0)); return kVoid;), // fn @ 0x197EC0: tail thunk to 0x19E700
     P(0x197EE0, 0xA0, none, "fighters_motion_tick", fighters_motion_tick(c.ram, c.arg(0), hook_call_f); return kVoid;),
+    P(0x198130, 0x430, none, "replay_frame", replay_frame(c.ram, hook_call_f, c.arg(0), c.sp); return kVoid;),
     P(0x1988C8, 0, none, "round_next_health", round_next_health(c.ram, c.arg(0)); return kVoid;),
     P(0x198950, 0, integer, "round_move_done_pick",
       return I(s32(round_move_done_pick(c.ram, c.arg(0), c.arg(1))));),
@@ -1955,6 +1960,7 @@ const Port kTable[] = {
       return I(s32(obj_chain_build_pair_to(c.ram, c.arg(0), c.arg(1), c.arg(2), c.sp)));),
     P(0x209330, 0, integer, "model_id_difference", return I(s32(model_id_difference(c.ram, c.arg(0), c.arg(1))));),
     P(0x209348, 0xB0, none, "stage_repeats_build", stage_repeats_build(c.ram, hook_call_f); return kVoid;),
+    P(0x209750, 0x150, integer, "debris_model", return I(s32(debris_model(c.ram, c.arg(0))));),
     P(0x209788, 0, none, "self_rel_table_relocate",
       self_rel_table_relocate(c.ram, c.arg(0)); return kVoid;),
     P(0x209828, 0, integer, "self_rel_table_relocate_once",
@@ -2562,6 +2568,7 @@ const Port kTable[] = {
       return I(s32(flow_node_alloc_1cd7b60(c.ram, c.arg(0))));),
     P(0x233690, 0, integer, "flow_request_357a68",
       return I(s32(flow_request_357a68(c.ram, c.arg(0), c.arg(1))));),
+    P(0x2336E8, 0x20, none, "nodes_make_room", nodes_make_room(c.ram, hook_call_f, s32(c.arg(0))); return kVoid;),
     P(0x233968, 0xB0, integer, "obj_record_flush_build",
       return I(s32(obj_record_flush_build(c.ram, c.arg(0), c.arg(1), c.arg(2), c.sp)));),
     P(0x233CE0, 0x80, integer, "obj_record_list_build",
@@ -2622,6 +2629,7 @@ const Port kTable[] = {
     P(0x236EE8, 0x70, none, "layout_object_build",
       layout_object_build(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
     P(0x239508, 0, integer, "flow_get_31fb88", return I(s32(flow_get_31fb88(c.ram, c.arg(0))));),
+    P(0x23A290, 0, integer, "spark_list_of", return I(s32(rd32(c.ram, 0x3572D0 + 4 * c.arg(0))));),
     P(0x23A2A8, 0, none, "obj_clear_32_at_840", obj_clear_32_at_840(c.ram, c.arg(0)); return kVoid;),
     P(0x23A2E0, 0x70, integer, "block_645240_list_build",
       return I(s32(block_645240_list_build(c.ram, c.sp)));),
@@ -2644,10 +2652,14 @@ const Port kTable[] = {
       flow_set_357330_pair(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x23E918, 0, none, "flow_view_build_357330",
       flow_view_build_357330(c.ram); return kVoid;),
+    P(0x23E9B8, 0, none, "debris_end", debris_end(c.ram, c.arg(0)); return kVoid;),
+    P(0x23EA40, 0x1A0, none, "debris_pieces", debris_pieces(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2), c.sp); return kVoid;),
+    P(0x23F100, 0x50, none, "debris", debris(c.ram, hook_call_f, c.arg(0), c.arg(1), c.sp); return kVoid;),
     P(0x23F530, 0, integer, "fighter_record_31fc40",
       return I(s32(fighter_record_31fc40(c.ram, c.arg(0))));),
     P(0x23F580, 0, integer, "flow_addr_320180", return I(s32(flow_addr_320180(c.arg(0))));),
     P(0x23F5A8, 0x30, none, "stage_effect_flags", stage_effect_flags(c.ram, hook_call_f); return kVoid;),
+    P(0x23F608, 0x20, integer, "debris_record", return I(s32(c.arg(0) >= 30 ? 0 : 0x321240 + 0x780 * step_call(c.ram, 0x197A98) + 0x40 * c.arg(0)));),
     P(0x23F660, 0, none, "flow_clear_357338_pair", flow_clear_357338_pair(c.ram); return kVoid;),
     P(0x23F670, 0, integer, "stage_water_built", return I(s32(rd32(c.ram, 0x357338)));),
     P(0x23F678, 0, integer, "water_size", return I(s32(((rd32(c.ram, c.arg(0)) + rd32(c.ram, c.arg(0) + 0x70)) * 0x108 + 0x2C8 + 15) & ~15u));),
@@ -2976,6 +2988,7 @@ const Port kTable[] = {
     P(0x267690, 0x60, none, "film_init",
       film_init(c.ram, hook_call_f, c.arg(0), c.arg(1), s32(c.arg(2)), c.arg(3), s32(c.arg(4))); return kVoid;),
     P(0x267730, 0, integer, "add_scale64_mod_slot", return I(s32(add_scale64_mod_slot(c.ram, c.arg(0))));),
+    P(0x267770, 0x30, integer, "film_next", return I(s32(film_next(c.ram, hook_call_f, c.arg(0), c.sp)));),
     P(0x2677B8, 0, integer, "add_scale64_mod_prev_slot",
       return I(s32(add_scale64_mod_prev_slot(c.ram, c.arg(0))));),
     P(0x267988, 0x10, none, "film_stop_enter",
@@ -3006,6 +3019,7 @@ const Port kTable[] = {
     P(0x269248, 0x70, none, "flow_round_message",
       flow_round_message(c.ram, c.arg(0), c.arg(1), c.sp, RoundCloseHooks{hook_call});
       return kVoid;),
+    P(0x2692E8, 0x70, none, "replay_events", replay_events(c.ram, hook_call_f, c.sp); return kVoid;),
     P(0x2693F0, 0x80, none, "flow_round_close_2693f0",
       flow_round_close_2693f0(c.ram, c.arg(0), c.arg(1), c.sp,
                               RoundCloseHooks{hook_call}); return kVoid;),
@@ -3022,7 +3036,9 @@ const Port kTable[] = {
     P(0x269998, 0, integer, "obj_push_record20",
       return I(s32(obj_push_record20(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.farg(0),
                                      c.farg(1))));),
+    P(0x269A10, 0x70, none, "replay_sounds", replay_sounds(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x269AC8, 0xB0, integer, "spark_list_put", return I(s32(spark_list_put(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2), s32(c.arg(3)))));),
+    P(0x269CE8, 0x40, none, "replay_sparks", replay_sparks(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x269E08, 0, integer, "byte_at_plus8", return I(s32(byte_at_plus8(c.ram, c.arg(0), c.arg(1))));),
     P(0x269E18, 0, integer, "half_float_encode",
       return I(s32(half_float_encode(c.ram, c.arg(0), c.farg(0))));),
@@ -3043,12 +3059,16 @@ const Port kTable[] = {
       fighter_root_mat_from_records(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x26A1C8, 0x10, integer, "fighter_root_mat_to_records",
       return I(s32(fighter_root_mat_to_records(c.ram, c.arg(0), c.arg(1), c.sp)));),
+    P(0x26A1F8, 0x300, none, "replay_bones", replay_bones(c.ram, hook_call_f, c.farg(0), c.arg(0), c.arg(1), c.arg(2), c.sp); return kVoid;),
+    P(0x26A598, 0x2A0, none, "replay_root", replay_root(c.ram, hook_call_f, c.farg(0), c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.arg(4), c.sp); return kVoid;),
     P(0x26A8C8, 0, integer, "round_message_record_fill",
       return I(s32(round_message_record_fill(c.ram, c.arg(0), c.arg(1))));),
     P(0x26A9C0, 0, none, "half_float_record_fill",
       half_float_record_fill(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x26AA50, 0, none, "flow_record_sample_write",
       flow_record_sample_write(c.ram, c.arg(0)); return kVoid;),
+    P(0x26AB18, 0, none, "replay_cloth_points", replay_cloth_points(c.ram, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x26AC20, 0x20, none, "replay_cloth", replay_cloth(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x26AC88, 0, none, "flow_clear_2e0750", flow_clear_2e0750(c.ram); return kVoid;),
     P(0x26AC98, 0, integer, "flow_get_2e0750", return I(s32(flow_get_2e0750(c.ram)));),
     P(0x26ACA8, 0, none, "round_time_totals", round_time_totals(c.ram); return kVoid;),

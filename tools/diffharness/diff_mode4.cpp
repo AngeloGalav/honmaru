@@ -74,7 +74,7 @@ DIFF_TEST(mode4_frames, "0x1DEB40 and 0x1978D0, whole frames of mode 4 from a RA
     std::span<u8> ram(ee.host_ptr(0, Ee::kRamSize), Ee::kRamSize);
     std::vector<u8> orig(Ee::kRamSize);
     // Records on the stack with bytes nobody writes read as zero, as in fight_frame_spine.
-    for (u32 at : {0x1A4510u, 0x1A5DA8u, 0x1F1628u, 0x241AD8u, 0x24E268u, 0x23BA70u, 0x23BFF8u, 0x269180u, 0x269248u, 0x241640u, 0x241448u, 0x241278u, 0x240F30u}) {
+    for (u32 at : {0x1A4510u, 0x1A5DA8u, 0x1F1628u, 0x241AD8u, 0x24E268u, 0x23BA70u, 0x23BFF8u, 0x269180u, 0x269248u, 0x241640u, 0x241448u, 0x241278u, 0x240F30u, 0x23EA40u}) {
         u32 frame = 0;
         for (u32 k = 0; k < 16 && !frame; k++)
             if (const u32 w = rd32(state, at + 4 * k); (w >> 16) == 0x27BD && s16(w) < 0)
