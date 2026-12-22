@@ -6521,3 +6521,16 @@ stand-ins for sound in `text_screen.cpp` are gone. Pieces: `src/audio/spu2`, `sr
 `layout_small`, `layout_draw` (character_select). v17, with the sound: running, `build/scratch/v17.out`.
 
 **Next: Tekken Force** (Angelo, 2026-12-22: "1. audio 2. tekken force"): tekken_force.md §5.
+
+## 2026-12-22 — J8.7: Tekken Force plays its four stages
+
+- **Fixed:** only the first event of a stage's script was linked, so no enemy came (d76a872).
+- **Ported and verified** (`force_draw`, `force_panel`, `force_setup`, `menu_modes`, `menu_notice`, `draw_builders` for `0x262640`; 0 mismatches): what the mode
+  draws, its panel, the end of a stage, the names after the last one, the items' models each frame (tekken_force.md §5, §6), the menu's list of
+  modes and its notice. The 2D object types 3 to 10 are drawn now (layout2d.md §2.7).
+- **Seen in the app** (`T4R_FRAME_DIR`, no window): stage 1 for about 5,000 frames, with waves, labels, bars and reinforcements; the first 1,200 frames of
+  stages 2, 3 and 4, reached by writing the stage's number (`T4R_FRONT_POKE=700-1000:2A8C28=<0..3>`, a new developer aid).
+- **Not seen yet:** a stage's end page, the way from one stage to the next, the names. The black under the names is drawn by the app from the
+  game's state (`0x2D8790`), untested. **Without a port:** `0x1DC508` (button pictures), `0x221CF0`, `0x18CAF8`, `0x239520` (debris that flies).
+
+**Tests.** v17 (before the Tekken Force work): 1,522 jobs, 1,518 pass, the 4 known failures. The full suite hasn't run since.

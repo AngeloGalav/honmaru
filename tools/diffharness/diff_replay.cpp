@@ -1332,6 +1332,191 @@ DIFF_TEST(force_setup, "Tekken Force's start: 0x25DB70, the script's links 0x25D
     b.close();
 }
 
+// What Tekken Force draws in a stage: the labels over the enemies, the items, the notes, the end of a stage, the names.
+DIFF_TEST(force_draw, "Tekken Force's drawing: 0x260A20, the end of a stage 0x263EE8 and the names 0x263490 vs the ports") {
+    Bench b{ctx, {}, {}, {}, {}};
+    b.zeroed_all = true;
+    if (!b.open({0x23F1F8u}, {0x261250u, 0x261D60u, 0x25D3D8u, 0x23F1F8u, 0x25C810u, 0x261460u, 0x20C018u, 0x25CED8u, 0x265048u, 0x2515D8u, 0x25C668u}))
+        return;
+    auto& rng = ctx.rng;
+    auto& s = b.start;
+    const u32 force = rd32(b.state, 0x357468);
+    if (force == 0 || force >= kCompareEnd || rd32(b.state, 0x3560E0) == 0 || rd32(b.state, 0x3560E0) > 16) {
+        ctx.note("not a Tekken Force state");
+        return;
+    }
+    const auto odds = [&](s32 n) { return rng.range(0, n - 1) == 0; };
+    const auto some = [&](s32 low, s32 high) { return u32(rng.range(low, high)); };
+    const u32 one = rd32(b.state, 0x2A9420), two = rd32(b.state, 0x2A9424), others = rd32(b.state, 0x2A9428);
+    const auto begin = [&] {
+        s = b.state;
+        wr32(s, 0x1CD07A0, 0x1CD07A8);
+        wr32(s, 0x2A8C28, some(0, 3));
+        wr32(s, 0x357D44, 13);
+        for (u32 k = 0; k < 4; k++) {
+            static constexpr u32 kPads[] = {0, 0, 0, 0, 0x3090, 0x800, 0x3090, 0x1000};
+            const u32 pad = kPads[rng.range(0, 7)];
+            wr32(s, 0x356020 + 4 * k, pad);
+            wr32(s, 0x356028 + 4 * k, odds(3) ? 0 : pad);
+        }
+        if (odds(2))
+            s[one + 0x19D] ^= 1, s[two + 0x19D] ^= 1;
+    };
+    // An address of an enemy's place not far from the player's, so that it is on the screen now and then.
+    const auto near_player = [&](u32 at) {
+        for (u32 k = 0; k < 12; k += 4)
+            wr32(s, at + k, ee::add(rd32(s, rd32(s, force + 0x7A8) + 0xE00 + k), ee::from_int(rng.range(-1500, 1500))));
+    };
+    for (int it = 0; it < 240; it++) {
+        begin();
+        for (u32 at = rd32(s, force + 0x1AC); at != 0; at = rd32(s, at + 0xC)) { // those that wait
+            const u32 who = rd32(s, at + 4);
+            s[who + 0x19B] = !odds(3);
+            s[who + 0x257] = odds(2);
+            wr16(s, at + 0x1C, u16(odds(3) ? some(1790, 1805) : some(0, 1799)));
+            const u32 body = rd32(s, who + 0xF0C);
+            wr32(s, body, some(0, 1)), wr32(s, body + 0xC, some(0, 1));
+            if (odds(3))
+                near_player(who + 0xE00);
+        }
+        wr32(s, force + 0x1B4, some(0, 13));
+        for (u32 at = rd32(s, force + 0x1B0); at != 0; at = rd32(s, at + 0xC)) { // those that fight
+            const u32 who = rd32(s, at + 4);
+            wr16(s, at + 0x12, u16(some(0, 2)));
+            wr16(s, at + 0x16, u16(some(0, 120)));
+            wr16(s, rd32(s, at) + 0x10, u16(some(0, 2)));
+            s[who + 0x19B] = !odds(6);
+            wr32(s, rd32(s, who + 0xF0C) + 0x4C, bits(float(rng.uniform(0, 1.2))));
+            if (odds(3))
+                wr32(s, rd32(s, force + 0x7A8) + 0x68, who);
+        }
+        wr32(s, 0x357800, odds(8) ? two : 0);
+        wr32(s, 0x357424, odds(4));
+        wr32(s, 0x357D40, some(0, 3)); // no effect on the stage's number, which is set below
+        wr32(s, 0x2DDF20, odds(4) ? some(0, 25) : 0);
+        wr32(s, force + 0x1758, odds(2));
+        const u32 partner = rd32(s, force + 0x1754);
+        if (odds(2))
+            s[partner + 0x19B] = 1, wr32(s, partner + 0x6BC, some(0, 100)), wr32(s, rd32(s, force + 0x7A8) + 0x68, partner);
+        if (odds(3)) {
+            static constexpr u16 kMoves[] = {0x8769, 0x876A, 0x8548, 0xAB81, 0xAB82, 0x9FFD};
+            wr16(s, rd32(s, partner + 0xC0) + 0x14, kMoves[rng.range(0, 5)]);
+            wr32(s, force + 0x1E00, some(0, 1));
+        }
+        wr32(s, force + 0x1DD8, some(0, 400));
+        wr32(s, force + 0x1DB4, odds(10));
+        // Items: ten places in two lists.
+        const u32 kinds = 0x1C00000;
+        u32 last = 0;
+        wr32(s, force + 0x764, 0);
+        for (u32 i = 0; i < 10; i++) {
+            const u32 item = force + 0x1C0 + 0x90 * i, kind = kinds + 0x40 * i;
+            if (odds(2))
+                continue;
+            wr32(s, item, kind);
+            wr16(s, kind + 8, u16(some(0, 5))), wr16(s, kind + 10, u16(some(1, 40)));
+            wr16(s, item + 0x80, u16(some(0, 2))), wr16(s, item + 0x82, u16(some(0, 200)));
+            for (u32 k = 0; k < 48; k += 4)
+                wr32(s, item + 0x10 + k, k % 20 == 0 ? 0x3F800000 : 0);
+            near_player(item + 0x60);
+            wr32(s, item + 0x6C, 0x3F800000);
+            wr32(s, last ? last + 8 : force + 0x764, item);
+            wr32(s, item + 8, 0);
+            last = item;
+        }
+        // Notes.
+        last = 0;
+        wr32(s, force + 0x1B50, 0);
+        for (u32 i = 0; i < 8; i++) {
+            const u32 note = force + 0x1790 + 0x30 * i;
+            if (odds(2))
+                continue;
+            wr16(s, note + 0x20, u16(some(0, 3)));
+            wr16(s, note + 0x24, u16(some(0, 70))), wr16(s, note + 0x26, u16(some(0, 60)));
+            if (rd16(s, note + 0x20) == 0)
+                near_player(note + 0x10);
+            else
+                wr32(s, note + 0x10, ee::from_int(rng.range(0, 640))), wr32(s, note + 0x14, ee::from_int(rng.range(0, 448)));
+            wr32(s, note + 0x1C, 0x3F800000);
+            wr32(s, last ? last + 4 : force + 0x1B50, note);
+            wr32(s, note + 4, 0);
+            last = note;
+        }
+        if (odds(2)) // the notes in use aren't free
+            wr32(s, force + 0x1B54, 0);
+        wr32(s, 0x1D83E28, 0);
+        const std::string name = "draw " + std::to_string(it);
+        b.run(0x260A20, {}, name);
+        s = b.orig;
+        std::vector<u32> nodes; // the items' pieces, their first frames
+        for (u32 at = 0; at < kCompareEnd - 0x100 && nodes.size() < 3; at += 16)
+            if (rd32(s, at + 0x10) == 0x23E9B8 && rd32(s, at + 0x14) == rd32(s, at + 0xA4))
+                nodes.push_back(at);
+        for (u32 node : nodes) {
+            wr16(s, node + 0x96, u16(some(1, 4)));
+            if (odds(3)) // lights beyond both ends
+                wr32(s, node + 0x80, bits(float(rng.uniform(-3, 4)))), wr32(s, node + 0x84, bits(float(rng.uniform(-3, 4))));
+            for (u32 k = 0; k < 3; k++) {
+                b.run(0x23A118, {node}, name + " piece " + hex32(node) + "/" + std::to_string(k));
+                s = b.orig;
+            }
+        }
+    }
+    for (int it = 0; it < 400; it++) { // the end of a stage, each step
+        begin();
+        wr32(s, 0x2DDF20, u32(it % 26));
+        static constexpr u32 kTimes[] = {0, 1, 2, 10, 11, 29, 30, 31, 64, 65, 66, 300, 301, 1800};
+        wr32(s, 0x2DDF24, kTimes[rng.range(0, 13)]);
+        for (u32 i = 0; i < 7; i++) {
+            wr32(s, 0x2DDF38 + 4 * i, odds(2) ? 0 : some(0, 60));
+            wr32(s, 0x2DDF54 + 4 * i, some(0, 99));
+            wr32(s, 0x2DDF88 + 4 * i, some(1, 1000));
+        }
+        for (u32 i = 0; i < 4; i++)
+            wr32(s, 0x2DDF70 + 4 * i, some(0, 30000) * (i + 1));
+        wr32(s, 0x2DDF80, some(0, 1));
+        wr32(s, 0x356064, some(0, 200));
+        wr32(s, 0x2DD6F0, some(0, 5));
+        wr32(s, 0x357D68, some(0, 2));
+        wr16(s, force + 0x1DCE, u16(some(0, 2)));
+        wr32(s, force + 0x1780, odds(3) ? some(0, 2000000) : some(0, 60000));
+        b.run(0x263EE8, {}, "clear " + std::to_string(it) + " step " + std::to_string(it % 26));
+    }
+    const u32 results = rd32(b.state, 0x3574F8);
+    for (int it = 0; it < 600; it++) { // the names
+        begin();
+        const u32 state = it % 3 ? 6 : some(0, 9);
+        wr32(s, 0x1D83E28, state);
+        wr32(s, 0x1D83E2C, odds(8) ? 7201 : some(0, 2));
+        wr32(s, 0x1D83E30, !odds(4));
+        const u32 of = some(0, 3), n = some(0, 12);
+        for (u32 i = 0; i < 4; i++)
+            wr32(s, results + 0x8564 + 4 * i, n + i * 3);
+        wr32(s, 0x1D83E34, some(0, s32(n + 3 * of)));
+        wr32(s, 0x1D83E38, some(0, 8));
+        wr32(s, 0x1D83E3C, of);
+        wr32(s, 0x1D83E40, some(0, 20));
+        u32 line = 0x32AB20;
+        for (u32 k = some(0, 7); k > 0 && rd16(s, line) != 6; k--)
+            line += 12;
+        wr32(s, 0x1D83E44, line);
+        for (u32 i = 0; i < 16; i++) // names of others: any text will do
+            for (u32 k : {0u, 4u})
+                wr32(s, results + 0x7350 + 12 * i + k, odds(4) ? 0 : rd32(s, 0x31A760 + 4 * some(0, 20)));
+        for (u32 i = 0; i < 4; i++)
+            for (u32 k : {0u, 4u})
+                wr32(s, results + 0x8430 + 12 * i + k, odds(4) ? 0 : rd32(s, 0x31A760 + 4 * some(0, 20)));
+        s[0x2A8C21] = u8(some(0, 1));
+        wr32(s, 0x2D8790, some(0, 2));
+        wr32(s, 0x2D8794, bits(float(rng.uniform(0, 128))));
+        wr32(s, 0x2D8798, bits(float(rng.uniform(-20, 20))));
+        wr32(s, 0x2D879C, some(0, 10)), wr32(s, 0x2D87A0, some(0, 10));
+        b.run(0x263490, {}, "names " + std::to_string(it) + " state " + std::to_string(state));
+    }
+    (void)others;
+    b.close();
+}
+
 // Main mode 12 on a capture of the mode whose results it shows: its layout file is loaded and its nodes found.
 DIFF_TEST(results_frames, "main mode 12, the results of a team battle, a time attack and a survival, with their drawing, vs the ports") {
     Bench b{ctx, {}, {}, {}, {}};

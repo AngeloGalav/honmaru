@@ -143,6 +143,8 @@ void run_gs(DiffContext& ctx, u32 addr, int iters, const Setup& setup) {
                 ctx.expect_eq(u64(orig_f0), u64(pr.f0), [&] { return "f0 iter " + std::to_string(it); });
         }
         ctx.sample();
+        // The shapes of 3 or 4 corners have no probe: draw_builders checks them, in the display list.
+        std::erase_if(got, [](const LayoutGsCmd& c) { return c.kind == LayoutGsCmd::kShape; });
         items += want.size();
         for (const LayoutGsCmd& c : want)
             sprites += c.kind == LayoutGsCmd::kSprite;
@@ -323,6 +325,84 @@ DIFF_TEST(layout_main_menu, "fn_0027D310 (the main menu) vs t4r::fight::menu_mai
         if (r.chance(0.3)) // the entries' "needs two pads" bytes
             for (s32 i = 0; i < n; i++)
                 ram[0x36C150 + 0x1C * u32(i) + 5] = u8(r.chance(0.5) ? 1 : 0);
+        return {{}, {}};
+    });
+}
+
+DIFF_TEST(menu_modes, "fn_0027D8B0 (the list of modes) vs t4r::fight::menu_modes_draw (menu capture)") {
+    run_gs(ctx, 0x27D8B0, 60, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        shake_globals(ram, r);
+        wr32(ram, 0x1CD07A0, 0x1CD07A8);
+        wr32(ram, 0x357724, r.chance(0.9) ? 1u : u32(r.range(0, 3)));
+        wr32(ram, 0x36C288, u32(r.range(0, 4)));
+        wr32(ram, 0x357720, u32(r.range(0, 4)));
+        for (u32 k = 0; k < 11; k++)
+            wr32(ram, 0x1E37470 + 4 * k, r.chance(0.7) ? 0u : u32(r.range(-2, 3)));
+        return {{}, {}};
+    });
+}
+
+DIFF_TEST(menu_notice, "fn_0027D000 (the menu's notice) vs t4r::fight::menu_notice_draw (menu capture)") {
+    run_gs(ctx, 0x27D000, 60, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        shake_globals(ram, r);
+        wr32(ram, 0x1CD07A0, 0x1CD07A8);
+        wr32(ram, 0x357724, r.chance(0.95) ? 3u : u32(r.range(0, 3)));
+        for (u32 k = 0; k < 0x40; k += 4)
+            wr32(ram, 0x1E374A0 + k, u32(r.range(0, 640)));
+        wr32(ram, 0x1E374E0, u32(r.range(0, 2)));
+        wr32(ram, 0x1E374E4, u32(16 * r.range(0, 16)));
+        wr32(ram, 0x1E374E8, u32(r.range(0, 16)));
+        return {{}, {}};
+    });
+}
+
+DIFF_TEST(force_panel, "fn_00262640 (Tekken Force's panel) vs t4r::fight::force_panel_draw (a Tekken Force capture)") {
+    std::vector<u8> state;
+    if (!load_fight_state(ctx, state))
+        return;
+    const u32 force = rd32(ByteSpan(state), 0x357468);
+    if (force == 0 || force >= kCompareEnd || rd32(ByteSpan(state), 0x2A8BF8) != 9) {
+        ctx.note("skipped: not a Tekken Force state");
+        return;
+    }
+    run_gs(ctx, 0x262640, 200, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        const u32 force = rd32(ram, 0x357468), one = rd32(ram, 0x2A9420), two = rd32(ram, 0x2A9424);
+        if (r.chance(0.3))
+            ram[one + 0x19D] ^= 1, ram[two + 0x19D] ^= 1;
+        wr32(ram, force + 0x1780, u32(r.range(0, 1200000)));
+        wr32(ram, force + 0x79C, u32(r.range(0, 75)));
+        wr32(ram, 0x2DDF20, r.chance(0.3) ? u32(r.range(1, 20)) : 0u);
+        wr32(ram, 0x2DD7C4, fb(float(r.uniform(0, 100))));
+        wr32(ram, 0x2DD6F0, u32(r.range(0, 100)));
+        wr16(ram, force + 0x1DE0, u16(r.range(0, 3))), wr16(ram, force + 0x1DE2, u16(r.range(0, 120)));
+        wr16(ram, force + 0x1DE4, u16(r.range(-200, 100))), wr16(ram, force + 0x1DE6, u16(r.range(0, 128)));
+        for (u32 i = 0; i < 15; i++) { // the lives as known and lost
+            wr32(ram, 0x2DD2F0 + 4 * i, u32(r.range(0, 120)));
+            wr32(ram, 0x2DD52C + 4 * i, u32(r.range(0, 3)));
+            for (u32 k = 0; k < 4; k++) {
+                wr32(ram, 0x2DD32C + 0x20 * i + 8 * k, u32(r.range(-10, 150)));
+                wr32(ram, 0x2DD330 + 0x20 * i + 8 * k, r.chance(0.6) ? 0u : u32(r.range(1, 30)));
+            }
+        }
+        const auto life = [&](u32 f) {
+            wr32(ram, f + 0x6BC, u32(r.range(-5, 110)));
+            wr32(ram, f + 0x6C0, u32(r.range(80, 110)));
+        };
+        life(one), life(two);
+        for (u32 at = rd32(ram, force + 0x1B0); at != 0; at = rd32(ram, at + 0xC)) {
+            const u32 who = rd32(ram, at + 4);
+            life(who);
+            ram[who + 0x176] = u8(r.chance(0.5));
+            ram[who + 0x19B] = u8(r.chance(0.8));
+            wr32(ram, rd32(ram, who + 0xF0C) + 0x4C, fb(float(r.uniform(0, 1.2))));
+            if (r.chance(0.3))
+                wr32(ram, force + 0x1DD0, who);
+        }
+        const u32 partner = rd32(ram, force + 0x1754);
+        ram[partner + 0x176] = u8(r.chance(0.4));
+        if (r.chance(0.3))
+            wr32(ram, force + 0x1DD0, partner);
+        wr32(ram, 0x357424, r.chance(0.3));
         return {{}, {}};
     });
 }

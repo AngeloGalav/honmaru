@@ -29,6 +29,10 @@ u32 film_next(std::span<u8> ram, StepCall call, u32 film, u32 sp); // 0x267770
 // fn @ 0x23F100(kind, at): pieces of the stage thrown out; 0x23EA40(record, place, turn) the pieces.
 void debris(std::span<u8> ram, StepCall call, u32 kind, u32 at, u32 sp);
 void debris_pieces(std::span<u8> ram, StepCall call, u32 rec, u32 place, u32 turn, u32 sp);
+// fn @ 0x23F4A8(kind, matrix): a whole model in its place, as Tekken Force's items; 0x23F1F8(record, matrix) its pieces.
+void debris_whole(std::span<u8> ram, StepCall call, u32 kind, u32 matrix);
+void debris_still(std::span<u8> ram, StepCall call, u32 rec, u32 matrix, u32 sp);
+void debris_still_step(std::span<u8> ram, StepCall call, u32 node); // 0x23A118, each frame
 void debris_end(std::span<u8> ram, u32 node);                  // 0x23E9B8
 u32 debris_model(std::span<u8> ram, u32 id);                   // 0x209750
 void nodes_make_room(std::span<u8> ram, StepCall call, s32 n); // 0x2336E8

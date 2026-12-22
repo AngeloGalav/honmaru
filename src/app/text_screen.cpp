@@ -509,6 +509,17 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
         if (const char* at = std::getenv("T4R_FRONT_DUMP_AT"))
             if (const char* to = std::strchr(at, ':'); to && std::atoi(at) == frame_)
                 std::ofstream(to + 1, std::ios::binary).write(reinterpret_cast<const char*>(ram_.data()), std::streamsize(ram_.size()));
+        // T4R_FRONT_POKE=<from>-<to>:<address>=<word>[,...], in hex but for the frames (developer aid): to reach what takes long.
+        if (const char* p = std::getenv("T4R_FRONT_POKE"))
+            for (int from, to; *p;) {
+                unsigned at, value;
+                int used = 0;
+                if (std::sscanf(p, "%d-%d:%x=%x%n", &from, &to, &at, &value, &used) != 4 || at >= ram_.size() - 4)
+                    break;
+                if (frame_ >= from && frame_ <= to)
+                    wr32(ram_, at, value);
+                p += used + (p[used] == ',');
+            }
         if (mode == 3) {
             wr32(ram_, 0x1CD07A0, 0x1CD07A8); // the text queue: page 0's update prints the help into it
             fight::dispatch(ram_, 0x1E1A20, nullptr, 0);
@@ -672,11 +683,18 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
             fight::dispatch_set_outside(menu_outside);
             fight::dispatch_set_sp(0x01FFFF00);
             fight::layout_set_sink(&gs);
+            fight::dispatch(ram, 0x262640, nullptr, 0); // Tekken Force's panel
             fight::dispatch(ram, 0x24C6F0, nullptr, 0);
             if (rd32(ram, 0x2A8BF8) != 7) // practice has its own
                 fight::dispatch(ram, 0x2723C8, nullptr, 0);
             fight::layout_set_sink(nullptr);
             layout_.draw(ram, gs, px.data(), 640, 448);
+            // Under the names after Tekken Force's last stage: black that clears slowly (0x2515D8, tekken_force.md §6.4).
+            const u32 names = rd32(ram, 0x1D83E28);
+            if (const int light = names >= 1 && names <= 5 ? 0 : rd32(ram, 0x2D8790) == 1 ? 0x80 - ee::to_int(rd32(ram, 0x2D8794)) : 0x80;
+                rd32(ram, 0x2A8BF8) == 9 && light < 0x80)
+                for (u32& p : px)
+                    p = 0xFF000000 | u32(int(p & 0xFF) * light >> 7) | u32(int(p >> 8 & 0xFF) * light >> 7) << 8 | u32(int(p >> 16 & 0xFF) * light >> 7) << 16;
             if (have_text_)
                 draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
         }

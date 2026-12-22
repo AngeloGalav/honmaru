@@ -1,6 +1,7 @@
 #include "scene/layout_raster.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 namespace t4r {
@@ -61,19 +62,12 @@ int LayoutRaster::draw(std::span<const u8> ram, const std::vector<LayoutGsCmd>& 
             }
             continue;
         }
-        const bool flat = c.kind == LayoutGsCmd::kFlat;
+        const bool shape = c.kind == LayoutGsCmd::kShape, flat = shape ? !c.textured : c.kind == LayoutGsCmd::kFlat;
         static const RamPicture none;
         const RamPicture& pic = flat ? none : cache_.get(ram, st.picture);
         if (!flat && pic.w == 0)
             continue;
         ++drawn;
-        const s32* q = c.q;
-        const int vr = q[0], vg = q[1], vb = q[2], va = q[3];
-        const int ax = q[8] - kOffX, ay = q[9] - kOffY, bx = q[16] - kOffX, by = q[17] - kOffY;
-        const int au = q[4], av = q[5], bu = q[12], bv = q[13];
-        const u32 z = u32(q[18]) >> 4 & 0xFFFFFF; // XYZF2 (PACKED): Z in bits 4..27 of word 2
-        if (ax == bx || ay == by)
-            continue;
         const int tw = 1 << int(st.tex0 >> 26 & 0xF), th = 1 << int(st.tex0 >> 30 & 0xF);
         const bool rgba = (st.tex0 >> 34 & 1) != 0;
         const int tfx = int(st.tex0 >> 35 & 3);
@@ -82,6 +76,8 @@ int LayoutRaster::draw(std::span<const u8> ram, const std::vector<LayoutGsCmd>& 
         const int afail = int(st.test >> 12 & 3), ztst = int(st.test >> 17 & 3);
         const int sa = int(st.alpha & 3), sb = int(st.alpha >> 2 & 3), sc = int(st.alpha >> 4 & 3),
                   sd = int(st.alpha >> 6 & 3), fix = int(st.alpha >> 32 & 0xFF);
+        const auto side = [&](int shift) { return int(st.scissor >> shift & 0x7FF); }; // both ends drawn
+        const int left = std::max(side(0), 0), right = std::min(w, side(16) + 1), top = std::max(side(32), 0), bottom = std::min(h, side(48) + 1);
         // REPEAT at TW x TH; texels past the picture inside that square are not in RAM: the nearest edge
         // (inferred, the menus never sample them).
         auto fetch = [&](int u, int v) -> const u8* {
@@ -89,60 +85,111 @@ int LayoutRaster::draw(std::span<const u8> ram, const std::vector<LayoutGsCmd>& 
             u = std::min(u, pic.w - 1), v = std::min(v, pic.h - 1);
             return &pic.rgba[(size_t(v) * size_t(pic.w) + size_t(u)) * 4];
         };
+        // One pixel, at a texel in 1/16.
+        const auto pixel = [&](int x, int y, int us, int vt, const int vc[3], int va, u32 z) {
+            int tx[4] = {0x80, 0x80, 0x80, 0x80};
+            if (flat) {
+            } else if (!bilinear) {
+                const u8* p = fetch(us >> 4, vt >> 4);
+                for (int k = 0; k < 4; k++)
+                    tx[k] = p[k];
+            } else {
+                const int su = us - 8, sv = vt - 8, cu = su >> 4, cv = sv >> 4, fu = su & 15, fv = sv & 15;
+                const u8* c00 = fetch(cu, cv);
+                const u8* c10 = fetch(cu + 1, cv);
+                const u8* c01 = fetch(cu, cv + 1);
+                const u8* c11 = fetch(cu + 1, cv + 1);
+                for (int k = 0; k < 4; k++)
+                    tx[k] = (c00[k] * (16 - fu) * (16 - fv) + c10[k] * fu * (16 - fv) + c01[k] * (16 - fu) * fv +
+                             c11[k] * fu * fv) >> 8;
+            }
+            int cs[3], as;
+            for (int k = 0; k < 3; k++) {
+                int v = flat ? vc[k] : tfx == 1 ? tx[k] : (tx[k] * vc[k] >> 7) + (tfx >= 2 ? va : 0);
+                cs[k] = std::clamp(v, 0, 255);
+            }
+            // TCC: the texel's alpha, MODULATE At·Av >> 7, HIGHLIGHT At + Av, DECAL / HIGHLIGHT2 At; else Av.
+            as = flat || !rgba ? va : tfx == 0 ? std::min(255, tx[3] * va >> 7) : tfx == 2 ? std::min(255, tx[3] + va) : tx[3];
+            const size_t at = size_t(y) * size_t(w) + size_t(x);
+            if (zte && (ztst == 0 || (ztst == 2 && z < z_[at]) || (ztst == 3 && z <= z_[at])))
+                return;
+            bool write_fb = true, write_z = zte;
+            if (ate && !alpha_pass(st.test, as)) {
+                write_fb = afail == 1 || afail == 3;
+                write_z = write_z && afail == 2;
+            }
+            if (write_z)
+                z_[at] = z;
+            if (!write_fb)
+                return;
+            u32& d = px[at];
+            const int cd[3] = {int(d & 0xFF), int(d >> 8 & 0xFF), int(d >> 16 & 0xFF)};
+            const int cc = sc == 0 ? as : sc == 1 ? 0x80 : fix; // the frame's alpha reads as 1.0
+            u32 o = d & 0xFF000000u;
+            for (int k = 0; k < 3; k++) {
+                const int v = ((pick(sa, cs[k], cd[k]) - pick(sb, cs[k], cd[k])) * cc >> 7) + pick(sd, cs[k], cd[k]);
+                o |= u32(std::clamp(v, 0, 255)) << (8 * k);
+            }
+            d = o;
+        };
+        if (shape) { // a strip of one or two triangles; one with a corner off the GS's plane isn't drawn
+            struct Corner {
+                int x, y;
+                double v[8]; // r, g, b, a, s, t, q, z
+                bool off;
+            } p[4];
+            for (int k = 0; k < c.corners; k++) {
+                const auto& s = c.shape[size_t(k)];
+                const auto real = [&](size_t j) { return double(std::bit_cast<float>(s[j])); };
+                p[k] = {s[8] - kOffX, s[9] - kOffY, {double(s[0]), double(s[1]), double(s[2]), double(s[3]), real(4), real(5), real(6), double(u32(s[10]) >> 4)},
+                        u32(s[8]) > 0xFFFF || u32(s[9]) > 0xFFFF || u32(s[10]) > 0xFFFF0};
+            }
+            for (int k = 2; k < c.corners; k++) {
+                const Corner &p0 = p[k - 2], &p1 = p[k - 1], &p2 = p[k];
+                const double area = double(p1.x - p0.x) * (p2.y - p0.y) - double(p2.x - p0.x) * (p1.y - p0.y);
+                if (p0.off || p1.off || p2.off || area == 0)
+                    continue;
+                // The left and top edges' pixels belong to the triangle, as on the GS.
+                const double way = area < 0 ? -1 : 1;
+                const auto edge = [&](const Corner& a, const Corner& b, int x, int y) { return way * (double(b.x - a.x) * (y - a.y) - double(b.y - a.y) * (x - a.x)); };
+                const auto owns = [&](const Corner& a, const Corner& b) { const double dx = way * (b.x - a.x), dy = way * (b.y - a.y); return dy < 0 || (dy == 0 && dx > 0); };
+                const bool own[3] = {owns(p1, p2), owns(p2, p0), owns(p0, p1)};
+                const int x0 = std::max(left, (std::min({p0.x, p1.x, p2.x}) + 15) >> 4), x1 = std::min(right, ((std::max({p0.x, p1.x, p2.x}) + 15) >> 4) + 1);
+                const int y0 = std::max(top, (std::min({p0.y, p1.y, p2.y}) + 15) >> 4), y1 = std::min(bottom, ((std::max({p0.y, p1.y, p2.y}) + 15) >> 4) + 1);
+                for (int y = y0; y < y1; y++)
+                    for (int x = x0; x < x1; x++) {
+                        const double e[3] = {edge(p1, p2, x * 16, y * 16), edge(p2, p0, x * 16, y * 16), edge(p0, p1, x * 16, y * 16)};
+                        bool in = true;
+                        for (int j = 0; j < 3; j++)
+                            in = in && (e[j] > 0 || (e[j] == 0 && own[j]));
+                        if (!in)
+                            continue;
+                        const double all = way * area;
+                        double v[8];
+                        for (int j = 0; j < 8; j++)
+                            v[j] = (p0.v[j] * e[0] + p1.v[j] * e[1] + p2.v[j] * e[2]) / all;
+                        const int vc[3] = {int(v[0]), int(v[1]), int(v[2])};
+                        const double q = v[6] == 0 ? 1 : v[6];
+                        pixel(x, y, int(std::floor(v[4] / q * tw * 16)), int(std::floor(v[5] / q * th * 16)), vc, int(v[3]), u32(v[7]) & 0xFFFFFF);
+                    }
+            }
+            continue;
+        }
+        const s32* q = c.q;
+        const int vc[3] = {q[0], q[1], q[2]}, va = q[3];
+        const int ax = q[8] - kOffX, ay = q[9] - kOffY, bx = q[16] - kOffX, by = q[17] - kOffY;
+        const int au = q[4], av = q[5], bu = q[12], bv = q[13];
+        const u32 z = u32(q[18]) >> 4 & 0xFFFFFF; // XYZF2 (PACKED): Z in bits 4..27 of word 2
+        if (ax == bx || ay == by)
+            continue;
         const int x0 = (std::min(ax, bx) + 15) >> 4, x1 = (std::max(ax, bx) + 15) >> 4;
         const int y0 = (std::min(ay, by) + 15) >> 4, y1 = (std::max(ay, by) + 15) >> 4;
-        const auto side = [&](int shift) { return int(st.scissor >> shift & 0x7FF); }; // both ends drawn
-        for (int y = std::max(side(32), y0); y < std::min({h, y1, side(48) + 1}); y++) {
+        for (int y = std::max(top, y0); y < std::min(bottom, y1); y++) {
             const double fy = double(y * 16 - ay) / double(by - ay);
             const int vt = int(std::floor(double(av) + double(bv - av) * fy));
-            for (int x = std::max(side(0), x0); x < std::min({w, x1, side(16) + 1}); x++) {
+            for (int x = std::max(left, x0); x < std::min(right, x1); x++) {
                 const double fx = double(x * 16 - ax) / double(bx - ax);
-                const int us = int(std::floor(double(au) + double(bu - au) * fx));
-                int tx[4] = {0x80, 0x80, 0x80, 0x80};
-                if (flat) {
-                } else if (!bilinear) {
-                    const u8* p = fetch(us >> 4, vt >> 4);
-                    for (int k = 0; k < 4; k++)
-                        tx[k] = p[k];
-                } else {
-                    const int su = us - 8, sv = vt - 8, cu = su >> 4, cv = sv >> 4, fu = su & 15, fv = sv & 15;
-                    const u8* c00 = fetch(cu, cv);
-                    const u8* c10 = fetch(cu + 1, cv);
-                    const u8* c01 = fetch(cu, cv + 1);
-                    const u8* c11 = fetch(cu + 1, cv + 1);
-                    for (int k = 0; k < 4; k++)
-                        tx[k] = (c00[k] * (16 - fu) * (16 - fv) + c10[k] * fu * (16 - fv) + c01[k] * (16 - fu) * fv +
-                                 c11[k] * fu * fv) >> 8;
-                }
-                const int vc[3] = {vr, vg, vb};
-                int cs[3], as;
-                for (int k = 0; k < 3; k++) {
-                    int v = flat ? vc[k] : tfx == 1 ? tx[k] : (tx[k] * vc[k] >> 7) + (tfx >= 2 ? va : 0);
-                    cs[k] = std::clamp(v, 0, 255);
-                }
-                // TCC: the texel's alpha, MODULATE At·Av >> 7, HIGHLIGHT At + Av, DECAL / HIGHLIGHT2 At; else Av.
-                as = flat || !rgba ? va : tfx == 0 ? std::min(255, tx[3] * va >> 7) : tfx == 2 ? std::min(255, tx[3] + va) : tx[3];
-                const size_t at = size_t(y) * size_t(w) + size_t(x);
-                if (zte && (ztst == 0 || (ztst == 2 && z < z_[at]) || (ztst == 3 && z <= z_[at])))
-                    continue;
-                bool write_fb = true, write_z = zte;
-                if (ate && !alpha_pass(st.test, as)) {
-                    write_fb = afail == 1 || afail == 3;
-                    write_z = write_z && afail == 2;
-                }
-                if (write_z)
-                    z_[at] = z;
-                if (!write_fb)
-                    continue;
-                u32& d = px[at];
-                const int cd[3] = {int(d & 0xFF), int(d >> 8 & 0xFF), int(d >> 16 & 0xFF)};
-                const int cc = sc == 0 ? as : sc == 1 ? 0x80 : fix; // the frame's alpha reads as 1.0
-                u32 o = d & 0xFF000000u;
-                for (int k = 0; k < 3; k++) {
-                    const int v = ((pick(sa, cs[k], cd[k]) - pick(sb, cs[k], cd[k])) * cc >> 7) + pick(sd, cs[k], cd[k]);
-                    o |= u32(std::clamp(v, 0, 255)) << (8 * k);
-                }
-                d = o;
+                pixel(x, y, int(std::floor(double(au) + double(bu - au) * fx)), vt, vc, va, z);
             }
         }
     }

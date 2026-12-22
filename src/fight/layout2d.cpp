@@ -37,13 +37,13 @@ bool to_list() { return !g_sink && draw_list_open(); }
 
 void reg(std::span<u8> ram, u8 r, u64 v) {
     if (g_sink)
-        g_sink->push_back({LayoutGsCmd::kReg, r, v, {}});
+        g_sink->push_back({.kind = LayoutGsCmd::kReg, .reg = r, .value = v});
     else if (to_list())
         draw_register(ram, r, v);
 }
 
 LayoutGsCmd sprite(const s32 rgba[4], const s32 uv0[4], const s32 xyz0[4], const s32 uv1[4], const s32 xyz1[4]) {
-    LayoutGsCmd c{LayoutGsCmd::kSprite, 0, 0, {}};
+    LayoutGsCmd c{.kind = LayoutGsCmd::kSprite};
     for (int k = 0; k < 4; k++)
         c.q[k] = rgba[k], c.q[4 + k] = uv0[k], c.q[8 + k] = xyz0[k], c.q[12 + k] = uv1[k], c.q[16 + k] = xyz1[k];
     return c;
@@ -234,7 +234,14 @@ void draw_corners(std::span<u8> ram, const vec::Mat& m, bool divide, u32 type, u
         if (smooth)
             colour[to] = primitive_colour(ram, p);
     }
-    draw_polygon(ram, four ? 4 : 3, smooth, place, colour, type >= 7 ? st : nullptr);
+    if (g_sink) {
+        LayoutGsCmd c{.kind = LayoutGsCmd::kShape, .corners = u8(four ? 4 : 3), .smooth = smooth, .textured = type >= 7};
+        for (u32 k = 0; k < c.corners; k++)
+            for (u32 j = 0; j < 4; j++)
+                c.shape[k][j] = s32(colour[smooth ? k : 0].v[j]), c.shape[k][4 + j] = s32(st[k].v[j]), c.shape[k][8 + j] = s32(place[k].v[j]);
+        g_sink->push_back(c);
+    } else
+        draw_polygon(ram, four ? 4 : 3, smooth, place, colour, type >= 7 ? st : nullptr);
 }
 
 } // namespace
@@ -256,7 +263,7 @@ void layout_flat(std::span<u8> ram, u32 a, u32 b, u32 colour) {
     }
     if (!g_sink)
         return;
-    LayoutGsCmd c{LayoutGsCmd::kFlat, 0, 0, {}};
+    LayoutGsCmd c{.kind = LayoutGsCmd::kFlat};
     for (u32 k = 0; k < 4; k++) {
         c.q[k] = s32(rd32(ram, colour + 4 * k));
         c.q[8 + k] = s32(rd32(ram, a + 4 * k));
@@ -342,10 +349,10 @@ bool layout_draw(std::span<u8> ram, u32 obj, u32 world, u32 fade, StepCall call)
             const u32 state = rd32(r, list + 16 * t + 8), pic = rd32(r, list + 16 * t + 0xC);
             upload_picture(ram, pic, Out{ram, call}(0x2142D0, {10}));
             if (g_sink)
-                g_sink->push_back({LayoutGsCmd::kPicture, 0, pic, {}});
+                g_sink->push_back({.kind = LayoutGsCmd::kPicture, .value = pic});
             set_registers(ram, state, pic);
             if (type >= 3 && type <= 10) {
-                if (to_list()) // the sink has no such shapes
+                if (g_sink || to_list())
                     draw_corners(ram, m, divide, type, first, t);
             }
             else if (type != 1 && type != 2)

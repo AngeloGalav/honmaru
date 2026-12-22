@@ -1,7 +1,7 @@
 # Tekken Force's own routines (J8.5)
 
 Read from the program 2026-12-22. The capture `tekken_force` (game mode 9, stage 12, 13 enemy slots) is the test's state.
-Status: §2 to §4 are **verified** by `force_targets` (random crowds, 0 mismatches). §5 lists what has no port yet.
+Status: §2 to §4 are **verified** by `force_targets` (random crowds, 0 mismatches), §5 and §6 as they say.
 
 ## 1. Where things are
 
@@ -52,6 +52,69 @@ Settings: 0x48 bytes at `0x1CC9930`, index `0x356C40`.
 - Blend by +0x44: 0 `0x21DBA8` (distance and aim by +0x30, angles by +0x34, the short way), 1 `0x21D9E0`; percent. None when
   `0x2CA7B0` is 7.
 
-## 5. Without a port
+## 5. The start and the script
 
-`0x2602C0` (the waves, items and barrels each frame), `0x260A20` (its drawing). A Tekken Force fight has no new enemies until then.
+Status: **verified** by `force_setup`, `force_waves` and the `self_rel_*` tests.
+
+- The stage's script is a file of links from its start: two chains of zones. A zone: +0 next, +4 its area (filled at the start), +8 its
+  events, +0xC the area's id. An event: +0 next, +4 conditions, +8 actions, +0xC how many times, +0xE how many are left. Both are chains
+  by +0. An action: +4 its place, +8 the place's id, +0xA, +0xC values, +0x40 kind.
+- When it loads, `0x25BF40` adds the file's address to every link: the zones, all their events (`0x25BEA8`), and all of both chains of
+  each event.
+- `0x25DB70` opens the block and the results, `0x25DBE8` checks the versions (script 1.0, places 1 or 2) and links the places by id
+  (`0x25D6E0`), `0x25DCA0` puts everyone in the waiting list, empties the items and notes, opens the panel (`0x262118`) and runs the first
+  event.
+- `0x2602C0`: the waves, items and barrels each frame.
+
+## 6. The drawing
+
+Status: **verified** by `force_draw` (each step of the ends, random labels, items and notes), `force_panel` (the 2D commands) and
+`draw_builders` with `T4R_DRAW_ONLY=262640` (the bars, in the display list).
+
+### 6.1 Each frame, `0x260A20` (from the fight's frame, not in main mode 6)
+
+1. Not paused: the waiting list from its end, without the first. One in play with +0x257 set: 10 points and a note where it stands.
+   One that lies still and is further than `0x355F08`, or has lain 1800 frames, leaves play. It goes to the front of the list; when 9 or
+   more are out, so do the others that lie still.
+2. The labels are shown when: the player is in play, block +0x1DB4 is 0, `0x197A78`, the state isn't 17, not paused, and the partner
+   (block +0x1758) isn't in the move that ends stages 13 to 15 (move ids 0x8769, 0x876A, 0x8548; 0xAB81, 0xAB82; 0x9FFD, which also
+   starts music 12 once).
+   - Block +0x1DD0, whom they tell about: the player's opponent, else `0x357800`, else `0x3577FC` when set (the last one wins).
+   - Each enemy of the wave whose +0x12 is 1: its number +0x16 over it. The one told about: its name (its kind's +0x1A), and the number
+     when the kind's +0x10 is 1. Alpha: body +0x4C · 128 · `0x260968` (1; on stage 14 from 1 to 0 over 4000 before depth `0x355F04`).
+   - Block +0x1DD8 over 180: a blinking word, 16 frames on and off.
+   - `0x261250`: a text at a place of the world, moved in the camera's space, nothing outside the picture; left, right or centred. It
+     leaves x, y, z and alpha at `0x2DD7C8`.
+3. The items in block +0x764 (`0x25D3D8`): +0x80 0 turning (blinks in the last 120 frames, on stage 14 a smaller one), 1 taken: its word.
+   The model is drawn as debris that doesn't move (`0x23F4A8`, `0x23F1F8`; each frame `0x23A118`).
+4. The notes in block +0x1B50 (`0x25C810`): +0x20 0 points at a place, 1 and 2 seconds, which come from the right and the left in 13
+   frames and leave after frame 55, 20 px a frame.
+5. A round shadow under the player and the partner (`0x261460`), the end of a stage (§6.3), the names (§6.4).
+
+### 6.2 The panel, `0x262640` (from `0x27FDE8`, main mode 4, state 13, not paused, not during the names)
+
+Nodes at `0x2DCDD8`: 0 and 3 the bars' frames; 1, 2 and 4, 5 what was lost and what is left; 6, 7 the same over the heads; 8, 9 ten and one
+beaten in a row; 10 SCORE; 11..20 the digits; 21..23 the chain's word and digits.
+
+- Six digits of block +0x1780; block +0x79C beaten: tens 16 apart, ones 12 apart.
+- A bar (`0x261BF0`): both left corners at −life · width / whole, the picture likewise. The life just lost stays 30 frames and fades:
+  four of them for each fighter at `0x2DD32C`, the next one's index at `0x2DD52C`, the last known life at `0x2DD2F0`.
+- The side with +0x19D set shows whom block +0x1DD0 tells about.
+- Over the heads (`0x260F88`, `0x261E88`): half as strong for the one told about, a quarter for those with +0x176 set; the whole is
+  200.0 of 16.16 for everyone, so a longer bar is a stronger enemy.
+- The chain: block +0x1DE0 > 0, number +0x1DE2 (at most 99), slide +0x1DE4, colour by +0x1DE6 / 128.
+
+### 6.3 A stage cleared, `0x263EE8`
+
+Step `0x2DDF20`, time `+4`. Left to count `0x2DDF38`, counted `0x2DDF54`, worth `0x2DDF88` (7 each: seconds, life, five items); the scores
+after each stage `0x2DDF70`; the code is shown `0x2DDF80`.
+
+1, 2 the panel goes up; 3 to 11 the lines, one unit a frame with a tick every second one; 12 waits 300 frames or for Start; 13 fades to the
+next stage (25 is the end); 14 (Start) counts all at once; 15 to 20 after the last stage: the four scores; 21 the total, the place in the
+records (`0x36ED30`, 20 of 12 bytes) and with 0x3090 held together the code (`0x20C018`, as the other modes' with kind 2); 22, 24 leave.
+
+### 6.4 The names, `0x263490`
+
+State `0x1D83E28`: 1 to 5 black with two lines of text (180 frames), 6 the names from below, as fast as they fit (`0x264BB0`): twelve-byte
+records from `0x32AB20` (place, text, colour, gap; 5 = the enemies beaten in each stage, 6 = the end), 7 waits 7200 frames, 8 leaves.
+The black (`0x2D8790`) clears in 900 frames.

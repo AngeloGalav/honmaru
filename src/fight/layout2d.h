@@ -14,10 +14,13 @@ namespace t4r::fight {
 
 // One thing the draw sends to the GS (layout2d.md §2.4–2.6), in order.
 struct LayoutGsCmd {
-    enum Kind : u8 { kPicture, kReg, kSprite, kFlat };
+    enum Kind : u8 { kPicture, kReg, kSprite, kFlat, kShape };
     Kind kind = kReg;
     u8 reg = 0;     // reg: the GS register (0x48 TEST_2, 0x43 ALPHA_2, 0x09 CLAMP_2, 0x07 TEX0_2, 0x15 TEX1_2)
     u64 value = 0;  // reg: its value; picture: the TIM2 picture header's address
+    u8 corners = 0;  // shape: 3 or 4 (a strip)
+    bool smooth = false, textured = false;
+    std::array<std::array<s32, 12>, 4> shape{}; // shape: each corner's RGBAQ, STQ (floats' bits) and XYZF2
     s32 q[20] = {}; // sprite: RGBAQ, UV, XYZF2, UV, XYZF2 as the PACKED words (4 each); flat: the same without a picture
 };
 

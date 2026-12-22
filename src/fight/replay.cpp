@@ -461,6 +461,109 @@ void debris_end(std::span<u8> ram, u32 node) {
     wr32(ram, 0x1CDE5B0 + 4 * n, piece);
 }
 
+// A node of the record's list with a piece of its own, copied from the model's; 0 when either has run out.
+static u32 debris_node(std::span<u8> ram, StepCall call, u32 rec, u32 piece, u32 flags, u32 sp) {
+    const Out out{ram, call};
+    const u32 node = out(0x233620, {out(0x23A290, {rd32(ram, rec)})});
+    if (node == 0)
+        return 0;
+    const u32 used = rd32(ram, 0x1CDE5AC);
+    const u32 own = used < rd32(ram, 0x1CDE5A4) ? rd32(ram, 0x1CDE5B0 + 4 * used) : 0;
+    if (used < rd32(ram, 0x1CDE5A4))
+        wr32(ram, 0x1CDE5AC, used + 1);
+    if (own == 0) {
+        wr32(ram, node + 0x18, rd32(ram, node + 0x18) | 0x10000);
+        return 0;
+    }
+    wr32(ram, node + 0x10, 0x23E9B8);
+    wr32(ram, node + 0x14, own);
+    wr32(ram, node + 0x18, flags);
+    copy(ram, own, piece, 0xC0);
+    ram[own + 0xA6] = 1;
+    copy(ram, node + 0x20, sp, 0x90);
+    wr32(ram, node + 0xA4, own);
+    return node;
+}
+
+void debris_still_step(std::span<u8> ram, StepCall call, u32 node) {
+    const Out out{ram, call};
+    const u32 own = rd32(ram, node + 0xA4);
+    if (out(0x215E50, {8}) == 0) {
+        wr32(ram, node + 0x18, rd32(ram, node + 0x18) | 0x10000);
+        return;
+    }
+    const auto at = [&](u32 k) { return real(ram, node + k); };
+    if (half(ram, node + 0x1C) == 0) { // the ends become steps a frame
+        const F frames = num(half(ram, node + 0x96));
+        wr16(ram, node + 0x94, 0);
+        put(ram, node + 0x8C, (at(0x8C) - at(0x88)) / frames);
+        put(ram, node + 0x84, (at(0x84) - at(0x80)) / frames);
+        wr16(ram, node + 0x1C, 1);
+    }
+    const F two = F::raw(0x40000000);
+    F light = at(0x80) + at(0x84);
+    put(ram, node + 0x88, at(0x88) + at(0x8C));
+    if (light < F::raw(0))
+        light = F::raw(0);
+    else if (two < light)
+        light = two;
+    const u16 time = u16(rd16(ram, node + 0x94) + 1);
+    put(ram, node + 0x80, light);
+    wr16(ram, node + 0x94, time);
+    put(ram, own + 0x74, light);
+    const u32 middle = rd32(ram, own + 0x84);
+    F to[3];
+    for (u32 k = 0; k < 3; k++)
+        to[k] = ee::madd(ee::madd(ee::madd(real(ram, own + 4 * k) * real(ram, middle), real(ram, own + 0x10 + 4 * k), real(ram, middle + 4)),
+                                  real(ram, own + 0x20 + 4 * k), real(ram, middle + 8)), real(ram, own + 0x30 + 4 * k), F::raw(kOne));
+    for (u32 k = 0; k < 3; k++)
+        put(ram, own + 0x50 + 4 * k, to[k]);
+    wr32(ram, own + 0x5C, kOne);
+    if (s16(time) >= half(ram, node + 0x96))
+        wr32(ram, node + 0x18, rd32(ram, node + 0x18) | 0x10000);
+    out(0x23E9E8, {own});
+}
+
+void debris_whole(std::span<u8> ram, StepCall call, u32 kind, u32 matrix) {
+    const Out out{ram, call};
+    if (s32(kind) >= 30)
+        return;
+    const u32 rec = out(0x23F608, {kind});
+    if (rec == 0)
+        return;
+    if (const u32 now = rd32(ram, 0x2DFBBC); now != 0x2DFC44 && now != 0x2DFC84)
+        out(0x226D98, {ram[rec + 0x31]});
+    out(0x23F1F8, {rec, matrix});
+}
+
+void debris_still(std::span<u8> ram, StepCall call, u32 rec, u32 matrix, u32 sp) {
+    const Out out{ram, call};
+    const u32 model = out(0x209750, {u32(half(ram, rec + 8))});
+    if (model == 0)
+        return;
+    const u32 flags = (ram[rec + 0xB] & 4) != 0 ? 0x80000004 : 4;
+    const s32 each = half(ram, rec + 0x1C);
+    const F part = F::raw(0x3C000000);
+    fill(ram, sp, 0x90); // the words not written here keep the stack's in the original
+    copy(ram, sp, matrix + 0x30, 16);
+    wr32(ram, sp + 0x2C, kOne);
+    put(ram, sp + 0x60, num(half(ram, rec + 0x12)) * part);
+    put(ram, sp + 0x64, num(half(ram, rec + 0x24)) * part);
+    put(ram, sp + 0x68, num(half(ram, rec + 0x16)) * part);
+    put(ram, sp + 0x6C, num(half(ram, rec + 0x26)) * part);
+    wr16(ram, sp + 0x76, rd16(ram, rec + 0x1E));
+    wr16(ram, sp + 0x7A, rd16(ram, rec + 0x1A));
+    const s32 pieces = word(ram, model + 0x130);
+    out(0x2336E8, {u32(pieces * each)});
+    u32 piece = rd32(ram, model + 0x10);
+    for (s32 i = 0; i < pieces; i++, piece += 0xC0) {
+        copy(ram, piece, matrix, 0x40);
+        for (s32 j = 0; j < each; j++)
+            if (debris_node(ram, call, rec, piece, flags, sp) == 0)
+                return;
+    }
+}
+
 void debris_pieces(std::span<u8> ram, StepCall call, u32 rec, u32 place, u32 turn, u32 sp) {
     const Out out{ram, call};
     const u32 model = out(0x209750, {u32(half(ram, rec + 8))});
@@ -514,24 +617,9 @@ void debris_pieces(std::span<u8> ram, StepCall call, u32 rec, u32 place, u32 tur
             put(ram, at + k, real(ram, piece + 0x30 + k) - real(ram, model + k));
         wr32(ram, at + 12, rd32(ram, piece + 0x3C));
         for (s32 j = 0; j < each; j++) {
-            const u32 node = out(0x233620, {out(0x23A290, {rd32(ram, rec)})});
+            const u32 node = debris_node(ram, call, rec, piece, flags, sp);
             if (node == 0)
                 return;
-            const u32 used = rd32(ram, 0x1CDE5AC);
-            const u32 own = used < rd32(ram, 0x1CDE5A4) ? rd32(ram, 0x1CDE5B0 + 4 * used) : 0;
-            if (used < rd32(ram, 0x1CDE5A4))
-                wr32(ram, 0x1CDE5AC, used + 1);
-            if (own == 0) {
-                wr32(ram, node + 0x18, rd32(ram, node + 0x18) | 0x10000);
-                return;
-            }
-            wr32(ram, node + 0x10, 0x23E9B8);
-            wr32(ram, node + 0x14, own);
-            wr32(ram, node + 0x18, flags);
-            copy(ram, own, piece, 0xC0);
-            ram[own + 0xA6] = 1;
-            copy(ram, node + 0x20, sp, 0x90);
-            wr32(ram, node + 0xA4, own);
             for (u32 k = 0; k < 16; k += 4)
                 put(ram, node + 0x20 + k, ee::madd(ee::madd(ee::madd(real(ram, m + k) * real(ram, at), real(ram, m + 0x10 + k), real(ram, at + 4)),
                                                             real(ram, m + 0x20 + k), real(ram, at + 8)), real(ram, m + 0x30 + k), real(ram, at + 12)));

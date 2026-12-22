@@ -155,8 +155,9 @@ XYZF2, UV, XYZF2. The colour, UVs and coordinates are the 32-bit words above, an
 
 ### 2.7 Primitive types 3..10
 
-They use other emitters (`0x1D7770` … `0x1D8ED8`, through `0x235B20`, `0x235BE0`, `0x235D60`, `0x235E80`):
-**unknown** beyond their names; no capture uses them. The port declines them (the original runs).
+Triangles (3, 4, 7, 8) and strips of four corners (5, 6, 9, 10); the even types have a colour for each corner, those from 7 on a picture
+with float coordinates times 1/w (`0x235B20`, `0x235BE0`, `0x235D60`, `0x235E80`). Tekken Force's life bars are type 9. **Verified** by
+`draw_builders` (`0x262640`).
 
 ## 3. The main menu (mode 2)
 
