@@ -25,6 +25,7 @@ struct Vu0 {
     gs::Gs none{1};
     Vu1Interp vu{none};
     explicit Vu0(ByteSpan ram) {
+        vu.exact = true;
         for (u32 tag = 0x3094F0; (rd32(ram, tag) >> 28 & 7) == 1; tag += 16 + 16 * rd16(ram, tag))
             vu.feed(ram.data() + tag + 8, 8 + 16 * rd16(ram, tag));
     }
@@ -112,6 +113,38 @@ struct FrameRun {
 constexpr u32 kBuilders[] = {
 #include "draw_builders.inc"
 };
+// What the original leaves of its work and nothing reads: the clipper's matrices and buffers, the sprites' templates made
+// at the first use.
+constexpr struct {
+    u32 from, to;
+} kWork[] = {{0x2DB460, 0x2DB4A0}, {0x2DB550, 0x2DB5D0}, {0x357450, 0x357460}, {0x357BE8, 0x357BF0}, {0x1CDAF20, 0x1CDAFA0}, {0x3572D8, 0x3572F8}};
+
+// The bytes of a packet the original leaves as the scratchpad had them become zeros, or for registers' unused bits, so.
+void scrub(std::span<u8> ram, u32 from, u32 to) {
+    for (u32 a = from; a < to; a += 16) {
+        const u32 q[4] = {rd32(ram, a), rd32(ram, a + 4), rd32(ram, a + 8), rd32(ram, a + 12)};
+        const auto zero = [&](u32 at, u32 n) { std::memset(ram.data() + a + at, 0, n); };
+        if (q[2] == 0x01000404 && q[3] == 0x6C15000B) {
+            zero(0x58, 4), zero(0xD0, 16); // the texture's shift is two numbers, the lamps three rows
+        } else if (q[0] == 0x11000000 && q[2] == 0x01000404 && q[3] == 0x6C850000) {
+            if (rd32(ram, a + 0x1C) == 0 && rd32(ram, a + 0x2C) == 0)
+                for (u32 k = 0; k < 18; k++)
+                    zero(0x50 + 0x70 * k, 0x30); // the shadows' bones: a matrix of each 0x70 bytes
+            else
+                zero(0x780, 0x70);
+            if (rd32(ram, a + 0x1C) == 0 && rd32(ram, a + 0x2C) == 0)
+                zero(0x7F0, 0x40);
+            zero(0x830, 0x30), zero(0x864, 12);
+        } else if (q[1] == 0x6C080020) {
+            zero(0x80, 16);
+        } else if (q[2] == 0x43 && q[3] == 0) {
+            const u32 how = q[0] & 0xFF;
+            wr32(ram, a, how);
+            wr32(ram, a + 4, (how >> 4 & 3) == 2 ? q[1] & 0xFF : 0);
+        }
+    }
+}
+
 Ee* s_ee = nullptr;
 std::map<u32, u32> s_missing;
 
@@ -178,7 +211,7 @@ DIFF_TEST(draw_builders, "every call of a ported builder of the display list in 
             const fight::Ret pr = fight::run_port(*port, ram, a, f, t, sp - port->frame);
             in_port = false;
             const u32 end = fight::draw_list_at();
-            const std::vector<u8> ported(ram.begin(), ram.begin() + kEnd);
+            std::vector<u8> ported(ram.begin(), ram.begin() + kEnd);
             std::memcpy(ram.data(), before.data(), before.size());
             std::memcpy(e.host_ptr(Ee::kScratchBase, 0x4000), pad.data(), pad.size());
             e.w32(kFrom + 0x10, at);
@@ -191,12 +224,17 @@ DIFF_TEST(draw_builders, "every call of a ported builder of the display list in 
             ctx.expect_eq(orig_end - at, end - at, [&] { return what + ": bytes in the list"; });
             if (port->result == fight::Result::integer)
                 ctx.expect_eq(u64(u32(r.v0.lo)), u64(u32(pr.v0)), [&] { return what + ": v0"; });
+            std::vector<u8> theirs(ram.begin(), ram.begin() + kEnd);
+            scrub(theirs, at, orig_end);
+            scrub(ported, at, end);
+            for (const auto& w : kWork)
+                std::memcpy(ported.data() + w.from, theirs.data() + w.from, w.to - w.from);
             u32 bad = 0;
             for (u32 x = 0; x < kEnd && bad < 6; x += 4)
-                if (const u32 o = rd32(ram, x), p = rd32(ported, x); o != p) {
+                if (const u32 o = rd32(theirs, x), p = rd32(ported, x); o != p) {
                     ++bad;
                     ctx.expect_eq(o, p, [&] {
-                        return what + (x >= at && x < orig_end ? ": list +" + hex32(x - at) : ": ram @" + hex32(x));
+                        return what + (x >= at && x < orig_end ? ": list @" + hex32(x) + " +" + hex32(x - at) : ": ram @" + hex32(x));
                     });
                 }
             e.set_v0(r.v0.lo);

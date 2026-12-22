@@ -2,23 +2,6 @@
 
 Current state of the Tekken 4 matching decomp. Update after every significant result; keep earlier entries.
 
-## 2026-12-22: graphics first (J8.6), and the display list drawn as it is
-
-Angelo (2026-12-22): before Tekken Force, make the picture as accurate as possible (effects, people, props,
-water, clothes, textures, z-fighting) and fast; then sound; then the other modes and menus with the original's
-flow. His list: missing effects and stage life; missing clothes and broken textures; flickering; a leftover
-square between the character select and the fight; the previous slide showing in the prologue's fades; the story
-loading screen stuck from the third fight; the opponent standing inside the player in the intros; no opening
-film or demo when the menu times out; the story's interludes to confirm.
-
-- **New: `src/gs`** draws the game's own VIF1 chain ([specs/gs_core.md](specs/gs_core.md)). With the developer
-  VU1 interpreter it reproduces the original's frame on six save states (compared by eye with their
-  screenshots). It replaces the rebuilt scene of `src/scene` and `src/render`.
-- **Next:** port the draw pass `0x196940` (about 95 routines, 6,000 instructions), write the engine's own
-  versions of the VU1 programs, then connect both to the app and measure.
-- The movie player works, but mode 8 (films) and mode 13 (the demo) are not in the app's flow yet, and mode 2
-  cancels the timeout. That is why nothing plays.
-
 ## 2026-12-02 — environment ready, decompilation not started
 
 - Toolchain image `tekken4-dd:local` (decompdecomp `v1.0.14-rr.1`) builds. `decomp setup` installed m2c,
@@ -6431,3 +6414,24 @@ Tekken Force; `0x1DC508`, `0x2227F8`, `0x1A6348`, `0x24CCD0`. A mode without a p
 - **Known glitch:** the hangar's and the airport's background shows torn white patches in the app. Not looked into.
 - **Without a port still:** Tekken Force's `0x260A20`, `0x2602C0`, `0x21BFF8`, `0x1C0870`, `0x1B90B8`, `0x1B4198`, `0x1B3D18`; practice's `0x20DE20`,
   `0x1AD968`, `0x19E7C8`; the results pages (main mode 12), the endings (9), the title and name entry (11).
+
+## 2026-12-22 — Graphics first (J8.6), and the display list drawn as it is
+
+Angelo (2026-12-22): before Tekken Force, make the picture as accurate as possible (effects, people, props,
+water, clothes, textures, z-fighting) and fast; then sound; then the other modes and menus with the original's
+flow. His list: missing effects and stage life; missing clothes and broken textures; flickering; a leftover
+square between the character select and the fight; the previous slide showing in the prologue's fades; the story
+loading screen stuck from the third fight; the opponent standing inside the player in the intros; no opening
+film or demo when the menu times out; the story's interludes to confirm.
+
+- **New: `src/gs`** draws the game's own VIF1 chain ([specs/gs_core.md](specs/gs_core.md)). With the developer
+  VU1 interpreter it reproduces the original's frame on six save states (compared by eye with their
+  screenshots). It replaces the rebuilt scene of `src/scene` and `src/render`.
+- **Ported, `0x196940` and the fighters' passes:** `src/fight/draw_list`, `draw_fighters`, `draw_nodes`, `draw_scene`
+  ([specs/draw_pass.md](specs/draw_pass.md) §4 to §6): stage, clipping, shadows, water, props, bystanders, sprites, fog, blur.
+  **Verified** by `draw_builders` on eight captures: every packet and all RAM equal to the original's, 0 mismatches. Not reached by
+  the captures: `0x209EE0`, `0x209E88`, `0x23E400`. Nothing of it is in the app yet.
+- **Next:** the rest of the frame (`0x20DB98`, `0x246DC8`, `0x247F80`, `0x248498`, `0x249A68`, `0x1FEFE0`, `0x250988` and the 2D of
+  `0x27FDE8`), the engine's own versions of the VU1 programs, then connect all to the app and measure.
+- The movie player works, but mode 8 (films) and mode 13 (the demo) are not in the app's flow yet, and mode 2
+  cancels the timeout. That is why nothing plays.

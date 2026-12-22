@@ -1,0 +1,34 @@
+#pragma once
+
+// The stage's and the props' models in the display list (J8.6), ported from docs/specs/draw_pass.md §5.
+
+#include "fight/draw_list.h"
+#include "fight/skeleton_steps.h"
+
+namespace t4r::fight {
+
+struct NodeMatrices { // the original's 0x150-byte block
+    vec::Mat world, screen, lamps, lights, view;
+};
+
+// fn @ 0x180EF0(node, fighter): the node's matrices; the lamps are left for draw_node.
+NodeMatrices node_matrices(std::span<u8> ram, StepCall call, u32 node, u32 fighter, u32 sp);
+// fn @ 0x209110: the lamp the shadows fall from, upwards.
+vec::V4 shadow_lamp(ByteSpan ram);
+// fn @ 0x1808E8(node, matrices): its meshes, the pieces across the view's edge clipped.
+void draw_node(std::span<u8> ram, StepCall call, u32 node, NodeMatrices& m);
+// fn @ 0x181E08(root, pass, fighter): what the pass shows of a list of nodes.
+void draw_nodes(std::span<u8> ram, StepCall call, u32 root, u32 pass, u32 fighter, u32 sp);
+// fn @ 0x2344D8(k, all): the stage's moving textures.
+void draw_moving_textures(std::span<u8> ram, StepCall call, u32 k, bool all);
+// fn @ 0x233B60(texture) and 0x233AE8(texture): its pixels on their way to the GS's memory; the TEX0 to draw with.
+u64 draw_texture(std::span<u8> ram, u32 texture);
+u64 draw_texture_whole(std::span<u8> ram, u32 texture);
+// fn @ 0x2096B0, 0x23E400(flock), 0x23D858(flock): the drifting things.
+void draw_flocks(std::span<u8> ram, StepCall call, u32 sp);
+void flock_ring(std::span<u8> ram, StepCall call, u32 flock);
+void flock_field(std::span<u8> ram, StepCall call, u32 flock);
+// fn @ 0x181EF0(pass, fighter): the stage.
+void draw_stage(std::span<u8> ram, StepCall call, u32 pass, u32 fighter, u32 sp);
+
+} // namespace t4r::fight

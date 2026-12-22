@@ -330,7 +330,8 @@ CallResult Ee::call(u32 address, const std::vector<Arg>& args, u64 max_instructi
         auto h = hle_.find(pc);
         if (h != hle_.end()) {
             cur_pc = pc;
-            h->second.fn(*this);
+            const auto fn = h->second.fn; // it may take itself out
+            fn(*this);
             if (hle_fall_through) { // the stub declined: the original runs from its entry
                 hle_fall_through = false;
                 step();

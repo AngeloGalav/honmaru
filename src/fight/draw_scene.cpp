@@ -1,0 +1,737 @@
+// The frame's main pass in the display list (J8.6), ported from docs/specs/draw_pass.md §6.
+
+#include "fight/draw_scene.h"
+
+#include <algorithm>
+#include <initializer_list>
+#include <vector>
+
+#include "base/ee_float.h"
+#include "fight/draw_fighters.h"
+#include "sdk/vu0.h"
+
+namespace t4r::fight {
+
+namespace {
+
+using namespace vec;
+using ee::F;
+
+constexpr u32 kOne = 0x3F800000;
+constexpr u32 kShadowAt = 0x1D436C0; // the highest shadow caster, then the shadow's matrix
+
+struct Out {
+    std::span<u8> ram;
+    StepCall call;
+    u32 operator()(u32 addr, std::initializer_list<u32> a = {}) const { return call(ram, addr, a.begin(), u32(a.size()), nullptr, 0); }
+};
+
+F f(ByteSpan ram, u32 a) { return F::raw(rd32(ram, a)); }
+F unit(F x) { return F::raw(kOne) < x ? F::raw(kOne) : x < F::raw(0) ? F::raw(0) : x; }
+
+} // namespace
+
+void draw_main(std::span<u8> ram, StepCall call, u32 sp) {
+    const Out out{ram, call};
+    if (out(0x215E50, {8}) == 0)
+        return;
+    draw_fog(ram, call, out(0x197A98));
+    stage_scripts(ram, call, sp);
+    stage_things(ram, call);
+    if (out(0x215E50, {0x800}))
+        prop_places(ram, call, 0x2C7E08);
+    draw_ground_light(ram, call);
+    draw_stage(ram, call, 0, 0, sp);
+    draw_shadows(ram, call, sp);
+    draw_nodes(ram, call, 0x1CDF5B0, 0, 0, sp);
+    wr32(ram, 0x1CDF670, 0x1CDF5B0);
+    wr32(ram, 0x1CDF63C, 0);
+    constexpr u32 kRoot = 0x1B34900;
+    const u32 fighter = rd32(ram, 0x2A9420);
+    wr32(ram, kRoot + 0xC4, kRoot);
+    wr32(ram, kRoot + 0x88, 0);
+    sort_seen_through(ram, call, kRoot, fighter);
+    draw_seen_through(ram, call, kRoot, fighter, sp);
+    draw_blur(ram, call, 1);
+}
+
+void draw_fog(std::span<u8> ram, StepCall call, u32 stage) {
+    const u32 row = 0x2D8BD0 + 0x18 * stage;
+    const auto half = [&](u32 at) { return s32(s16(rd16(ram, row + at))); };
+    const u32 colour = u32(half(4)) << 16 | u32(half(2)) << 8 | u32(half(0));
+    Packet p;
+    p.w(0x10000002, 0, 0x11000000, 0x50000002).ram(ram, 0x2D8E40, 2);
+    p[8] = colour, p[9] = half(4) < 0 || half(2) < 0 || half(0) < 0 ? ~0u : 0;
+    p.send(ram);
+    const F near = ee::int_to_f(s32(rd32(ram, row + 8)) * 10), far = ee::int_to_f(s32(rd32(ram, row + 0x10)) * 10);
+    const F at_near = ee::int_to_f(255 - half(0xC));
+    F at_far = ee::int_to_f(255 - half(0x14));
+    if (Out{ram, call}(0x25C028) != 0 && rd32(ram, 0x357424) != 0)
+        at_far = F::raw(0x437F0000);
+    const F rise = at_far - at_near, span = far - near;
+    wr32(ram, 0x35741C, (rise / span).bits);
+    wr32(ram, 0x357420, (at_near - (near * rise) / span).bits);
+}
+
+void stage_scripts(std::span<u8> ram, StepCall call, u32 sp) {
+    const Out out{ram, call};
+    const u32 table = rd32(ram, 0x2DFBBC);
+    if ((table == 0x2DFC44 || table == 0x2DFC84) && out(0x202850) != 0)
+        return;
+    const u32 stage = out(0x20CAB8, {2});
+    if (stage == 0)
+        return;
+    const u32 states = rd32(ram, 0x1B33B20);
+    u32 script = rd32(ram, stage + 0x54), state = states;
+    for (u32 k = 0; k < 0x20; k++)
+        ram[0x2DFEC8 + k] = 0;
+    for (s32 left = s32(rd32(ram, stage + 0x50)); left > 0; left--, state += 0x20, script += 0x70) {
+        s32 time = s32(rd32(ram, state + 0x10));
+        const bool rush = ram[state + 0x1E] != 0;
+        if (ram[state + 0x1D] != 0)
+            time = 0;
+        if (rush)
+            ram[state + 0x1E] = 0, time = 0xFFFF;
+        if (time > 0 || rush) {
+            std::vector<u32> made;
+            while (s32(rd32(ram, state + 0x18)) < s32(rd32(ram, rd32(ram, script + 0x68) + 4))) {
+                const u32 step = rd32(ram, state + 0x14);
+                const s32 wait = rd32(ram, step + 8) == 0 ? s32(rd32(ram, step + 12)) : 0, after = wait - time;
+                if (!rush)
+                    time -= wait;
+                const s32 n = s32(rd32(ram, step));
+                for (s32 k = 0; k < n; k++) {
+                    const u32 at = step + 8 + 8 * k, what = rd32(ram, at), v = rd32(ram, at + 4);
+                    if (what == 0) {
+                        wr32(ram, at + 4, u32(after));
+                    } else if (what == 1) {
+                        bool again = false;
+                        for (u32 x : made)
+                            again |= x == v;
+                        if (again)
+                            continue;
+                        made.push_back(v);
+                        const auto queue = [&](u32 end) {
+                            const u32 q = rd32(ram, end);
+                            wr32(ram, q, v), wr32(ram, q + 4, script), wr32(ram, q + 8, states);
+                            wr32(ram, end, q + 12);
+                        };
+                        queue(0x1B34724);
+                        if (rd32(ram, 0x1B348C0) != 0)
+                            queue(0x1B348B8);
+                    } else if (what == 2 || what == 3) {
+                        if (v)
+                            ram[v + 0xA6] = what == 2;
+                    } else if (what == 4) {
+                        ram[state + 0x1C] = 1;
+                    }
+                }
+                if (after <= 0) {
+                    wr32(ram, state + 0x18, rd32(ram, state + 0x18) + 1);
+                    wr32(ram, state + 0x14, rd32(ram, step + 4));
+                }
+                if (time <= 0 && !rush)
+                    break;
+            }
+        }
+        wr32(ram, state + 0x10, 0);
+        ram[0x2DFEC8 + left] = u8(rd32(ram, state + 0x18));
+    }
+    const auto start = [&](u32 from, u32 to, u32 turn) {
+        const F scale = f(ram, turn);
+        for (u32 q = from; q < to; q += 12) {
+            const u32 kind = rd32(ram, q), at = rd32(ram, q + 4);
+            for (u32 k = 0; k < 3; k++) {
+                wr32(ram, sp + 4 * k, u32(ee::to_int(f(ram, at + 0x30 + 4 * k))));
+                wr16(ram, sp + 0x10 + 2 * k, u16(ee::to_int(f(ram, at + 0x20 + 4 * k) * scale)));
+            }
+            wr16(ram, sp + 0x1C, 0);
+            s32(kind) < 100 ? out(0x23C178, {kind, sp}) : out(0x23F100, {kind - 100, sp});
+        }
+    };
+    if (rd32(ram, 0x1B348C4) != 0) {
+        start(rd32(ram, 0x1B348B4), rd32(ram, 0x1B348B8), 0x35544C);
+        wr32(ram, 0x1B348C4, 0);
+    }
+    start(rd32(ram, 0x1B34720), rd32(ram, 0x1B34724), 0x355450);
+    wr32(ram, 0x1B348C0, 0);
+    wr32(ram, 0x1B34724, rd32(ram, 0x1B34720));
+}
+
+void stage_things(std::span<u8> ram, StepCall call) {
+    const u32 holder = Out{ram, call}(0x209E58, {0});
+    const auto settle = [&](u32 thing) { // fn @ 0x206490
+        const u32 part = rd32(ram, thing + 0x58);
+        if (part && ram[rd32(ram, part + 0x6C) + 0x1C] != 0) {
+            ram[thing + 0x5C] &= 0xFE;
+            ram[rd32(ram, part + 0x6C) + 0x1C] = 0;
+        }
+    };
+    u32 p = rd32(ram, holder + 0x38);
+    for (const u32 end = p + 0x60 * rd32(ram, holder + 0x34); p != end; p += 0x60)
+        settle(p);
+    p = rd32(ram, holder + 0x40);
+    for (const u32 end = p + 0x80 * rd32(ram, holder + 0x3C); p != end; p += 0x80) {
+        settle(p);
+        if (!(ram[p + 0x5C] & 2))
+            continue;
+        stage_thing_place(ram, call, p);
+        stage_thing_show(ram, p);
+        ram[p + 0x5C] &= 0xFD;
+    }
+}
+
+void stage_thing_place(std::span<u8> ram, StepCall call, u32 thing) {
+    const Out out{ram, call};
+    const u32 kind = rd32(ram, thing + 0x40), shape = rd32(ram, thing + 0x44);
+    ram[thing + 0x5C] |= 1;
+    if (kind == 3 || kind == 9) {
+        out(0x201338, {rd32(ram, thing + 0x70), rd16(ram, thing + 0x48)});
+        const u32 pose = rd32(ram, thing + 0x70);
+        store(ram, thing + 0x60, load(ram, pose + 0x50));
+        copy_m(ram, thing, pose + 0x60);
+        if (kind == 3) {
+            wr32(ram, shape, rd32(ram, pose + 0xA0));
+            out(0x20E100, {shape + 0x10, pose + 0xB0});
+        } else {
+            out(0x20E100, {shape, pose + 0xA0});
+        }
+    }
+    const Mat m = load_m(ram, thing);
+    V4 centre = load(ram, rd32(ram, thing + 0x70) + 0x50);
+    centre.v[3] = kOne;
+    store(ram, thing + 0x60, vec_mat(m, centre));
+    if (kind != 3 && kind != 9)
+        return;
+    const u32 from = rd32(ram, thing + 0x70) + (kind == 3 ? 0xB0 : 0xA0), to = shape + (kind == 3 ? 0x10 : 0);
+    for (s32 k = 0; k < s32(rd32(ram, from)); k++)
+        for (u32 j = 1; j <= 5; j++)
+            store(ram, to + 0x50 * u32(k) + 0x10 * j, vec_mat(m, load(ram, from + 0x50 * u32(k) + 0x10 * j)));
+}
+
+void stage_thing_show(std::span<u8> ram, u32 thing) {
+    if (rd32(ram, thing + 0x58) == 0)
+        return;
+    const u32 parts = rd32(ram, thing + 0x70) + 0x40, n = rd32(ram, thing + 0x70) + 0x4C;
+    for (u32 k = 0, count = rd32(ram, n); k < count; k++) {
+        const u32 node = rd32(ram, parts + 4 * k);
+        ram[node + 0xA6] = u8((rd32(ram, rd32(ram, node + 0x84) + 0x50) >> 11 ^ 1) & 1);
+    }
+}
+
+void prop_places(std::span<u8> ram, StepCall call, u32 block) {
+    const Out out{ram, call};
+    for (u32 k = 0; s32(k) < s32(rd32(ram, block + 0x80)); k++) {
+        const u32 who = rd32(ram, block + 0x40 + 4 * k);
+        if (who == 0)
+            continue;
+        u32 node = rd32(ram, block + 4 * k), bone = rd32(ram, rd32(ram, who + 0xF0C) + 0x20);
+        const bool shown = rd32(ram, 0x3569DC) != 0 && ram[who + 0x19B] != 0;
+        out(0x20E3E8, {block, shown});
+        for (u32 j = 0; j < rd16(ram, rd32(ram, who + 0xF0C) + 0x18); j++, bone += 0x40, node += 0xC0) {
+            const u32 part = rd32(ram, node + 0x84), own = rd32(ram, part + 0x9C);
+            Mat m = load_m(ram, bone);
+            m[3] = own ? load(ram, part + 0x40) : V4{{0, 0, 0, kOne}};
+            const Mat w = mat_mul(m, load_m(ram, own ? own : who + 0xDD0));
+            store_m(ram, node, w);
+            V4 c = load(ram, part);
+            c.v[3] = kOne;
+            c = vec_mat(w, c);
+            c.v[3] = kOne;
+            store(ram, node + 0x50, c);
+        }
+    }
+}
+
+void show_ground_light(std::span<u8> ram, StepCall call, u32 shown) {
+    if (Out{ram, call}(0x215E50, {8}) != 0 && rd32(ram, 0x356C14) != 0 && rd32(ram, 0x3579BC) != 0)
+        ram[rd32(ram, 0x3579BC) + 0xA6] = u8(shown);
+}
+
+void draw_ground_light(std::span<u8> ram, StepCall call) {
+    const Out out{ram, call};
+    if (out(0x202850) != 0)
+        show_ground_light(ram, call, rd32(ram, 0x356C14) == 0);
+    if (rd32(ram, 0x356C14) == 0)
+        return;
+    draw_register(ram, 0x3F, 0);
+    draw_register(ram, 0x9, 0x8000080000A);
+    draw_register(ram, 0x7, u64(out(0x2142D0, {6})) | 0x264120000);
+    draw_register(ram, 0x48, 0x5180B);
+    draw_register(ram, 0x43, 0x44);
+    const Mat screen = load_m(ram, out(0x216670, {0}));
+    V4 place[4], colour[4], st[4];
+    for (u32 k = 0; k < 4; k++) {
+        const V4 p = vec_mat(screen, load(ram, 0x1B349D0 + 16 * k));
+        const u32 q = ee::div(kOne, p.v[3]);
+        for (u32 j = 0; j < 3; j++)
+            place[k].v[j] = u32(ee::fast::to_int(ee::mul(ee::mul(p.v[j], q), 0x41800000)));
+        place[k].v[3] = 0;
+        colour[k] = load(ram, 0x32A3C0);
+        st[k] = scale4(load(ram, 0x310A30 + 16 * k), q);
+    }
+    draw_strip(ram, 4, place, colour, st);
+    draw_flush(ram);
+}
+
+// Shadows.
+
+namespace {
+
+// fn @ 0x2571C0: how dark the fighter's shadow is; two stages have an edge the light falls off.
+void shadow_strength(std::span<u8> ram, const Out& out, s32 stage, u32 fighter) {
+    const s32 base = stage < 0x1A ? s32(s16(rd16(ram, 0x2DAF70 + 2 * u32(stage)))) : 0x40;
+    const u32 to = 0x2DAF04 + 0x40 * u32(s32(s16(rd16(ram, fighter + 0x3C))));
+    if (stage != 3 && stage != 5) {
+        wr32(ram, to, u32(base));
+        return;
+    }
+    const u32 u = stage == 3 ? 0 : 2, v = 2 - u; // the coordinate along the edge and the one across it
+    const u32 points = stage == 3 ? 0x32A310 : 0x32A2D0;
+    V4 at = load(ram, points);
+    for (u32 k = 0; k < 2; k++)
+        if (out(0x215E60, {0x40, k}) != 0) {
+            const V4 p = load(ram, rd32(ram, 0x2A9420 + 4 * k) + 0xE40);
+            if (stage == 3 ? lt(p.v[v], at.v[v]) : lt(at.v[v], p.v[v]))
+                at = p;
+        }
+    const F from = stage == 3 ? f(ram, 0x355D50) : F::raw(0x44FA0000);
+    const F t = unit((f(ram, 0x356060) - from) / F::raw(0x43FA0000));
+    const V4 me = load(ram, fighter + 0xE40);
+    const u32 rest = ee::sub(kOne, t.bits);
+    for (u32 k = 0; k < 4; k++)
+        at.v[k] = ee::madd(ee::mul(at.v[k], t.bits), me.v[k], rest);
+    const F along = F::raw(at.v[u]);
+    const u32 a = points + (along < f(ram, points + 0x20 + 4 * u) ? 0x10 : 0x20), b = a + 0x10;
+    const F edge = f(ram, a + 4 * v) + ((f(ram, b + 4 * v) - f(ram, a + 4 * v)) * (along - f(ram, a + 4 * u))) / (f(ram, b + 4 * u) - f(ram, a + 4 * u));
+    F share;
+    if (stage == 3) {
+        const F lo = edge - F::raw(0x447A0000);
+        share = unit((F::raw(at.v[v]) - lo) / (edge - lo));
+    } else {
+        const F hi = edge + f(ram, 0x355D4C);
+        share = unit((hi - F::raw(at.v[v])) / (hi - edge));
+    }
+    wr32(ram, to, u32(ee::to_int(ee::int_to_f(base) * share)));
+}
+
+// fn @ 0x257748: from the world to the shadow's picture, 256 dots wide, the fighter at its middle.
+Mat shadow_matrix(std::span<u8> ram, const Out& out, u32 fighter, const V4& off, u32 sp) {
+    const u32 scale = ee::div(0x43800000, rd32(ram, 0x357438));
+    store(ram, sp, shadow_lamp(ram));
+    out(0x251BC0, {sp + 0x10, sp});
+    Mat m = load_m(ram, sp + 0x10);
+    for (u32 r = 0; r < 3; r++)
+        m[r] = mul4(m[r], {{scale, scale, kOne, kOne}});
+    m[3] = {{0x45000000, 0x45000000, 0, kOne}};
+    V4 p{{0, 0, 0, kOne}};
+    for (u32 k = 0; k < 3; k++)
+        p.v[k] = ee::add(ee::neg(rd32(ram, fighter + 0xE40 + 4 * k)), off.v[k]);
+    m[3] = vec_mat(m, p);
+    return m;
+}
+
+// fn @ 0x257888: the fighter's 18 bones for the shadow's program.
+void shadow_bones(std::span<u8> ram, u32 fighter, const Mat& shadow) {
+    const u32 bones = rd32(ram, rd32(ram, fighter + 0xF08) + 0x18C), table = 0x2DAFA8 + 0x48 * u32(s32(s16(rd16(ram, fighter + 0x3C))));
+    std::array<V4, 0x85> rows{};
+    for (u32 i = 18; i-- > 0;) {
+        const u32 bone = bones + 0x90 * rd32(ram, table + 4 * i);
+        const Mat m = mat_mul(load_m(ram, bone + 0x40), shadow);
+        for (u32 r = 0; r < 4; r++)
+            rows[7 * i + r] = m[r];
+        if (i < 15 && lt(rd32(ram, kShadowAt + 12), m[3].v[2])) {
+            for (u32 k = 0; k < 3; k++)
+                wr32(ram, kShadowAt + 4 * k, rd32(ram, bone + 0x70 + 4 * k));
+            wr32(ram, kShadowAt + 12, m[3].v[2]);
+        }
+    }
+    Packet p;
+    p.w(0x10000087, 0, 0, 0x11000000).w(0x11000000, 0, 0x01000404, 0x6C850000);
+    for (const V4& v : rows)
+        p.v(v);
+    p.w(0x14000312, 0, 0, 0).send(ram);
+}
+
+} // namespace
+
+void draw_shadow_mesh(std::span<u8> ram, u32 mesh) {
+    Packet p;
+    u32 at = ((mesh + 15) & ~15u) + (rd32(ram, mesh + 12) & ~3u);
+    for (s32 k = 0; k < s32(rd32(ram, mesh + 16)); k++) {
+        const u32 n = rd32(ram, mesh + 20 + 8 * u32(k));
+        p.ref(at, n, 0, 0);
+        at += 16 * n;
+    }
+    p.send(ram);
+}
+
+void draw_shadow(std::span<u8> ram, StepCall call, u32 fighter, u32 sp) {
+    const Out out{ram, call};
+    const auto mesh_of = [&](u32 who) { return rd32(ram, rd32(ram, who + 0xF08) + 0x1D4); };
+    if (mesh_of(fighter) == 0)
+        return;
+    shadow_strength(ram, out, s32(out(0x197A98)), fighter);
+    Packet().ref(0x2DAE30, 12, 0x10000000, 0x5000000C).send(ram);
+    wr32(ram, kShadowAt + 12, rd32(ram, 0x35743C));
+    Mat shadow = shadow_matrix(ram, out, fighter, {}, sp);
+    store_m(ram, kShadowAt + 16, shadow);
+    shadow_bones(ram, fighter, shadow);
+    for (u32 k = 0; k < 2; k++)
+        shadow[3].v[k] = ee::sub(shadow[3].v[k], 0x45000000);
+    store_m(ram, kShadowAt + 16, shadow);
+    draw_shadow_mesh(ram, mesh_of(fighter));
+    if (rd16(ram, fighter + 0x3C) == 0) { // the other's, where it falls in the same picture
+        const u32 other = out(0x1827F8, {fighter});
+        if (mesh_of(other) != 0 && ram[other + 0x19B] != 0) {
+            V4 off{};
+            for (u32 k = 0; k < 3; k++)
+                off.v[k] = ee::sub(rd32(ram, other + 0xE40 + 4 * k), rd32(ram, fighter + 0xE40 + 4 * k));
+            const V4 in = vec_mat(shadow, off);
+            if (lt(ee::abs(in.v[0]), ee::div(0x48960000, rd32(ram, 0x357438))) && lt(ee::abs(in.v[1]), 0x43000000)) {
+                shadow_bones(ram, other, shadow_matrix(ram, out, other, off, sp));
+                draw_shadow_mesh(ram, mesh_of(other));
+            }
+        }
+    }
+    Packet p;
+    p.ram(ram, 0x2CDDC0, 1);
+    p[0] = (p[0] & 0xFFFF) | 0x30000000;
+    p.ref(0x2DAEF0 + 0x40 * u32(s32(s16(rd16(ram, fighter + 0x3C)))), 4, 0x10000000, 0x50000004).send(ram);
+}
+
+bool out_of_shadow(ByteSpan ram, u32 centre, u32 radius) {
+    const V4 c = load(ram, centre), p = vec_mat(load_m(ram, kShadowAt + 16), c), lamp = shadow_lamp(ram);
+    const F r = F::raw(radius), x = F::raw(p.v[0]), y = F::raw(p.v[1]);
+    const F dots = (r * F::raw(0x43800000)) / f(ram, 0x357438);
+    if (x + dots < F::raw(0xC3000000) || F::raw(0x43000000) < x - dots || y + dots < F::raw(0xC3800000) || F::raw(0x43800000) < y - dots)
+        return true;
+    // above the highest caster
+    return r + F::raw(0x43960000) < F::raw(dot3(lamp, c)) - F::raw(dot3(lamp, load(ram, kShadowAt)));
+}
+
+void draw_shadows(std::span<u8> ram, StepCall call, u32 sp) {
+    for (u32 p = 0x357958; p != rd32(ram, 0x357960); p += 4) {
+        const u32 fighter = rd32(ram, 0x2A9420 + 4 * rd32(ram, rd32(ram, p) + 0x174));
+        if (rd32(ram, rd32(ram, fighter + 0xF08) + 0x170) == 99)
+            continue;
+        draw_shadow(ram, call, fighter, sp);
+        draw_stage(ram, call, 1, fighter, sp);
+    }
+}
+
+// What is seen through.
+
+void sort_seen_through(std::span<u8> ram, StepCall call, u32 root, u32 fighter) {
+    const Out out{ram, call};
+    const auto push = [&](u32 node) {
+        wr32(ram, node + 0x88, rd32(ram, root + 0x88));
+        wr32(ram, root + 0x88, node);
+    };
+    for (u32 node = rd32(ram, root + 0x8C); node; node = rd32(ram, node + 0x8C)) {
+        wr32(ram, node + 0x90, 0x1820E8);
+        out(0x181108, {node, 0});
+        if (ram[node + 0xA4] != 0)
+            push(node);
+    }
+    u32 item = 0x1B21930, left = 0x180;
+    const auto add = [&](u32 how, u32 what, const V4& at) {
+        if (left == 0)
+            return;
+        left--;
+        wr32(ram, item + 0x90, how);
+        wr32(ram, item + 0x94, what);
+        ram[item + 0xA4] = 1;
+        store(ram, item + 0x40, at);
+        push(item);
+        item += 0xC0;
+    };
+    if (out(0x215E78, {2}) != 0)
+        for (u32 k = 0; k < 2; k++, fighter += 0xF20)
+            if (out(0x215E60, {0x40, k}) != 0)
+                add(0x1FF738, rd32(ram, fighter + 0xF08), load(ram, rd32(ram, fighter + 0xF08) + 0x160));
+    if (out(0x215E50, {0x800}) != 0) {
+        u32 who = out(0x1B9E08, {0});
+        for (s32 n = s32(out(0x1B9DF8)); n > 0; n--, who += 0xF20) {
+            const u32 pose = rd32(ram, who + 0xF0C);
+            if (rd32(ram, pose + 0x10) != 0 && rd32(ram, pose + 12) != 0 && !(rd32(ram, pose) & 2))
+                add(0x25BD38, who, load(ram, pose + 0x70));
+        }
+    }
+    for (s32 k = 0, n = 0x180 - s32(rd32(ram, 0x357A5C)); k < n; k++)
+        add(0x23C328, rd32(ram, 0x1CD47A0 + 8 * u32(k)), {{0, 0, rd32(ram, 0x1CD47A4 + 8 * u32(k)), 0}});
+
+    // fn @ 0x22CA30: from far to near. The original's list holds 0x180; when it is full the 0xC0 farthest go first.
+    struct Item {
+        u32 node, depth;
+    };
+    std::vector<Item> near_first;
+    u32 last = root;
+    const auto flush = [&](u32 n) {
+        for (; n > 0 && !near_first.empty(); n--) {
+            wr32(ram, last + 0x88, near_first.back().node);
+            last = near_first.back().node;
+            near_first.pop_back();
+        }
+        wr32(ram, last + 0x88, 0);
+    };
+    for (u32 node = rd32(ram, root + 0x88), next; node; node = next) {
+        next = rd32(ram, node + 0x88);
+        if (near_first.size() == 0x180)
+            flush(0xC0);
+        const u32 depth = ram[node + 0xA4] == 0 ? rd32(ram, 0x3571FC) : rd32(ram, node + 0x48);
+        const auto at = std::upper_bound(near_first.begin(), near_first.end(), depth, [](u32 d, const Item& i) { return lt(d, i.depth); });
+        near_first.insert(at, {node, depth});
+    }
+    if (rd32(ram, root + 0x88) != 0)
+        flush(0x180);
+}
+
+void draw_seen_through(std::span<u8> ram, StepCall call, u32 root, u32 fighter, u32 sp) {
+    wr32(ram, 0x1CDE590, 0);
+    wr64(ram, 0x1CDE598, 0);
+    for (u32 node = rd32(ram, root + 0x88); node; node = rd32(ram, node + 0x88)) {
+        switch (rd32(ram, node + 0x90)) {
+        case 0x1820E8: {
+            NodeMatrices m = node_matrices(ram, call, node, fighter, sp);
+            draw_node(ram, call, node, m);
+            break;
+        }
+        case 0x1FF738: draw_fighter_item(ram, call, node); break;
+        case 0x25BD38: draw_bystander_item(ram, call, node, sp); break;
+        case 0x23C328: draw_sprite_item(ram, call, node); break;
+        }
+    }
+}
+
+void draw_fighter_item(std::span<u8> ram, StepCall call, u32 item) {
+    const u32 rig = rd32(ram, item + 0x94);
+    draw_blur(ram, call, 0);
+    draw_send_tag(ram, rig + 0xB0 * rd32(ram, rig + 0x1EC) + 0x210);
+    if (rd32(ram, 0x1CC9600 + 8 * rd32(ram, rig + 0x174)) != 0)
+        draw_rig(ram, rig, 1);
+    wr32(ram, 0x1CDE590, 0);
+    wr64(ram, 0x1CDE598, 0);
+}
+
+void draw_bystander_item(std::span<u8> ram, StepCall call, u32 item, u32 sp) {
+    const Out out{ram, call};
+    const u32 who = rd32(ram, item + 0x94), pose = rd32(ram, who + 0xF0C);
+    out(0x208D38, {sp, pose, who + 0xE00});
+    Mat light = load_m(ram, sp + 0x40);
+    for (u32 k = 0; k < 3; k++)
+        light[k] = scale4(light[k], 0x3C000000);
+    draw_model_state(ram, 0);
+    const u32 mesh = rd32(ram, pose + 0x34), shows = rd32(ram, pose + 0x4C);
+    if (mesh == 0)
+        return;
+    light[0].v[3] = rd32(ram, 0x35741C); // fn @ 0x256D88
+    light[1].v[3] = rd32(ram, 0x357420);
+    light[3].v[3] = shows;
+    Packet p;
+    p.w(0x10000087, 0, 0, 0x11000000).w(0x11000000, 0, 0x01000404, 0x6C850000).ram(ram, rd32(ram, pose + 0x28) + 0x70, 0x77);
+    for (u32 k = 0; k < 7; k++)
+        p.w(0, 0, 0, 0);
+    p.m(light).w(0, 0, 0, 0).w(0, 0, 0, 0).w(0, 0, 0, 0).w(0x14000312, 0, 0, 0).send(ram);
+    draw_shadow_mesh(ram, mesh);
+    if (out(0x197A98) == 8 || !(F::raw(shows) == F::raw(kOne)))
+        return;
+    const bool demo = out(0x25C028) != 0; // its shadow, a sprite
+    const u32 at = demo ? who + 0xE00 : who;
+    wr32(ram, sp, u32(ee::to_int(f(ram, at))));
+    wr32(ram, sp + 4, u32(ee::to_int(demo ? f(ram, pose + 0x60) + F::raw(0x42C80000) : f(ram, at + 4))));
+    wr32(ram, sp + 8, u32(ee::to_int(f(ram, at + 8))));
+    for (u32 k = 0; k < 4; k++) // the film keeps the padding too
+        wr32(ram, sp + 0x10 + 4 * k, 0);
+    out(0x23C178, {demo ? 0x38u : 0x2Cu, sp});
+}
+
+// Sprites.
+
+namespace {
+
+struct Spot { // on the screen: 12.4, 12.4, depth, w
+    s32 x, y, z;
+    u32 w;
+};
+
+Spot project(const Mat& m, const V4& v) {
+    const V4 p = vec_mat(m, v);
+    const u32 q = ee::div(kOne, p.v[3]);
+    const auto dots = [&](u32 k) { return ee::fast::to_int(ee::mul(ee::mul(p.v[k], q), 0x41800000)); };
+    return {dots(0), dots(1), ee::fast::to_int(ee::mul(p.v[2], q)), u32(ee::fast::to_int(p.v[3]))};
+}
+
+// One sprite, facing the camera or lying in the world. False when it is out of sight.
+bool sprite(std::span<u8> ram, u32 e, u64 tex0, const Mat& camera) {
+    const u32 flags = rd32(ram, e + 0x18);
+    const bool lies = flags & 0x2000000, flat = flags & 0x80;
+    const F size = ee::int_to_f(s16(rd16(ram, e + 0x6E))) * f(ram, e + 0x60);
+    Spot at, corner[4]{};
+    if (flat && !lies) {
+        const V4 v = load(ram, e + 0x20);
+        at = {s32(v.v[0]), s32(v.v[1]), s32(v.v[2]), v.v[3]};
+    } else {
+        const auto [s, c] = sdk::vu0_sincos(rd32(ram, e + 0x34));
+        Mat m = identity();
+        m[0] = {{ee::add(0, c), 0, ee::sub(0, s), 0}};
+        m[2] = {{ee::add(0, s), 0, ee::add(0, c), 0}};
+        for (u32 k = 0; k < 3; k++)
+            m[3].v[k] = ee::add(0, rd32(ram, e + 0x20 + 4 * k));
+        m = mat_mul(m, camera);
+        const V4 mid = load(ram, e + 0x50);
+        at = project(m, mid);
+        if (lies)
+            for (u32 k = 0; k < 4; k++) {
+                const F x = F::raw(mid.v[0]), z = F::raw(mid.v[2]);
+                corner[k] = project(m, {{(k & 1 ? x + size : x - size).bits, mid.v[1], (k & 2 ? z + size : z - size).bits, kOne}});
+            }
+    }
+    if (((flags & 4) && F::raw(at.w) < F::raw(0)) || u32(at.z) - 1 >= 0xFFFE || at.x <= 0x1000 || at.y <= 0x1000 || at.x >= 0xF000 || at.y >= 0xF000)
+        return false;
+    F reach = size;
+    if (!flat)
+        reach = (size * ee::int_to_f((at.z < 0 ? at.z + 3 : at.z) >> 2)) / f(ram, e + 0x74);
+    if (F::raw(0x45800000) < reach)
+        reach = F::raw(0x45800000);
+    const s32 r = ee::to_int(reach);
+    if (lies) {
+        bool any = false;
+        for (const Spot& c : corner)
+            any |= c.x >= 0x6C00 && c.x <= 0x9400 && c.y >= 0x7200 && c.y <= 0x8E00;
+        if (!any)
+            return false;
+    } else if (rd16(ram, e + 0x8E) != 0 && (at.x < 0x6C00 - r || at.y < 0x7200 - r || r + 0x9400 < at.x || r + 0x8E00 < at.y)) {
+        return false;
+    }
+    const s32 nearer = 4 * s16(rd16(ram, e + 0x7A));
+    const u32 blend = rd16(ram, e + 0x78);
+    const u32 shows = u32(ee::to_int((F::raw(kOne) - f(ram, e + 0x64)) * f(ram, e + 0x70))) & 0xFF;
+    u32 alpha = 0x80;
+    u64 mix;
+    if (blend == 1 || blend == 2)
+        mix = u64(shows) << 32 | (blend == 1 ? 0x68 : 0x62);
+    else if (blend == 3)
+        mix = 0x89, alpha = 0;
+    else
+        mix = 0x44, alpha = shows;
+    const u64 colour = u64(kOne) << 32 | alpha << 24 | ram[e + 0x7E] << 16 | ram[e + 0x7D] << 8 | ram[e + 0x7C];
+    const auto head = [&](Packet& p, u32 prim, u32 qwords) {
+        p.w(0x10000000 | qwords, 0, 0x11000000, 0x50000000 | qwords).w(5, prim, 0xE, 0);
+        p.d(tex0, 7).d(mix, 0x43).d(0x53005, 0x48).d(5, 9).d(colour, 1);
+    };
+    const auto xyz = [](u32 x, u32 y, s32 z) { return u64(u32(z)) << 32 | (y & 0xFFFF) << 16 | (x & 0xFFFF); };
+    const auto st = [](F s, u32 t) { return u64(t) << 32 | s.bits; };
+    Packet p;
+    if (lies) {
+        head(p, 0x112A4000, 11);
+        p.w(0x8001, 0x84000000, 0x52525252, 0);
+        for (u32 k = 0; k < 4; k++)
+            p.d(st(F::raw(k & 1 ? kOne : 0), k & 2 ? kOne : 0), xyz(u32(corner[k].x), u32(corner[k].y), corner[k].z + nearer));
+        p.send(ram);
+        return true;
+    }
+    const u32 x0 = u32(at.x - r) & 0xFFFF, x1 = u32(at.x + r) & 0xFFFF, y0 = u32(at.y - r), y1 = u32(at.y + r);
+    bool turned = flags & 0x8000000, over = false; // mirrored
+    if (flags & 0x10000000) {
+        const u32 which = u32(s32(s16(rd16(ram, e + 0x6C)))) ^ e >> 8;
+        turned = which & 1, over = which & 2;
+    }
+    const u32 wide = u32(std::abs(s32(x1) - s32(x0))); // a wide one goes in strips
+    const u32 shift = wide < 0x400 ? 0 : wide < 0x1000 ? 2 : wide < 0x2000 ? 3 : 4, n = 1u << shift;
+    head(p, 0x112B4000, 2 * n + 7);
+    p.w(0x8000 | n, 0x44000000, 0x5252, 0);
+    const u32 t0 = over ? kOne : 0, t1 = over ? 0 : kOne;
+    const F s0 = F::raw(turned ? kOne : 0), s1 = F::raw(turned ? 0 : kOne);
+    if (n == 1) {
+        p.d(st(s0, t0), xyz(x0, y0, at.z + nearer)).d(st(s1, t1), xyz(x1, y1, at.z + nearer));
+    } else {
+        const F step = (s1 - s0) / ee::int_to_f(s32(n));
+        F s = s0;
+        u32 x = x0;
+        for (u32 k = 1; k <= n; k++) {
+            const F to = s + step;
+            const u32 next = x0 + u32((s32(k) * (s32(x1) - s32(x0))) >> shift);
+            p.d(st(s, t0), xyz(x, y0, at.z + nearer)).d(st(to, t1), xyz(next, y1, at.z + nearer));
+            s = to, x = next;
+        }
+    }
+    p.send(ram);
+    return true;
+}
+
+void sprite_or_older(std::span<u8> ram, StepCall call, u32 e, u64 tex0, const Mat& camera) {
+    if (f(ram, e + 0x60) == F::raw(0) || f(ram, e + 0x64) == F::raw(kOne) || sprite(ram, e, tex0, camera))
+        return;
+    const s32 life = s16(rd16(ram, e + 0x8E)); // out of sight it does not last
+    if (Out{ram, call}(0x1A8F70) != 0 || life == 0)
+        return;
+    wr16(ram, e + 0x8C, u16(rd16(ram, e + 0x8C) + 1));
+    if (life < s16(rd16(ram, e + 0x8C)))
+        wr32(ram, e + 0x18, rd32(ram, e + 0x18) | 0x10000);
+}
+
+} // namespace
+
+void draw_sprite_item(std::span<u8> ram, StepCall call, u32 item) {
+    const Mat camera = load_m(ram, Out{ram, call}(0x216670, {0}));
+    const u32 e = rd32(ram, item + 0x94);
+    const u32 texture = rd32(ram, 0x1CDAFA4 + 16 * rd32(ram, e + 0x68)) + 0x40 * u32(s32(s16(rd16(ram, e + 0x88))));
+    if (rd32(ram, 0x1CDE590) != texture) {
+        wr32(ram, 0x1CDE590, texture);
+        wr64(ram, 0x1CDE598, draw_texture(ram, texture));
+    }
+    sprite_or_older(ram, call, e, rd64(ram, 0x1CDE598), camera);
+}
+
+void draw_sprites(std::span<u8> ram, StepCall call) {
+    const Out out{ram, call};
+    const bool fighting = rd32(ram, 0x1CC9600) != 0 && rd32(ram, 0x1CC9608) != 0;
+    Mat camera{};
+    if (fighting) {
+        draw_model_state(ram, 1);
+        camera = load_m(ram, out(0x216670, {0}));
+    }
+    for (u32 bank = 0x1CDAFA0; bank < 0x1CDAFA0 + 16 * 0x27; bank += 16) {
+        if (rd32(ram, bank + 12) != 1)
+            continue;
+        u32 texture = rd32(ram, bank + 4);
+        for (s32 k = 0; k < s32(rd32(ram, bank)); k++, texture += 0x40) {
+            u32 e = rd32(ram, texture + 0x38);
+            if (e == 0)
+                continue;
+            wr32(ram, texture + 0x38, 0);
+            const u64 tex0 = fighting ? draw_texture_whole(ram, texture) : 0;
+            while (e) {
+                if (fighting)
+                    sprite_or_older(ram, call, e, tex0, camera);
+                const u32 next = rd32(ram, e + 12);
+                wr32(ram, e + 12, 0);
+                e = next;
+            }
+        }
+    }
+}
+
+void draw_blur(std::span<u8> ram, StepCall call, s32 when) {
+    if (rd32(ram, 0x35733C) == 0 || s32(rd32(ram, 0x357340)) > when)
+        return;
+    const u32 bank = 0x1CDAFA0 + 16 * rd32(ram, 0x357A9C); // fn @ 0x23B9B0
+    if (rd32(ram, bank + 12) != 1 || draw_texture(ram, rd32(ram, bank + 4) + 0x40 * rd32(ram, 0x357AA0)) == 0)
+        return;
+    const u32 screen = Out{ram, call}(0x216670, {0}), mesh = rd32(ram, 0x357A80);
+    Packet p;
+    p.w(0x10000009, 0, 0x11000000, 0x01000404);
+    std::array<u32, 36> v{0, 0x6C080020};
+    for (u32 k = 0; k < 16; k++)
+        v[2 + k] = rd32(ram, screen + 4 * k);
+    const u32 rest[14] = {kOne, kOne, rd32(ram, 0x355948), kOne, kOne, kOne, kOne, kOne, 0, 0, rd32(ram, 0x357344), 0, rd32(ram, 0x357A78), when == 0 ? 0xFFFFu : 0x7FFFu};
+    for (u32 k = 0; k < 14; k++)
+        v[18 + k] = rest[k];
+    for (u32 k = 0; k < 36; k += 4)
+        p.w(v[k], v[k + 1], v[k + 2], v[k + 3]);
+    p.ref(mesh, rd32(ram, 0x357A7C), 0, 0).send(ram);
+    wr32(ram, 0x357340, u32(when + 1));
+}
+
+} // namespace t4r::fight

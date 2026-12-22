@@ -309,4 +309,6 @@ void stage_object_update(std::span<u8> ram, u32 obj, s32 pass, const StageFadeHo
     wr8(ram, obj + 0xA4, u8(result));
 }
 
+u32 view_sphere(ByteSpan ram, const u32* c, u32 r, u32 p1, u32 p2) { return sphere(ram, {c[0], c[1], c[2], c[3]}, r, p1, p2); }
+
 } // namespace t4r::fight

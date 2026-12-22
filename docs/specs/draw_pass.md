@@ -27,7 +27,7 @@ that `t4r_gsreplay` draws as the console did: practice_mode, survival, story_bat
 | `0x1FF888(0, 0)`, `0x244648` a fighter, `0x1FF888(1, 0)`, `0x1FF888(2, 0)` | parts bit 2 | the fighters' textures and first pass |
 | `0x196940` | always | fog and clear, the stage, the reflections and shadows, the sorted translucent pieces |
 | `0x20DB98` | | the floor's grid |
-| `0x1FF888(0..2, 1)` | parts bits 2 and 8 | the fighters' second pass |
+| `0x1FF888(0, 1)`, then `(1, 1)`, `(2, 1)` | parts bit 2; layer 0 only without parts bit 8 (with the stage they are among the sorted pieces) | the fighters' second pass |
 | `0x23A778`, `0x246DC8` and `0x247F80` a fighter, `0x248498` | | the 3D effects: sparks, trails, lines |
 | `0x249A68`, `0x1FEFE0`, `0x22B6A0`, `0x250988`, `0x27FDE8`, `0x251290`, `0x2512B8`, `0x1DCA28`, `0x2512E0` | by mode | the 2D |
 
@@ -59,3 +59,40 @@ The chain at `0x3094F0` (`0x18D4E8`) uploads the clipper's two programs; `0x18D5
   the inside; node times camera +0x40; the transpose of (transposed rig +0xE0 times the node's inverse), rows scaled by the
   vector `0x329250` for the inside; the light at rig +0x120, its w's the fog's factors `0x35741C` and `0x357420`, 0 and node +0x74;
   node times camera.
+
+## 5. The stage's nodes
+
+**Verified** by `draw_builders` on the eight captures. A node is 0xC0 bytes: matrix +0x00, centre +0x50, instance +0x84, next +0x8C
+(+0x88 in the sorted list), draw routine +0x90, its subject +0x94, visible byte +0xA4 (1 inside, 2 across a side), shown byte +0xA6.
+
+- **`0x181EF0(view, pass, fighter)`**: the stage's lists, the moving textures (`0x2344D8`) and, in pass 0, the drifting things
+  (`0x2096B0`). Pass 1 draws again, with the shadow's texture, only what `0x257C20` leaves in.
+- **Matrices `0x180EF0`**: world, world times camera, lamps (the transpose of the lamps at `0x2C67B0` times the inverse of the world
+  without its move), lights.
+- **Meshes `0x1808E8`**: a 24-qword packet (UNPACK of 21 at 0xB), then the meshes' DMA tags as they are. When the node's byte +0xA4 is
+  2, the triangles go through the EE's clipper (`0x18D1D8` does the VIF codes, `0x18D528` the triangles): a vertex is tested against
+  the guard band `0x2DB610` and the GS's plane; a strip with nothing outside is sent whole, a triangle that crosses is cut by five
+  sides (`0x259360`) and sent as a fan. The cut's weights are t = |da / (db + da)| and 1.0-and-a-bit (`0x2DB53C`) - t.
+- **Textures** `0x233B60(texture)` / `0x233AE8(texture)`: the pixels' chain to the GS and the TEX0 to draw with.
+
+## 6. The main pass, `0x196940`
+
+**Verified** by `draw_builders` on the eight captures; not reached there: `0x209EE0`, `0x209E88` and `0x23E400` (**inferred** from the
+code). Order, when parts bit 8 is on: fog `0x2529E0`, stage scripts `0x20CEA8`, things `0x2064D8`, props `0x20E218` (parts bit
+0x800), ground light `0x1FF030`, stage pass 0, shadows `0x182040`, the list at `0x1CDF5B0` (emptied after), the sorted pieces
+`0x1823E0`, blur `0x240350(1)`.
+
+- **Fog**: row `0x2D8BD0 + 0x18 * stage`: s16 r, g, b; s32 near +8 and far +0x10 (times 10); s16 thickness +0xC and +0x14. The factors
+  `0x35741C` = d / r and `0x357420` = near value - near * d / r.
+- **Shadow `0x257A60(fighter)`**: a map 256 dots wide centred on the fighter and looking along the lamp (`0x209110`), size
+  256 / f32 `0x357438`. It sends the environment `0x2DAE30`, 18 bones times the shadow's matrix (`0x1D436D0`), the shadow mesh
+  (skeleton +0x1D4), for fighter 0 the other's mesh too when it is within reach, then the screen's environment again and the darkness
+  (`0x2DAEF0 + 0x40 * i`; table s16 `0x2DAF70` by stage, fading past an edge on stages 3 and 5).
+  `0x257C20(centre, radius)` tells what the map cannot reach: beside it, or 300 above the highest bone.
+- **Sorted pieces** (`0x182128`, `0x22CA30`, `0x182370`): the stage's translucent nodes, the two fighters' second pass, the bystanders and the
+  sprites with a depth, in a pool of 0x180 nodes at `0x1B21930`; by view depth (+0x48), farthest first; equal depths keep the reverse
+  of the list's order. When 0x180 are waiting the 0xC0 farthest are let go.
+- **Sprites** (`0x23C328` sorted, `0x23A778` in front of everything): projected centre, half width size * scale * (z / 4) / divisor,
+  strips of 1, 4, 8 or 16 by width; blend 0 to 3 = ALPHA 0x44, 0x68 with FIX, 0x62 with FIX, 0x89. Out of sight, a sprite with a life
+  ages one more a frame.
+- **Blur** `0x240350(when)`: once a frame at most, before the first fighter or at the end.

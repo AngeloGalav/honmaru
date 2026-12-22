@@ -52,4 +52,11 @@ class Packet {
     u32 n_ = 0;
 };
 
+// fn @ 0x1D7060(register, value) and its short forms 0x1D6E50 (TEX0), 0x1D6EB0 (CLAMP), 0x1D6F10 (ALPHA), 0x1D6F80 (TEST).
+void draw_register(std::span<u8> ram, u32 reg, u64 value);
+// fn @ 0x1D6DF8: the end of a group.
+void draw_flush(std::span<u8> ram);
+// fn @ 0x1DA3E8(n, places, colours, sts): a strip on the screen.
+void draw_strip(std::span<u8> ram, u32 n, const vec::V4* places, const vec::V4* colours, const vec::V4* sts);
+
 } // namespace t4r::fight

@@ -22,6 +22,7 @@ class Vu1Interp : public gs::Vif1 {
     u16 vi[16]{};
     u32 acc[4]{}, i = 0, q = 0, p = 0;
 
+    bool exact = false; // the PS2's own last places (base/ee_float.h), slower
     u32 clip = 0; // the clipping flags, between programs
 
   private:

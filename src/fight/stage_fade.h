@@ -17,4 +17,7 @@ struct StageFadeHooks {
 // byte +0xA4 (0 = not drawn, 1 = inside, 2 = crossing a side).
 void stage_object_update(std::span<u8> ram, u32 obj, s32 pass, const StageFadeHooks& hooks);
 
+// A sphere (its middle in view space) against the near plane and the sides at p1, p2: 0 out, 1 in, 2 across (§2 step 4).
+u32 view_sphere(ByteSpan ram, const u32* c, u32 r, u32 p1, u32 p2);
+
 } // namespace t4r::fight

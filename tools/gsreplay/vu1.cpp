@@ -20,6 +20,11 @@ inline float f_of(u32 b) {
     std::memcpy(&f, &b, 4);
     return f;
 }
+inline u32 b_bits(float f) {
+    u32 b;
+    std::memcpy(&b, &f, 4);
+    return b;
+}
 inline u32 b_of(double x) { // towards zero, no denormals, no infinities
     if (x != x)
         return 0x7F7FFFFF;
@@ -197,6 +202,11 @@ void Vu1Interp::run(u32 pc) {
             if (opm || opma) {
                 setmac = true, wr = !opma;
                 for (int k = 0; k < 3; k++) {
+                    if (exact) {
+                        const u32 x = vf[us][(k + 1) % 3], y = vf[ut][(k + 2) % 3];
+                        out[k] = opma ? ee::mul(x, y) : ee::msub(acc[k], x, y);
+                        continue;
+                    }
                     const u32 m = b_of(double(a[(k + 1) % 3]) * double(b[(k + 2) % 3]));
                     out[k] = opma ? m : add_z(f_of(acc[k]), -f_of(m));
                 }
@@ -204,6 +214,11 @@ void Vu1Interp::run(u32 pc) {
             } else if (op >= 0) {
                 setmac = op != 4 && op != 5, wr = !to_acc;
                 for (int k = 0; k < 4; k++) {
+                    if (exact && op != 4 && op != 5) {
+                        const u32 x = vf[us][k], y = b_bits(b[k]);
+                        out[k] = op == 0 ? ee::add(x, y) : op == 1 ? ee::sub(x, y) : op == 2 ? ee::madd(acc[k], x, y) : op == 3 ? ee::msub(acc[k], x, y) : ee::mul(x, y);
+                        continue;
+                    }
                     switch (op) {
                     case 0: out[k] = add_z(a[k], b[k]); break;
                     case 1: out[k] = add_z(a[k], -b[k]); break;
@@ -253,6 +268,10 @@ void Vu1Interp::run(u32 pc) {
                 case 0x36: setvi(ls, vis - 1), rd(vi[ls & 15], lv), store(lt, lv, ld); break;
                 case 0x37: setvi(lt, vit - 1), wt(vi[lt & 15], s, ld); break;
                 case 0x38: {
+                    if (exact) {
+                        qp = {cyc + 7, ee::div(s[fsf], vf[lt][ftf])};
+                        break;
+                    }
                     const float a = f_of(s[fsf]), b = f_of(vf[lt][ftf]);
                     qp = {cyc + 7, b == 0 ? (0x7F7FFFFFu | ((s[fsf] ^ vf[lt][ftf]) & 0x80000000)) : b_of(double(a) / double(b))};
                     break;
