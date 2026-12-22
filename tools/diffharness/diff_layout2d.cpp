@@ -251,6 +251,23 @@ DIFF_TEST(layout_frame, "fn_0024CC60 (the menu frame) vs t4r::fight::menu_frame 
     });
 }
 
+DIFF_TEST(pause_page_draw, "fn_002723C8 (the pause menu) vs t4r::fight::pause_page_draw (a paused fight's RAM)") {
+    run_gs(ctx, 0x2723C8, 90, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        const u32 page = u32(r.range(0, 2)), list = rd32(ram, 0x1E346B4), n = rd32(ram, list + 0x28);
+        ram[0x1E346B9] = u8(!r.chance(0.05));
+        wr32(ram, 0x1E346D8, page == 1), wr32(ram, 0x1E346D4, page == 2);
+        ram[0x1E346EC] = u8(r.range(0, 2));
+        wr32(ram, 0x357670, u32(r.range(0, 1)));
+        wr32(ram, 0x357678, u32(r.range(0, 1))), wr32(ram, 0x357674, u32(r.range(0, 1)));
+        if (r.chance(0.3))
+            wr32(ram, 0x2A8BF8, u32(r.range(0, 9)));
+        for (u32 i = 0; i < n; i++)
+            if (r.chance(0.3))
+                wr16(ram, rd32(ram, list + 0x30 + 4 * i) + 0x52, u16(r.range(0, 1)));
+        return {{}, {}};
+    });
+}
+
 DIFF_TEST(fight_windows, "fn_0024C6F0 (the fight's menus) vs t4r::fight::fight_windows (a paused fight's RAM)") {
     run_gs(ctx, 0x24C6F0, 60, [](std::span<u8> ram, Rng& r) -> StateArgs {
         wr32(ram, 0x3573AC, r.chance(0.7)), wr32(ram, 0x3573B0, r.chance(0.9));

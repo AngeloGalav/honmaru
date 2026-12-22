@@ -724,6 +724,51 @@ DIFF_TEST(paused_frames, "0x1A9B60, a frame of a paused fight, vs the port (a fi
     b.close();
 }
 
+// The pause menu's page (0), the page of the buttons (1) or the plain one (2), open for many frames.
+void run_pause_page(DiffContext& ctx, u32 page) {
+    Bench b{ctx, {}, {}, {}, {}};
+    b.zeroed_all = true;
+    if (!b.open({}, {0x2248A0u}))
+        return;
+    auto& rng = ctx.rng;
+    const auto pick = [&](std::initializer_list<u32> v) { return v.begin()[rng.range(0, int(v.size()) - 1)]; };
+    const auto step = [&](u32 addr, const std::string& what) {
+        b.run(addr, {}, what, addr == 0x2729B0 || addr == 0x1E2A98);
+        std::memcpy(b.start.data(), b.orig.data(), kCompareEnd); // and on from there
+    };
+    for (int run = 0; run < 5; run++) {
+        auto& s = b.start;
+        s = b.state;
+        wr32(s, 0x1E346D8, page == 1), wr32(s, 0x1E346D4, page == 2);
+        wr32(s, 0x2A8BF8, u32((run * 9 + int(rng.range(0, 1))) % 10));
+        s[0x1E346EC] = u8(run % 3);
+        const std::string name = "run " + std::to_string(run);
+        step(0x2702B0, name + " open");
+        for (int f = 0; f < 30; f++) {
+            for (u32 p = 0; p < 2; p++) {
+                wr32(s, 0x356020 + 4 * p, pick({0, 0, 0x2000, 0x8000, 1, 2, 4, 8, 0x10, 0x20, 0x40, 0x80}));
+                wr32(s, 0x356028 + 4 * p, pick({0, 0, 0, 0x40, 0x80}));
+                wr32(s, 0x356030 + 4 * p, pick({0, 0, 0x1000, 0x4000, 0x4000, 0x2000, 0x8000}));
+                wr32(s, 0x1CC9C8C + 0x14 * p, pick({2, 2, 2, 1})); // a pad with or without rumble
+            }
+            s[0x1E346BD] = u8(rng.range(0, 1)), s[0x1E346BF] = s[0x1E346BE], s[0x1E346BE] = u8(rng.range(0, 4));
+            wr32(s, 0x357678, u32(rng.range(0, 1))), wr32(s, 0x357674, u32(rng.range(0, 1)));
+            const std::string at = name + " frame " + std::to_string(f);
+            step(0x2729B0, at + " slide");
+            if (f >= 17) {
+                if (page == 1)
+                    step(0x1E2A98, at + " buttons");
+                step(0x2705E0, at + " page");
+            }
+        }
+    }
+    b.close();
+}
+
+DIFF_TEST(pause_page, "0x2702B0, 0x2729B0, 0x2705E0: the pause menu's page vs the ports (a fight's RAM)") { run_pause_page(ctx, 0); }
+DIFF_TEST(pause_page_keys, "0x271AA0, 0x1E2A98: the page of the buttons vs the ports (a fight's RAM)") { run_pause_page(ctx, 1); }
+DIFF_TEST(pause_page_plain, "0x273468: the page without lines vs the ports (a fight's RAM)") { run_pause_page(ctx, 2); }
+
 DIFF_TEST(ending_frames, "main mode 9, the champion's screen and the staff's names, and the screens before the title vs the ports") {
     Bench b{ctx, {}, {}, {}, {}};
     b.zeroed_all = true;

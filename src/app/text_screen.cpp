@@ -627,6 +627,8 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
             fight::dispatch_set_sp(0x01FFFF00);
             fight::layout_set_sink(&gs);
             fight::dispatch(ram, 0x24C6F0, nullptr, 0);
+            if (rd32(ram, 0x2A8BF8) != 7) // practice has its own
+                fight::dispatch(ram, 0x2723C8, nullptr, 0);
             fight::layout_set_sink(nullptr);
             layout_.draw(ram, gs, px.data(), 640, 448);
             if (have_text_)
