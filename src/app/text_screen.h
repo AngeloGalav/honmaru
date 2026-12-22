@@ -68,6 +68,7 @@ private:
     bool have_text_ = false;
     std::unique_ptr<GamePicture> picture_; // the fights, their stages and the story's scenes
     HudLists hud_;
+    std::vector<u32> last_; // the last picture before its fade
 };
 
 } // namespace t4r

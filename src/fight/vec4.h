@@ -11,6 +11,13 @@
 
 namespace t4r::fight::vec {
 
+// The EE's arithmetic without its flags (the same results as ee::mul ... ee::msub).
+inline u32 fmul(u32 a, u32 b) { return ee::fast::mul(a, b); }
+inline u32 fadd(u32 a, u32 b) { return ee::fast::add(a, b); }
+inline u32 fsub(u32 a, u32 b) { return ee::fast::add(a, ee::neg(b)); }
+inline u32 fmadd(u32 acc, u32 a, u32 b) { return fadd(acc, fmul(a, b)); }
+inline u32 fmsub(u32 acc, u32 a, u32 b) { return fsub(acc, fmul(a, b)); }
+
 struct V4 {
     u32 v[4];
 };
@@ -24,7 +31,7 @@ inline void store(std::span<u8> ram, u32 a, const V4& x) {
 inline V4 add4(const V4& a, const V4& b) { // 0x1D4CF8
     V4 r;
     for (u32 i = 0; i < 4; i++)
-        r.v[i] = ee::add(a.v[i], b.v[i]);
+        r.v[i] = fadd(a.v[i], b.v[i]);
     return r;
 }
 // The RAM form of the 0x1D4CF8 macro: *dst = *pa + *pb (dispatched at the original's entry).
@@ -36,7 +43,7 @@ inline void add4_to(std::span<u8> ram, u32 dst, u32 pa, u32 pb) {
 inline V4 add3(const V4& a, const V4& b) { // 0x1D4D18: w from a
     V4 r = a;
     for (u32 i = 0; i < 3; i++)
-        r.v[i] = ee::add(a.v[i], b.v[i]);
+        r.v[i] = fadd(a.v[i], b.v[i]);
     return r;
 }
 // The RAM form of the 0x1D4D18 macro: *dst = *pa + *pb (xyz; w from pa).
@@ -47,7 +54,7 @@ inline void add3_to(std::span<u8> ram, u32 dst, u32 pa, u32 pb) {
 inline V4 sub4(const V4& a, const V4& b) { // 0x1D4D38
     V4 r;
     for (u32 i = 0; i < 4; i++)
-        r.v[i] = ee::sub(a.v[i], b.v[i]);
+        r.v[i] = fsub(a.v[i], b.v[i]);
     return r;
 }
 // The RAM form of the 0x1D4D38 macro: *dst = *pa − *pb.
@@ -58,7 +65,7 @@ inline void sub4_to(std::span<u8> ram, u32 dst, u32 pa, u32 pb) {
 inline V4 sub3(const V4& a, const V4& b) { // 0x1D4D58: w from a
     V4 r = a;
     for (u32 i = 0; i < 3; i++)
-        r.v[i] = ee::sub(a.v[i], b.v[i]);
+        r.v[i] = fsub(a.v[i], b.v[i]);
     return r;
 }
 // The RAM form of the 0x1D4D58 macro: *dst = *pa − *pb (xyz; w from pa).
@@ -69,7 +76,7 @@ inline void sub3_to(std::span<u8> ram, u32 dst, u32 pa, u32 pb) {
 inline V4 mul4(const V4& a, const V4& b) { // 0x1D4D78
     V4 r;
     for (u32 i = 0; i < 4; i++)
-        r.v[i] = ee::mul(a.v[i], b.v[i]);
+        r.v[i] = fmul(a.v[i], b.v[i]);
     return r;
 }
 // The RAM form of the 0x1D4D78 macro: *dst = *pa * *pb.
@@ -80,7 +87,7 @@ inline void mul4_to(std::span<u8> ram, u32 dst, u32 pa, u32 pb) {
 inline V4 mul3(const V4& a, const V4& b) { // 0x1D4D98: w from a
     V4 r = a;
     for (u32 i = 0; i < 3; i++)
-        r.v[i] = ee::mul(a.v[i], b.v[i]);
+        r.v[i] = fmul(a.v[i], b.v[i]);
     return r;
 }
 // The RAM form of the 0x1D4D98 macro: *dst = *pa * *pb (xyz; w from pa).
@@ -92,18 +99,18 @@ inline void mul3_to(std::span<u8> ram, u32 dst, u32 pa, u32 pb) {
 // sqrt.s; the trailing compare's condition code is unused by the callers).
 inline u32 len3(ByteSpan ram, u32 p) {
     const u32 x = rd32(ram, p), y = rd32(ram, p + 4), z = rd32(ram, p + 8);
-    return ee::sqrt(ee::madd(ee::madd(ee::mul(x, x), y, y), z, z));
+    return ee::sqrt(fmadd(fmadd(fmul(x, x), y, y), z, z));
 }
 inline V4 scale4(const V4& a, u32 f) { // 0x1D4DB8
     V4 r;
     for (u32 i = 0; i < 4; i++)
-        r.v[i] = ee::mul(a.v[i], f);
+        r.v[i] = fmul(a.v[i], f);
     return r;
 }
 // 0x1D4DD8: xyz scaled, w kept.
-inline V4 scale3(const V4& a, u32 f) { return {{ee::mul(a.v[0], f), ee::mul(a.v[1], f), ee::mul(a.v[2], f), a.v[3]}}; }
+inline V4 scale3(const V4& a, u32 f) { return {{fmul(a.v[0], f), fmul(a.v[1], f), fmul(a.v[2], f), a.v[3]}}; }
 inline u32 dot3(const V4& a, const V4& b) { // 0x1D4F78
-    return ee::madd(ee::madd(ee::mul(a.v[0], b.v[0]), a.v[1], b.v[1]), a.v[2], b.v[2]);
+    return fmadd(fmadd(fmul(a.v[0], b.v[0]), a.v[1], b.v[1]), a.v[2], b.v[2]);
 }
 inline bool lt(u32 a, u32 b) { return ee::compare(a, b) < 0; }
 inline bool le(u32 a, u32 b) { return ee::compare(a, b) <= 0; }
@@ -154,7 +161,7 @@ inline Mat mat_mul(const Mat& a, const Mat& b) {
     Mat r;
     for (u32 i = 0; i < 4; i++)
         for (u32 l = 0; l < 4; l++)
-            r[i].v[l] = ee::madd(ee::madd(ee::madd(ee::mul(b[0].v[l], a[i].v[0]), b[1].v[l], a[i].v[1]), b[2].v[l],
+            r[i].v[l] = fmadd(fmadd(fmadd(fmul(b[0].v[l], a[i].v[0]), b[1].v[l], a[i].v[1]), b[2].v[l],
                                           a[i].v[2]),
                                  b[3].v[l], a[i].v[3]);
     return r;
@@ -182,15 +189,15 @@ inline void mat_mul_row3_to(std::span<u8> ram, u32 dst, u32 m, u32 a) {
 }
 // The x, y, z of a x b as the original's six products and three differences.
 inline V4 cross(const V4& a, const V4& b, u32 w) {
-    return {{ee::sub(ee::mul(a.v[1], b.v[2]), ee::mul(a.v[2], b.v[1])),
-             ee::sub(ee::mul(a.v[2], b.v[0]), ee::mul(a.v[0], b.v[2])),
-             ee::sub(ee::mul(a.v[0], b.v[1]), ee::mul(a.v[1], b.v[0])), w}};
+    return {{fsub(fmul(a.v[1], b.v[2]), fmul(a.v[2], b.v[1])),
+             fsub(fmul(a.v[2], b.v[0]), fmul(a.v[0], b.v[2])),
+             fsub(fmul(a.v[0], b.v[1]), fmul(a.v[1], b.v[0])), w}};
 }
 // 0x1D4E90(dst, src): xyz / sqrt(x*x + y*y + z*z) (the FPU accumulator, then rsqrt), w = 0.
 inline V4 normalize3(const V4& a) {
-    const u32 l2 = ee::madd(ee::madd(ee::mul(a.v[0], a.v[0]), a.v[1], a.v[1]), a.v[2], a.v[2]);
+    const u32 l2 = fmadd(fmadd(fmul(a.v[0], a.v[0]), a.v[1], a.v[1]), a.v[2], a.v[2]);
     const u32 inv = ee::rsqrt(0x3F800000, l2);
-    return {{ee::mul(a.v[0], inv), ee::mul(a.v[1], inv), ee::mul(a.v[2], inv), 0}};
+    return {{fmul(a.v[0], inv), fmul(a.v[1], inv), fmul(a.v[2], inv), 0}};
 }
 // The RAM form of the 0x1D4E90 macro: *dst = *src with xyz scaled to unit length and w = 0
 // (lqc2/sqc2 mask & ~15). Returns the scale, which the original leaves in v0 with mfc1. The
@@ -198,18 +205,18 @@ inline V4 normalize3(const V4& a) {
 // src..src+8 but scales and stores the quad at (src & ~15).
 inline u32 normalize3_to(std::span<u8> ram, u32 dst, u32 src) {
     const u32 x = rd32(ram, src), y = rd32(ram, src + 4), z = rd32(ram, src + 8);
-    const u32 l2 = ee::madd(ee::madd(ee::mul(x, x), y, y), z, z);
+    const u32 l2 = fmadd(fmadd(fmul(x, x), y, y), z, z);
     const u32 inv = ee::rsqrt(0x3F800000u, l2);
     const V4 a = load(ByteSpan(ram), src & ~15u);
     store(ram, dst & ~15u,
-          V4{{ee::mul(a.v[0], inv), ee::mul(a.v[1], inv), ee::mul(a.v[2], inv), 0}});
+          V4{{fmul(a.v[0], inv), fmul(a.v[1], inv), fmul(a.v[2], inv), 0}});
     return inv;
 }
 // 0x1D5750(dst, m, v): v (row) times m.
 inline V4 vec_mat(const Mat& m, const V4& v) {
     V4 r;
     for (u32 l = 0; l < 4; l++)
-        r.v[l] = ee::madd(ee::madd(ee::madd(ee::mul(m[0].v[l], v.v[0]), m[1].v[l], v.v[1]), m[2].v[l], v.v[2]),
+        r.v[l] = fmadd(fmadd(fmadd(fmul(m[0].v[l], v.v[0]), m[1].v[l], v.v[1]), m[2].v[l], v.v[2]),
                           m[3].v[l], v.v[3]);
     return r;
 }
@@ -228,7 +235,7 @@ inline void vec_mat3_to(std::span<u8> ram, u32 dst, u32 pm, u32 pv) {
         const V4 v = load(ByteSpan(ram), (pv + 0x10 * i) & ~15u);
         V4 r;
         for (u32 l = 0; l < 4; l++)
-            r.v[l] = ee::madd(ee::madd(ee::mul(m[0].v[l], v.v[0]), m[1].v[l], v.v[1]), m[2].v[l],
+            r.v[l] = fmadd(fmadd(fmul(m[0].v[l], v.v[0]), m[1].v[l], v.v[1]), m[2].v[l],
                                     v.v[2]);
         store(ram, (dst + 0x10 * i) & ~15u, r);
     }
@@ -237,10 +244,10 @@ inline void vec_mat3_to(std::span<u8> ram, u32 dst, u32 pm, u32 pv) {
 // interpolation of juggle_walls.md; the 1 − t is an FPU sub.s). Ports mask like the interpreter.
 inline void lerp4_to(std::span<u8> ram, u32 dst, u32 pa, u32 pb, u32 t) {
     const V4 a = load(ByteSpan(ram), pa & ~15u), b = load(ByteSpan(ram), pb & ~15u);
-    const u32 u = ee::sub(0x3F800000u, t);
+    const u32 u = fsub(0x3F800000u, t);
     V4 r;
     for (u32 l = 0; l < 4; l++)
-        r.v[l] = ee::madd(ee::mul(a.v[l], t), b.v[l], u);
+        r.v[l] = fmadd(fmul(a.v[l], t), b.v[l], u);
     store(ram, dst & ~15u, r);
 }
 // The RAM form of the 0x1D5958 macro: *dst = *psrc with the xyz of *pv added to row 3's xyz
@@ -250,13 +257,13 @@ inline void copy_add_row3_to(std::span<u8> ram, u32 dst, u32 src, u32 pv) {
     const V4 vec = load(ByteSpan(ram), pv & ~15u);
     Mat m = load_m(ByteSpan(ram), src & ~15u);
     for (u32 i = 0; i < 3; i++)
-        m[3].v[i] = ee::add(vec.v[i], m[3].v[i]);
+        m[3].v[i] = fadd(vec.v[i], m[3].v[i]);
     store_m(ram, dst & ~15u, m);
 }
 // 0x1D4F58(dst, a, b): a x b through the VU0 outer product (vopmula then vopmsub); w = a.w.
 inline V4 cross_vu(const V4& a, const V4& b) {
-    return {{ee::msub(ee::mul(a.v[1], b.v[2]), b.v[1], a.v[2]), ee::msub(ee::mul(a.v[2], b.v[0]), b.v[2], a.v[0]),
-             ee::msub(ee::mul(a.v[0], b.v[1]), b.v[0], a.v[1]), a.v[3]}};
+    return {{fmsub(fmul(a.v[1], b.v[2]), b.v[1], a.v[2]), fmsub(fmul(a.v[2], b.v[0]), b.v[2], a.v[0]),
+             fmsub(fmul(a.v[0], b.v[1]), b.v[0], a.v[1]), a.v[3]}};
 }
 // The RAM form of the 0x1D4F58 macro: *dst = *pa x *pb (w from pa).
 inline void cross_vu_to(std::span<u8> ram, u32 dst, u32 pa, u32 pb) {
@@ -287,15 +294,15 @@ inline V4 mat_quat(const Mat& m) {
     const u32 m00 = m[0].v[0], m01 = m[0].v[1], m02 = m[0].v[2], m10 = m[1].v[0], m11 = m[1].v[1], m12 = m[1].v[2],
               m20 = m[2].v[0], m21 = m[2].v[1], m22 = m[2].v[2];
     constexpr u32 kOne = 0x3F800000, kQuarter = 0x3E800000;
-    const u32 xx = ee::mul(ee::sub(ee::sub(ee::add(m00, kOne), m11), m22), kQuarter);
-    const u32 yy = ee::mul(ee::sub(ee::add(ee::sub(kOne, m00), m11), m22), kQuarter);
-    const u32 zz = ee::mul(ee::add(ee::sub(ee::sub(kOne, m00), m11), m22), kQuarter);
-    const u32 wz = ee::mul(ee::sub(m10, m01), kQuarter), wy = ee::mul(ee::sub(m02, m20), kQuarter),
-              wx = ee::mul(ee::sub(m21, m12), kQuarter);
-    const u32 xy = ee::mul(ee::add(m01, m10), kQuarter), yz = ee::mul(ee::add(m12, m21), kQuarter),
-              zx = ee::mul(ee::add(m20, m02), kQuarter);
+    const u32 xx = fmul(fsub(fsub(fadd(m00, kOne), m11), m22), kQuarter);
+    const u32 yy = fmul(fsub(fadd(fsub(kOne, m00), m11), m22), kQuarter);
+    const u32 zz = fmul(fadd(fsub(fsub(kOne, m00), m11), m22), kQuarter);
+    const u32 wz = fmul(fsub(m10, m01), kQuarter), wy = fmul(fsub(m02, m20), kQuarter),
+              wx = fmul(fsub(m21, m12), kQuarter);
+    const u32 xy = fmul(fadd(m01, m10), kQuarter), yz = fmul(fadd(m12, m21), kQuarter),
+              zx = fmul(fadd(m20, m02), kQuarter);
     u32 x = ee::sqrt(xx), y = ee::sqrt(yy), z = ee::sqrt(zz);
-    u32 w = ee::sqrt(ee::sub(ee::sub(ee::sub(kOne, xx), yy), zz));
+    u32 w = ee::sqrt(fsub(fsub(fsub(kOne, xx), yy), zz));
     auto fix = [](u32& v, u32 by) {
         if (lt(by, 0))
             v = ee::neg(v);
@@ -312,7 +319,7 @@ inline V4 mat_quat(const Mat& m) {
 // 0x252F28(dst, a, b): the quaternion product: xyz = (a x b + b*a.w) + a*b.w, w = a.w*b.w - a.b.
 inline V4 quat_mul(const V4& a, const V4& b) {
     V4 r = add4(add4(cross_vu(a, b), scale4(b, a.v[3])), scale4(a, b.v[3]));
-    r.v[3] = ee::sub(ee::mul(a.v[3], b.v[3]), dot3(a, b));
+    r.v[3] = fsub(fmul(a.v[3], b.v[3]), dot3(a, b));
     return r;
 }
 // The RAM form of the 0x252F28 routine: *dst = quat_mul(*pa, *pb). The original runs it as VU0
@@ -328,7 +335,7 @@ inline Mat rigid_inverse(const Mat& m) {
         r[i] = {{m[0].v[i], m[1].v[i], m[2].v[i], 0}};
     r[3] = m[3];
     for (u32 l = 0; l < 3; l++)
-        r[3].v[l] = ee::msub(ee::msub(ee::msub(0, r[0].v[l], m[3].v[0]), r[1].v[l], m[3].v[1]), r[2].v[l], m[3].v[2]);
+        r[3].v[l] = fmsub(fmsub(fmsub(0, r[0].v[l], m[3].v[0]), r[1].v[l], m[3].v[1]), r[2].v[l], m[3].v[2]);
     return r;
 }
 
@@ -352,14 +359,14 @@ inline void vec_mat_rigid_inverse_to(std::span<u8> ram, u32 dst, u32 pm, u32 pv)
 inline u32 dist_xz(const V4& a, const V4& b) {
     const V4 d = sub4(a, b);
     const V4 sq = mul4(d, d);
-    return ee::sqrt(ee::add(sq.v[0], sq.v[2]));
+    return ee::sqrt(fadd(sq.v[0], sq.v[2]));
 }
 // sqrt(x² + y² + z²) of a − b: the two vec macros' squares summed by two add.s, then the hardware
 // sqrt.s — the arithmetic of the 0x21CA58 macro, shared by its ports.
 inline u32 dist_3d(const V4& a, const V4& b) {
     const V4 d = sub4(a, b);
     const V4 sq = mul4(d, d);
-    return ee::sqrt(ee::add(ee::add(sq.v[0], sq.v[1]), sq.v[2]));
+    return ee::sqrt(fadd(fadd(sq.v[0], sq.v[1]), sq.v[2]));
 }
 // sqrt(y²) of a − b: the same sub/mul macros, but only the y lane's square reaches the sqrt.s
 // (the lwc1 0x4($sp) of the 0x21CB00 macro) — |a.y − b.y| up to the two roundings.

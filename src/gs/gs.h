@@ -58,11 +58,11 @@ class Gs {
     void read_frame(u32 fbp, u32 fbw, u32 psm, int w, int h, u32* out);
 
     struct Stats {
-        size_t prims = 0, states = 0, flushes = 0, textures = 0, texels = 0, transfers = 0;
+        size_t prims = 0, states = 0, flushes = 0, batches = 0, textures = 0, texels = 0, transfers = 0;
+        double draw_ms = 0, texture_ms = 0, surface_ms = 0, transfer_ms = 0; // where the time went
     } stats;
 
   private:
-    friend class Workers;
     struct Path {
         u64 regs = 0;
         u32 nloop = 0, nreg = 0, flg = 0, reg = 0;
@@ -104,9 +104,14 @@ class Gs {
     u32 cbp0_ = ~0u, cbp1_ = ~0u;
 
     bool state_dirty_ = true;
-    std::vector<std::shared_ptr<DrawState>> states_;
-    std::vector<Prim> prims_;
-    std::vector<std::vector<u32>> bands_;
+    struct Batch { // primitives in drawing order, and each band's
+        std::vector<std::shared_ptr<DrawState>> states;
+        std::vector<Prim> prims;
+        std::vector<std::vector<u32>> bands;
+        std::vector<int> used;
+    };
+    std::array<Batch, 2> batch_; // one filled, one drawn by the threads
+    Batch* fill_ = &batch_[0];
     std::vector<std::unique_ptr<Surface>> surfaces_;
     std::array<u32, 512> page_stamp_{}; // when each 8 KB page last changed
     u32 stamp_ = 1;
@@ -125,7 +130,8 @@ class Gs {
         u32 carry = 0, bits = 0;
     } xfer_;
     std::unique_ptr<Workers> workers_;
-    void raster_band(int band) const;
+    static void raster_band(const Batch& b, int band);
+    void submit();
 };
 
 } // namespace t4r::gs

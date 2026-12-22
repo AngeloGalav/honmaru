@@ -29,12 +29,7 @@ public:
 
 private:
     std::vector<u32> z_;
-    struct Tex {
-        u64 tex0 = 0;
-        RamPicture pic;
-        bool ok = false;
-    };
-    std::unordered_map<u32, Tex> cache_; // by picture header
+    PictureCache cache_;
 };
 
 } // namespace t4r

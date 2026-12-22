@@ -183,6 +183,39 @@ bool decode_ram_picture(std::span<const u8> ram, u32 hdr, RamPicture& out) {
     return true;
 }
 
+// A sum of the picture's header, pixels and palette.
+static u64 picture_sum(std::span<const u8> ram, u32 hdr) {
+    if (hdr == 0 || u64(hdr) + 0x30 > ram.size())
+        return 0;
+    const u64 n = std::min<u64>(u64(rd16(ram, hdr + 0xC)) + rd32(ram, hdr + 8) + 4ull * rd16(ram, hdr + 0xE), ram.size() - hdr);
+    u64 a = n, b = 0x9E3779B97F4A7C15ull;
+    const u8* p = ram.data() + hdr;
+    u64 i = 0;
+    for (; i + 16 <= n; i += 16) {
+        u64 v[2];
+        std::memcpy(v, p + i, 16);
+        a = (a ^ v[0]) * 0xC2B2AE3D27D4EB4Full, b = (b ^ v[1]) * 0x9FB21C651E98DF25ull;
+        a ^= a >> 29, b ^= b >> 31;
+    }
+    for (; i < n; i++)
+        a = (a ^ p[i]) * 0xC2B2AE3D27D4EB4Full;
+    return a ^ (b << 1 | b >> 63);
+}
+
+const RamPicture& PictureCache::get(std::span<const u8> ram, u32 hdr) {
+    Entry& e = entries_[hdr];
+    if (e.frame == picture_frame)
+        return e.picture;
+    const u64 sum = picture_sum(ram, hdr);
+    if (e.frame == 0 || sum != e.sum) {
+        e.picture = {};
+        decode_ram_picture(ram, hdr, e.picture);
+        e.sum = sum;
+    }
+    e.frame = picture_frame;
+    return e.picture;
+}
+
 HudBlend::HudBlend(u32 flags, u32 alpha_bits, int vr, int vg, int vb) : r(vr), g(vg), b(vb) {
     mode = int(flags & 3);
     fixed = (flags & 4) != 0;
@@ -210,15 +243,7 @@ void HudBlend::apply(u32& dst, const u8* t) const {
     dst = 0xFF000000u | u32(cd[0]) | (u32(cd[1]) << 8) | (u32(cd[2]) << 16);
 }
 
-const RamPicture& HudLists::picture(std::span<const u8> ram, u32 hdr) {
-    auto it = cache_.find(hdr);
-    if (it == cache_.end()) {
-        RamPicture p;
-        decode_ram_picture(ram, hdr, p);
-        it = cache_.emplace(hdr, std::move(p)).first;
-    }
-    return it->second;
-}
+const RamPicture& HudLists::picture(std::span<const u8> ram, u32 hdr) { return cache_.get(ram, hdr); }
 
 void HudLists::draw_and_reset(std::span<u8> ram, u32* px, int w, int h) {
     wr32(ram, kFillGuard, 0);
@@ -266,15 +291,7 @@ void HudLists::draw_and_reset(std::span<u8> ram, u32* px, int w, int h) {
 
 namespace t4r {
 
-const RamPicture& FrontLists::picture(std::span<const u8> ram, u32 hdr) {
-    auto it = cache_.find(hdr);
-    if (it == cache_.end()) {
-        RamPicture p;
-        decode_ram_picture(ram, hdr, p);
-        it = cache_.emplace(hdr, std::move(p)).first;
-    }
-    return it->second;
-}
+const RamPicture& FrontLists::picture(std::span<const u8> ram, u32 hdr) { return cache_.get(ram, hdr); }
 
 // 0x250438: a 4-vertex strip; corner k at +0x10 + 0x10k (x, y u16 in 1/16 px with the 2048
 // offset, z, w as an integer, 0 meaning 1); (u, v) floats at +0x70 + 8k in texture units of the

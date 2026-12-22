@@ -100,14 +100,13 @@ void forget_layouts(std::span<u8> ram) {
 fight::Ret main_menu_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf, u32 sp) {
     if (fight::Ret r; loader_outside(ram, addr, a, n, r))
         return r;
+    if (addr == 0x250AC0) // the fade: draw() puts it over the picture
+        return fight::Ret{};
     return menu_outside(ram, addr, a, n, f, nf, sp);
 }
 
 // The live select's outside: the menus', plus the backdrop video's player.
 BackdropVideo* g_backdrop = nullptr;
-
-// The fade 0x250AC0 would draw this frame: its colour and level (0..128), or level 0.
-u32 g_fade[4] = {};
 
 fight::Ret select_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf, u32 sp) {
     switch (addr) {
@@ -139,15 +138,6 @@ fight::Ret fight_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, const
     default:
         return main_menu_outside(ram, addr, a, n, f, nf, sp);
     }
-}
-
-fight::Ret fade_outside(std::span<u8> ram, u32 addr, const u32*, u32, const u32*, u32, u32) {
-    if (addr == 0x250AC0) {
-        for (u32 i = 0; i < 3; i++)
-            g_fade[i] = ram[0x1CE6624 + i];
-        g_fade[3] = u32(std::max(0, ee::to_int(rd32(ram, 0x1CE6614))));
-    }
-    return fight::Ret{};
 }
 
 // Puts the select screen back to its entrance: the flags, the frame counter and each part's state.
@@ -580,6 +570,7 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
         fight::layout_set_sink(nullptr);
     }
     std::vector<u32> px(640 * 448, rgba(0, 0, 0));
+    ++picture_frame;
     layout_.begin_frame(640, 448);
     layout_.draw(ram, gs, px.data(), 640, 448);
     // 0x250988 by mode: the title (1) draws the video then its overlay 0x1F03B8; the select screen (6)
@@ -621,24 +612,34 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
         draw_text_queue(ram, text_, px.data(), 640, 448);
     if (have_text_)
         draw_glyph_packets(ram, kPacketStart1, rd32(ram, kPacketPtr1), text_, px.data(), 640, 448);
-    if (live_menu_) { // the fade, over everything (0x250DA8)
-        g_fade[3] = 0;
-        fight::dispatch_set_outside(fade_outside);
-        fight::dispatch(ram_, 0x250DA8, nullptr, 0);
-        if (const int a = int(g_fade[3]); a > 0)
+    if (live_menu_) { // the fade, over everything
+        // The tail has switched the mode already: this frame is still the old one's.
+        if (mode_now != shown_mode_ && last_.size() == px.size())
+            px = last_;
+        else
+            last_ = px;
+        // The loop's next head draws it (0x250DA8, 0x250AC0) and steps it.
+        if (const int a = rd32(ram_, 0x1CE6610) == 1 ? ee::to_int(rd32(ram_, 0x1CE6614)) : 0; a > 0)
             for (u32& p : px) {
                 u32 v = 0xFF000000;
                 for (int k = 0; k < 3; k++) {
                     const int d = int(p >> (8 * k) & 0xFF);
-                    v |= u32(std::clamp(((int(g_fade[k]) - d) * a >> 7) + d, 0, 255)) << (8 * k);
+                    v |= u32(std::clamp(((int(ram_[0x1CE6624 + size_t(k)]) - d) * a >> 7) + d, 0, 255)) << (8 * k);
                 }
                 p = v;
             }
     }
-    for (int y = 0; y < fb.height(); y++)
-        for (int x = 0; x < fb.width(); x++)
-            fb.pixels()[size_t(y) * fb.width() + x] = px[size_t(y * 448 / fb.height()) * 640 + x * 640 / fb.width()];
-    if (const char* dir = std::getenv("T4R_FRAME_DIR")) {
+    std::vector<int> column(size_t(fb.width()));
+    for (int x = 0; x < fb.width(); x++)
+        column[size_t(x)] = x * 640 / fb.width();
+    for (int y = 0; y < fb.height(); y++) {
+        const u32* from = px.data() + size_t(y * 448 / fb.height()) * 640;
+        u32* to = fb.pixels() + size_t(y) * size_t(fb.width());
+        for (size_t x = 0; x < column.size(); x++)
+            to[x] = from[column[x]];
+    }
+    static const int step = std::max(1, std::atoi(std::getenv("T4R_FRAME_STEP") ? std::getenv("T4R_FRAME_STEP") : "1"));
+    if (const char* dir = std::getenv("T4R_FRAME_DIR"); dir && frame_ % step == 0) {
         char name[32];
         std::snprintf(name, sizeof name, "/f%04d.png", frame_);
         write_png(std::string(dir) + name, fb.width(), fb.height(), fb.pixels());

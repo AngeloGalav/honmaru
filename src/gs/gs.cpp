@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
+#include <functional>
 #include <mutex>
 #include <thread>
 
@@ -13,6 +15,7 @@ namespace t4r::gs {
 namespace {
 constexpr int kBand = 16;                 // rows per band
 constexpr int kMaxRows = 2048, kBands = kMaxRows / kBand;
+constexpr size_t kBatch = 1024;           // primitives a batch: the threads draw one while the next is made
 constexpr int kSpan = 64;                 // pixels shaded at a time
 inline u32 bits(u64 v, int lo, int n) { return u32(v >> lo) & ((1ull << n) - 1); }
 inline u64 q64(const u8* p) { u64 v; std::memcpy(&v, p, 8); return v; }
@@ -25,6 +28,12 @@ inline float qf(const u8* p) {
     std::memcpy(&f, &v, 4);
     return f;
 }
+struct Clock { // adds its scope's time to a counter
+    explicit Clock(double& to) : to_(to), from_(std::chrono::steady_clock::now()) {}
+    ~Clock() { to_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from_).count(); }
+    double& to_;
+    std::chrono::steady_clock::time_point from_;
+};
 bool is16(u32 psm) { return psm == kCT16 || psm == kCT16S || psm == kZ16 || psm == kZ16S; }
 bool is24(u32 psm) { return psm == kCT24 || psm == kZ24; }
 bool indexed(u32 psm) { return psm == kT8 || psm == kT4 || psm == kT8H || psm == kT4HL || psm == kT4HH; }
@@ -81,13 +90,15 @@ struct DrawState {
 
 // ---- Threads --------------------------------------------------------------------------------------
 
+// Jobs 0..n-1 on every thread. start() returns at once; the caller helps in wait().
 class Workers {
   public:
-    Workers(const Gs* gs, int n) : gs_(gs) {
+    explicit Workers(int n) {
         for (int i = 1; i < n; i++)
             threads_.emplace_back([this] { loop(); });
     }
     ~Workers() {
+        wait();
         {
             std::lock_guard l(m_);
             quit_ = true;
@@ -97,27 +108,34 @@ class Workers {
         for (std::thread& t : threads_)
             t.join();
     }
-    void run(const std::vector<int>& bands) {
+    void start(size_t n, std::function<void(size_t)> job) {
+        wait();
         {
             std::lock_guard l(m_);
-            bands_ = &bands;
-            next_ = 0;
-            busy_ = int(threads_.size());
+            job_ = std::move(job), n_ = n, next_ = 0, left_ = n;
             generation_++;
         }
+        running_ = true;
         cv_.notify_all();
+    }
+    void wait() {
+        if (!running_)
+            return;
         work();
         std::unique_lock l(m_);
-        done_.wait(l, [this] { return busy_ == 0; });
+        done_.wait(l, [this] { return left_ == 0 && inside_ == 0; });
+        running_ = false;
     }
+    void run(size_t n, std::function<void(size_t)> job) { start(n, std::move(job)), wait(); }
 
   private:
     void work() {
-        for (;;) {
-            const size_t i = next_.fetch_add(1);
-            if (i >= bands_->size())
-                return;
-            gs_->raster_band((*bands_)[i]);
+        size_t did = 0;
+        for (size_t i; (i = next_.fetch_add(1)) < n_; did++)
+            job_(i);
+        if (did) {
+            std::lock_guard l(m_);
+            left_ -= did;
         }
     }
     void loop() {
@@ -129,28 +147,34 @@ class Workers {
                 seen = generation_;
                 if (quit_)
                     return;
+                if (left_ == 0) // woken after the end
+                    continue;
+                inside_++;
             }
             work();
             std::lock_guard l(m_);
-            if (--busy_ == 0)
+            inside_--;
+            if (left_ == 0 && inside_ == 0)
                 done_.notify_one();
         }
     }
-    const Gs* gs_;
     std::vector<std::thread> threads_;
     std::mutex m_;
     std::condition_variable cv_, done_;
-    const std::vector<int>* bands_ = nullptr;
+    std::function<void(size_t)> job_;
     std::atomic<size_t> next_{0};
-    int busy_ = 0;
+    size_t n_ = 0, left_ = 0;
+    int inside_ = 0;
     u64 generation_ = 0;
-    bool quit_ = false;
+    bool quit_ = false, running_ = false; // running_: the caller's alone
 };
 
-Gs::Gs(int threads) : bands_(size_t(kBands)), cache_(256) {
+Gs::Gs(int threads) : cache_(256) {
+    for (Batch& b : batch_)
+        b.bands.resize(size_t(kBands));
     if (threads <= 0)
         threads = std::clamp(int(std::thread::hardware_concurrency()), 1, 12);
-    workers_ = std::make_unique<Workers>(this, threads);
+    workers_ = std::make_unique<Workers>(threads);
 }
 Gs::~Gs() = default;
 
@@ -317,12 +341,35 @@ void Gs::image(const u8* d, size_t n) {
     Transfer& t = xfer_;
     if (!t.active)
         return;
+    const Clock clock(stats.transfer_ms);
     const u32 pb = psm_info(t.psm).bits;
     const u32 mask = pb == 32 ? ~0u : (1u << pb) - 1;
     size_t i = 0;
     Vram::Row row = Vram::row(t.psm, t.bp, t.bw, t.y + t.py);
     u64 acc = t.carry;
     u32 have = t.bits;
+    // Whole bytes and halves and words, a row at a time.
+    if (t.psm == kT8 || t.psm == kCT32 || t.psm == kCT16) {
+        const size_t size = pb / 8;
+        while (t.active && have == 0 && n - i >= size) {
+            const u32 count = u32(std::min<size_t>(t.w - t.px, (n - i) / size));
+            u8* const mem = vram_.mem.data();
+            const u32 x0 = t.x + t.px;
+            const auto copy = [&]<size_t kSize>() {
+                for (u32 x = 0; x < count; x++)
+                    std::memcpy(mem + size_t(row.at((x0 + x) & 2047)) * kSize, d + i + x * kSize, kSize);
+            };
+            size == 1 ? copy.template operator()<1>() : size == 2 ? copy.template operator()<2>() : copy.template operator()<4>();
+            i += count * size;
+            if ((t.px += count) == t.w) {
+                t.px = 0;
+                if (++t.py == t.h)
+                    t.active = false;
+                else
+                    row = Vram::row(t.psm, t.bp, t.bw, (t.y + t.py) & 2047);
+            }
+        }
+    }
     while (t.active) {
         while (have < pb) {
             if (i >= n) {
@@ -387,14 +434,17 @@ void Gs::load_clut(u64 tex0) {
     // A palette may sit where something was drawn.
     release_overlaps(cbp >> 5, (cbp >> 5) + 1, nullptr, false);
     bool changed = false;
+    Vram::Row row{};
     for (u32 i = 0; i < n; i++) {
-        u32 x, y, c;
-        if (csm == 0) {
-            if (n == 256)
-                x = (i & 7) | (i >> 1 & 8), y = (i >> 5) * 2 | (i >> 3 & 1);
+        u32 c;
+        if (csm == 0) { // rows of 8, in blocks of 16 by 2
+            if ((i & 7) == 0)
+                row = Vram::row(cpsm, cbp, 1, n == 256 ? (i >> 5) * 2 | (i >> 3 & 1) : i >> 3);
+            const u32 at = row.at((i & 7) | (n == 256 ? i >> 1 & 8 : 0));
+            if (cpsm == kCT32)
+                std::memcpy(&c, vram_.mem.data() + size_t(at) * 4, 4);
             else
-                x = i & 7, y = i >> 3;
-            c = vram_.read(cpsm, cbp, 1, x, y);
+                c = vram_.read_at(cpsm, at);
         } else {
             c = vram_.read(cpsm, cbp, bits(regs.texclut, 0, 6), bits(regs.texclut, 6, 6) * 16 + i, bits(regs.texclut, 12, 10));
         }
@@ -411,20 +461,38 @@ void Gs::load_clut(u64 tex0) {
 // ---- Surfaces -------------------------------------------------------------------------------------
 
 namespace {
-void load_surface(Surface& s, const Vram& m, int y0, int y1) {
+// Rows [y0, y1) between a surface and the memory; each row's pixels are units of their own, so rows can go on any thread.
+template <bool kStore, class Unit> void move_rows(Surface& s, u8* mem, int y0, int y1) {
+    const u32 keep = is24(s.psm) ? 0xFF000000 : 0;
     for (int y = y0; y < y1; y++) {
         const Vram::Row r = Vram::row(s.psm, s.page * 32, s.width, u32(y));
-        for (int x = 0; x < s.stride; x++)
-            s.px[size_t(y) * size_t(s.stride) + size_t(x)] = m.read_at(s.psm, r.at(u32(x)));
+        u32* px = s.px.data() + size_t(y) * size_t(s.stride);
+        for (int x = 0; x < s.stride; x++) {
+            u8* at = mem + size_t(r.at(u32(x))) * sizeof(Unit);
+            Unit v;
+            if (!kStore || keep)
+                std::memcpy(&v, at, sizeof v);
+            if constexpr (kStore) {
+                v = keep ? Unit((v & keep) | (px[x] & ~keep)) : Unit(px[x]);
+                std::memcpy(at, &v, sizeof v);
+            } else {
+                px[x] = u32(v) & ~keep;
+            }
+        }
     }
 }
-void store_surface(const Surface& s, Vram& m) {
-    for (int y = 0; y < s.rows; y++) {
-        const Vram::Row r = Vram::row(s.psm, s.page * 32, s.width, u32(y));
-        for (int x = 0; x < s.stride; x++)
-            m.write_at(s.psm, r.at(u32(x)), s.px[size_t(y) * size_t(s.stride) + size_t(x)]);
-    }
+template <bool kStore> void move_surface(Surface& s, Vram& m, Workers& w, int y0, int y1) {
+    constexpr int kRows = 16;
+    w.run(size_t((y1 - y0 + kRows - 1) / kRows), [&](size_t i) {
+        const int a = y0 + int(i) * kRows, b = std::min(y1, a + kRows);
+        if (is16(s.psm))
+            move_rows<kStore, u16>(s, m.mem.data(), a, b);
+        else
+            move_rows<kStore, u32>(s, m.mem.data(), a, b);
+    });
 }
+void load_surface(Surface& s, Vram& m, Workers& w, int y0, int y1) { move_surface<false>(s, m, w, y0, y1); }
+void store_surface(Surface& s, Vram& m, Workers& w) { move_surface<true>(s, m, w, 0, s.rows); }
 } // namespace
 
 // The surfaces sharing pages with [page0, page1): written back, and forgotten when `drop`.
@@ -437,7 +505,8 @@ void Gs::release_overlaps(u32 page0, u32 page1, const Surface* keep, bool drop) 
         }
         if (s->dirty) {
             flush();
-            store_surface(*s, vram_);
+            const Clock clock(stats.surface_ms);
+            store_surface(*s, vram_, *workers_);
             s->dirty = false;
             stamp_++;
             for (u32 p = s->first_page(); p < s->end_page(); p++)
@@ -471,7 +540,8 @@ Surface* Gs::surface(u32 page, u32 width, u32 psm, int rows) {
         s->px.resize(size_t(rows) * size_t(s->stride));
         s->rows = rows;
         release_overlaps(s->first_page(), s->end_page(), s, true);
-        load_surface(*s, vram_, old, rows);
+        const Clock clock(stats.surface_ms);
+        load_surface(*s, vram_, *workers_, old, rows);
     }
     return s;
 }
@@ -531,6 +601,7 @@ std::shared_ptr<const Texture> Gs::texture(const Context& c) {
         stale |= page_stamp_[p] > hit->stamp;
     if (!stale)
         return hit->tex;
+    const Clock clock(stats.texture_ms);
     auto t = std::make_shared<Texture>();
     t->x0 = x0, t->y0 = y0, t->w = x1 - x0 + 1, t->h = y1 - y0 + 1;
     const size_t n = size_t(t->w) * size_t(t->h);
@@ -623,7 +694,7 @@ void Gs::emit(const Vertex* v, int n) {
     const u32 st = draw_state();
     if (st == ~0u)
         return;
-    const DrawState& d = *states_[st];
+    const DrawState& d = *fill_->states[st];
     Prim p;
     p.state = st;
     p.kind = n == 3 ? 0 : type == 6 ? 1 : n == 2 ? 2 : 3;
@@ -633,21 +704,21 @@ void Gs::emit(const Vertex* v, int n) {
     const int y0 = std::max(d.y0, (lo_y + 15) >> 4), y1 = std::min(d.y1, n == 3 || p.kind == 1 ? ((hi_y + 15) >> 4) - 1 : (hi_y + 15) >> 4);
     if (y0 > y1)
         return;
-    const u32 id = u32(prims_.size());
-    prims_.push_back(p);
+    const u32 id = u32(fill_->prims.size());
+    fill_->prims.push_back(p);
     stats.prims++;
     d.fb->dirty = true;
     if (d.zb && d.zwrite)
         d.zb->dirty = true;
     for (int b = y0 / kBand; b <= y1 / kBand; b++)
-        bands_[size_t(b)].push_back(id);
-    if (prims_.size() > 200000)
-        flush();
+        fill_->bands[size_t(b)].push_back(id);
+    if (fill_->prims.size() >= kBatch)
+        submit();
 }
 
 u32 Gs::draw_state() {
-    if (!state_dirty_ && !states_.empty())
-        return u32(states_.size()) - 1;
+    if (!state_dirty_ && !fill_->states.empty())
+        return u32(fill_->states.size()) - 1;
     const u64 pm = bits(regs.prmodecont, 0, 1) ? regs.prim : regs.prmode;
     const Context c = regs.ctx[bits(pm, 9, 1)];
     auto d = std::make_shared<DrawState>();
@@ -699,29 +770,39 @@ u32 Gs::draw_state() {
     d->ba = bits(c.alpha, 0, 2), d->bb = bits(c.alpha, 2, 2), d->bc = bits(c.alpha, 4, 2), d->bd = bits(c.alpha, 6, 2), d->fix = bits(c.alpha, 32, 8);
     for (int i = 0; i < 3; i++)
         d->fog[i] = bits(regs.fogcol, 8 * i, 8);
-    states_.push_back(std::move(d));
+    fill_->states.push_back(std::move(d));
     stats.states++;
     state_dirty_ = false;
-    return u32(states_.size()) - 1;
+    return u32(fill_->states.size()) - 1;
 }
 
-void Gs::flush() {
-    if (prims_.empty()) {
-        if (!states_.empty())
-            states_.clear();
-        state_dirty_ = true;
+// The batch being filled goes to the threads, once the one before is done; drawing order is batch order.
+void Gs::submit() {
+    if (fill_->prims.empty())
         return;
+    {
+        const Clock clock(stats.draw_ms);
+        workers_->wait();
     }
-    std::vector<int> used;
-    for (int b = 0; b < kBands; b++)
-        if (!bands_[size_t(b)].empty())
-            used.push_back(b);
-    workers_->run(used);
-    for (int b : used)
-        bands_[size_t(b)].clear();
-    prims_.clear();
-    states_.clear();
-    state_dirty_ = true;
+    Batch* b = fill_;
+    fill_ = b == &batch_[0] ? &batch_[1] : &batch_[0];
+    for (int band : fill_->used)
+        fill_->bands[size_t(band)].clear();
+    fill_->used.clear(), fill_->prims.clear(), fill_->states.clear();
+    if (!state_dirty_)
+        fill_->states.push_back(b->states.back());
+    for (int i = 0; i < kBands; i++)
+        if (!b->bands[size_t(i)].empty())
+            b->used.push_back(i);
+    workers_->start(b->used.size(), [b](size_t i) { raster_band(*b, b->used[i]); });
+    stats.batches++;
+}
+
+// Everything drawn so far is in the surfaces.
+void Gs::flush() {
+    submit();
+    const Clock clock(stats.draw_ms);
+    workers_->wait();
     stats.flushes++;
 }
 
@@ -729,7 +810,7 @@ void Gs::sync() {
     flush();
     for (auto& s : surfaces_)
         if (s->dirty) {
-            store_surface(*s, vram_);
+            store_surface(*s, vram_, *workers_);
             s->dirty = false;
             stamp_++;
             for (u32 p = s->first_page(); p < s->end_page(); p++)
@@ -1129,11 +1210,11 @@ void line(const DrawState& d, const Vertex* in, bool flat, int by0, int by1) {
 
 } // namespace
 
-void Gs::raster_band(int band) const {
+void Gs::raster_band(const Batch& batch, int band) {
     const int y0 = band * kBand, y1 = y0 + kBand - 1;
-    for (u32 id : bands_[size_t(band)]) {
-        const Prim& p = prims_[id];
-        const DrawState& d = *states_[p.state];
+    for (u32 id : batch.bands[size_t(band)]) {
+        const Prim& p = batch.prims[id];
+        const DrawState& d = *batch.states[p.state];
         switch (p.kind) {
         case 0: triangle(d, p.v, p.flat, y0, y1); break;
         case 1: sprite(d, p.v, y0, y1); break;

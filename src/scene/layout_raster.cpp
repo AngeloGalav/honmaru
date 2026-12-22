@@ -38,7 +38,6 @@ struct State {
 
 void LayoutRaster::begin_frame(int w, int h) {
     z_.assign(size_t(w) * size_t(h), 0);
-    cache_.clear();
 }
 
 int LayoutRaster::draw(std::span<const u8> ram, const std::vector<LayoutGsCmd>& cmds, u32* px, int w, int h) {
@@ -63,10 +62,9 @@ int LayoutRaster::draw(std::span<const u8> ram, const std::vector<LayoutGsCmd>& 
             continue;
         }
         const bool flat = c.kind == LayoutGsCmd::kFlat;
-        Tex& t = cache_[flat ? 0 : st.picture];
-        if (!flat && !t.ok && t.pic.w == 0)
-            t.ok = decode_ram_picture(ram, st.picture, t.pic);
-        if (!flat && !t.ok)
+        static const RamPicture none;
+        const RamPicture& pic = flat ? none : cache_.get(ram, st.picture);
+        if (!flat && pic.w == 0)
             continue;
         ++drawn;
         const s32* q = c.q;
@@ -84,7 +82,6 @@ int LayoutRaster::draw(std::span<const u8> ram, const std::vector<LayoutGsCmd>& 
         const int afail = int(st.test >> 12 & 3), ztst = int(st.test >> 17 & 3);
         const int sa = int(st.alpha & 3), sb = int(st.alpha >> 2 & 3), sc = int(st.alpha >> 4 & 3),
                   sd = int(st.alpha >> 6 & 3), fix = int(st.alpha >> 32 & 0xFF);
-        const RamPicture& pic = t.pic;
         // REPEAT at TW x TH; texels past the picture inside that square are not in RAM: the nearest edge
         // (inferred, the menus never sample them).
         auto fetch = [&](int u, int v) -> const u8* {

@@ -24,6 +24,22 @@ struct RamPicture {
 // Decodes the picture whose TIM2 picture header is at `hdr` (4- and 8-bit indexed, 32-bit direct).
 bool decode_ram_picture(std::span<const u8> ram, u32 hdr, RamPicture& out);
 
+// Pictures decoded from RAM, by header. The game loads new pictures over old ones, so once a frame (picture_frame) a used
+// picture's bytes are checked and decoded again when they changed.
+class PictureCache {
+public:
+    const RamPicture& get(std::span<const u8> ram, u32 hdr);
+
+private:
+    struct Entry {
+        RamPicture picture;
+        u64 sum = 0;
+        u32 frame = 0;
+    };
+    std::map<u32, Entry> entries_;
+};
+inline u32 picture_frame = 1; // the app counts its frames here
+
 // A text-queue record as the printer drew it.
 struct HudText {
     int x = 0, y = 0, font = 0, colour = 0, alpha = 0;
@@ -38,7 +54,7 @@ public:
 
 private:
     const RamPicture& picture(std::span<const u8> ram, u32 hdr);
-    std::map<u32, RamPicture> cache_;
+    PictureCache cache_;
 };
 
 // The front end's lists (the select screen and the other menus, menus.md §9), drawn as the original's
@@ -63,7 +79,7 @@ private:
     void quads(std::span<u8> ram, u32 list, u32 count_at, u32 tab, u32* px, int w, int h);
     void sprites(std::span<u8> ram, u32 list, u32 count_at, u32 tab, u32* px, int w, int h);
     const RamPicture& picture(std::span<const u8> ram, u32 hdr);
-    std::map<u32, RamPicture> cache_;
+    PictureCache cache_;
 };
 
 // The GS blend of one source texel over dst (hud.md §4): flags bits 0-1 the mode, bit 2 fixed alpha.
