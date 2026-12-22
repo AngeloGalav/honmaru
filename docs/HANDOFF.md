@@ -6186,3 +6186,9 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
   the audio/picture sync of movies 0 and 1, whose first 40 pictures are hidden.
 - **Also fixed:** the engine read the rankings defaults from a freed copy of the boot ELF, and it queued 32 ms
   of silence every 16.7 ms tick, so queued audio grew without end.
+- **Full suite on the merge** (13bef82, before the movie rewrite, which has its own tests above): 1387 runs on 13
+  fight captures and 4 front-end captures, **1384 pass, 3 fail**, all three known before: `record_scan` on
+  practice_mode, and `layout_draw` / `layout_small`, which crash on character_select
+  (recorded with the mode switch). `fight_frame_spine`: 200 frames, 0 mismatches on all 13.
+- **Reporting gap found:** 25 tests print "PASS … 0 samples". `fight_body_two_bone_ik` was read: it does compare
+  its 8000 cases and only forgets to count them. The others were **not** read one by one.
