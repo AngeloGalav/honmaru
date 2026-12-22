@@ -897,7 +897,7 @@ void pause_menu_tick(std::span<u8> ram, StepCall call, u32 first, u32 paused) {
     const u32 p0 = fighter(ram, 0), p1 = fighter(ram, 1), mode = kind(ram);
     const bool cpu0 = ram[p0 + 0x19D] != 0, cpu1 = ram[p1 + 0x19D] != 0;
     // The menus: 0 with the difficulty's line, 1 Practice's (Tekken Force's kind), 2 without it.
-    const u32 menu = mode == 9 ? 1 : (cpu0 || cpu1) && (mode == 6 || mode == 8 || mode == 5) ? 2 : 0;
+    const u32 menu = mode == 9 ? 1 : (!cpu0 && !cpu1) || mode == 6 || mode == 8 || mode == 5 ? 2 : 0;
     out(0x2700B0, {menu});
     if (paused == 0)
         return;

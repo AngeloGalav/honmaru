@@ -43,58 +43,24 @@ options|fight|arcade|...` (start at a screen).
 - Keyboard: arrows = D-pad, Enter = Start, Backspace = Select, Z/X/A/S = Cross/Circle/Triangle/Square,
   Q/W = L1/R1, 1/2 = L2/R2. Esc quits.
 
-**A playable fight (early).** A fight entered from the menus doesn't run the live fight core yet. A
-live fight starts from a RAM image of one of your own PS2 save states, captured by the project's
-`tools/refframes` (`ee.bin`):
+**What to expect.** `./play.sh "<iso>"` (or `./t4r "<iso>"`) starts like the console: the notice, the opening
+film, the main menu; left alone, the menu goes on to the logo and the demo fights. Start pauses a fight and
+goes on with it (the pause menu itself isn't drawn yet). Start + Select leaves a mode.
 
-    ./play-fight.sh "SLUS-20328 (1.00).iso" /path/to/ee.bin
-
-You control player 1 (left), and the CPU fights back. The stage, the fighters and the camera are the
-capture's. In Tekken notation, Square = left punch, Triangle = right punch, Cross = left kick and
-Circle = right kick.
-
-**The ported menus (early).** `./t4r "<iso>"` alone still boots into the older stand-in menus. The
-main menu, character select and options page ported from the game run from RAM images of your own save
-states, taken on MODE SELECT, CHOOSE YOUR FIGHTER and OPTIONS. Put the three ee.bin files in sibling
-folders named main_menu, character_select and options_menu, then:
-
-    ./play-menus.sh "SLUS-20328 (1.00).iso" /path/to/main_menu/ee.bin
-
-- Main menu: up/down move, right on ARCADE goes to TIME ATTACK, any face button or Start confirms.
-- Fight modes open the ported select: move, pick a costume with a face button, then (PRACTICE) the
-  partner and the stage. The fight that follows is still the older one.
-- OPTIONS opens the ported page; its sub-pages are still the older screens.
-
-**Read KNOWN_DIFFERENCES.md first.** The movies play with `--screen movie --movie N` (0–27), with sound,
-but are not part of the game flow yet. There is no other sound.
+There is no sound outside the films. **Read KNOWN_DIFFERENCES.md** for what is missing.
 
 The game: https://github.com/AngeloGalav/honmaru — source, docs and the research trail. Tekken is
 a trademark of Bandai Namco Entertainment; this project is not affiliated with or endorsed by it.
 EOF
-cat > "$STAGE/play-fight.sh" <<'PLAY'
+cat > "$STAGE/play.sh" <<'PLAY'
 #!/bin/sh
-# A live fight from a RAM image of your own save state (tools/refframes ee.bin). See README.md.
-# usage: ./play-fight.sh <disc image> <ee.bin> [t4r options...]
+# The game, from the start. usage: ./play.sh <disc image> [t4r options...]
 set -eu
-[ $# -ge 2 ] || { echo "usage: $0 <disc image> <ee.bin> [options]" >&2; exit 2; }
+[ $# -ge 1 ] || { echo "usage: $0 <disc image> [options]" >&2; exit 2; }
 HERE=$(cd "$(dirname "$0")" && pwd)
-ISO=$1 SEED=$2
-shift 2
-T4R_FIGHT_SEED=$SEED T4R_LIVE_DISPATCH=1 exec "$HERE/t4r" "$ISO" --screen fight "$@"
+ISO=$1; shift
+exec "$HERE/t4r" "$ISO" "$@"
 PLAY
-chmod +x "$STAGE/play-fight.sh"
-cat > "$STAGE/play-menus.sh" <<'PLAY'
-#!/bin/sh
-# The ported main menu, live with the pad, from a RAM image of your main-menu save state
-# (tools/refframes ee.bin of a capture taken on MODE SELECT). See README.md.
-# usage: ./play-menus.sh <disc image> <main menu ee.bin> [t4r options...]
-set -eu
-[ $# -ge 2 ] || { echo "usage: $0 <disc image> <main menu ee.bin> [options]" >&2; exit 2; }
-HERE=$(cd "$(dirname "$0")" && pwd)
-ISO=$1 SEED=$2
-shift 2
-T4R_MENU_SEED=$SEED exec "$HERE/t4r" "$ISO" --screen front "$@"
-PLAY
-chmod +x "$STAGE/play-menus.sh"
+chmod +x "$STAGE/play.sh"
 tar -C "$OUT" -czf "$STAGE.tar.gz" "$(basename "$STAGE")"
 echo "wrote $STAGE.tar.gz"

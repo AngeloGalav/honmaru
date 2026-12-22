@@ -690,6 +690,40 @@ DIFF_TEST(start_frames, "0x1DE2C8 and 0x1DDF80, Start and Start + Select in ever
     b.close();
 }
 
+DIFF_TEST(paused_frames, "0x1A9B60, a frame of a paused fight, vs the port (a fight's RAM)") {
+    Bench b{ctx, {}, {}, {}, {}};
+    b.zeroed_all = true;
+    if (!b.open({}, {0x2248A0u}))
+        return;
+    auto& rng = ctx.rng;
+    for (int it = 0; it < 300; it++) {
+        auto& s = b.start;
+        s = b.state;
+        const auto pick = [&](std::initializer_list<u32> v) { return v.begin()[rng.range(0, int(v.size()) - 1)]; };
+        for (u32 p = 0; p < 2; p++) {
+            s[rd32(s, 0x2A9420 + 4 * p) + 0x19D] = u8(rng.range(0, 1));
+            wr32(s, 0x356028 + 4 * p, pick({0, 0x800, 0x40, 0x1000}));
+        }
+        wr32(s, 0x3580B4, pick({0, 0, 0xFF}));
+        wr32(s, 0x3580B8, u32(rng.range(-1, 2)));
+        wr32(s, 0x3580BC, pick({0, 0, 0, 1}));
+        wr32(s, 0x3580C0, pick({0, 0, 1}));
+        wr32(s, 0x3580C4, pick({0, 1}));
+        wr32(s, 0x3580C8, pick({0, 0, 0, 1}));
+        wr32(s, 0x3580CC, u32(rng.range(0, 1)));
+        b.run(0x1A9B60, {}, "case " + std::to_string(it));
+        // Its lines: every kind, line, question and button.
+        wr32(s, 0x2A8BF8, u32(rng.range(0, 9)));
+        wr32(s, 0x3560AC, u32(rng.range(0, 1))), wr32(s, 0x3580DC, u32(rng.range(0, 1)));
+        wr32(s, 0x3580D8, u32(rng.range(0, 4))), wr32(s, 0x3580D4, pick({0, 1, 15, 16}));
+        wr32(s, 0x3577E8, u32(rng.range(0, 4)));
+        for (u32 at : {0x356028u, 0x35602Cu, 0x356030u, 0x356034u, 0x356054u, 0x356058u})
+            wr32(s, at, pick({0, 0x1000, 0x2000, 0x4000, 0x8000, 0x40, 0x40, 0x10}));
+        b.run(0x1A9450, {pick({0, 0, 0, 1}), pick({0, 1, 1, 1})}, "lines " + std::to_string(it));
+    }
+    b.close();
+}
+
 DIFF_TEST(ending_frames, "main mode 9, the champion's screen and the staff's names, and the screens before the title vs the ports") {
     Bench b{ctx, {}, {}, {}, {}};
     b.zeroed_all = true;

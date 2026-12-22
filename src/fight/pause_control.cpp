@@ -101,4 +101,90 @@ void pause_control(std::span<u8> ram, u32 (*call)(std::span<u8>, u32, const u32*
         wr32(ram, kCtl + 0xC, 0);
 }
 
+void paused_frame(std::span<u8> ram, u32 (*call)(std::span<u8>, u32, const u32*, u32)) {
+    const auto c = [&](u32 addr, std::initializer_list<u32> a = {}) { return call(ram, addr, a.begin(), u32(a.size())); };
+    constexpr u32 kOver = 0x3580B4, kOpen = 0x3580B8, kList = 0x3580BC, kKeys = 0x3580C0, kPage = 0x3580C4, kQuiet = 0x3580C8;
+    const u32 one = rd32(ram, 0x2A9420), two = rd32(ram, 0x2A9424);
+    u32 pads = 0; // the edges of the sides people play
+    if (ram[one + 0x19D] == 0)
+        pads = rd32(ram, 0x356028);
+    if (ram[two + 0x19D] == 0)
+        pads |= rd32(ram, 0x35602C);
+    if (rd32(ram, kOver) == 0xFF)
+        wr32(ram, kOver, 0), wr32(ram, kOpen, 2);
+    c(0x270260, {rd32(ram, kKeys) != 0});
+    c(0x2700A0, {rd32(ram, kPage) != 0});
+    const auto opened = [&] { return rd32(ram, kOpen) == 2; };
+    // The page slides in, then answers; true once it answers.
+    const auto page = [&] { return c(0x2729B0) == 0; };
+    if (rd32(ram, kQuiet) != 0) {
+    } else if (rd32(ram, kList) != 0) { // the list of moves
+        if (ram[one + 0x19D] == 0 && ram[two + 0x19D] == 0) {
+            c(0x1AB240, {one, two});
+            c(0x1AB240, {rd32(ram, 0x2A9424), rd32(ram, 0x2A9420)});
+        } else {
+            const s32 p = s32(rd32(ram, 0x3580CC));
+            c(0x1AB240, {rd32(ram, 0x2A9420 + 4 * u32(p)), rd32(ram, 0x2A9420 + 4 * u32((p + 1) % 2))});
+        }
+    } else if (rd32(ram, kKeys) != 0) { // the buttons
+        u32 stay = 1;
+        if (page()) {
+            stay = c(0x1E2A98);
+            c(0x2705E0);
+        }
+        c(0x2702A0, {1});
+        if (stay == 0) {
+            wr32(ram, kOpen, 2);
+            c(0x270260, {rd32(ram, kKeys) == 0});
+            c(0x2702B0);
+            c(0x2248A0, {8, 0, 0x100});
+            c(0x1A9030, {0});
+        }
+    } else if (rd32(ram, kPage) != 0) {
+        if (page())
+            c(0x2705E0);
+        c(0x2702A0, {1});
+        if (pads & 0xF0) {
+            wr32(ram, kOpen, 2);
+            c(0x1A9040, {0});
+            c(0x2700A0, {rd32(ram, kPage) == 0});
+            c(0x272990, {1});
+            c(0x2702B0);
+            wr32(ram, kPage, 0);
+            c(0x2248A0, {8, 0, 0x100});
+        }
+    } else if (rd32(ram, 0x2A8BF8) == 7) { // practice's own menu
+        c(0x1BE5D0, {opened()});
+        if (opened()) {
+            c(0x26F4B0, {1});
+            c(0x26D508);
+            c(0x26D600, {0});
+        } else {
+            if (c(0x26F500) == 0)
+                c(0x26EB50);
+            c(0x26D600, {1});
+        }
+    } else {
+        if (opened()) {
+            c(0x272990, {1});
+            c(0x2702B0);
+            c(0x2702A0, {0});
+        } else {
+            if (page())
+                c(0x2705E0);
+            c(0x2702A0, {1});
+        }
+        c(0x1A9450, {opened(), 1});
+    }
+    if (const s32 open = s32(rd32(ram, kOpen)); open >= 1) {
+        wr32(ram, kOpen, u32(open - 1));
+    } else if ((pads & 0x800) && rd32(ram, kQuiet) == 0) { // Start: on with the fight
+        if (rd32(ram, 0x2A8BF8) == 7)
+            c(0x26F4C0);
+        c(0x1A8FF0, {2});
+        wr32(ram, kOpen, 2);
+        c(0x2248A0, {8, 0, 0x100});
+    }
+}
+
 } // namespace t4r::fight

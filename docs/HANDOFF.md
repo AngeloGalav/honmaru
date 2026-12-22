@@ -6434,3 +6434,24 @@ film or demo when the menu times out; the story's interludes to confirm.
 - **Next:** the 2D's own emitters (`0x250988`, `0x22B6A0`, `0x27FDE8`; the layouts already write to the list), the engine's own versions of the VU1 programs, then connect all to the app and measure.
 - The movie player works, but mode 8 (films) and mode 13 (the demo) are not in the app's flow yet, and mode 2
   cancels the timeout. That is why nothing plays.
+
+## 2026-12-22 — J8.6: the fight's picture is the game's own; the films and the attract loop play
+
+- **Priority (Angelo, 2026-12-22):** the picture and the speed first, then the sound, then the other modes and the menus with the
+  original's flow. Tekken Force waits for that.
+- **The picture.** `GamePicture` draws the live fight from the display list the ported draw pass (`0x215600`, draw_pass.md §8) builds in
+  RAM, through `gs::Geometry` (VU1) and `gs::Gs`. Stages, people, water, sparks, clothes, shadows and lamps come from it; the old
+  `LiveFight` renderer is gone. **Verified**: `draw_ready`, 8 captures, 0 mismatches; frames of 6 captures and of a whole story viewed.
+  Consecutive frames of 3 captures show steady motion and no surface that comes and goes.
+- **Speed**, a frame offscreen on this machine at a throttled clock: 7.6 to 10.8 ms (worst 15.1), from 18 to 23 before.
+- **The front end** (`--screen front`, now the default) starts in main mode 5: notice, opening film, menu; idle, logo and demo fights;
+  mode 8 plays the films. `T4R_BOOT_MODE=2` starts on the menu. **Verified by viewing**: a story from the prologue to the ending film
+  (`T4R_QUICK_WINS=1`). Story has scenes only before the first fight and after the last (modes.md).
+- **Fixed on the way:** the fade was stepped twice a frame; pictures were cached by address and never read again (old slides, old VS
+  faces); the select's video was drawn once with the fight's scales; the fast `fmadd` lost the overflow rule (caught by 8 tests).
+- **Pause:** `0x1A9B60` ported (`paused_frames`), and `pause_menu_tick` chose the wrong menu with two human players (fixed).
+  `0x24C6F0`, the windows of moves, is ported and drawn (`fight_windows`), but nothing opens them yet.
+- The menu's entries were tried one by one: `docs/KNOWN_DIFFERENCES.md` has the list.
+
+**Next step:** the pause menu (`0x2729B0`, `0x2702B0`, `0x2705E0`, `0x2708A0`, `0x271AA0`, drawn by `0x2723C8`), since its lines answer while
+invisible; then the sound (J8.7); then the list of moves (`0x1AB240`, `0x24BAA8`), practice and training, the options' pages, Tekken Force.

@@ -13,4 +13,7 @@ namespace t4r::fight {
 // accessor callees are inlined (spec "Callees").
 void pause_control(std::span<u8> ram, u32 (*call)(std::span<u8>, u32, const u32*, u32));
 
+// fn @ 0x1A9B60(): a frame of a paused fight: which of the menu's pages is open, and Start to go on.
+void paused_frame(std::span<u8> ram, u32 (*call)(std::span<u8>, u32, const u32*, u32));
+
 } // namespace t4r::fight

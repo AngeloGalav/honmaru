@@ -27,7 +27,7 @@ class Engine {
 public:
     struct Options {
         std::string iso, mod_dir, shot_path;
-        std::string screen = "title"; // boot flow: title over the main menu
+        std::string screen = "front"; // the game's own flow: the notice, the opening film, the menus
         int width = 1280, height = 720;
         bool fullscreen = false; // SDL fullscreen desktop, letterboxed from 640x448
         int frames = 0; // >0: quit after this many frames (headless smoke test)
