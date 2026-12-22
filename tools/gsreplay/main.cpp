@@ -148,6 +148,7 @@ int main(int argc, char** argv) {
     std::string out;
     int fb = -1, reps = 1, threads = 0;
     std::string with = "interpreter";
+    bool blank = false; // the GS as if nothing had been sent before
     for (int i = 2; i + 1 < argc; i += 2) {
         const std::string a = argv[i];
         if (a == "--tag") tags.push_back(u32(std::strtoul(argv[i + 1], nullptr, 16)));
@@ -155,6 +156,7 @@ int main(int argc, char** argv) {
         if (a == "--fb") fb = int(std::strtol(argv[i + 1], nullptr, 16));
         if (a == "--time") reps = std::atoi(argv[i + 1]);
         if (a == "--with") with = argv[i + 1]; // interpreter, engine, or both: the two compared
+        if (a == "--blank") blank = std::atoi(argv[i + 1]) != 0;
         if (a == "--threads") threads = std::atoi(argv[i + 1]);
     }
     const Bytes ee = load(dir + "eeMemory.bin"), sp = load(dir + "Scratchpad.bin"), vmem = load(dir + "vu1Memory.bin"),
@@ -182,7 +184,7 @@ int main(int argc, char** argv) {
     double ms = 0;
     for (int k = 0; k < reps; k++) {
         gs::Gs g(threads);
-        if (!gs_state(g, gsb)) {
+        if (!blank && !gs_state(g, gsb)) {
             std::fprintf(stderr, "no GS state\n");
             return 1;
         }

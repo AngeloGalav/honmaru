@@ -115,3 +115,20 @@ glow with their flags forced in RAM (`T4R_POKE`). The layout engine's shapes 4 t
   picture with float coordinates. A triangle with a corner off the GS's plane is left out; of four corners the first or the last can be.
 - **Grid `0x20DB98`** (u32 `0x3579AC`): 30 by 30 squares of 1000 around the fighters, fading with the distance.
 - **Glow `0x1FEFE0`** (u32 `0x356C10`): the 512 by 512 copy of the picture over it, the packet at `0x2D7E50`.
+
+## 8. Made ready before the drawing
+
+**Verified** by `draw_ready` (whole RAM after `0x1FFA70`, 40 cases on each of eight captures, kind 10's lamps and the end's states
+forced; the close-up of an ending with lamps of its own is **inferred**, no capture has it).
+
+- **`0x1FFA70`**, in the loop's tail after `0x20A1E0`: the rigs of the fighters that run (`0x215E60(0x40, i)`) and are shown
+  (`0x215600(i)` = u32 `0x1CC9600 + 8 i`) go to the list `0x357958`, its end to `0x357960`. For each fighter that runs: the lamps
+  `0x208458(rig +0x174, rig + 0xE0)`, the matrices `0x182BB8`, the costume to show (+0x1F0 to +0x1EC, then -1), the constants
+  `0x1FF930` when the costume's layer is 0 or 1, and the head's place on the screen (`0x182A80`, integers at fighter +0xDA8, +0xDAC).
+- **Matrices**: inverse(bind * inverse(bind 0)) * world * camera; rig +0x160 is bone 13's place in the camera.
+- **Lamps**: the set `0x1B21790 + 0x50 n` {ambient, lamps}, a lamp 0x30 bytes (colour, way). `0x208388` picks the set `0x2C61C0` in
+  states 1, 2, 9 to 13, 22 to 26, 28 to 30 and in the winner's close-up; its ways turn with the camera (`0x2082C0`).
+  In kind 10 two lamps flicker: two waves each at `0x1B21750` and `0x1B21730`, constants from `0x3553E0` and `0x355408`; they draw from the
+  game's random numbers.
+- **The stage's textures** are sent once: the loader queues their packets at `0x1D42C70` and sets u32 `0x357434`; `0x256B40` sends them
+  in the next frame's list. A GS that keeps its memory needs nothing else but the button pictures (`0x1DC508`).

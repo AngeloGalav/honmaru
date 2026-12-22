@@ -404,19 +404,15 @@ ModeScreen::Picks fight_picks(std::span<u8> ram) {
     return pk;
 }
 
-// The stage and whoever stands on it.
-void FrontScreen::draw_scene(Engine& eng, std::span<u8> ram, u32* px) {
-    std::string ferr;
-    if (!fight_ || !fight_->matches(ram)) {
-        fight_ = std::make_unique<LiveFight>();
-        fight::dispatch_set_outside(fight_outside);
-        if (!fight_->load(eng.vfs(), ram, ferr))
-            std::fprintf(stderr, "front: fight: %s\n", ferr.c_str());
+// The 3D picture, and in a story scene its slides.
+void FrontScreen::draw_scene(std::span<u8> ram, u32* px) {
+    if (!picture_) {
+        picture_ = std::make_unique<GamePicture>();
+        if (std::getenv("T4R_MENU_SEED") && rd32(ram, 0x1D43670) > 0x1D42C70) // a capture's stage textures were sent long ago
+            wr32(ram, 0x357434, 1);
     }
-    if (!fight_->draw(ram, px, 640, 448, ferr) && !fight_failed_) {
-        fight_failed_ = true;
-        std::fprintf(stderr, "front: fight: %s\n", ferr.c_str());
-    }
+    fight::dispatch_set_outside(fight_outside);
+    picture_->draw(ram, px);
 }
 
 void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
@@ -563,13 +559,6 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
     const u32 mode_now = rd32(ram, 0x357D38);
     const bool menu = mode_now == 2 || (mode_now == 3 && live_menu_);
     const bool scene = mode_now == 4 && rd32(ram, 0x357D44) == 28; // a story scene: its pictures and subtitles
-    if (scene) {
-        fight::dispatch_set_outside(menu_outside);
-        fight::dispatch_set_sp(0x01FFFF00);
-        fight::layout_set_sink(&gs);
-        fight::dispatch(ram, 0x249A68, nullptr, 0);
-        fight::layout_set_sink(nullptr);
-    }
     if ((mode_now == 7 || mode_now == 12) && live_menu_) { // the quick select and the results: 0x27FDE8's draw for them
         fight::dispatch_set_outside(menu_outside);
         fight::dispatch_set_sp(0x01FFFF00);
@@ -599,6 +588,7 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
     const u32 state = rd32(ram, 0x357D44);
     if (rd32(ram, 0x357D38) == 4) {
         if (scene) {
+            draw_scene(ram, px.data());
             if (have_text_)
                 draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
         } else if ((state >= 6 && state <= 8) || state == 0x17) {
@@ -606,13 +596,14 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
                 draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
             lists_.draw_vs_and_reset(ram, px.data(), 640, 448);
         } else if (live_menu_ && state >= 10) {
-            draw_scene(eng, ram, px.data());
+            draw_scene(ram, px.data());
+            hud_.draw_and_reset(ram, px.data(), 640, 448);
             if (have_text_)
                 draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
         }
     } else if (mode_now == 11) { // the records over their stage
         if (state >= 2 && state < 5 && live_menu_)
-            draw_scene(eng, ram, px.data());
+            draw_scene(ram, px.data());
         if (have_text_)
             draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
         lists_.draw_records_and_reset(ram, px.data(), 640, 448);

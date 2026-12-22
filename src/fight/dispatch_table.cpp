@@ -99,6 +99,7 @@
 #include "fight/force_camera.h"
 #include "fight/force_waves.h"
 #include "fight/draw_fighters.h"
+#include "fight/draw_frame.h"
 #include "fight/draw_scene.h"
 #include "fight/draw_effects.h"
 #include "fight/draw_list.h"
@@ -1925,6 +1926,7 @@ const Port kTable[] = {
     P(0x1FF738, 48, none, "draw_fighter_item", draw_fighter_item(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x1FF7E0, 48, none, "draw_rig_layer", draw_rig_layer(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
     P(0x1FF888, 64, none, "draw_fighters", draw_fighters(c.ram, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x1FFA70, 512, none, "fighters_ready", fighters_ready(c.ram, hook_call_f, c.sp); return kVoid;),
     P(0x1FFBC8, 0x60, none, "rig_buffers_alloc", rig_buffers_alloc(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2), c.arg(3)); return kVoid;),
     P(0x1FFD78, 0x90, integer, "rig_bones_init", return I(s32(rig_bones_init(c.ram, hook_call_f, c.arg(0), c.arg(1))));),
     P(0x1FFEC8, 0xA0, integer, "rig_model_split", return I(s32((rig_model_split(c.ram, hook_call_f, c.arg(0), c.arg(1)), 0)));),
@@ -2174,6 +2176,7 @@ const Port kTable[] = {
       flow_blend_dir_to_state(c.ram, c.arg(0), c.arg(1), c.sp); return kVoid;),
     P(0x207B80, 0x110, none, "end_pose_apply",
       end_pose_apply(c.ram, c.arg(0), c.arg(1), hook_call); return kVoid;),
+    P(0x208458, 512, none, "lamps_ready", lamps_ready(c.ram, hook_call_f, c.arg(0), c.arg(1), c.sp); return kVoid;),
     P(0x208D38, 0xC0, none, "fighter_lights", fighter_lights(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2), c.sp); return kVoid;),
     P(0x209170, 0, none, "leaf_noop", return kVoid;),
     P(0x209178, 0, none, "view_record_build", view_record_build(c.ram, c.arg(0)); return kVoid;),
@@ -2382,6 +2385,7 @@ const Port kTable[] = {
     P(0x2155D0, 0, integer, "collision_off", return I(s32(collision_off(c.ram)));),
     P(0x2155E0, 0, none, "flow_set_356c08", flow_set_356c08(c.ram, c.arg(0)); return kVoid;),
     P(0x2155E8, 0, none, "word_1cc9614_set", wr32(c.ram, 0x1CC9614 + 8 * c.arg(0), c.arg(1)); return kVoid;),
+    P(0x215600, 0, integer, "fighter_shown", return I(s32(rd32(c.ram, 0x1CC9600 + 8 * c.arg(0))));),
     P(0x215628, 0, integer, "flow_set_356c0c_1", return I(s32(flow_set_356c0c_1(c.ram)));),
     P(0x215638, 0, integer, "flow_addr_356c18", return I(s32(flow_addr_356c18()));),
     P(0x215648, 0x40, none, "parts_drop", parts_drop(c.ram, hook_call_f); return kVoid;),

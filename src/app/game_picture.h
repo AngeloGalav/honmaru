@@ -1,0 +1,26 @@
+#pragma once
+
+// The 3D picture as the game draws it (J8.6): each frame the ported drawing code writes the game's display list into its RAM,
+// and the engine's GS draws it (docs/specs/draw_pass.md, gs_core.md). The GS's memory stays from frame to frame, as the console's:
+// the loader's textures are sent once.
+
+#include <span>
+
+#include "base/bytes.h"
+#include "gs/geometry.h"
+#include "gs/gs.h"
+
+namespace t4r {
+
+class GamePicture {
+public:
+    GamePicture() : geometry_(gs_) {}
+    // One frame, 640 by 448, from the RAM the ported code runs on. The caller has set the dispatcher's outside.
+    void draw(std::span<u8> ram, u32* px);
+
+private:
+    gs::Gs gs_;
+    gs::Geometry geometry_;
+};
+
+} // namespace t4r

@@ -1,0 +1,36 @@
+#include "app/game_picture.h"
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+
+#include "fight/dispatch.h"
+#include "fight/draw_frame.h"
+
+namespace t4r {
+
+void GamePicture::draw(std::span<u8> ram, u32* px) {
+    static const bool timed = std::getenv("T4R_PICTURE_TIME") != nullptr; // developer aid: where the time goes
+    const auto now = [] { return std::chrono::steady_clock::now(); };
+    const auto t0 = now();
+    fight::dispatch_set_sp(0x01FFFF00);
+    fight::dispatch(ram, 0x1FFA70, nullptr, 0);
+    fight::draw_list_open(true);
+    fight::draw_frame(ram, fight::hook_call_f);
+    fight::draw_list_open(false);
+    const auto t1 = now();
+    for (const u32 list : {fight::kDrawList, fight::kDrawFrame})
+        if (geometry_.chain(ram, {}, list) == 0)
+            std::fprintf(stderr, "picture: the display list at 0x%X is broken\n", list);
+    const auto t2 = now();
+    gs_.read_frame(u32(gs_.regs.ctx[0].frame & 0x1FF), 10, 0, 640, 448, px);
+    for (int i = 0; i < 640 * 448; i++)
+        px[i] |= 0xFF000000u;
+    if (timed) {
+        const auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
+        std::fprintf(stderr, "picture: list %.2f ms (%u bytes), geometry and transfers %.2f ms, drawing %.2f ms\n", ms(t0, t1),
+                     fight::draw_list_at() - fight::kDrawList, ms(t1, t2), ms(t2, now()));
+    }
+}
+
+} // namespace t4r

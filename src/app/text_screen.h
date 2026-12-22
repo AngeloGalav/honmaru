@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-#include "app/live_fight.h"
+#include "app/game_picture.h"
 #include "app/screen.h"
 #include "scene/backdrop.h"
 #include "scene/hud_lists.h"
@@ -54,7 +54,7 @@ private:
     Bytes ram_;          // T4R_MENU_RUN: the persistent RAM the ported driver runs on
     bool run_ = false;
     bool enter(const Bytes& seed); // makes `seed` the live RAM: the backdrop and the screen's entrance
-    void draw_scene(Engine& eng, std::span<u8> ram, u32* px);
+    void draw_scene(std::span<u8> ram, u32* px);
     bool boot(Engine& eng, std::string& err); // into seed_
     Bytes menu_seed_, select_seed_; // the live captures: modes 2 and 6
     bool live_menu_ = false; // a mode's handler runs with input
@@ -66,8 +66,8 @@ private:
     BackdropVideo backdrop_; // the looping video behind the lists (menus.md §9.15)
     LayoutRaster layout_;    // the menus' 2D layouts (layout2d.md)
     bool have_text_ = false;
-    std::unique_ptr<LiveFight> fight_; // mode 4 from state 10 on: the 3D picture and the HUD
-    bool fight_failed_ = false;        // its error was reported
+    std::unique_ptr<GamePicture> picture_; // the fights, their stages and the story's scenes
+    HudLists hud_;
 };
 
 } // namespace t4r

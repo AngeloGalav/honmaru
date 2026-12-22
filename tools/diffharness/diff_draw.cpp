@@ -282,6 +282,48 @@ DIFF_TEST(draw_builders, "every call of a ported builder of the display list in 
     fight::dispatch_set_outside(nullptr);
 }
 
+DIFF_TEST(draw_ready, "0x1FFA70, the fighters made ready for a frame's drawing: as captured, with kind 10's lamps, with the end's lamps") {
+    constexpr u32 kAll = 0x1F00000;
+    std::vector<u8> state;
+    if (!load_fight_state(ctx, state))
+        return;
+    Ee& ee = ctx.ee;
+    std::span<u8> ram(ee.host_ptr(0, Ee::kRamSize), Ee::kRamSize);
+    for (u32 k = 0; k < 40; k++) {
+        ee.reset();
+        ee.clear_hle();
+        ee.clear_probes();
+        std::memcpy(ram.data(), state.data(), state.size());
+        if (k >= 1 && k < 30) // the lamps' waves from any point
+            for (u32 a : {0x1B21730u, 0x1B21734u, 0x1B2173Cu, 0x1B21740u, 0x1B21748u, 0x1B21750u, 0x1B21754u, 0x1B2175Cu, 0x1B21760u, 0x1B21768u})
+                wr32(ram, a, 0x3F800000 + (k * 0x9E3779B1u * a >> 9)), wr32(ram, 0x2A8BF8, 10), wr32(ram, 0x1B21758, k & 1), wr32(ram, 0x1B21764, k >> 1 & 1);
+        if (k >= 30) // no close-up, and the round's state
+            wr32(ram, 0x2A8BF8, 0), wr32(ram, 0x357830, (k - 29) * 3);
+        const std::vector<u8> before(ram.begin(), ram.end());
+        const auto one = [&](bool port) {
+            if (!port) {
+                ee.call(0x1FFA70, {}, 200'000'000);
+                return;
+            }
+            s_ee = &ee;
+            fight::dispatch_set_outside(nested);
+            fight::dispatch_set_sp(0x01FFE000);
+            fight::dispatch(ram, 0x1FFA70, nullptr, 0);
+            fight::dispatch_set_outside(nullptr);
+        };
+        one(false);
+        std::vector<u8> theirs(ram.begin(), ram.begin() + kAll);
+        std::memcpy(ram.data(), before.data(), before.size());
+        one(true);
+        ctx.sample();
+        u32 bad = 0;
+        for (u32 x = 0; x < kAll && bad < 6; x += 4)
+            if (const u32 o = rd32(theirs, x), p = rd32(ram, x); o != p)
+                ++bad, ctx.expect_eq(o, p, [&] { return "case " + std::to_string(k) + " ram @" + hex32(x); });
+    }
+    ee.clear_hle();
+}
+
 DIFF_TEST(draw_trial, "the frame's drawing by the original alone, from the main loop; T4R_DRAW_OUT=<file>") {
     FrameRun frame(ctx);
     if (!frame.ready)
