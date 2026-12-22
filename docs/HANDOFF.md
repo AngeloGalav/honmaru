@@ -6316,3 +6316,20 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
 - The Arcade flow now runs from the title to state 13 in the game's own RAM. State 13 (`0x1DFE80`, the fight's frame) is still
   the old stand-in on screen: **the next step** is to run it, and the round-end states, on that RAM.
 
+## 2026-12-22 — J8.5: the live fight (state 13) runs from the game's own RAM, and the app draws it
+
+- **Ported:** everything the fight's frame reaches in the captures but the replay's slow motion and two mode-specific groups (below):
+  `src/fight/round_start`, `fighter_pose`, `camera_shots`, `hit_sparks`, `fight_reset` (specs of the same names).
+- **Verified** (`mode4_frames`: the handler `0x1DEB40` against the port from a RAM image, all RAM below 0x1F00000 after every frame):
+  21 captures, 200 frames each, 0 mismatches: fights, KOs, transitions, replay, practice, survival, time attack, team battle, Tekken Force, the demo.
+  `story_intro_law` can't run there: the original traps on an unaligned store at `0x1EC964` after 6 frames.
+  Routines without a port run as the original in this test, and it names them.
+- **Seen in the app** (`--screen front`, Arcade): select, VS, loading, the round's intro, then the fight, drawn by `src/app/live_fight.{h,cpp}`: stage,
+  fighters, lights, camera and HUD all read from that RAM. It replaces the old `ModeScreen` fight in this flow.
+- **Older ports fixed on the way:** `0x19D8D8` (a sign-extended word compared with a zero-extended one), the frame size of `0x1DEB40`.
+- **Suite** (1,489 jobs): the known three fail (`record_scan` on practice_mode, `layout_small` and `layout_draw` on character_select). Ten
+  more failed on the build it ran on; all ten pass on this one, rerun one by one. The full suite was not rerun on this build.
+- **Without a port still, and reached by the captures:** the replay `0x198130` and `0x2692E8`; practice's `0x20DE20`, `0x1AD968`, `0x19E7C8`; Tekken
+  Force's `0x260A20`, `0x2602C0`, `0x21BFF8`, `0x1C0870`, `0x1B90B8`, `0x1B4198`. In the app these do nothing.
+- **Tools:** `T4R_MODE4_WATCH=<addr>` prints who changes a word and the ports' call chain; `T4R_MODE4_PROBE=<addr>` prints the original's calls.
+- **Next:** the replay, then the states after a fight (14 to 24), then practice and Tekken Force.

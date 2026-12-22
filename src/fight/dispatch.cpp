@@ -3,12 +3,19 @@
 #include "fight/dispatch.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <utility>
+#include <vector>
 
 namespace t4r::fight {
 
 namespace {
 thread_local OutsideFn t_outside = nullptr;
 thread_local u32 t_sp = 0x01FFFF00;
+thread_local u32 t_skip = 0;
+thread_local u32 t_port = 0; // the port being run
+thread_local u32 t_watch = 0, t_seen = 0; // a word to report the writers of
+thread_local std::vector<std::pair<u32, u32>> t_chain; // the ports being run and their frames, while watching
 
 Ret no_outside(std::span<u8>, u32, const u32*, u32, const u32*, u32, u32) { return {}; }
 
@@ -35,13 +42,32 @@ const Port* find_port(u32 addr) {
 void dispatch_set_outside(OutsideFn outside) { t_outside = outside; }
 void dispatch_set_sp(u32 sp) { t_sp = sp; }
 u32 dispatch_sp() { return t_sp; }
+void dispatch_skip(u32 addr) { t_skip = addr; }
+void dispatch_watch(std::span<u8> ram, u32 word) {
+    t_watch = word;
+    t_seen = word ? rd32(ram, word) : 0;
+}
 
 Ret run_port(const Port& p, std::span<u8> ram, const u32 a[8], const u32 f[8], const u32 t[8], u32 frame_base) {
-    const u32 saved = t_sp;
+    const u32 saved = t_sp, port = t_port;
     t_sp = frame_base;
+    t_port = p.addr;
     Frame fr{ram, a, f, t, frame_base};
+    if (t_watch != 0) [[unlikely]]
+        t_chain.push_back({p.addr, frame_base});
     const Ret r = p.fn(fr);
+    if (t_watch != 0) [[unlikely]]
+        if (const u32 v = rd32(ram, t_watch); v != t_seen) {
+            std::fprintf(stderr, "  %X: %08X -> %08X in %X %s(%X, %X, %X)\n", t_watch, t_seen, v, p.addr, p.name, a[0], a[1], a[2]);
+            for (const auto& [at, sp] : t_chain)
+                std::fprintf(stderr, " %X@%X", at, sp);
+            std::fprintf(stderr, "\n");
+            t_seen = v;
+        }
+    if (!t_chain.empty()) [[unlikely]]
+        t_chain.pop_back();
     t_sp = saved;
+    t_port = port;
     return r;
 }
 
@@ -51,7 +77,7 @@ Ret dispatch(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32
         aa[i] = a[i];
     for (u32 i = 0; i < nf && i < 8; i++)
         ff[i] = f[i];
-    if (const Port* p = find_port(addr)) {
+    if (const Port* p = find_port(addr); p && addr != t_skip) {
         const Ret r = run_port(*p, ram, aa, ff, t, t_sp - p->frame);
         if (!r.declined)
             return r;
@@ -60,6 +86,8 @@ Ret dispatch(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32
 }
 
 bool returns_float(u32 addr) {
+    if (const Port* p = find_port(addr); p && p->result == Result::real)
+        return true;
     return std::find(std::begin(kFloatResults), std::end(kFloatResults), addr) != std::end(kFloatResults);
 }
 
@@ -73,6 +101,16 @@ u32 hook_call_f(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, 
     return u32(returns_float(addr) ? r.f0 : r.v0);
 }
 
-u32 hook_call_from(std::span<u8> ram, u32, u32 addr, const u32* a, u32 n) { return hook_call(ram, addr, a, n); }
+// The frame of a routine that the port of another runs as a plain call (fight_tick's): `from` says whose call this is.
+u32 hook_call_from(std::span<u8> ram, u32 from, u32 addr, const u32* a, u32 n) {
+    if (from == t_port)
+        return hook_call(ram, addr, a, n);
+    const u32 saved = t_sp;
+    if (t_port == 0x1DFE80) // 0x1DFE80 -> 0x19AA48 (0x20) -> these
+        t_sp -= from == 0x19AA48 ? 0x20 : from == 0x19A460 ? 0xA0 : from == 0x19A3E8 ? 0x60 : from == 0x19A7B0 ? 0x70 : 0;
+    const u32 r = hook_call(ram, addr, a, n);
+    t_sp = saved;
+    return r;
+}
 
 } // namespace t4r::fight

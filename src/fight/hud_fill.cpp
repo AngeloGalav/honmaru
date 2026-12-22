@@ -312,7 +312,7 @@ void hud_fill(std::span<u8> ram, u32 sp, StepCall call) {
         if (s32(Wf) < L)
             L = s32(Wf);
         for (u32 k = 0; k < 4; k++)
-            wr32(ram, sp + 0x10 * k + 8, kZ);
+            wr32(ram, sp + 0x10 * k + 8, kZ), wr32(ram, sp + 0x10 * k + 0xC, 0); // w: never written there
         if (side == 0) {
             const s32 R = s32(((W >> 1) + 0x9B) << 4);
             const s32 x0 = R - L;

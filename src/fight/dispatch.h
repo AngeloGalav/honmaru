@@ -68,6 +68,10 @@ using OutsideFn = Ret (*)(std::span<u8> ram, u32 addr, const u32* a, u32 n, cons
 void dispatch_set_outside(OutsideFn outside);
 void dispatch_set_sp(u32 sp);
 u32 dispatch_sp();
+// Developer aid: the port at addr is passed over, so that its original runs.
+void dispatch_skip(u32 addr);
+// Developer aid: reports on stderr the innermost port that changed this word (0: none).
+void dispatch_watch(std::span<u8> ram, u32 word);
 
 // Call `addr` as the original's callers do: the port when the table has one (and it does not
 // decline), else the outside. `t` is the caller's t0..t7, for the few routines whose 5th and later

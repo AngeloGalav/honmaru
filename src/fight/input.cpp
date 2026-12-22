@@ -148,6 +148,7 @@ u32 input_history_record(std::span<u8> ram, u32 obj) {
         else if (held != rd16(ram, obj + 0x6E6))
             log_full = true;
     } else if (rd32(ram, obj + 0x6CA) != rd32(ram, obj + 0x6E4) ||
+               s32(rd32(ram, obj + 0x6CA)) < 0 || // one side is sign-extended, the other isn't: never equal
                fresh != rd16(ram, obj + 0x6E8))
         log_full = true;
     if (log_held || log_full) {
@@ -287,6 +288,10 @@ void input_live_tick(std::span<u8> ram, u32 f, u32 sp, InputCall call) {
         return call(ram, addr, a.begin(), u32(a.size()));
     };
     const u32 M = sp + 4, E = sp + 8;
+    // The computer's routine leaves both unwritten when it has nothing to say; the original then reads what the
+    // stack holds, zero in every state tested.
+    wr32(ram, M, 0);
+    wr32(ram, E, 0);
     auto G = [&] { return rd32(ram, 0x2A8BF8); }; // re-read at each test, as the original does
     auto other = [&] { return rd32(ram, 0x2A9420 + 4 * ((u32(s32(s16(rd16(ram, f + 0x3C)))) + 1) & 1)); };
     auto face = [&] { c(0x2164F0, {f, other()}); };

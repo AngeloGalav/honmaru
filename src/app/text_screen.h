@@ -5,9 +5,11 @@
 // capture screenshots: blue STAGE 2 at ~(228-410, 48-78), translucent silver GAME OVER at
 // ~(200-440, 225), cyan HUD timer at the top.
 
+#include <memory>
 #include <string>
 #include <vector>
 
+#include "app/live_fight.h"
 #include "app/screen.h"
 #include "scene/backdrop.h"
 #include "scene/hud_lists.h"
@@ -62,6 +64,8 @@ private:
     BackdropVideo backdrop_; // the looping video behind the lists (menus.md §9.15)
     LayoutRaster layout_;    // the menus' 2D layouts (layout2d.md)
     bool have_text_ = false;
+    std::unique_ptr<LiveFight> fight_; // mode 4 from state 10 on: the 3D picture and the HUD
+    bool fight_failed_ = false;        // its error was reported
 };
 
 } // namespace t4r

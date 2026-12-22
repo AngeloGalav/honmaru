@@ -77,9 +77,14 @@ DIFF_TEST(camera_shot_record,
         wr32(ram, 0x357830, pick({8u, 0xCu, 0x15u, 4u, rd32(ram, 0x357830)}));
         const u32 mode = pick({0u, 1u, 2u, 3u, rd32(ram, kTbl)});
         wr32(ram, kTbl, mode);
-        const u32 v1 = pick({0u, 6u, 7u, 8u, 9u, 0xAu, 0xCu, rd32(ram, kTbl + 0x270)});
+        // Types 8 and 9 play a camera motion: without one both sides read what the stack holds.
+        const u32 bank = rd32(ram, a + 0xEE4);
+        const bool motions = bank != 0 && rd16(ram, bank + 2) > 3;
+        const u32 v1 = pick({0u, 6u, 7u, motions ? 8u : 0u, motions ? 9u : 0u, 0xAu, 0xCu, rd32(ram, kTbl + 0x270)});
         wr32(ram, kTbl + 0x270, v1);
         wr32(ram, kTbl + 0x274, pick({0u, 1u, 2u, 3u, rd32(ram, kTbl + 0x274)}));
+        if (v1 == 8 || v1 == 9)
+            wr32(ram, kTbl + 0x270 + 0x14, bank);
         for (const u32 o : {0xB0u, 0x190u}) // sub-record words: 0x2187B0's jump index (0/1 are no-ops)
             wr32(ram, kTbl + o, pick({0u, 1u, 2u, 10u, 11u, rd32(ram, kTbl + o)}));
         for (const u32 o : {0xCCu, 0x1ACu, 0x28Cu}) // the 0x21F050 skip gates: only != 0 matters

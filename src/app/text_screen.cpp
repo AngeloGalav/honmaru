@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 
@@ -129,11 +130,9 @@ void loop_tail(std::span<u8> ram) {
     fight::dispatch(ram, 0x214CB8, nullptr, 0);
 }
 
-// Mode 4 (fight_states.md): state 10 on isn't ported, so the live flow stops when it is asked for.
+// Mode 4 (fight_states.md).
 fight::Ret fight_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf, u32 sp) {
     switch (addr) {
-    case 0x1DF830: // state 10: the older fight takes over
-        return fight::Ret{};
     case 0x224758: // the VS screen's two sounds
     case 0x224EF0:
         return fight::Ret{};
@@ -439,6 +438,10 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
             fight::dispatch(ram_, 0x202948, nullptr, 0); // the stage's
             fight::dispatch(ram_, 0x203E00, nullptr, 0);
         }
+        // T4R_FRONT_DUMP_AT=<frame>:<file> (developer aid): the RAM as the mode's handler is about to get it.
+        if (const char* at = std::getenv("T4R_FRONT_DUMP_AT"))
+            if (const char* to = std::strchr(at, ':'); to && std::atoi(at) == frame_)
+                std::ofstream(to + 1, std::ios::binary).write(reinterpret_cast<const char*>(ram_.data()), std::streamsize(ram_.size()));
         if (mode == 3) {
             wr32(ram_, 0x1CD07A0, 0x1CD07A8); // the text queue: page 0's update prints the help into it
             fight::dispatch(ram_, 0x1E1A20, nullptr, 0);
@@ -468,16 +471,10 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
             fight::dispatch(ram_, 0x1DEB40, nullptr, 0);
             if (rd32(ram_, 0x357D44) == 28 && rd32(ram_, 0x2D6CE4) == 3) // no sound yet (J8.7): a story voice is over at once
                 wr32(ram_, 0x1CCA8F0, rd32(ram_, 0x1CCA8F0) | 0x2000);
-            const bool loaded = rd32(ram_, 0x357D48) == 10;
+            if (const u32 st = rd32(ram_, 0x357D44); std::getenv("T4R_FIGHT_DEBUG") && st >= 9)
+                std::fprintf(stderr, "f%d state %u -> %u round %u timer %d\n", frame_, st, rd32(ram_, 0x357D48), rd32(ram_, 0x357830),
+                             s32(rd32(ram_, 0x356064)));
             loop_tail(ram_);
-            if (loaded) { // from state 10 on, the older fight, with the picks and the game's own ladder
-                auto s = std::make_unique<ModeScreen>();
-                if (s->init_preselected(eng, int(rd32(ram_, 0x2A8BF8)), fight_picks(ram_), err))
-                    eng.push_screen(std::move(s));
-                else
-                    std::fprintf(stderr, "front: fight: %s\n", err.c_str());
-                away_ = true;
-            }
         } else {
             fight::dispatch(ram_, 0x1E0AA0, nullptr, 0);
             // The game's own switch enters the options (3) and the select (6). The fights that skip the select
@@ -556,6 +553,20 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
             if (have_text_) // its heading, which 0x22B6A0 draws before the lists: the backdrop darkens it
                 draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
             lists_.draw_vs_and_reset(ram, px.data(), 640, 448);
+        } else if (live_menu_ && state >= 10) {
+            std::string ferr;
+            if (!fight_ || !fight_->matches(ram)) {
+                fight_ = std::make_unique<LiveFight>();
+                fight::dispatch_set_outside(fight_outside);
+                if (!fight_->load(eng.vfs(), ram, ferr))
+                    std::fprintf(stderr, "front: fight: %s\n", ferr.c_str());
+            }
+            if (!fight_->draw(ram, px.data(), 640, 448, ferr) && !fight_failed_) {
+                fight_failed_ = true;
+                std::fprintf(stderr, "front: fight: %s\n", ferr.c_str());
+            }
+            if (have_text_)
+                draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
         }
     } else if (rd32(ram, 0x357D38) == 1)
         lists_.draw_title_and_reset(ram, px.data(), 640, 448);
