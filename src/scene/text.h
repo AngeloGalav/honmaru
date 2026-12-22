@@ -6,6 +6,7 @@
 // way the GS would: MODULATE (out = texel_rgb * vertex_rgb / 0x80) with alpha = texel_a * alpha/128
 // (vertex alpha is alpha/128 * 64, GS 0x40 = opaque, text.md §5.1).
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -41,9 +42,11 @@ public:
     // Draw at (x, y) = top-left of the first line onto px (w x h RGBA8, memory order R,G,B,A),
     // alpha-blended; alpha 0x80 = opaque (text.md §3). '\n' starts a new line at the line-start x,
     // y += the font's line height. Bytes >= 0x80 pair into Shift-JIS codes via the lead table;
-    // icon codes 0xF0xx draw nothing (their art is runtime-built, text.md §6).
+    // icon codes 0xF0xx go to `icon` (their art is in the running game's pictures, text.md §6), which
+    // draws one and returns its advance; without it they draw nothing.
+    using IconDraw = std::function<int(int x, int y, int code, int alpha)>;
     void draw(u32* px, int w, int h, int x, int y, int font, int colour, int alpha,
-              const std::string& text) const;
+              const std::string& text, const IconDraw& icon = {}) const;
 
     // Announcement draw (hud.md §6): `text` centred at (cx, cy), every glyph nearest-neighbour
     // scaled by `scale` (glyph size and advance scale together). Used for ROUND / READY? / FIGHT! /
@@ -65,10 +68,10 @@ private:
         Bytes bitmap;
         Bytes clut;               // 16 RGBA
         std::vector<u16> index;   // 44 rows x 0xC0
-        Bytes widths;             // 256 bytes (0xFE = missing)
+        Bytes widths;             // 256 advances (0xFE = missing), then 256 y offsets
     };
     struct Glyph { // RGBA8 pixels (alpha 0 or 255), already tinted by the colour table
-        int w = 0, h = 0, adv = 0;
+        int w = 0, h = 0, adv = 0, dy = 0;
         Bytes px;
     };
 

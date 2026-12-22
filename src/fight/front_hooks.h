@@ -13,4 +13,6 @@ void help_texts_loaded(std::span<u8> ram, StepCall call, u32 kind, u32 record); 
 void layout_object_bounds(std::span<u8> ram, StepCall call, u32 obj, u32 lo, u32 hi, u32 sp); // 0x236AE8
 void menu_frame_loaded(std::span<u8> ram, StepCall call, u32 layout, u32 sp);           // 0x249E78
 
+u32 pad_icons_build(std::span<u8> ram, StepCall call, u32 data); // 0x1DC3A8: the pad-button icons' pictures (text.md §6)
+
 } // namespace t4r::fight

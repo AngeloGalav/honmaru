@@ -261,4 +261,35 @@ void menu_frame_loaded(std::span<u8> ram, StepCall call, u32 L, u32 sp) {
     }
 }
 
+u32 pad_icons_build(std::span<u8> ram, StepCall call, u32 data) {
+    constexpr u32 kSets = 0x36B550, kSize = 0x230; // five sets: a packet, its picture, its cells' place
+    const auto out = [&](u32 addr, u32 a, u32 b = 0) {
+        const u32 args[2] = {a, b};
+        return call(ram, addr, args, 2, nullptr, 0);
+    };
+    if (data != 0) {
+        const u32 tim = data + rd32(ram, data + 4);
+        if (out(0x1EE290, tim) == 0x324D4954)
+            if (const u32 pictures = out(0x1EE2C8, tim); rd16(ram, pictures + 6) == 5) {
+                for (u32 i = 0; i < 5; i++) {
+                    const u32 set = kSets + kSize * i, cells = rd32(ram, 0x30CE80 + 4 * i);
+                    const u32 pic = out(0x1EE2D0, pictures, i);
+                    wr32(ram, set + 0x20C, pic);
+                    out(0x1DCC00, pic);
+                    wr32(ram, set + 0x208, cells);
+                    wr32(ram, set + 0x204, cells);
+                    for (u32 k = 0; k < 16; k++)
+                        ram[set + 0x210 + k] = 0;
+                    wr32(ram, set + 0x220, set + 0x210);
+                }
+                wr32(ram, 0x356264, 1);
+                return 0;
+            }
+    }
+    for (u32 i = 0; i < 5; i++)
+        for (u32 k : {0x20Cu, 0x204u, 0x208u})
+            wr32(ram, kSets + kSize * i + k, 0);
+    return 1;
+}
+
 } // namespace t4r::fight

@@ -180,6 +180,8 @@ The screen is 640×448. A queued (x, y) is converted to GS primitive coordinates
   only 194 grey, the CLUT alpha ramps 0x0E..0xFF) is saturated white over a (70, 70, 148) sky, and `WINS:0`
   (colour 2, green vertex) is mint over pale cloud: a normal blend gives neither. The ALPHA register for the
   queue is not set in the draw pass (`0x22C670`, `0x1EF530`): where it is set is unknown.
+- **Fonts 6–8 blend (verified 2026-12-22, `0x1EC788`):** they set ALPHA to `0x44`, (Cs − Cd)·As + Cd, with As = CLUT alpha ×
+  record alpha >> 7. The CLUT's dark entries give the letters their outline. The port drew them additively until then.
 - **Fonts 6–8:** one fixed grey-ramp CLUT per font (`set+0x28`). The vertex colour is taken from a colour table
   through `fn 0x001EC738` (`0x0030FA50` + 8·colour, u64), with the alpha byte in bits 24–31. (verified, Ghidra)
 
@@ -239,10 +241,23 @@ only. Its advance comes from a per-group size table (`fn 0x001DC5A0`, ported: `t
 | F077 | `0x0030CEF0` | 48 wide | — | verified |
 | any other low byte | `0x0030CF00` | — | — | verified (diff test) |
 
+**The art (verified 2026-12-22, `0x1DC3A8`, test `pad_icons`; seen on story_intro_law).** The file of slot 63 (kind 0x26) is a TIM2 of five
+pictures. They go to five sets of `0x230` bytes at `0x36B550` (+0x20C the picture, +0x204 and +0x208 the cells' place from
+`0x30CE80`, +0x210 16 counts, +0x220 the count in use); `0x356264` = 1. Cells are 4 to a row. `0x1DC7E8` picks:
+
+| Codes | Set | Cell | Tint (`[0x356260]` +) |
+| --- | --- | --- | --- |
+| F040–F04F | 0 | code − 0x40 | 0 |
+| F054–F063 | 1, then 2 | 0, then code − 0x55 (not F054) | 0x10, 0x20 |
+| F064–F067 | 3 | code − 0x64 | 0x30 |
+| F074–F077 | 4 | code − 0x74, or the place in the size table (u at +8, v at +0xA, in 1/16) | 0x40 |
+
+The size table's entry is advance, height, cell width, cell height. The icon sits at x + 1 − (cell width − advance)/2,
+y − 2 + (cell height − height)/2. `0x1DC638(n)` picks the tints: `0x30CF10 + 0x50·n`, n under 4, else 1.
+
 Meaning (inferred from the help texts in record 6, §7): `F044` is the button that switches Arcade to Time Attack,
 `F046`/`F041` the left/right pair used for the difficulty prompt, `F076` the instruction-close (Start) button,
-`F077` the confirm button, and `F065`/`F066` Demo/Instructions. The icon art itself is unknown: the sprite sets are
-built at run time from `PTR 0x00356260`.
+`F077` the confirm button, and `F065`/`F066` Demo/Instructions. 
 
 ## 7. DATA.BIN text records (verified, `t4flow.py survey` and `text`)
 

@@ -73,6 +73,7 @@
 #include "fight/match_setup.h"
 #include "fight/fight_load.h"
 #include "fight/vs_draw.h"
+#include "fight/story_scene.h"
 #include "fight/mode_launch.h"
 #include "fight/main_menu.h"
 #include "fight/options_menu.h"
@@ -140,6 +141,12 @@ static Ret ai_prob(Frame& c, u32 slot) {
     auto out = [ram](u32 ptr, u32 arg) { return s32(dispatch(ram, ptr, &arg, 1).v0); };
     return I(ai_prob_callback(ram, ai, self, slot, [out](u32 a, u32 p) { return out(p, a); }));
 }
+// 0x236828(obj): 0x236018 with the object's own fade and matrix.
+void layout_object_draw(std::span<u8> ram, u32 o) {
+    const u32 a[2] = {o, o + 0x10}, fade = rd32(ram, o + 0x5C);
+    hook_call_f(ram, 0x236018, a, 2, &fade, 1);
+}
+
 // 0x236808(obj; f12) and 0x2367E8(obj, m*): 0x236018 with the object's own matrix, or with its own fade.
 Ret layout_draw_own_matrix(Frame& c) {
     const u32 a[2] = {c.arg(0), c.arg(0) + 0x10};
@@ -1046,7 +1053,9 @@ const Port kTable[] = {
     P(0x1D6A08, 0, none, "mat_scale_rows3", mat_scale_rows3(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
     P(0x1D6BD8, 0, none, "layout_proj_rows", layout_proj_rows(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x1D6C10, 0, none, "mat_row3_through", mat_row3_through(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
+    P(0x1DC3A8, 0x70, integer, "pad_icons_build", return I(s32(pad_icons_build(c.ram, hook_call_f, c.arg(0))));),
     P(0x1DC5A0, 0, integer, "text_icon_width", return I(text_icon_width(c.ram, c.arg(0)));),
+    P(0x1DC638, 0, none, "text_style", wr32(c.ram, 0x356260, 0x30CF10 + 0x50 * (c.arg(0) < 4 ? c.arg(0) : 1)); return kVoid;),
     P(0x1DCC00, 0, none, "obj_pack_all", obj_pack_all(c.ram, c.arg(0)); return kVoid;),
     P(0x1DD110, 0x50, none, "picture_place", picture_place(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2), c.arg(3)); return kVoid;),
     P(0x1DD7F8, 0xA0, none, "mode_launch", mode_launch(c.ram, hook_call_f, c.arg(0), c.arg(1)); return kVoid;),
@@ -1070,6 +1079,7 @@ const Port kTable[] = {
       }; return kVoid;),
     P(0x1DE9E8, 0, none, "step_script_rewind", wr32(c.ram, 0x356270, 0x36C140); return kVoid;),
     P(0x1DEA00, 0, integer, "step_script_next", return I(s32(step_script_next(c.ram)));),
+    P(0x1DEA28, 0, integer, "story_index", return I(s32(c.ram[0x357881]));),
     P(0x1DEA48, 0x10, integer, "story_fights", return I(s32(rd32(c.ram, 0x2B8E60 + 0x38 * hook_call(c.ram, 0x1E3098, {c.arg(0)}))));),
     P(0x1DEA80, 0x10, integer, "story_fixed_opponents", return I(s32(0x2B8E80 + 0x38 * hook_call(c.ram, 0x1E3098, {c.arg(0)})));),
     P(0x1DEAB0, 0x10, integer, "story_barred", return I(s32(0x2B8E90 + 0x38 * hook_call(c.ram, 0x1E3098, {c.arg(0)})));),
@@ -1515,6 +1525,9 @@ const Port kTable[] = {
     P(0x1FEA00, 0, none, "select_set_39b118", wr32(c.ram, 0x39B118, c.arg(0)); return kVoid;),
     P(0x1FEA10, 0, none, "select_set_39b11c", wr32(c.ram, 0x39B11C, c.arg(0)); return kVoid;),
     P(0x1FEA20, 0x10, none, "select_set_level", select_set_level(c.ram, c.farg(0), hook_call_f); return kVoid;),
+    P(0x1FEC68, 0x10, integer, "scene_overlay_loaded", return I(s32(hook_call(c.ram, 0x201A88, {0x77})));),
+    P(0x1FEC88, 0x20, none, "scene_overlay_release", hook_call(c.ram, 0x215528, {0x77});
+      for (u32 i = 0; i < 64; i++) wr32(c.ram, 0x39B128 + 4 * i, rd32(c.ram, 0x356984)); return kVoid;),
     P(0x1FECD0, 0, none, "flow_fill_39b128_records",
       flow_fill_39b128_records(c.ram, c.arg(0)); return kVoid;),
     P(0x1FEF68, 0, integer, "rig_1b348d0_addr", return I(s32(rig_1b348d0_addr(c.ram, c.arg(0))));),
@@ -1563,6 +1576,7 @@ const Port kTable[] = {
     P(0x2020C0, 0x40, integer, "res_list_settled", return I(s32(res_list_settled(c.ram, c.arg(0), c.arg(1))));),
     P(0x202130, 0x70, none, "res_list_request",
       res_list_request(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2), c.arg(3)); return kVoid;),
+    P(0x2021F0, 0, none, "kind_state_clear", wr32(c.ram, 0x39B230 + 4 * c.arg(0), 0); return kVoid;),
     P(0x202208, 0, integer, "flow_setup_once_39b230",
       return I(s32(flow_setup_once_39b230(c.ram, c.arg(0))));),
     P(0x2023C8, 0x10, none, "practice_files", wr32(c.ram, 0x39B240, 0); hook_call(c.ram, 0x202130, {0x3118D8, 0, c.arg(0), c.arg(0)}); return kVoid;),
@@ -1854,6 +1868,7 @@ const Port kTable[] = {
     P(0x20F908, 0, integer, "block_1b348e0_ptr", return I(s32(block_1b348e0_ptr()));),
     P(0x2106F8, 0, none, "leaf_noop", return kVoid;),
     P(0x2119B0, 0, integer, "flow_get_1b34d64", return I(flow_get_1b34d64(c.ram));),
+    P(0x212598, 0, integer, "theater_menu", return I(s32(0x1B34A90));),
     P(0x213C30, 0x10, none, "menu_request_sounds",
       menu_request_sounds(c.ram, hook_call_f); return kVoid;),
     P(0x213C58, 0x10, integer, "menu_sounds_loaded",
@@ -2124,6 +2139,7 @@ const Port kTable[] = {
     P(0x222F60, 0x10, none, "sound_byte_call", hook_call(c.ram, 0x222DD8, {c.arg(0)}); return kVoid;),
     P(0x222F80, 0, none, "sound_70_gate_356efc",
       sound_70_gate_356efc(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
+    P(0x222FC0, 0x10, none, "sound_fade_out", hook_call(c.ram, 0x222E50, {9, 0xFFFFFFFF, c.arg(0)}); return kVoid;),
     P(0x222FE8, 0, integer, "sound_announce_select",
       return I(s32(sound_announce_select(c.ram, c.arg(0), c.arg(2), c.arg(3), c.arg(4))));),
     P(0x223C88, 0, integer, "sound_channel_find_free", return I(sound_channel_find_free(c.ram));),
@@ -2159,6 +2175,7 @@ const Port kTable[] = {
     P(0x224BD0, 0, none, "sound_channels_free_batch",
       sound_channels_free_batch(c.ram); return kVoid;),
     P(0x224C38, 0x10, none, "sounds_off", hook_call(c.ram, 0x224BA8, {}); hook_call(c.ram, 0x224BD0, {}); return kVoid;),
+    P(0x224C60, 0x20, none, "voices_stop", voices_stop(c.ram, c.arg(0)); return kVoid;),
     P(0x224DB0, 0, integer, "sound_buffer", return I(s32(sound_buffer(c.arg(0), c.arg(1))));),
     P(0x224E28, 0, none, "flow_record_1cca868",
       flow_record_1cca868(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
@@ -2172,6 +2189,8 @@ const Port kTable[] = {
         }; return kVoid;),
     P(0x2250E0, 0x10, none, "sounds_19_20", hook_call(c.ram, 0x224508, {0x13}); hook_call(c.ram, 0x224508, {0x14}); return kVoid;),
     P(0x225108, 0, integer, "flow_eq_0_1_3", return I(s32(flow_eq_0_1_3(c.ram, c.arg(0))));),
+    P(0x225188, 0, none, "voice_marks_clear", wr32(c.ram, 0x1CCA8F0, 0); return kVoid;),
+    P(0x2251B8, 0, integer, "voice_mark", return I(s32((rd32(c.ram, 0x1CCA8F0) & 0x1000u << (c.arg(0) & 31)) != 0));),
     P(0x2251D8, 0, none, "flow_set_f_2cc7ac", flow_set_f_2cc7ac(c.ram, c.farg(0)); return kVoid;),
     P(0x225348, 0x20, none, "select_sound_request", select_sound_request(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x2253C8, 0x10, integer, "select_sound_loaded", return I(s32(select_sound_loaded(c.ram, hook_call_f, c.arg(0))));),
@@ -2289,8 +2308,14 @@ const Port kTable[] = {
     P(0x234928, 0, integer, "block20_array_resize_234928",
       return I(s32(block20_array_resize_234928(c.ram, c.arg(0), c.arg(1))));),
     P(0x2349D8, 0, integer, "byte_class_31faa0", return I(byte_class_31faa0(c.ram, c.arg(0)));),
+    P(0x234A28, 0x20, integer, "text_is_blank", return I(s32(text_is_blank(c.ram, hook_call_f, c.arg(0))));),
     P(0x234A90, 0, integer, "text_copy_lead_run",
       return I(s32(text_copy_lead_run(c.ram, c.arg(1), c.arg(2))));),
+    P(0x234B20, 0x120, integer, "text_row_build", return I(s32(text_row_build(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2), s32(c.arg(3)), c.sp)));),
+    P(0x234C78, 0x10, none, "text_row_print", hook_call(c.ram, 0x22BAF8, {0x31FB00, c.arg(1), rd32(c.ram, c.arg(0)), rd32(c.ram, c.arg(0) + 4), c.arg(0) + 0x18}); return kVoid;),
+    P(0x234CA8, 0xC0, integer, "text_page_build", return I(s32(text_page_build(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.arg(4))));),
+    P(0x235008, 0x70, none, "text_pages_build", text_pages_build(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.arg(4), c.arg(5), c.sp); return kVoid;),
+    P(0x2350B0, 0x10, none, "text_page_style", hook_call(c.ram, 0x22BAF8, {0x357280, rd32(c.ram, c.arg(0) + 4), 7}); hook_call(c.ram, 0x1DC638, {1}); return kVoid;),
     P(0x235218, 0, integer, "flow_text_count_stats",
       return I(s32(flow_text_count_stats(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3))));),
     P(0x235488, 0, integer, "flow_text_spacing_div",
@@ -2312,6 +2337,7 @@ const Port kTable[] = {
       hook_call_f(c.ram, 0x236018, c.a, 2, c.f, 1); return kVoid;),
     P(0x2367E8, 0x10, none, "layout_draw_own_fade", return layout_draw_own_fade(c);),
     P(0x236808, 0x10, none, "layout_draw_own_matrix", return layout_draw_own_matrix(c);),
+    P(0x236828, 0x10, none, "layout_object_draw", layout_object_draw(c.ram, c.arg(0)); return kVoid;),
     P(0x236848, 0, integer, "flow_walk_link_236848",
       return I(s32(flow_walk_link_236848(c.ram, c.arg(0), c.arg(1))));),
     P(0x2368E8, 0, none, "layout_set_colour", layout_set_colour(c.ram, c.arg(0), c.arg(1)); return kVoid;),
@@ -2429,7 +2455,30 @@ const Port kTable[] = {
     P(0x248750, 0, none, "nop_248750", return kVoid;),
     P(0x248758, 0, integer, "menu_text_reveal", return I(s32(menu_text_reveal(c.ram, c.arg(0), c.arg(1))));),
     P(0x248960, 0, none, "init_help_texts", init_help_texts(c.ram); return kVoid;),
+    P(0x248C70, 0, integer, "scene_lines_left", return I(s32(s32(rd32(c.ram, c.arg(0) + 0xD0)) < s32(rd32(c.ram, c.arg(0) + 0xD4))));),
+    P(0x248C80, 0, integer, "scene_speaks", return I(s32(~rd32(c.ram, rd32(c.ram, c.arg(0) + 0xB0) + 4) >> 31));),
+    P(0x248C98, 0x20, none, "scene_rest_set", wr32(c.ram, c.arg(0) + 0xE4, hook_call(c.ram, 0x248C80, {c.arg(0)}) != 0 ? 30 : 300); return kVoid;),
+    P(0x248CD0, 0x20, none, "scene_voice", scene_voice(c.ram, hook_call_f, c.arg(0)); return kVoid;),
+    P(0x248D88, 0x20, integer, "scene_rested", return I(s32((hook_call(c.ram, 0x248C80, {c.arg(0)}) == 0 || hook_call(c.ram, 0x2251B8, {1}) != 0) && s32(rd32(c.ram, c.arg(0) + 0xE4)) < 1));),
+    P(0x248DE0, 0x50, none, "scene_subtitles", scene_subtitles(c.ram, hook_call_f, c.arg(0)); return kVoid;),
+    P(0x248EC0, 0x20, none, "scene_start", scene_start(c.ram, hook_call_f, c.arg(0)); return kVoid;),
+    P(0x248F20, 0xE0, none, "scene_time_lines", scene_time_lines(c.ram, hook_call_f, c.arg(0)); return kVoid;),
+    P(0x2490A8, 0x20, none, "scene_picture", scene_picture(c.ram, hook_call_f, c.arg(0)); return kVoid;),
+    P(0x249150, 0x20, none, "scene_picture_run", scene_picture_run(c.ram, hook_call_f, c.arg(0)); return kVoid;),
+    P(0x249260, 0x40, integer, "scene_fade", return I(s32(scene_fade(c.ram, hook_call_f, c.arg(0))));),
+    P(0x2493B0, 0x20, none, "scene_ending", scene_ending(c.ram, hook_call_f, c.arg(0)); return kVoid;),
+    P(0x2493F8, 0x30, none, "scene_end", scene_end(c.ram, hook_call_f, c.arg(0)); return kVoid;),
+    P(0x249480, 0x30, none, "scene_step", scene_step(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x2495B8, 0, none, "block_2d6c18_setup", block_2d6c18_setup(c.ram, c.arg(0)); return kVoid;),
+    P(0x249730, 0x70, none, "scene_text_page", scene_text_page(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2), c.sp); return kVoid;),
+    P(0x249808, 0x70, none, "scene_text_build", scene_text_build(c.ram, hook_call_f, c.arg(0)); return kVoid;),
+    P(0x249940, 0x20, integer, "scene_state_play", return I(s32(scene_state_play(c.ram, hook_call_f)));),
+    P(0x249A68, 0xD0, none, "scene_draw", scene_draw(c.ram, hook_call_f, c.sp); return kVoid;),
+    P(0x249B50, 0x30, integer, "scene_state_begin", return I(s32(scene_state_begin(c.ram, hook_call_f, c.arg(0))));),
+    P(0x249C50, 0x20, integer, "scene_state_load", return I(s32(scene_state_load(c.ram, hook_call_f)));),
+    P(0x249D10, 0x20, integer, "scene_state_wait", return I(s32(scene_state_wait(c.ram, hook_call_f)));),
+    P(0x249DB8, 0x20, none, "scene_overlay_load", const u32 id = rd32(c.ram, 0x329714 + 16 * c.arg(0)) - 0x1B;
+      hook_call(c.ram, 0x201AD0, {0x77, id, id, hook_call(c.ram, 0x205CE8, {0x9E})}); return kVoid;),
     P(0x249E08, 0, none, "quad40_set_word1_f", quad40_set_word1_f(c.ram, c.arg(0), c.farg(0)); return kVoid;),
     P(0x249E28, 0, integer, "obj_add_f32_14_pair",
       return I(s32(obj_add_f32_14_pair(c.ram, c.arg(0), c.farg(0))));),

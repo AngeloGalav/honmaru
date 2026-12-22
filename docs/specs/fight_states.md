@@ -164,3 +164,60 @@ texture coordinates at `+0x70` (half a texel in; the size from TEX0), colour at 
 
 **The fade (`0x250DA8`; verified: `fade_step`)** runs after everything else and covers the whole picture. `0x250AC0` draws
 it as one flat rectangle with the colour at `0x1CE6624` and the alpha at `0x1CE6614`.
+
+## 5. The scenes of Story mode, states 25 to 28 (verified: `scene_states`, `scene_play`, `scene_parts`, `scene_text`)
+
+Up to four pictures with a voice and subtitles. The same routines serve the Theater (mode 0xD), which keeps its own step at
+`0x1B34A90 + 4` (`0x212598`) in place of the state.
+
+**The table** at `0x329708`, 16 bytes per story (`0x1DEA28`: byte `0x357881`): the number of pictures, the first voice id, the
+music, the overlay file + 0x1B. **The object** is at `0x2D6C18`:
+
+| Off | Field |
+| --- | --- |
+| +4 | the layout |
+| +8, +0x18 | 4 texts in the file; the 4 laid out |
+| +0x28 | draw the pictures this frame |
+| +0x2C, +0x30 | rows of subtitles; per row 8 bytes: the row, s16 first and last frame |
+| +0xB0 | the entry of the table |
+| +0xB4, +0xB8 | buttons held, pressed |
+| +0xC0 (copy +0xBC) | step: 0 next picture, 1 showing, 2 ending, 3 over |
+| +0xC4, +0xC8 | the picture, the next one |
+| +0xCC | voice: 0 none, 1 to start, 2, 3 started |
+| +0xD0, +0xD4 | frame of the picture, frames its rows take |
+| +0xD8, +0xDC, +0xE0 | fade: frames left, kind (0 out, 1 in, 2 black at once, 3 none), next kind |
+| +0xE4 | frames to stay at the end |
+| +0xE8 | dark |
+| +0xEC, +0xF0, +0xF4 | the object that glows (id 0xB), its alpha (0.25 to 1), the step per frame |
+
+- **25 (`0x249B50`).** `0x224C60(1)` stops the voices. When the scene was seen (byte G + 0x1A) and its music is 0x28: state 3 at once.
+  Else the picture memory is set up (`0x214548(3)`, `0x2021F0(3)`, `0x213E08(3)`), slot 0x60, the list `0x3296F8` (0x61, 0x62), the
+  overlay 0x77 and the stage lists are released, G + 0x1A = 1, state 26.
+- **26 (`0x249C50`).** Requests slot 0x60 (when the first voice id is not negative), the list and the overlay; state 27.
+- **27 (`0x249D10`).** Waits for them, then `0x248EC0` resets the object and starts the music; state 28.
+- **28 (`0x249940`).** Reads the buttons of who plays, `0x249480`, the glow, and the subtitles unless it is dark.
+
+**A step (`0x249480`).** The fade first (`0x249260`); while it runs the scene waits. Fades take 90 frames. When the rows are over and
+the voice too (bit 13 of `0x1CCA8F0`), +0xE4 counts down. Start (0x800) goes to step 3 with a black screen. A picture ends when Cross
+(0x20) is pressed after the last row, or the count is under 1: 30 frames with a voice (120 for the second picture of the scene
+with voice `0x1E00`), 300 without. While rows are left, Cross held adds 20 frames instead of 1. The voice starts in the
+first 20 frames. The end goes to state 3 (Theater: step 0xB).
+
+**The rows (`0x248F20`).** One row takes 150 frames, the first blank one after text 75, further blank ones none. A row appears by
+`[0x355A90]` alpha per frame up to 0x80 (`0x248DE0`), and stays.
+
+**The texts (`0x249808`, the hook of kind 0x3E).** The file is a directory: the texts, then one table of boxes per text. A text is pages
+of blocks of rows. The end of a word, row, block and page are bytes sorted by `0x2349D8` into 1, 2, 3 and 4. A box is 8 words: x, y,
+width, height, across, down, gap. `0x234B20` fills a row with words until the next one does not fit. `0x234CA8` places a
+block (test `scene_text_places`):
+
+| | across (+0x10) | down (+0x14) |
+| --- | --- | --- |
+| 0 | left | spread over the height, the rest halved |
+| 1 | centred | top, with the gap |
+| 2 | right | centred, with the gap |
+| 3 | centred by the longest row, the others stretched to it | bottom |
+
+**The draw (`0x249A68`).** The layout's camera at 200 (as layout2d.md), the object whose id is the picture (hidden from the list), then
+the whole list, and the text's place for "SKIP". Compared with the story_intro_law screenshot: mean difference 6.9 of 255.
+

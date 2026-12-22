@@ -83,8 +83,8 @@ bool TextPrinter::load_program(const ElfImage& elf, std::string& err) {
             return false;
         }
         pf.bitmap.assign(bm.begin(), bm.end());
-        if (desc_[5 + k].widths) {
-            ByteSpan w = elf.at(desc_[5 + k].widths, 256);
+        if (desc_[6 + k].widths) {
+            ByteSpan w = elf.at(desc_[6 + k].widths, 512);
             pf.widths.assign(w.begin(), w.end());
         }
     }
@@ -231,7 +231,7 @@ TextPrinter::Glyph TextPrinter::glyph(int font, const u8* s, size_t n, int colou
                 o[0] = modulate(e[0], vtx[0]);
                 o[1] = modulate(e[1], vtx[1]);
                 o[2] = modulate(e[2], vtx[2]);
-                o[3] = v ? 255 : 0;
+                o[3] = e[3]; // the GS alpha: 0x80 is opaque
             }
     };
     if (two) {
@@ -241,6 +241,7 @@ TextPrinter::Glyph TextPrinter::glyph(int font, const u8* s, size_t n, int colou
         draw_prog_glyph(pf.index[size_t(row) * kIndexCols + (code - 0x40)]);
     } else {
         g.adv = (!pf.widths.empty() && pf.widths[code] != 0xFE) ? pf.widths[code] : (fd.adv >> 1);
+        g.dy = pf.widths.size() == 512 ? pf.widths[256 + code] : 0; // the letters with a tail sit lower
         if (code < 0x20 || code - 0x20 >= kIndexCols)
             return g;
         draw_prog_glyph(pf.index[code - 0x20]); // row 0, base 0x20
@@ -249,7 +250,7 @@ TextPrinter::Glyph TextPrinter::glyph(int font, const u8* s, size_t n, int colou
 }
 
 void TextPrinter::draw(u32* px, int w, int h, int x, int y, int font, int colour, int alpha,
-                       const std::string& text) const {
+                       const std::string& text, const IconDraw& icon) const {
     if (!have_prog_ || font < 0 || font > 8)
         return;
     const int line_x = x, line_h = desc_[font].line ? desc_[font].line : 16;
@@ -266,11 +267,16 @@ void TextPrinter::draw(u32* px, int w, int h, int x, int y, int font, int colour
             i++;
             continue;
         }
+        if (b == 0xF0 && font >= 6 && icon && i + 1 < text.size()) {
+            x += icon(x, y, s[i + 1], alpha);
+            i += 2;
+            continue;
+        }
         int used = 1;
         Glyph g = glyph(font, s + i, text.size() - i, colour, used);
         i += used;
         for (int gy = 0; gy < g.h; gy++) {
-            int py = y + gy;
+            int py = y + g.dy + gy;
             if (py < 0 || py >= h)
                 continue;
             for (int gx = 0; gx < g.w; gx++) {
@@ -280,6 +286,17 @@ void TextPrinter::draw(u32* px, int w, int h, int x, int y, int font, int colour
                 const u8* p = g.px.data() + (gy * g.w + gx) * 4;
                 if (!p[3])
                     continue;
+                if (font >= 6) { // these set their own blend (0x1EC788): over the frame, As from the CLUT
+                    u32& d = px[size_t(py) * w + pxx];
+                    const int as = std::min(p[3] * std::max(alpha, 0) >> 7, 255);
+                    u32 v = 0xFF000000;
+                    for (int k = 0; k < 3; k++) {
+                        const int dc = int(d >> (8 * k) & 0xFF);
+                        v |= u32(std::clamp(((int(p[k]) - dc) * as >> 7) + dc, 0, 255)) << (8 * k);
+                    }
+                    d = v;
+                    continue;
+                }
                 // The queue's text adds onto the frame (text.md §5.1): Cd + Cs·As, As = texel alpha ×
                 // vertex alpha (alpha/128 · 64) >> 7, so a full texel (0xFF) at alpha 0x80 adds ~1.0.
                 const int va = std::max(alpha, 0) * 64 / 128;

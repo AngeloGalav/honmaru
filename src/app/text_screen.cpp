@@ -172,6 +172,50 @@ void reset_select_entrance(std::span<u8> ram) {
 // pointer, so a capture still holds the last frame's records.
 // The records from 0x1CD07A8 up to `end` (0x1CD07A0's pointer); with end = 0, up to a zero size (what a
 // capture's drained queue still holds).
+// One pad-button icon (0x1DC7E8, text.md §6): cells of the five pictures the kind-0x26 file brings. Returns its
+// advance.
+int draw_icon(std::span<const u8> ram, u32* px, int w, int h, int x, int y, u32 code, int alpha) {
+    const u32 group = code - 0x54 < 16 ? 0 : code - 0x40 < 16 || code - 0x74 < 2 ? 1 : code - 0x64 < 4 ? 2
+                    : code == 0x76 ? 3 : code == 0x77 ? 4 : 5;
+    const auto size = [&](u32 k) { return int(s16(rd16(ram, 0x30CEB0 + 16 * group + 2 * k))); };
+    const int adv = size(0), cw = size(2), ch = size(3);
+    const int x0 = x + 1 - ((cw - adv) >> 1), y0 = y - 2 + ((ch - size(1)) >> 1);
+    const auto cell = [&](u32 set, u32 i, u32 tint) {
+        RamPicture p;
+        const u32 pic = rd32(ram, 0x36B75C + 0x230 * set), style = rd32(ram, 0x356260) + 0x10 * tint;
+        if (pic == 0 || pic >= ram.size() || style >= ram.size() - 16 || !decode_ram_picture(ram, pic, p))
+            return;
+        const int u0 = size(4) ? size(4) >> 4 : int(i & 3) * cw, v0 = size(5) ? size(5) >> 4 : int(i >> 2 & 3) * ch;
+        for (int r = 0; r < ch; r++)
+            for (int c = 0; c < cw; c++) {
+                const int dx = x0 + c, dy = y0 + r, u = u0 + c, v = v0 + r;
+                if (dx < 0 || dy < 0 || dx >= w || dy >= h || u >= p.w || v >= p.h)
+                    continue;
+                const u8* t = p.rgba.data() + 4 * (size_t(v) * p.w + u);
+                const int as = t[3] * alpha >> 7;
+                u32& d = px[size_t(dy) * w + dx];
+                u32 o = 0xFF000000;
+                for (int k = 0; k < 3; k++) {
+                    const int s = std::min(int(t[k]) * int(rd32(ram, style + 4 * u32(k))) >> 7, 255);
+                    const int dc = int(d >> (8 * k) & 0xFF);
+                    o |= u32(std::clamp(((s - dc) * as >> 7) + dc, 0, 255)) << (8 * k);
+                }
+                d = o;
+            }
+    };
+    if (group == 0) { // a base, then the button on it
+        cell(1, 0, 1);
+        if (code != 0x54)
+            cell(2, code - 0x55, 2);
+    } else if (code - 0x40 < 16)
+        cell(0, code - 0x40, 0);
+    else if (group == 2)
+        cell(3, code - 0x64, 3);
+    else if (code - 0x74 < 4)
+        cell(4, code - 0x74, 4);
+    return adv;
+}
+
 void draw_text_queue(std::span<const u8> ram, const TextPrinter& text, u32* px, int w, int h, u32 end = 0) {
     for (u32 r = 0x1CD07A8; r + 12 <= ram.size() && (end == 0 || r < end);) {
         const u32 size = rd16(ram, r);
@@ -180,7 +224,8 @@ void draw_text_queue(std::span<const u8> ram, const TextPrinter& text, u32* px, 
         std::string s;
         for (u32 i = r + 11; i < r + 2 * size && ram[i]; i++)
             s += char(ram[i]);
-        text.draw(px, w, h, s16(rd16(ram, r + 2)), s16(rd16(ram, r + 4)), ram[r + 8], ram[r + 9], ram[r + 10], s);
+        text.draw(px, w, h, s16(rd16(ram, r + 2)), s16(rd16(ram, r + 4)), ram[r + 8], ram[r + 9], ram[r + 10], s,
+                  [&](int x, int y, int code, int alpha) { return draw_icon(ram, px, w, h, x, y, u32(code), alpha); });
         r += 2 * size;
     }
 }
@@ -421,6 +466,8 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
             wr32(ram_, 0x1CD07A0, 0x1CD07A8); // the text queue
             fight::dispatch_set_outside(fight_outside);
             fight::dispatch(ram_, 0x1DEB40, nullptr, 0);
+            if (rd32(ram_, 0x357D44) == 28 && rd32(ram_, 0x2D6CE4) == 3) // no sound yet (J8.7): a story voice is over at once
+                wr32(ram_, 0x1CCA8F0, rd32(ram_, 0x1CCA8F0) | 0x2000);
             const bool loaded = rd32(ram_, 0x357D48) == 10;
             loop_tail(ram_);
             if (loaded) { // from state 10 on, the older fight, with the picks and the game's own ladder
@@ -473,6 +520,14 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
     std::vector<fight::LayoutGsCmd> gs;
     const u32 mode_now = rd32(ram, 0x357D38);
     const bool menu = mode_now == 2 || (mode_now == 3 && live_menu_);
+    const bool scene = mode_now == 4 && rd32(ram, 0x357D44) == 28; // a story scene: its pictures and subtitles
+    if (scene) {
+        fight::dispatch_set_outside(menu_outside);
+        fight::dispatch_set_sp(0x01FFFF00);
+        fight::layout_set_sink(&gs);
+        fight::dispatch(ram, 0x249A68, nullptr, 0);
+        fight::layout_set_sink(nullptr);
+    }
     if (menu) {
         if (mode_now == 2) // the text queue starts empty: the main menu's help box prints into it
             wr32(ram, 0x1CD07A0, 0x1CD07A8);
@@ -494,7 +549,10 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
     backdrop_.draw(ram, px.data(), 640, 448);
     const u32 state = rd32(ram, 0x357D44);
     if (rd32(ram, 0x357D38) == 4) {
-        if ((state >= 6 && state <= 8) || state == 0x17) {
+        if (scene) {
+            if (have_text_)
+                draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
+        } else if ((state >= 6 && state <= 8) || state == 0x17) {
             if (have_text_) // its heading, which 0x22B6A0 draws before the lists: the backdrop darkens it
                 draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
             lists_.draw_vs_and_reset(ram, px.data(), 640, 448);

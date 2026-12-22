@@ -6297,5 +6297,8 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
   reaches loading as well.
 - **Still stand-ins.** From state 10 on, the older `ModeScreen` fight. The stage's water (`0x23F980`) and the loader hooks of
   the fight's kinds aren't ported, so their files load without set-up.
-- **Broken in this commit:** Story stops at state 25, its opening scene (`0x249B50` to `0x249D10`, `0x249940`). Next step.
+- **Story's opening scenes (states 25 to 28)** are the game's own: pictures, subtitles, fades, Cross and Start, from the disc
+  (fight_states.md §5). Without sound (J8.7) the voice counts as over at once, so a picture leaves 30 frames after its last row.
+- **Text fixes that touch every screen**: fonts 6 to 8 used the width table of the font before them and were added to the picture
+  instead of blended; both corrected (text.md §5.1). The pad-button icons are drawn (text.md §6).
 
