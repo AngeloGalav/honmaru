@@ -21,6 +21,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace t4r::diff {
@@ -132,6 +133,8 @@ public:
     bool trace = false;       // print every instruction to stderr
     bool syscall_nop = false;
     std::vector<u32> call_stack; // callees entered by jal/jalr and not yet returned (debugging aid) // syscalls return 0 instead of trapping (whole-frame replays)
+    // Runs another program in this RAM (the sound driver's): its .text, until the next call. Returns the old range.
+    std::pair<u32, u32> set_text(u32 begin, u32 end) { return {std::exchange(text_begin_, begin), std::exchange(text_end_, end)}; }
     bool protect_text = true; // trap on stores into .text (catches runaway pointers)
     u32 stack_top = kStackTop; // $sp at the start of call() (whole-frame tests set the original's depth)
     std::function<void(Ee&, u32)> vu0_micro; // runs the VU0 program at an instruction pair (VCALLMS); none: a trap

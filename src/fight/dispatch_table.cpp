@@ -48,6 +48,7 @@
 #include "fight/pose_drivers.h"
 #include "fight/push.h"
 #include "fight/skeleton_steps.h"
+#include "fight/sound_frame.h"
 #include "fight/chains.h"
 #include "fight/cpu_ai.h"
 #include "fight/fighter_state.h"
@@ -2393,6 +2394,7 @@ const Port kTable[] = {
     P(0x214CB8, 0xA0, none, "req_pump", req_pump(c.ram, hook_call_f); return kVoid;),
     P(0x2152E0, 0, integer, "req_poll", return I(s32(req_poll(c.ram, c.arg(0))));),
     P(0x215358, 0, integer, "req_size", return I(s32(req_size(c.ram, c.arg(0))));),
+    P(0x2153F8, 0, none, "disc_state", wr32(c.ram, 0x1CC9050, c.arg(0)); wr32(c.ram, 0x1CC9054, c.arg(1)); return kVoid;),
     P(0x215410, 0, none, "word_356c04_set", wr32(c.ram, 0x356C04, c.arg(0)); return kVoid;),
     P(0x2154F0, 0, integer, "flow_test_1cc9420", return I(s32(flow_test_1cc9420(c.ram, c.arg(0))));),
     P(0x215510, 0, none, "flow_set_1cc9420", flow_set_1cc9420(c.ram, c.arg(0), c.arg(1)); return kVoid;),
@@ -2670,6 +2672,9 @@ const Port kTable[] = {
     P(0x2226A0, 0x20, integer, "exhibition_music", return I(s32(rd32(c.ram, 0x2CC2B0 + 4 * (c.arg(0) + (hook_call(c.ram, 0x197CC0, {}) == 0 ? 0 : 2)))));),
     P(0x2226F0, 0x20, integer, "stage_music", return I(s32(stage_music(c.ram, hook_call_f, s32(c.arg(0)), c.arg(1))));),
     P(0x222938, 0, integer, "get_356ef4", return I(s32(rd32(c.ram, 0x356EF4)));),
+    P(0x222950, 0, integer, "music_is_playing", return I(rd32(c.ram, 0x356EF8));),
+    P(0x222958, 0x60, none, "sound_frame", sound_frame(c.ram, hook_call_f); return kVoid;),
+    P(0x222AD0, 0x50, none, "sound_driver_start", sound_driver_start(c.ram, hook_call_f); return kVoid;),
     P(0x222C60, 0, none, "sound_say_mono", sound_say_mono(c.ram, c.arg(0)); return kVoid;),
     P(0x222C98, 0, none, "sound_reverb_queue", sound_reverb_queue(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3)); return kVoid;),
     P(0x222D48, 0, none, "sound_cmd_emit_3",
@@ -2687,6 +2692,13 @@ const Port kTable[] = {
     P(0x222FC0, 0x10, none, "sound_fade_out", hook_call(c.ram, 0x222E50, {9, 0xFFFFFFFF, c.arg(0)}); return kVoid;),
     P(0x222FE8, 0, integer, "sound_announce_select",
       return I(s32(sound_announce_select(c.ram, c.arg(0), c.arg(2), c.arg(3), c.arg(4))));),
+    P(0x223540, 0, none, "voice_set", voice_set(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.arg(4)); return kVoid;),
+    P(0x2235F0, 0, none, "voices_off", voices_key(c.ram, 0xB0, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x223640, 0, none, "voice_volume", voice_volume(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
+    P(0x2236A8, 0, none, "voices_on", voices_key(c.ram, 0xC0, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x2236F8, 0, none, "voices_reverb", voices_reverb(c.ram, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x223820, 0xB0, none, "voice_lists_say", voice_lists_say(c.ram, hook_call_f); return kVoid;),
+    P(0x223B08, 0x20, none, "sound_start", sound_start(c.ram, hook_call_f); return kVoid;),
     P(0x223C28, 0x20, none, "stage_reverb", stage_reverb(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x223C88, 0, integer, "sound_channel_find_free", return I(sound_channel_find_free(c.ram));),
     P(0x223CF0, 0, integer, "sound_channel_index_10",
@@ -2695,6 +2707,7 @@ const Port kTable[] = {
       return I(s32(sound_channel_index(c.ram, c.arg(0))));),
     P(0x223D90, 0, integer, "sound_channel_query",
       return I(sound_channel_query(c.ram, c.arg(0), c.arg(1)));),
+    P(0x223EA0, 0, none, "voices_ended", wr32(c.ram, 0x1CCA8C8, c.arg(0)); wr32(c.ram, 0x1CCA8CC, c.arg(1)); return kVoid;),
     P(0x223EB8, 0x50, none, "sound_channels", sound_channels(c.ram, hook_call_f); return kVoid;),
     P(0x224038, 0, integer, "flow_rand_u16_row", return I(s32(flow_rand_u16_row(c.ram, c.arg(1))));),
     P(0x2240B8, 0, integer, "flow_rand_u16_pick",
@@ -2731,6 +2744,7 @@ const Port kTable[] = {
     P(0x224EF0, 0, integer, "second_arg", return I(s32(c.arg(1)));),
     P(0x224EF8, 0, none, "flow_record_1cca468",
       flow_record_1cca468(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
+    P(0x224FD0, 0, integer, "sound_level", return I(rd32(c.ram, 0x2CC790 + 4 * c.arg(0)));),
     P(0x224FE8, 0, none, "sound_channels_reset", sound_channels_reset(c.ram); return kVoid;),
     P(0x225068, 0x20, none, "vs_sounds", if (hook_call(c.ram, 0x225108, {1}) != 0)
         for (u32 s = 0; s < 2; s++) {
@@ -2739,6 +2753,7 @@ const Port kTable[] = {
     P(0x2250E0, 0x10, none, "sounds_19_20", hook_call(c.ram, 0x224508, {0x13}); hook_call(c.ram, 0x224508, {0x14}); return kVoid;),
     P(0x225108, 0, integer, "flow_eq_0_1_3", return I(s32(flow_eq_0_1_3(c.ram, c.arg(0))));),
     P(0x225188, 0, none, "voice_marks_clear", wr32(c.ram, 0x1CCA8F0, 0); return kVoid;),
+    P(0x225198, 0, none, "voice_marks_add", wr32(c.ram, 0x1CCA8F0, rd32(c.ram, 0x1CCA8F0) | (c.arg(0) & 0xF000)); return kVoid;),
     P(0x2251B8, 0, integer, "voice_mark", return I(s32((rd32(c.ram, 0x1CCA8F0) & 0x1000u << (c.arg(0) & 31)) != 0));),
     P(0x2251D8, 0, none, "flow_set_f_2cc7ac", flow_set_f_2cc7ac(c.ram, c.farg(0)); return kVoid;),
     P(0x2251F8, 0x20, none, "sound_volumes", sound_volumes(c.ram, hook_call_f); return kVoid;),
@@ -2776,6 +2791,9 @@ const Port kTable[] = {
     P(0x226E10, 0, integer, "flow_addr_31d1e4", return I(s32(flow_addr_31d1e4(c.arg(0), c.arg(1))));),
     P(0x226F98, 0, none, "backdrop_stop", wr32(c.ram, 0x1CCAA04, 0); return kVoid;),
     P(0x228580, 0x90, integer, "film_start", return I(s32(film_start(c.ram, hook_call_f, c.arg(0), s32(c.arg(1)), c.arg(2), c.arg(3), c.arg(4), c.arg(5))));),
+    P(0x2286D0, 0, none, "film_sound_over", wr32(c.ram, 0x1CCABDC, 1); return kVoid;),
+    P(0x2286E0, 0, none, "music_loaded", wr32(c.ram, 0x1CCABE0, 1); return kVoid;),
+    P(0x228EA0, 0, none, "voice_file_base", wr32(c.ram, 0x1CCAC98 + 4 * c.arg(0), c.arg(1)); return kVoid;),
     P(0x228EB8, 0x10, none, "boot_request_rest", boot_request_rest(c.ram, hook_call_f); return kVoid;),
     P(0x229058, 0x10, integer, "boot_all_loaded", return I(s32(boot_all_loaded(c.ram, hook_call_f)));),
     P(0x2291A8, 0x10, integer, "boot_first_loaded", return I(s32(boot_first_loaded(c.ram, hook_call_f)));),
