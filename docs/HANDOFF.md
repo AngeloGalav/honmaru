@@ -6343,6 +6343,23 @@ Code that still breaks the D21 rules. Fix each item when its code is touched any
 - **Not seen in the app yet.** No round has been played to its end there.
 - **Next:** `0x1A8A78` (at a KO), the end of a match (`0x1DC508`, `0x2227F8`), practice (`0x20DE20`, `0x1AD968`, `0x19E7C8`), Tekken Force.
 
+## 2026-12-22 — J8.5: results, the quick character select, Tekken Force's targets and camera
+
+Ported and matched against the original, 0 mismatches:
+
+- **Main mode 12, the results** of team battle, time attack and survival, with their drawing ([specs/results_screen.md](specs/results_screen.md),
+  test `results_frames`, on the captures of the three modes).
+- **Main mode 7, the quick character select** of VS and team battle ([specs/quick_select.md](specs/quick_select.md), test
+  `quick_select_frames`). Its drawing was tested on a state the app made (spec §5), as no capture of it exists.
+- **Tekken Force:** whom the player faces, the crowd's pushes, the camera ([specs/tekken_force.md](specs/tekken_force.md), test `force_targets`
+  on `tekken_force`). The two-fighter push now shares its solver with the crowd's.
+
+Seen in the app (`--screen front`): the menu's TEAM BATTLE goes to the game's own select, choices are made, and the fight starts.
+**Not proven:** a whole team battle to its results from the menu. The full suite on this build is still to run.
+
+**Without a port:** Tekken Force's waves `0x2602C0` and drawing `0x260A20`, so a Tekken Force fight is not playable; practice's routines; main
+mode 13; the films' player in the app; `0x1DC508`, `0x2227F8`, `0x236018`, `0x1A6348`.
+
 ## 2026-12-22 — J8.5: the end of the game, the screens before the title and the records
 
 Ported and matched against the original (specs `ending.md`, `opening.md`, `records_screen.md`):

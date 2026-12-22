@@ -30,6 +30,7 @@ bool alpha_pass(u64 test, int a) {
 
 struct State {
     u64 test = 0, alpha = 0x44, tex0 = 0, tex1 = 0;
+    u64 scissor = 639ull << 16 | 447ull << 48; // x0, x1, y0, y1, 16 bits each
     u32 picture = 0;
 };
 
@@ -56,14 +57,16 @@ int LayoutRaster::draw(std::span<const u8> ram, const std::vector<LayoutGsCmd>& 
             case 0x43: st.alpha = c.value; break;
             case 0x07: st.tex0 = c.value; break;
             case 0x15: st.tex1 = c.value; break;
+            case 0x41: st.scissor = c.value; break;
             default: break; // CLAMP_2 = 0: repeat
             }
             continue;
         }
-        Tex& t = cache_[st.picture];
-        if (!t.ok && t.pic.w == 0)
+        const bool flat = c.kind == LayoutGsCmd::kFlat;
+        Tex& t = cache_[flat ? 0 : st.picture];
+        if (!flat && !t.ok && t.pic.w == 0)
             t.ok = decode_ram_picture(ram, st.picture, t.pic);
-        if (!t.ok)
+        if (!flat && !t.ok)
             continue;
         ++drawn;
         const s32* q = c.q;
@@ -91,14 +94,16 @@ int LayoutRaster::draw(std::span<const u8> ram, const std::vector<LayoutGsCmd>& 
         };
         const int x0 = (std::min(ax, bx) + 15) >> 4, x1 = (std::max(ax, bx) + 15) >> 4;
         const int y0 = (std::min(ay, by) + 15) >> 4, y1 = (std::max(ay, by) + 15) >> 4;
-        for (int y = std::max(0, y0); y < std::min(h, y1); y++) {
+        const auto side = [&](int shift) { return int(st.scissor >> shift & 0x7FF); }; // both ends drawn
+        for (int y = std::max(side(32), y0); y < std::min({h, y1, side(48) + 1}); y++) {
             const double fy = double(y * 16 - ay) / double(by - ay);
             const int vt = int(std::floor(double(av) + double(bv - av) * fy));
-            for (int x = std::max(0, x0); x < std::min(w, x1); x++) {
+            for (int x = std::max(side(0), x0); x < std::min({w, x1, side(16) + 1}); x++) {
                 const double fx = double(x * 16 - ax) / double(bx - ax);
                 const int us = int(std::floor(double(au) + double(bu - au) * fx));
-                int tx[4];
-                if (!bilinear) {
+                int tx[4] = {0x80, 0x80, 0x80, 0x80};
+                if (flat) {
+                } else if (!bilinear) {
                     const u8* p = fetch(us >> 4, vt >> 4);
                     for (int k = 0; k < 4; k++)
                         tx[k] = p[k];
@@ -115,11 +120,11 @@ int LayoutRaster::draw(std::span<const u8> ram, const std::vector<LayoutGsCmd>& 
                 const int vc[3] = {vr, vg, vb};
                 int cs[3], as;
                 for (int k = 0; k < 3; k++) {
-                    int v = tfx == 1 ? tx[k] : (tx[k] * vc[k] >> 7) + (tfx >= 2 ? va : 0);
+                    int v = flat ? vc[k] : tfx == 1 ? tx[k] : (tx[k] * vc[k] >> 7) + (tfx >= 2 ? va : 0);
                     cs[k] = std::clamp(v, 0, 255);
                 }
                 // TCC: the texel's alpha, MODULATE At·Av >> 7, HIGHLIGHT At + Av, DECAL / HIGHLIGHT2 At; else Av.
-                as = !rgba ? va : tfx == 0 ? std::min(255, tx[3] * va >> 7) : tfx == 2 ? std::min(255, tx[3] + va) : tx[3];
+                as = flat || !rgba ? va : tfx == 0 ? std::min(255, tx[3] * va >> 7) : tfx == 2 ? std::min(255, tx[3] + va) : tx[3];
                 const size_t at = size_t(y) * size_t(w) + size_t(x);
                 if (zte && (ztst == 0 || (ztst == 2 && z < z_[at]) || (ztst == 3 && z <= z_[at])))
                     continue;

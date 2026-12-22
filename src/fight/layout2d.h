@@ -14,15 +14,19 @@ namespace t4r::fight {
 
 // One thing the draw sends to the GS (layout2d.md §2.4–2.6), in order.
 struct LayoutGsCmd {
-    enum Kind : u8 { kPicture, kReg, kSprite };
+    enum Kind : u8 { kPicture, kReg, kSprite, kFlat };
     Kind kind = kReg;
     u8 reg = 0;     // reg: the GS register (0x48 TEST_2, 0x43 ALPHA_2, 0x09 CLAMP_2, 0x07 TEX0_2, 0x15 TEX1_2)
     u64 value = 0;  // reg: its value; picture: the TIM2 picture header's address
-    s32 q[20] = {}; // sprite: RGBAQ, UV, XYZF2, UV, XYZF2 as the PACKED words (4 each)
+    s32 q[20] = {}; // sprite: RGBAQ, UV, XYZF2, UV, XYZF2 as the PACKED words (4 each); flat: the same without a picture
 };
 
 // Where the draw records (null: nowhere). The front screen sets it around a frame; the tests around a call.
 void layout_set_sink(std::vector<LayoutGsCmd>* sink);
+// fn @ 0x1D7060(register, value): one register write (0x41 SCISSOR_2 too), into the sink.
+void layout_register(u8 reg, u64 value);
+// fn @ 0x1D9568(a*, b*, colour*): a sprite of one colour; nothing when a corner is out of the GS's range.
+void layout_flat(std::span<u8> ram, u32 a, u32 b, u32 colour);
 
 constexpr u32 kLayoutView = 0x1CE5060, kLayoutProj = 0x1CE50A0; // 0x248160(), 0x248170()
 constexpr u32 kFrameList = 0x1CE5E90, kPanelList = 0x1CE5ED0;   // §1.1

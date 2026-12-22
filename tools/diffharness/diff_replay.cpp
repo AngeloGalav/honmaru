@@ -9,6 +9,7 @@
 #include <map>
 #include <string>
 
+#include "base/ee_float.h"
 #include "fight/dispatch.h"
 #include "state_run.h"
 
@@ -733,6 +734,376 @@ DIFF_TEST(ending_frames, "main mode 9, the champion's screen and the staff's nam
                 wr32(s, 0x357D94, u32(it & 1));
                 b.run(mode == 1 ? 0x1E0728 : 0x1E1208, {}, "opening " + std::to_string(mode) + "/" + std::to_string(state));
             }
+    }
+    b.close();
+}
+
+// Main mode 7. The drawing needs the select's own layout: a state of the select (docs/specs/quick_select.md §5).
+DIFF_TEST(quick_select_frames, "main mode 7, the quick character select, and its drawing vs the ports") {
+    Bench b{ctx, {}, {}, {}, {}};
+    b.zeroed_all = true;
+    if (!b.open({}, {0x22BAF8u, 0x236018u, 0x2368E8u, 0x236848u, 0x2248A0u, 0x2024A0u, 0x202598u, 0x197888u, 0x224C60u, 0x224B58u, 0x222F60u, 0x222EF0u, 0x222F80u,
+                     0x1E50A0u, 0x1E22A0u, 0x197A88u}))
+        return;
+    auto& rng = ctx.rng;
+    auto& s = b.start;
+    const u32 game = 0x2A8BF8, sel = 0x36C410, one = 0x36C340, two = one + 0x68;
+    const bool drawn = rd32(b.state, 0x357D38) == 7 && rd32(b.state, 0x357D44) >= 2;
+    static constexpr u32 kModes[] = {4, 3, 5, 6, 4, 9, 0, 2, 7, 8, 1, 10};
+    // The time of the buttons: often nothing, else a way or a choice.
+    const auto pads = [&] {
+        static constexpr u32 kPads[] = {0, 0x1000, 0x2000, 0x4000, 0x8000, 0x10, 0x20, 0x40, 0x80, 0x100, 0x800, 0x80};
+        for (u32 k = 0; k < 2; k++) {
+            const u32 pad = kPads[rng.range(0, 11)];
+            wr32(s, 0x356028 + 4 * k, pad);
+            wr32(s, 0x356030 + 4 * k, rng.range(0, 3) ? pad : kPads[rng.range(1, 4)]);
+        }
+    };
+    const auto fresh = [&](u32 mode) {
+        s = b.state;
+        wr32(s, 0x357D38, 7);
+        wr32(s, 0x357D48, 0x1F);
+        wr32(s, game, mode);
+        s[0x2A8C06] = u8(rng.range(0, 2) == 0);
+        s[game + 0x2A] = u8(rng.range(0, 1));
+        for (u32 k = 0; k < 2; k++) {
+            const u32 p = one + 0x68 * k;
+            for (u32 w = 0; w < 0x68; w += 4)
+                wr32(s, p + w, 0);
+            wr32(s, p, u32(rng.range(0, 19)));
+            s[p + 0x23] = u8(k);
+            wr32(s, p + 0x24, 0x7FFFF);
+            wr32(s, p + 4, u32(rng.range(0, 18)));
+            wr32(s, p + 0x64, k);
+            wr32(s, 0x3578A0 + 4 * k, u32(rng.range(0, 60)));
+            s[game + 0x75 + 13 * k] = u8(rng.range(1, 8));
+        }
+        wr32(s, sel + 8, 0x708);
+    };
+    const auto on = [&] {
+        s = b.orig;
+        std::memset(s.data() + kCompareEnd, 0, s.size() - kCompareEnd);
+        wr32(s, 0x1CD07A0, 0x1CD07A8);
+        for (u32 k = 0; k < 12; k += 4)
+            wr32(s, 0x1D40E80 + k, rd32(b.state, 0x1D40E80 + k));
+    };
+    const auto draw = [&](const std::string& name) {
+        if (!drawn)
+            return;
+        on();
+        if (rng.range(0, 4) == 0)
+            wr32(s, 0x1E374F0 + 12 * u32(rng.range(0, 19)), 3);
+        b.run(0x27F9A8, {}, name + " draw");
+    };
+    for (u32 mode : kModes) {
+        const std::string name = "quick " + std::to_string(mode);
+        fresh(mode);
+        b.run(0x1E68D8, {sel, one}, name + " start");
+        on();
+        b.run(0x1E5808, {sel, one, 1}, name + " random");
+        for (int fr = 0; fr < 22; fr++) { // from the start, whatever the pads do
+            on();
+            pads();
+            if (fr == 18)
+                wr32(s, sel + 8, 20); // the time is up
+            b.run(0x1E67B8, {sel, one}, name + " " + std::to_string(fr));
+            if (fr % 8 == 7)
+                draw(name);
+        }
+        for (u32 state = 0; state < 17; state++) { // each state by itself
+            fresh(mode);
+            for (u32 k = 0; k < 2; k++) {
+                const u32 p = one + 0x68 * k, team = u32(rng.range(1, 8));
+                s[p + 0x20] = s[p + 0x21] = u8(k == 0 ? state : rng.range(0, 16));
+                wr32(s, p + 8, u32(rng.range(0, 18)));
+                wr32(s, p + 0x10, u32(rng.range(0, 60)));
+                wr32(s, p + 0x14, u32(rng.range(0, 60)));
+                wr32(s, p + 0x18, rng.range(0, 1) ? rd32(s, p + 0x10) : 5);
+                wr32(s, p + 0x1C, u32(rng.range(0, 2)));
+                wr32(s, p + 0x24, u32(rng.range(0, 0x7FFFF)) | 0x30);
+                wr32(s, p + 0x34, team);
+                const u32 taken = u32(rng.range(0, s32(team)));
+                wr32(s, p + 0x38, taken);
+                for (u32 m = 0; m < 8; m++)
+                    wr32(s, p + 0x40 + 4 * m, m < taken ? u32(rng.range(0, 60)) : ~0u);
+                wr32(s, p + 0x60, u32(rng.range(1, 150)));
+            }
+            b.run(0x1E5768, {sel}, name + " stages");
+            s = b.orig;
+            wr32(s, sel + 0x80, u32(rng.range(0, s32(rd32(s, sel + 0x88)) - 1)));
+            wr32(s, sel + 0x84, u32(rng.range(0, 2)));
+            wr32(s, sel + 0x10, u32(rng.range(0, 3)));
+            wr32(s, sel + 0x94, u32(rng.range(0, 2)));
+            wr32(s, sel + 0x98, u32(rng.range(0, 1)));
+            wr32(s, sel + 0xA4, u32(rng.range(0, 2)));
+            wr32(s, sel + 0x90, rng.range(0, 4) == 0);
+            s[game + 0x24] = 8;
+            wr32(s, game + 0x30, u32(rng.range(0, 9)));
+            pads();
+            if (state % 5 == 4)
+                wr32(s, sel + 8, 30);
+            draw(name + " state " + std::to_string(state));
+            if (drawn)
+                on();
+            b.run(0x1E61A8, {sel, one, two}, name + " player " + std::to_string(state));
+            on();
+            b.run(0x1E5660, {sel, one, 0}, name + " files");
+        }
+        fresh(mode);
+        for (u32 k = 0; k < 8; k++)
+            wr32(s, one + 0x40 + 4 * k, u32(rng.range(0, 60)));
+        b.run(0x1E69D8, {sel, one}, name + " leave");
+        for (u32 state = 0; state < 5; state++) {
+            fresh(mode);
+            wr32(s, 0x357D44, state);
+            wr32(s, sel + 0xC, u32(rng.range(0, 1)));
+            s[game + 5] = u8(rng.range(0, 1));
+            b.run(0x1E6BA0, {}, name + " frame " + std::to_string(state));
+        }
+    }
+    for (u32 who = 0; who < 24; who++)
+        for (u32 k = 0; k < 4; k++) {
+            s = b.state;
+            b.run(0x20F988, {who, k}, "unlocked");
+        }
+    b.close();
+}
+
+// Tekken Force: whom the player faces, the crowd's pushes, its camera (docs/specs/tekken_force.md §2 to §4).
+DIFF_TEST(force_targets, "Tekken Force's targets 0x1B4198, pushes 0x1C0870 and 0x1B90B8, camera 0x21BFF8 vs the ports") {
+    Bench b{ctx, {}, {}, {}, {}};
+    b.zeroed_all = true;
+    if (!b.open({}, {0x1B33C8u, 0x1B3108u, 0x1B2F60u, 0x1B2BA0u, 0x1B2F20u, 0x1B9C00u, 0x1B96E8u, 0x1B74F8u, 0x25C390u, 0x1BFBB0u, 0x1C0348u, 0x21DBA8u,
+                     0x21D9E0u, 0x2248A0u, 0x1952B0u, 0x1951C8u}))
+        return;
+    auto& rng = ctx.rng;
+    auto& s = b.start;
+    const u32 force = rd32(b.state, 0x357468), count = rd32(b.state, 0x3560E0);
+    if (force == 0 || count == 0 || count > 16) {
+        ctx.note("not a Tekken Force state");
+        return;
+    }
+    const u32 self = rd32(b.state, 0x2A9420), other = rd32(b.state, 0x2A9424), first = rd32(b.state, 0x2A9428), marker = force + 0x7E0;
+    std::vector<u32> all{self, other};
+    for (u32 k = 0; k < count; k++)
+        all.push_back(first + 0xF20 * k);
+    const auto real = [&](u32 at) { return ee::F::raw(rd32(b.state, at)); };
+    const auto near = [&](u32 at, s32 reach) { return (real(at) + ee::int_to_f(rng.range(-reach, reach))).bits; };
+    const auto one_of = [&] { return all[size_t(rng.range(1, s32(all.size()) - 1))]; };
+    const auto odds = [&](s32 n) { return rng.range(0, n - 1) == 0; };
+    for (int it = 0; it < 100; it++) {
+        const std::string name = "force " + std::to_string(it);
+        s = b.state;
+        const s32 reach = it % 4 == 0 ? 400 : it % 4 == 1 ? 1500 : 5000; // a scrum, a fight, a street
+        for (u32 f : all) {
+            for (u32 at : {0u, 8u})
+                wr32(s, f + 0xE00 + at, near(self + 0xE00 + at, reach));
+            wr32(s, f + 0xE04, near(self + 0xE04, odds(4) ? 3000 : 50));
+            for (u32 at = 0; at < 12; at += 4) {
+                const ee::F by = ee::F::raw(rd32(s, f + 0xE00 + at)) - real(f + 0xE00 + at);
+                for (u32 part : {0u, 0x4E4u, 0x538u})
+                    wr32(s, f + part + at, (real(f + part + at) + by).bits);
+                for (u32 ball = 0x4B4; ball < 0x534; ball += 16)
+                    if (ball + at != 0x4E4 + at)
+                        wr32(s, f + ball + at, (real(f + ball + at) + by).bits);
+                wr32(s, f + 0x650 + at, ee::int_to_f(rng.range(-60, 60)).bits);
+            }
+            wr16(s, f + 0xE, u16(rng.range(0, 0xFFFF)));
+            s[f + 0x19B] = !odds(6);
+            wr32(s, f + 0x6BC, odds(5) ? 0 : u32(rng.range(1, 0x1000000)));
+            wr32(s, f + 0x4C, odds(3) ? u32(rng.range(0, 9)) : odds(2) ? 6 : 0);
+            wr16(s, f + 0x27E, u16(rng.range(0, 90)));
+            s[f + 0x27C] = odds(3);
+            wr16(s, f + 0x2E4, u16(rng.range(0, 90)));
+            wr16(s, f + 0x14C, odds(5));
+            wr16(s, f + 0x14E, odds(3));
+            wr16(s, f + 0xA2, u16(rng.range(0, 60)));
+            s[f + 0x188] = odds(2);
+            s[f + 0x193] = odds(4);
+            wr32(s, f + 0x68, f == self ? (odds(4) ? marker : one_of()) : self);
+            wr32(s, f + 0x20C, ee::int_to_f(rng.range(0, 8000)).bits);
+        }
+        wr16(s, self + 0x324, u16(odds(4) ? (odds(2) ? 0x1C00 : 0x1800) : rng.range(0, 0xFFFF)));
+        wr32(s, self + 0x334, odds(2) ? 0 : rd32(b.state, self + 0xC0));
+        wr16(s, self + 0x6CE, u16(odds(3) ? (odds(2) ? 0x800 : 0x1000) : rng.range(0, 0x7FF)));
+        wr16(s, self + 0x15C, odds(2) ? rd16(s, rd32(s, self + 0xC0) + 0x10) : u16(1));
+        if (odds(8)) { // the player on the second port
+            s[self + 0x19D] = 1;
+            s[other + 0x19D] = 0;
+            wr16(s, other + 0x6CE, rd16(s, self + 0x6CE));
+        }
+        wr32(s, 0x3577FC, odds(3) ? one_of() : 0);
+        wr32(s, 0x357800, odds(3) ? one_of() : 0);
+        wr32(s, 0x357804, 1);
+        wr32(s, 0x357808, u32(rng.range(0, 2)));
+        wr32(s, force + 0x1DB8, odds(3));
+        for (u32 at : {0u, 8u})
+            wr32(s, marker + 0xE00 + at, near(self + 0xE00 + at, 6000));
+        b.run(0x1B4198, {}, name + " targets");
+        b.run(0x1B3D18, {self}, name + " landed");
+        b.run(0x1B33C8, {self, u32(rng.range(0, 1))}, name + " turn", true);
+        b.run(0x1B9C00, {self, one_of() + 0xE00}, name + " wall", true);
+        b.run(0x1B2BA0, {self, one_of() + 0xE00}, name + " way");
+        b.run(0x1B2F20, {self}, name + " goal");
+        b.run(0x1C0870, {}, name + " crowd");
+        b.run(0x1B90B8, {self, other}, name + " apart");
+        // The camera, with every setting it has.
+        const u32 shot = u32(rng.range(0, 1)) ? 0x1CC9000 : 0x2CA550, set = 0x1CC9930;
+        for (u32 k = 0; k < 12; k += 4) {
+            wr32(s, shot + 0x90 + k, near(self + 0xE00 + k, 4000));
+            wr32(s, shot + 0xA0 + k, near(self + 0xE00 + k, 4000));
+            wr32(s, 0x1CC9910 + k, near(self + 0xE00 + k, 4000));
+        }
+        wr32(s, shot + 0x54, odds(3) ? marker : one_of());
+        wr32(s, shot + 0x58, one_of());
+        wr32(s, shot + 0x5C, odds(5) ? u32(-1234) : u32(rng.range(-1, 3)));
+        wr32(s, shot + 8, odds(2));
+        wr32(s, shot + 0xD8, odds(4));
+        wr32(s, shot + 0xB0, ee::int_to_f(rng.range(300, 900)).bits);
+        wr32(s, set + 0x44, u32(rng.range(0, 2)));
+        wr16(s, self + 0x168, u16(rng.range(0, 40)));
+        if (odds(4)) {
+            wr32(s, 0x2CA7B0, 7);
+            wr32(s, 0x2CA7B4, u32(rng.range(0, 3)));
+            wr32(s, 0x2CA7B8, odds(3));
+        }
+        s[0x2A8C21] = odds(6);
+        wr32(s, other + 0x68, self);
+        b.run(0x21BFF8, {shot, self, other}, name + " camera");
+    }
+    b.close();
+}
+
+// Main mode 12 on a capture of the mode whose results it shows: its layout file is loaded and its nodes found.
+DIFF_TEST(results_frames, "main mode 12, the results of a team battle, a time attack and a survival, with their drawing, vs the ports") {
+    Bench b{ctx, {}, {}, {}, {}};
+    b.zeroed_all = true;
+    if (!b.open({}, {0x22BAF8u, 0x236018u, 0x1D6F80u, 0x1D6F10u, 0x1D9568u, 0x248180u, 0x2368E8u, 0x1FDAC8u, 0x250C78u, 0x250CD8u, 0x222F80u, 0x222EF0u, 0x2248A0u}))
+        return;
+    auto& rng = ctx.rng;
+    auto& s = b.start;
+    const u32 game = 0x2A8BF8, kind = rd32(b.state, game), mine = 0x36EE18;
+    // The codes, on any capture.
+    const u32 at = 0x1C00000;
+    for (int it = 0; it < 24; it++) {
+        s = b.state;
+        for (u32 k = 0; k < 0x40; k++)
+            s[at + k] = u8(rng.range(0, 255));
+        const u32 value = u32(rng.range(0, it & 1 ? 2000000 : 999)), who = u32(rng.range(0, 16));
+        b.run(it & 1 ? 0x20BD18 : 0x20BE98, {at, who, value}, "code pack");
+        s = b.orig;
+        b.run(0x20BCD0, {at, at + 0x40}, "code");
+        s = b.orig;
+        b.run(0x1FF218, {at, u32(rng.range(0, 60)), u32(rng.range(0, 12)), at + 0x80}, "bits read");
+        b.run(0x1FF2E0, {at, u32(rng.range(0, 4095)), u32(rng.range(0, 60)), u32(rng.range(1, 12))}, "bits write");
+        s[at + 0x40 + u32(rng.range(0, 11))] = it == 0 ? 0 : s[at + 0x40];
+        b.run(0x248AB8, {u32(it & 1), it % 5 == 4 ? 0 : at + 0x40}, "code line start");
+        s = b.orig;
+        wr32(s, 0x1CE5C30, u32(it >> 1 & 1));
+        wr32(s, 0x1CE5C3C, u32(rng.range(0, 72)));
+        const u32 pad = u32(it & 1);
+        wr32(s, 0x356020 + 4 * pad, it % 3 ? 0 : 0x3090);
+        wr32(s, 0x356028 + 4 * pad, 0x1000);
+        wr32(s, 0x1CD07A0, 0x1CD07A8);
+        b.run(0x248B48, {}, "code line");
+    }
+    if (kind < 4 || kind > 6 || rd32(b.state, kind == 4 ? 0x1D83E90 : 0x1E3410C) == 0) {
+        b.close();
+        return;
+    }
+    const auto on = [&] {
+        s = b.orig;
+        std::memset(s.data() + kCompareEnd, 0, s.size() - kCompareEnd);
+        wr32(s, 0x1CD07A0, 0x1CD07A8);
+        for (u32 k = 0; k < 12; k += 4)
+            wr32(s, 0x1D40E80 + k, rd32(b.state, 0x1D40E80 + k));
+    };
+    for (int it = 0; it < 3; it++) {
+        const std::string name = "results " + std::to_string(kind) + "/" + std::to_string(it) + " ";
+        s = b.state;
+        wr32(s, 0x357D38, 12);
+        wr32(s, 0x357D44, 0);
+        wr32(s, 0x357D48, 0x1F);
+        wr32(s, 0x357604, 1);
+        wr32(s, 0x357614, u32(it != 0));
+        s[game + 0x29] = 0;
+        wr32(s, mine, u32(it & 1));
+        wr32(s, mine + 4, u32(rng.range(0, 16)));
+        wr32(s, mine + 8, u32(rng.range(0, 3) ? 0 : rng.range(1, 19)));
+        u32 start = 0;
+        if (kind == 4) {
+            u32 fights = 0;
+            for (u32 team : {0x69u, 0x76u}) {
+                for (u32 k = 0; k < 9; k++)
+                    s[game + team + k] = u8(it == 2 ? rng.range(0, 0x54) : rng.range(0, 16));
+                s[game + team + 12] = u8(rng.range(1, 8));
+            }
+            for (u32 a = 0, c = 0; a < s[game + 0x75] && c < s[game + 0x82]; fights++) {
+                const u32 how = u32(rng.range(1, 3));
+                wr16(s, game + 0x48 + 2 * fights, u16(how));
+                a += how != 1, c += how != 2;
+            }
+            s[game + 0x68] = u8(fights);
+            start = 0x265660;
+        } else if (kind == 5) {
+            u32 whole = 0;
+            for (u32 f = 0; f < 8; f++) {
+                const u32 r = 0x1E33D40 + 0x68 * f, rounds = u32(rng.range(2, 3));
+                s[r] = 1, s[r + 1] = u8(rounds), s[r + 0x14] = u8(rng.range(0, 16));
+                wr32(s, r + 0xC, rounds == 3);
+                for (u32 k = 0; k < 4; k++) {
+                    const u32 time = k < rounds ? u32(rng.range(200, 6000)) : 0;
+                    wr32(s, r + 0x24 + 0x10 * k, time);
+                    whole += time;
+                }
+            }
+            wr32(s, game + 0x40, whole * 60 / 100 + 40);
+            start = 0x266CF0;
+        } else {
+            u32 wins = 0;
+            for (u32 k = 0; k < 21; k++) {
+                const u32 times = rng.range(0, 2) ? 0 : u32(rng.range(1, 3));
+                wr32(s, game + 0x68 + 4 * k, times);
+                wins += times;
+            }
+            wr32(s, game + 0x50, it == 1 ? 1 : it == 2 ? 1234 : wins);
+            wr32(s, 0x3575D8, u32(rng.range(0, 600000)));
+            start = 0x266F50;
+        }
+        b.run(start, {}, name + "start");
+        for (int fr = 0; fr < 120; fr++) {
+            on();
+            const u32 page = kind == 4 ? 0x1D83E58 : kind == 5 ? 0x1D84018 : 0x1D84038;
+            const u32 step = rd32(s, page), last = kind == 4 ? 4 : kind == 5 ? 6 : 7;
+            static constexpr u32 kPads[] = {0, 0, 0x1000, 0x4000, 0x3090, 0x5000};
+            for (u32 k = 0; k < 4; k++) {
+                const u32 pad = kPads[rng.range(0, 5)];
+                wr32(s, 0x356020 + 4 * k, pad);
+                wr32(s, 0x356028 + 4 * k, step == last && fr > 100 ? 0x800 : kind == 4 && fr == 95 ? 0x100 : pad);
+                wr32(s, 0x356030 + 4 * k, pad);
+            }
+            if (kind == 5 && fr % 4 == 3) { // most of the waits cut short
+                if (step == 1 || step == 8)
+                    wr32(s, page + 4, 1);
+                if (step == 2)
+                    wr32(s, page + 0xC, 30);
+                if (step == 3)
+                    wr32(s, page + 4, rd32(s, page + 4) + 6);
+                if (step == 5)
+                    wr32(s, page + 0x18, u32(rng.range(1, 2)));
+            }
+            if (kind == 5 && fr == 50)
+                wr32(s, page + 8, 6);
+            if (kind == 6 && fr % 6 == 5)
+                wr32(s, 0x35760C, u32(rng.range(0, 260)));
+            b.run(0x26C178, {}, name + std::to_string(fr));
+            if (rd32(b.orig, 0x357D48) != 0x1F)
+                break;
+            if (fr % 3 == 0) {
+                on();
+                b.run(0x26D430, {}, name + "draw " + std::to_string(fr));
+            }
+        }
     }
     b.close();
 }

@@ -160,6 +160,23 @@ void draw_sprite(std::span<u8> ram, const vec::Mat& m, bool divide, u32 p, u32 t
 
 void layout_set_sink(std::vector<LayoutGsCmd>* sink) { g_sink = sink; }
 
+void layout_register(u8 r, u64 value) { reg(r, value); }
+
+void layout_flat(std::span<u8> ram, u32 a, u32 b, u32 colour) {
+    for (u32 p : {a, b})
+        if (rd32(ram, p + 8) > 0xFFFF0 || rd32(ram, p) > 0xFFFF || rd32(ram, p + 4) > 0xFFFF)
+            return;
+    if (!g_sink)
+        return;
+    LayoutGsCmd c{LayoutGsCmd::kFlat, 0, 0, {}};
+    for (u32 k = 0; k < 4; k++) {
+        c.q[k] = s32(rd32(ram, colour + 4 * k));
+        c.q[8 + k] = s32(rd32(ram, a + 4 * k));
+        c.q[16 + k] = s32(rd32(ram, b + 4 * k));
+    }
+    g_sink->push_back(c);
+}
+
 void layout_proj_rows(std::span<u8> ram, u32 dst, u32 proj) {
     dst &= ~15u, proj &= ~15u;
     for (u32 k = 0; k < 8; k++)

@@ -17,4 +17,9 @@ void body_push(std::span<u8> ram, u32 sp, PushCall call);
 // sp is the original's 0x1A0-byte frame (b's spheres are copied to sp+0).
 void body_push_solve(std::span<u8> ram, u32 a, u32 b, u32 sp);
 
+// Tekken Force: everyone against everyone (docs/specs/tekken_force.md §3).
+void crowd_push(std::span<u8> ram, u32 sp, PushCall call);             // 0x1C0870, frame 0x240
+bool crowd_push_pair(std::span<u8> ram, PushCall call, u32 a, u32 b);  // 0x1C0348
+bool crowd_push_bodies(std::span<u8> ram, u32 a, u32 b, u32 sp);       // 0x1BFBB0, frame 0x1A0
+
 } // namespace t4r::fight

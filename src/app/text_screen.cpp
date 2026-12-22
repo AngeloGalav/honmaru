@@ -508,7 +508,7 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
                              rd32(ram_, p1 + 0x15C), rd32(ram_, p2 + 0x15C));
             }
             loop_tail(ram_);
-        } else if (mode == 1 || mode == 5 || mode == 9 || mode == 11) { // the logo, the notice, the end of the game, the records
+        } else if (mode == 1 || mode == 5 || mode == 9 || mode == 7 || mode == 11 || mode == 12) { // the logo, the notice, the end of the game, the quick select, the records, the results
             g_backdrop = &backdrop_;
             wr32(ram_, 0x1CD07A0, 0x1CD07A8); // the text queue
             wr32(ram_, kPacketPtr1, kPacketStart1);
@@ -517,7 +517,7 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
             g_backdrop = nullptr;
             fight::dispatch_set_outside(main_menu_outside);
             loop_tail(ram_);
-        } else if (mode != 2) { // the films (8), the results (12): no port yet, so back to the menu
+        } else if (mode != 2) { // the films (8), the demo (13): no port yet, so back to the menu
             std::fprintf(stderr, "front: main mode %u has no port yet\n", mode);
             away_ = true;
         } else {
@@ -527,7 +527,7 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
             // return to attract) and THEATER are cancelled.
             const u32 to = rd32(ram_, 0x357D3C);
             const u32 kind = rd32(ram_, 0x2A8BF8);
-            if ((to == 4 || to == 6 || to == 7) && (kind == 9 || to != 6)) {
+            if (kind == 9 || to == 4 || (to == 7 && (kind == 7 || kind == 8))) {
                 away_ = true;
                 auto s = std::make_unique<ModeScreen>();
                 if (kind != 9 && s->init(eng, int(kind), err))
@@ -535,7 +535,7 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
                 else if (kind != 9)
                     std::fprintf(stderr, "front: mode %u: %s\n", kind, err.c_str());
             } else {
-                if (to != 0xE && to != 3 && to != 6) {
+                if (to != 0xE && to != 3 && to != 6 && to != 7) {
                     wr32(ram_, 0x357D3C, 0xE);
                     wr32(ram_, 0x357D48, 7);
                     wr32(ram_, 0x356008, 0);
@@ -568,6 +568,13 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
         fight::dispatch_set_sp(0x01FFFF00);
         fight::layout_set_sink(&gs);
         fight::dispatch(ram, 0x249A68, nullptr, 0);
+        fight::layout_set_sink(nullptr);
+    }
+    if ((mode_now == 7 || mode_now == 12) && live_menu_) { // the quick select and the results: 0x27FDE8's draw for them
+        fight::dispatch_set_outside(menu_outside);
+        fight::dispatch_set_sp(0x01FFFF00);
+        fight::layout_set_sink(&gs);
+        fight::dispatch(ram, mode_now == 7 ? 0x27F9A8 : 0x26D430, nullptr, 0);
         fight::layout_set_sink(nullptr);
     }
     if (menu) {
@@ -617,7 +624,7 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
         lists_.draw_and_reset(ram, px.data(), 640, 448);
     // The direct glyph packets (the timer digits) go over the lists. The static view draws the
     // capture's own buffer; the run, what the ported code wrote this frame.
-    if (have_text_ && (menu || (live_menu_ && (mode_now == 1 || mode_now == 5 || mode_now == 9)))) // what the menu printed this frame
+    if (have_text_ && (menu || (live_menu_ && (mode_now == 1 || mode_now == 5 || mode_now == 7 || mode_now == 9 || mode_now == 12)))) // what the menu printed this frame
         draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
     else if (have_text_ && !run_ && !live_menu_) // the static view: the capture's queued text (the printer's draw, 0x22B6A0)
         draw_text_queue(ram, text_, px.data(), 640, 448);
