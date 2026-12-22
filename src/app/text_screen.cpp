@@ -580,17 +580,18 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
             std::fprintf(stderr, "front: main mode %u has no port yet\n", mode);
             away_ = true;
         } else {
+            wr32(ram_, 0x1CD07A0, 0x1CD07A8); // the text queue: Tekken Force's page prints into it
             fight::dispatch(ram_, 0x1E0AA0, nullptr, 0);
             // The game's own switch enters the options (3) and the select (6). The fights that skip the select
-            // (4), the quick select (7) and TEKKEN FORCE go to the older screens or nowhere; THEATER is cancelled.
+            // (4) and practice's quick select (7) go to the older screens; THEATER is cancelled.
             const u32 to = rd32(ram_, 0x357D3C);
             const u32 kind = rd32(ram_, 0x2A8BF8);
-            if (kind == 9 || to == 4 || (to == 7 && (kind == 7 || kind == 8))) {
+            if (to == 4 || (to == 7 && (kind == 7 || kind == 8))) {
                 away_ = true;
                 auto s = std::make_unique<ModeScreen>();
-                if (kind != 9 && s->init(eng, int(kind), err))
+                if (s->init(eng, int(kind), err))
                     eng.push_screen(std::move(s));
-                else if (kind != 9)
+                else
                     std::fprintf(stderr, "front: mode %u: %s\n", kind, err.c_str());
             } else {
                 if (to != 0xE && to != 1 && to != 3 && to != 6 && to != 7) {
@@ -629,14 +630,15 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
         fight::layout_set_sink(nullptr);
     }
     if (menu) {
-        if (mode_now == 2) // the text queue starts empty: the main menu's help box prints into it
+        if (mode_now == 2 && !live_menu_) // the text queue starts empty: the main menu's help box prints into it
             wr32(ram, 0x1CD07A0, 0x1CD07A8);
         fight::dispatch_set_outside(menu_outside);
         fight::dispatch_set_sp(0x01FFFF00);
         fight::layout_set_sink(&gs);
         // 0x27FDE8's draw by mode: the main menu, or the options page (table 0x32DC80; page 0 only).
         if (mode_now == 2)
-            fight::dispatch(ram, 0x27D310, nullptr, 0);
+            for (u32 draw : {0x27D8B0u, 0x27D310u, 0x27D000u, 0x2723C8u})
+                fight::dispatch(ram, draw, nullptr, 0);
         else if (rd32(ram, 0x3576AC) == 2)
             fight::dispatch(ram, 0x273C98, nullptr, 0);
         fight::layout_set_sink(nullptr);

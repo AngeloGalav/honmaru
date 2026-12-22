@@ -19,6 +19,7 @@ void pause_page_lines(std::span<u8> ram, u32 sp, StepCall call);
 void pause_page_frame(std::span<u8> ram, StepCall call);
 // fn @ 0x2723C8(): draws the page. Frame 0x120.
 void pause_page_draw(std::span<u8> ram, u32 sp, StepCall call);
+void force_page_text(std::span<u8> ram, u32 sp, StepCall call);
 // fn @ 0x27C358(x, y; list, which): yes and no. Frame 0xD0.
 void pause_yes_no(std::span<u8> ram, u32 x, u32 y, u32 list, u32 which, u32 sp, StepCall call);
 // The slide's pieces: 0x2712B0(player, on, list), 0x272138, 0x2730B8 and 0x273468 (from, to, now).

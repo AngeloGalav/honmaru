@@ -361,6 +361,15 @@ void pause_yes_no(std::span<u8> ram, u32 x, u32 y, u32 list, u32 which, u32 sp, 
     c(0x2367E8, {no, sp + 0x40});
 }
 
+// 0x2735F0, once Tekken Force's page is in: its two texts into their boxes.
+void force_page_text(std::span<u8> ram, u32 sp, StepCall call) {
+    const Page c{ram, call};
+    for (const auto& [text, box] : {std::pair{0xE4u, 0x1E341F0u}, std::pair{0xE3u, 0x1E341D0u}}) {
+        c(0x248758, {text, sp});
+        c(0x234710, {box, sp, 6, 7});
+    }
+}
+
 void pause_page_draw(std::span<u8> ram, u32 sp, StepCall call) {
     const Page c{ram, call};
     if (!c.loaded())

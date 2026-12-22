@@ -1276,6 +1276,62 @@ DIFF_TEST(force_waves, "Tekken Force's waves, events, items and doors 0x2602C0 v
     b.close();
 }
 
+DIFF_TEST(force_setup, "Tekken Force's start: 0x25DB70, the script's links 0x25DBE8, the lists 0x25DCA0 and the panel 0x262118 vs the ports") {
+    Bench b{ctx, {}, {}, {}, {}};
+    b.zeroed_all = true;
+    if (!b.open({}, {0x25D6E0u, 0x25DA70u, 0x261A60u, 0x25ECC0u, 0x189D18u, 0x1B4120u}))
+        return;
+    auto& rng = ctx.rng;
+    auto& s = b.start;
+    const u32 force = rd32(b.state, 0x357468);
+    if (force == 0 || force >= kCompareEnd || rd32(b.state, 0x3560E0) == 0 || rd32(b.state, 0x3560E0) > 16) {
+        ctx.note("not a Tekken Force state");
+        return;
+    }
+    const auto odds = [&](s32 n) { return rng.range(0, n - 1) == 0; };
+    const auto some = [&](s32 low, s32 high) { return u32(rng.range(low, high)); };
+    const u32 one = rd32(b.state, 0x2A9420), two = rd32(b.state, 0x2A9424), places = rd32(b.state, force + 8), script = rd32(b.state, force + 4);
+    const u32 count = rd16(b.state, places + 6);
+    for (int it = 0; it < 60; it++) {
+        const std::string name = "start " + std::to_string(it);
+        s = b.state;
+        const bool second = odds(2);
+        s[one + 0x19D] = second, s[two + 0x19D] = !second;
+        b.run(0x25DB70, {}, name + " open");
+        s = b.orig;
+        wr32(s, 0x2A8C28, some(0, 3));
+        wr32(s, 0x357D44, odds(3) ? 0x12 : 0x11);
+        if (odds(8))
+            wr32(s, rd32(s, force), 0x3F8CCCCD); // another version of the script
+        if (odds(6))
+            wr16(s, places, u16(some(0, 3)));
+        const u32 player = second ? two : one;
+        wr16(s, player + 0x7E, u16(some(0, 0xFFFF)));
+        for (u32 head : {0u, 4u}) // other actions and places in the script
+            for (u32 zone = rd32(s, script + head); zone != 0; zone = rd32(s, zone))
+                for (u32 event = rd32(s, zone + 8); event != 0; event = rd32(s, event))
+                    for (u32 act = rd32(s, event + 8); act != 0; act = rd32(s, act)) {
+                        if (it == 0 || odds(2))
+                            continue;
+                        wr16(s, act + 0x40, u16(some(0, 10)));
+                        wr16(s, act + 8, odds(5) ? u16(0x7FFF) : rd16(s, places + 0xC10 + 0x10 * some(0, s32(count) - 1) + 0xC));
+                        wr16(s, act + 0xC, u16(some(0, 7)));
+                    }
+        for (u32 i = 0; i < rd32(s, 0x3560E0); i++) // enemies and barrels
+            if (const u32 body = rd32(s, rd32(s, 0x2A9428) + 0xF20 * i + 0xF0C); odds(5) && body != 0)
+                wr16(s, body + 0x14, u16(some(0, 2)));
+        const std::vector<u8> ready = s;
+        b.run(0x25DBE8, {}, name + " links");
+        s = ready;
+        b.run(0x262118, {}, name + " panel");
+        s = b.orig; // the second time the bars have moved already
+        b.run(0x262118, {}, name + " panel again");
+        s = ready;
+        b.run(0x25DCA0, {}, name);
+    }
+    b.close();
+}
+
 // Main mode 12 on a capture of the mode whose results it shows: its layout file is loaded and its nodes found.
 DIFF_TEST(results_frames, "main mode 12, the results of a team battle, a time attack and a survival, with their drawing, vs the ports") {
     Bench b{ctx, {}, {}, {}, {}};

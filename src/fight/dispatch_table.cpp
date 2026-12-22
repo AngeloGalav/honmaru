@@ -100,6 +100,7 @@
 #include "fight/quick_select.h"
 #include "fight/force_target.h"
 #include "fight/force_camera.h"
+#include "fight/force_setup.h"
 #include "fight/force_waves.h"
 #include "fight/draw_fighters.h"
 #include "fight/draw_frame.h"
@@ -1055,6 +1056,7 @@ const Port kTable[] = {
     P(0x1B4090, 0, none, "flow_demo_health_reset",
       flow_demo_health_reset(c.ram, c.arg(0)); return kVoid;),
     P(0x1B4108, 0, none, "flow_clear_3577fc_quad", flow_clear_3577fc_quad(c.ram); return kVoid;),
+    P(0x1B4120, 0, none, "force_marker_open", force_marker_open(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x1B4198, 0x20, none, "force_target_frame", force_target_frame(c.ram, hook_call_f); return kVoid;),
     // The shift of the scratch point at arg(2) ({x, y, z} floats; y untouched) by the
     // body-collision offset entry for (u16 f+0x3E, kind(id)) — the bone_adjust helper.
@@ -3353,10 +3355,14 @@ const Port kTable[] = {
     P(0x25D050, 0x60, none, "force_item_frame", force_item_frame(c.ram, hook_call_f, c.arg(0), c.arg(1)); return kVoid;),
     P(0x25D608, 0, none, "force_barrel_free", force_barrel_free(c.ram, c.arg(0)); return kVoid;),
     P(0x25D670, 0, integer, "force_barrel_take", return I(s32(force_barrel_take(c.ram, c.arg(0))));),
+    P(0x25D6E0, 0x20, none, "force_script_links", force_script_links(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x25DAB0, 0, none, "flow_set_357468_8_flag",
       flow_set_357468_8_flag(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x25DAD8, 0, integer, "self_rel_pair_finalize",
       return I(s32(self_rel_pair_finalize(c.ram, c.arg(0), c.arg(1))));),
+    P(0x25DB70, 0x10, none, "force_open", force_open(c.ram, hook_call_f); return kVoid;),
+    P(0x25DBE8, 0x30, none, "force_script_check", force_script_check(c.ram, hook_call_f); return kVoid;),
+    P(0x25DCA0, 0x80, none, "force_start", force_start(c.ram, hook_call_f); return kVoid;),
     P(0x25E208, 0, integer, "force_if_wave", return I(s32(force_if_wave(c.ram, c.arg(0), c.arg(1))));),
     P(0x25E240, 0, integer, "force_if_beaten", return I(s32(force_if_beaten(c.ram, c.arg(0), c.arg(1))));),
     P(0x25E328, 0, integer, "force_if_enemy", return I(s32(force_if_enemy(c.ram, c.arg(0), c.arg(1))));),
@@ -3369,6 +3375,7 @@ const Port kTable[] = {
     P(0x25ECC0, 0x80, none, "force_event", force_event(c.ram, hook_call_f, c.arg(0), c.sp); return kVoid;),
     P(0x2602C0, 0x100, none, "force_frame", force_frame(c.ram, hook_call_f, c.arg(0), c.sp); return kVoid;),
     P(0x2614D8, 0x300, integer, "force_item_wall", return I(s32(force_item_wall(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2), c.sp, ee::F::raw(c.farg(0)))));),
+    P(0x262118, 0x90, none, "force_panel_open", force_panel_open(c.ram, hook_call_f); return kVoid;),
     P(0x2623B8, 0, none, "flow_set_f_2dd7c4", flow_set_f_2dd7c4(c.ram, c.farg(0)); return kVoid;),
     P(0x2623C8, 0, none, "block_2dcdd0_find4", block_2dcdd0_find4(c.ram, c.arg(0)); return kVoid;),
     P(0x262470, 0, none, "block_2dcdd0_find1_demo",
@@ -3657,6 +3664,7 @@ const Port kTable[] = {
     P(0x2730B8, 96, none, "pause_lines_in", pause_lines_in(c.ram, c.arg(0), c.arg(1), c.arg(2), c.sp, hook_call_f); return kVoid;),
     P(0x273220, 0x60, none, "options_grow", options_grow(c.ram, hook_call_f, c.farg(0), c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.arg(4), c.arg(5)); return kVoid;),
     P(0x273468, 64, none, "pause_text_in", pause_text_in(c.ram, c.arg(0), c.arg(1), c.arg(2), hook_call_f); return kVoid;),
+    P(0x2735F0, 0x410, none, "force_page_text", force_page_text(c.ram, c.sp, hook_call_f); return kVoid;),
     P(0x273650, 0x10, none, "init_text_boxes", init_text_boxes(c.ram, hook_call_f, 0x273650); return kVoid;),
     P(0x273780, 0, none, "options_set_sub", wr32(c.ram, 0x3576AC, c.arg(0)); return kVoid;),
     P(0x273788, 0, integer, "options_sub", return I(s32(rd32(c.ram, 0x3576AC)));),
