@@ -86,6 +86,13 @@ DIFF_TEST(begin_entrance, "mode 4's state 12 (0x1DF968): which entrance to show 
         std::memcpy(ee.host_ptr(0, Ee::kRamSize), state.data(), state.size());
         std::span<u8> ram(ee.host_ptr(0, Ee::kRamSize), Ee::kRamSize);
         match(ram, ctx.rng);
+        if (ctx.rng.chance(0.5)) { // more of the story's own entrances: a person in Arcade or Story, stage 6 or 7
+            wr32(ram, G, 2);
+            wr32(ram, G + 0x30, u32(ctx.rng.range(6, 7)));
+            wr32(ram, 0x2AC864, 0);
+            wr32(ram, 0x356078, 0);
+            ram[fighter(ram, u32(ctx.rng.range(0, 1))) + 0x19D] = 0;
+        }
         const std::vector<u8> base(ram.begin(), ram.end());
         ee.hle(0x198DD0, [](Ee& e) { wr32(std::span<u8>(e.host_ptr(0, Ee::kRamSize), Ee::kRamSize), kLog, e.g32(4) + 1); },
                "round_action");

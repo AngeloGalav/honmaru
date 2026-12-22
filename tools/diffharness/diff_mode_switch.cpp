@@ -113,6 +113,11 @@ DIFF_TEST(mode_switch, "fn_001978D0 (the loop tail's mode and sub-state switch) 
         wr32(ram, kMode, now);
         return {now, r.chance(0.4) ? 4 : u32(r.range(0, 13))};
     });
+    for (u32 before = 0; before < 15; before++) // the film's buffers, by the mode left
+        run_state(ctx, 0x205408, 1, [before](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+            shake(ram, r);
+            return {before};
+        });
     run_state(ctx, 0x196F60, 20, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
         shake(ram, r);
         for (u32 f : {rd32(ram, 0x2A9420), rd32(ram, 0x2A9424)})
