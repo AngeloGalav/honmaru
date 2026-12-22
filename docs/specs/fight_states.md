@@ -221,3 +221,37 @@ block (test `scene_text_places`):
 **The draw (`0x249A68`).** The layout's camera at 200 (as layout2d.md), the object whose id is the picture (hidden from the list), then
 the whole list, and the text's place for "SKIP". Compared with the story_intro_law screenshot: mean difference 6.9 of 255.
 
+
+## 6. The start of a fight: states 10 and 12 (verified: `begin_*` tests on story_battle)
+
+**10 (`0x1DF830`).** The replay film's buffers (`0x268FF8`: 300 entries at 0x71E300, 0x57800 bytes at 0x7240C0), G + 0x2C = 0, the
+computer takes the sides nobody plays, the HUD's counters (kinds 1 and 10: `0x1FA7E0`; others `0x1F0DD8`), then `0x198B48`; state 11.
+
+**The fight (`0x198B48`).** In order: the stage's reverb (`0x223C28`: a 6-byte sound command 0xD0 from `0x31CFC0 + 0x14 * stage`), the
+rounds to win (G + 0x2B, at most 5; most rounds = 2n - 1), both fighters' health and rounds won, who the computer plays (+0x19D: 0 a
+person, 1 the computer; Tekken Force's others 2, 3 or 4), the distance `0x225898`, music, waves, the replay's header.
+
+- Health (`0x1971D8`): a base by game kind at `0x309C38` (VS: times the handicap / 100, at least 1) times the character's percent at
+  `0x309C50`.
+- Music (`0x2226F0`): by stage at `0x31ABF0`; 0x2C means one of 19 at random; side 0 or 1 gives 0x27 or 0x26. The exhibition swaps sides.
+- Stage sounds (`0x221E08`): up to 6 records of 0x40 at `0x1CC9D30` with ids, place and an update routine. Stages 0-6, 8, 9 and 13 have some.
+- Waves (`0x1B1FE0`): three of 0x1060 at `0x3580F0`; the stage's list is at `0x30A710 + 8 * stage`. Each starts after 1024 steps, each
+  repeated until `0x1B1B50` returns 0.
+- Replay header at `0x357DC0`: when a replay plays, the match's settings come from it; else they are saved into it.
+
+**12 (`0x1DF968`).** Chooses the round action `0x198DD0` is asked for, the first that applies:
+
+| Action | When |
+| --- | --- |
+| 0x10 | `[0x2AC864]` is set (then cleared) |
+| 0x16, 0x18 | kind 8, kind 7 |
+| 0x11, 0x12 | the demo camera is active: stage 13, others |
+| 5 | `[0x356078]` is set |
+| 0x1B, 0x1E | kind 2, stage 6, a person plays character 14, 9 |
+| 0x1C, 0x1F | kind 2, stage 7, a person plays 14, 13; once (G + 0x18, G + 0x19) |
+| 9 | stage 7, the computer plays 13, G + 0x17 clear; the ladder's first stage 11 becomes 9 |
+| 0x1A | kind 10 and a fighter with record 9 |
+| 3 | the computer on side 0 against a person, G + 0x16 clear; or not both computers and G + 0x15 set |
+| 2 | otherwise |
+
+Then the fade in (once, 16 frames), the score's records (not for kinds 1 and 10), state 13.
