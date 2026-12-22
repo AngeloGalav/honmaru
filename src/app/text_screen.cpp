@@ -408,8 +408,8 @@ ModeScreen::Picks fight_picks(std::span<u8> ram) {
 void FrontScreen::draw_scene(std::span<u8> ram, u32* px) {
     if (!picture_) {
         picture_ = std::make_unique<GamePicture>();
-        if (std::getenv("T4R_MENU_SEED") && rd32(ram, 0x1D43670) > 0x1D42C70) // a capture's stage textures were sent long ago
-            wr32(ram, 0x357434, 1);
+        if (const char* seed = std::getenv("T4R_MENU_SEED")) // a capture's textures were sent long ago
+            picture_->restore(std::string(seed).substr(0, std::string(seed).rfind('/') + 1) + "GS.bin");
     }
     fight::dispatch_set_outside(fight_outside);
     picture_->draw(ram, px);

@@ -5,6 +5,7 @@
 // the loader's textures are sent once.
 
 #include <span>
+#include <string>
 
 #include "base/bytes.h"
 #include "gs/geometry.h"
@@ -17,6 +18,7 @@ public:
     GamePicture() : geometry_(gs_) {}
     // One frame, 640 by 448, from the RAM the ported code runs on. The caller has set the dispatcher's outside.
     void draw(std::span<u8> ram, u32* px);
+    void restore(const std::string& gs_bin); // developer aid: the GS of the capture the RAM comes from
 
 private:
     gs::Gs gs_;

@@ -1151,4 +1151,22 @@ void Gs::raster_band(int band) const {
     }
 }
 
+// A version word, the registers, local memory (tools/pcsx2_state/gsdump.py).
+bool Gs::restore(ByteSpan b) {
+    if (b.size() < 0x1A9 + (4u << 20))
+        return false;
+    sync();
+    size_t o = 4;
+    auto next = [&] { const u64 v = rd64(b, o); o += 8; return v; };
+    Regs& r = regs;
+    r.prim = next(), r.prmodecont = next(), r.texclut = next(), r.scanmsk = next(), r.texa = next(), r.fogcol = next(), r.dimx = next(), r.dthe = next(),
+    r.colclamp = next(), r.pabe = next(), r.bitbltbuf = next(), r.trxdir = next(), r.trxpos = next(), r.trxreg = next(), next();
+    for (Context& c : r.ctx)
+        c.xyoffset = next(), c.tex0 = next(), c.tex1 = next(), c.clamp = next(), c.miptbp1 = next(), c.miptbp2 = next(), c.scissor = next(), c.alpha = next(),
+        c.test = next(), c.fba = next(), c.frame = next(), c.zbuf = next();
+    std::copy_n(b.begin() + 0x1A9, 4u << 20, vram_.mem.begin());
+    vram_changed();
+    return true;
+}
+
 } // namespace t4r::gs

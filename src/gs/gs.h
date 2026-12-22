@@ -51,6 +51,7 @@ class Gs {
     void gif(const u8* data, size_t qwc, int path = 2); // GIF tags; a packet may continue in the next call
     void write(u8 reg, u64 value);                      // one A+D register
     void sync();                                        // draw what is queued and write the surfaces back
+    bool restore(ByteSpan state); // developer aid: a PCSX2 save state's GS.bin
     void vram_changed(); // after writing through vram(): drop every decoded copy
 
     // The picture at a frame buffer: w x h pixels as 0xFFBBGGRR (DISPFB's base in FRAME's unit of 2048 words).

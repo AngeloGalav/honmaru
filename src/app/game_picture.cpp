@@ -3,11 +3,20 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 
 #include "fight/dispatch.h"
 #include "fight/draw_frame.h"
 
 namespace t4r {
+
+void GamePicture::restore(const std::string& gs_bin) {
+    std::ifstream f(gs_bin, std::ios::binary);
+    const Bytes b{std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+    if (!gs_.restore(b))
+        std::fprintf(stderr, "picture: no GS state at %s: the stage has no textures\n", gs_bin.c_str());
+}
 
 void GamePicture::draw(std::span<u8> ram, u32* px) {
     static const bool timed = std::getenv("T4R_PICTURE_TIME") != nullptr; // developer aid: where the time goes

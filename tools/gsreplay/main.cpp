@@ -25,22 +25,6 @@ Bytes load(const std::string& p) {
     std::ifstream f(p, std::ios::binary);
     return Bytes(std::istreambuf_iterator<char>(f), {});
 }
-// GS.bin: a version word, the registers, local memory (tools/pcsx2_state/gsdump.py).
-bool gs_state(gs::Gs& g, const Bytes& b) {
-    if (b.size() < 0x1A9 + (4u << 20))
-        return false;
-    size_t o = 4;
-    auto next = [&] { u64 v = rd64(b, o); o += 8; return v; };
-    gs::Regs& r = g.regs;
-    r.prim = next(), r.prmodecont = next(), r.texclut = next(), r.scanmsk = next(), r.texa = next(), r.fogcol = next(), r.dimx = next(),
-    r.dthe = next(), r.colclamp = next(), r.pabe = next(), r.bitbltbuf = next(), r.trxdir = next(), r.trxpos = next(), r.trxreg = next(), next();
-    for (gs::Context& c : r.ctx)
-        c.xyoffset = next(), c.tex0 = next(), c.tex1 = next(), c.clamp = next(), c.miptbp1 = next(), c.miptbp2 = next(), c.scissor = next(),
-        c.alpha = next(), c.test = next(), c.fba = next(), c.frame = next(), c.zbuf = next();
-    std::copy_n(b.begin() + 0x1A9, 4u << 20, g.vram().mem.begin());
-    g.vram_changed();
-    return true;
-}
 
 // What a chain sends down PATH1, to compare the engine's programs with the interpreter's: a line per place of a strip, only
 // what the GS keeps.
@@ -172,7 +156,7 @@ int main(int argc, char** argv) {
     if (with == "both") {
         Log a, b;
         gs::Gs g(threads);
-        gs_state(g, gsb);
+        g.restore(gsb);
         Logged<Vu1Interp> one(g);
         one.load(code, vmem, in.data() + 0x3CA0), one.log = &a;
         Logged<gs::Geometry> two(g);
@@ -184,7 +168,7 @@ int main(int argc, char** argv) {
     double ms = 0;
     for (int k = 0; k < reps; k++) {
         gs::Gs g(threads);
-        if (!blank && !gs_state(g, gsb)) {
+        if (!blank && !g.restore(gsb)) {
             std::fprintf(stderr, "no GS state\n");
             return 1;
         }
