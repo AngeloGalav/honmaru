@@ -109,11 +109,25 @@ beaten in a row; 10 SCORE; 11..20 the digits; 21..23 the chain's word and digits
 Step `0x2DDF20`, time `+4`. Left to count `0x2DDF38`, counted `0x2DDF54`, worth `0x2DDF88` (7 each: seconds, life, five items); the scores
 after each stage `0x2DDF70`; the code is shown `0x2DDF80`.
 
+`0x263DE8` starts it, from round state 0x12 when the last enemy (block +0x1754) has no life left: step 1, time 0, left to count = time / 60,
+life · 100 / whole, the five halfwords at block +0x1DC6; nothing counted; the life shown `0x261A38`, `0x24CA18`, and the shot `0x2CA540`
+(12) on the player. Before that `0x263098` keeps the names for the end, in the block at `0x3574F8`: `0x262F50` the last enemy's (12 bytes a
+stage at +0x8430: the title, copied to +0x8460 + 64 · stage when there is one and its kind's +0x30 isn't 0, and the full name), then on
+stages 1 to 3 the texts of this stage's entries (12 bytes at +0x7350, second word first; the stages' ends are counted at +0x8564) are
+copied to the free place +0x8560 points at, which must stay below +0x7350: what doesn't fit is 0. A missing second text is `0x357520`.
+
 1, 2 the panel goes up; 3 to 11 the lines, one unit a frame with a tick every second one; 12 waits 300 frames or for Start; 13 fades to the
 next stage (25 is the end); 14 (Start) counts all at once; 15 to 20 after the last stage: the four scores; 21 the total, the place in the
 records (`0x36ED30`, 20 of 12 bytes) and with 0x3090 held together the code (`0x20C018`, as the other modes' with kind 2); 22, 24 leave.
 
 ### 6.4 The names, `0x263490`
+
+`0x263338` starts them: state 1, count 0, `0x25CED8`, `0x25FE80`, `0x222EF0(18)`. `0x25FE80` places who stands behind them: the last
+enemy (block +0x1754, first made active, +0x1758 = 1) at `0x2DC430` and the player (+0x7A8) at `0x2DC420` (x, z, s16 angle at +0xE), facing
+`0x1B9E08(0)` in round state 21 or else the other side; the angle in radians is 2 · n · `0x355EA8` / `0x355EAC`, brought back into a turn by
+`0x355EB0`..`B8` (the player's five numbers at `0x355EBC`). Six soldiers follow, if block +0x1AC has any waiting: records at `0x1D83C90` +
+0x44 · i, place `0x2DC440` + 16 · i, kind 3 or 4 at random (`0x355ED0`), +0x16 a random 0 to 4. In the end the player and the last enemy are
+shown (+0x19B) only when the computer has them (+0x19D = 0).
 
 State `0x1D83E28`: 1 to 5 black with two lines of text (180 frames), 6 the names from below, as fast as they fit (`0x264BB0`): twelve-byte
 records from `0x32AB20` (place, text, colour, gap; 5 = the enemies beaten in each stage, 6 = the end), 7 waits 7200 frames, 8 leaves.

@@ -1387,6 +1387,81 @@ DIFF_TEST(force_setup, "Tekken Force's start: 0x25DB70, the script's links 0x25D
     b.close();
 }
 
+// The last enemy of a stage is down (tekken_force.md §6.3).
+DIFF_TEST(force_clear_begin, "a stage of Tekken Force ends: 0x263DE8, 0x263098, 0x262F50 vs the ports") {
+    Bench b{ctx, {}, {}, {}, {}};
+    b.zeroed_all = true;
+    if (!b.open({}, {}))
+        return;
+    auto& rng = ctx.rng;
+    auto& s = b.start;
+    const u32 force = rd32(b.state, 0x357468), names = rd32(b.state, 0x3574F8);
+    if (force == 0 || force >= kCompareEnd || rd32(b.state, 0x3560E0) == 0 || rd32(b.state, 0x3560E0) > 16 || names == 0 || names >= kCompareEnd) {
+        ctx.note("not a Tekken Force state");
+        return;
+    }
+    const auto some = [&](s32 low, s32 high) { return u32(rng.range(low, high)); };
+    const u32 player = rd32(b.state, force + 0x7A8), texts = 0x1C00000;
+    for (int it = 0; it < 200; it++) {
+        s = b.state;
+        const u32 stage = some(0, 3);
+        wr32(s, 0x2A8C28, stage);
+        wr32(s, 0x356064, some(0, 6000));
+        wr32(s, player + 0x6BC, some(0, s32(rd32(s, player + 0x6C0))));
+        for (u32 k = 0; k < 5; k++)
+            wr16(s, force + 0x1DC6 + 2 * k, u16(some(-1, 30)));
+        const u32 boss = player; // someone with a kind and a character
+        wr32(s, force + 0x1754, boss);
+        for (u32 k = 0; k < 40; k++) // texts of 0 to 30 letters
+            for (u32 n = some(0, 30), i = 0; i < 32; i++)
+                s[texts + 32 * k + i] = i < n ? u8(some('A', 'Z')) : 0;
+        wr32(s, texts + 0x800 + 4, texts);
+        wr32(s, boss + 0x144, rng.range(0, 2) ? texts + 0x800 : 0);
+        s[rd32(s, boss + 0xC0) + 0x30] = u8(some(0, 1));
+        const u32 first = stage == 0 ? 0 : some(0, 20), count = some(0, 25);
+        for (u32 k = 0; k < 3; k++)
+            wr32(s, names + 0x8564 + 4 * k, k < stage ? first : first + count);
+        for (u32 k = first; k < first + count; k++) {
+            wr32(s, names + 0x7350 + 12 * k, rng.range(0, 3) ? texts + 32 * some(0, 39) : 0);
+            wr32(s, names + 0x7354 + 12 * k, rng.range(0, 3) ? texts + 32 * some(0, 39) : 0);
+        }
+        wr32(s, names + 0x8560, names + 0x7350 - (rng.range(0, 1) ? some(1, 200) : 0x1000)); // now and then nearly full
+        b.run(rng.range(0, 1) ? 0x263DE8 : 0x263098, {}, "stage " + std::to_string(stage));
+    }
+    b.close();
+}
+
+// The names after the last stage begin (tekken_force.md §6.4).
+DIFF_TEST(force_names_begin, "Tekken Force's names begin: 0x263338, 0x25FE80 vs the ports") {
+    Bench b{ctx, {}, {}, {}, {}};
+    b.zeroed_all = true;
+    if (!b.open({}, {}))
+        return;
+    auto& rng = ctx.rng;
+    auto& s = b.start;
+    const u32 force = rd32(b.state, 0x357468);
+    if (force == 0 || force >= kCompareEnd || rd32(b.state, 0x3560E0) == 0 || rd32(b.state, 0x3560E0) > 16) {
+        ctx.note("not a Tekken Force state");
+        return;
+    }
+    const u32 one = rd32(b.state, 0x2A9420), two = rd32(b.state, 0x2A9424);
+    for (int it = 0; it < 60; it++) {
+        s = b.state;
+        wr32(s, 0x2A8C28, 3);
+        for (u32 at : {0x2DC420u, 0x2DC430u}) {
+            wr16(s, at + 0xE, u16(rng.next()));
+            wr32(s, at, bits(float(rng.uniform(-9000, 9000))));
+        }
+        wr32(s, 0x3560E0, rng.range(0, 1) ? 21 : 18);
+        if (rng.range(0, 1))
+            s[one + 0x19D] ^= 1, s[two + 0x19D] ^= 1;
+        if (rng.range(0, 7) == 0)
+            wr32(s, force + 0x1AC, 0);
+        b.run(rng.range(0, 1) ? 0x263338 : 0x25FE80, {}, "names " + std::to_string(it));
+    }
+    b.close();
+}
+
 // What Tekken Force draws in a stage: the labels over the enemies, the items, the notes, the end of a stage, the names.
 DIFF_TEST(force_draw, "Tekken Force's drawing: 0x260A20, the end of a stage 0x263EE8 and the names 0x263490 vs the ports") {
     Bench b{ctx, {}, {}, {}, {}};

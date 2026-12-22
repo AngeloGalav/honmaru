@@ -6539,7 +6539,7 @@ stand-ins for sound in `text_screen.cpp` are gone. Pieces: `src/audio/spu2`, `sr
 ### 2026-12-22, build `20261222c` for Angelo; practice on hold
 
 - **Angelo's word (2026-12-22):** hold practice for now; they want to try the new build, and its flow must be the original's, intro included.
-- Build: `build/release/t4r-linux-x86_64-20261222c` in the main checkout, from `09d09b6` plus this commit (made in a clean worktree, so without
+- Build: `build/release/t4r-linux-x86_64-20261222c` in the main checkout, from the commit of this entry's Tekken Force item (made in a clean worktree, so without
   the practice drawing). Tried as packaged, offscreen, frames looked at: with no input the notice, the opening film (120 s), the logo, a demo
   fight, the records, a second demo, the logo again; with Start, the film skipped to the menu; STORY's prologue and first fight, ARCADE and
   SURVIVAL's first fights, TEAM's select, TRAINING's fight, TEKKEN FORCE's first waves, the pause pages, OPTIONS' first page.
@@ -6548,3 +6548,9 @@ stand-ins for sound in `text_screen.cpp` are gone. Pieces: `src/audio/spu2`, `sr
   COIN instead of PRESS P1 START BUTTON (checked against the `title_press_start` screenshot).
 - Practice (J8.8): the page of settings and the recorded moves are in (`09d09b6`, `docs/specs/practice.md`). Its drawing
   (`src/fight/practice_page.*`, tests `practice_page`, `practice_lines`) is written but not committed, and practice.md has no §3/§4 for it yet.
+- **Tekken Force plays to its end.** The bot runs had all stopped at the same place, a beaten last enemy: `0x263DE8` had no port. Ported with
+  `0x263098`, `0x262F50`, `0x25C0B0`, and for the names `0x263338`, `0x25FE80` (tekken_force.md §6.3, §6.4). Tests on `tekken_force`:
+  `force_clear_begin` 200 samples, `force_names_begin` 60, 0 mismatches. The packaged build with the bot (`T4R_FORCE_BOT`), frames looked at:
+  stage 3's end, its bonuses, stage 4; stage 4's end, the four scores, the dedication, the names, Heihachi's scene, the records, the notice.
+  The logs show stages 1 and 2 going on to 2 and 3 too. Not checked: a person playing it, losing, the pictures against the console.
+- The full suite v18 (container of `build/scratch/v18.sh`) is paused at about 200 of 1,537 jobs, no failure so far, to leave the machine free.

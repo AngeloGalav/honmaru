@@ -11,7 +11,7 @@ What the build does differently from the PS2 original, as of 2026-12-22 (tried o
 | TEAM BATTLE | Its select works; a whole match from the menu isn't checked yet |
 | VS BATTLE | Needs a second pad, as in the original; not checked yet |
 | PRACTICE, TRAINING | The fight starts, but without the mode's menus, windows and commands |
-| TEKKEN FORCE | From the menu into a stage: the waves, items, panel and labels are the game's. The end of a stage and the way to the next one aren't checked in the app yet |
+| TEKKEN FORCE | The four stages, the page after each one, the way to the next, the names after the last. Run through by an automatic player, stage by stage; nobody has played it by hand yet |
 | OPTIONS | The first page is the game's; the pages under it are older stand-ins |
 | THEATER | Not there yet |
 

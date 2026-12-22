@@ -585,4 +585,142 @@ void force_names(std::span<u8> ram, StepCall call) {
     }
 }
 
+u32 force_last_enemy(ByteSpan ram) { return rd32(ram, rd32(ram, kForce) + 0x1754); }
+
+namespace {
+
+constexpr u32 kNames = 0x3574F8, kEntries = 0x7350, kBosses = 0x8430, kBossText = 0x8460, kFree = 0x8560, kEnds = 0x8564;
+
+} // namespace
+
+void force_boss_keep(std::span<u8> ram, StepCall call, u32 name, u32 title, u32 kind) {
+    const Out out{ram, call};
+    const u32 stage = rd32(ram, kStage), names = rd32(ram, kNames), entry = names + kBosses + 12 * stage, own = names + kBossText + 64 * stage;
+    const bool has = title != 0 && ram[kind + 0x30] != 0;
+    if (has)
+        out(0x22B1C0, {own, rd32(ram, title + 4)});
+    wr32(ram, entry, has ? own : 0);
+    wr32(ram, entry + 4, name);
+}
+
+void force_names_keep(std::span<u8> ram, StepCall call) {
+    const Out out{ram, call};
+    const u32 boss = out(0x25C0B0), name = out(0x1E2EB0, {u32(s32(s16(rd16(ram, boss + 0x48))))});
+    out(0x262F50, {name, rd32(ram, boss + 0x144), rd32(ram, boss + 0xC0)});
+    const u32 stage = rd32(ram, kStage), names = rd32(ram, kNames), ends = names + kEnds;
+    if (stage >= 3)
+        return;
+    // A text goes to the free place, which grows up to the entries; one that doesn't fit is dropped.
+    const auto keep = [&](u32 at, u32 from) {
+        const u32 size = out(0x22B330, {rd32(ram, at)}) + 1, to = rd32(ram, names + kFree);
+        const bool fits = to + size < names + kEntries;
+        if (fits) {
+            out(0x22B1C0, {to, from});
+            wr32(ram, names + kFree, to + size);
+        }
+        wr32(ram, at, fits ? to : 0);
+    };
+    for (s32 i = stage == 0 ? 0 : word(ram, ends + 4 * stage - 4); i < word(ram, ends + 4 * stage); i++) {
+        const u32 entry = names + kEntries + 12 * u32(i), second = rd32(ram, entry + 4);
+        keep(entry + 4, second != 0 ? second : 0x357520);
+        if (const u32 first = rd32(ram, entry); first != 0)
+            keep(entry, first);
+    }
+}
+
+void force_clear_begin(std::span<u8> ram, StepCall call) {
+    const Out out{ram, call};
+    const u32 force = out(0x25C020);
+    out(0x263098);
+    const u32 player = rd32(ram, force + 0x7A8);
+    const s32 whole = word(ram, player + 0x6C0);
+    wr32(ram, kLeft, u32(word(ram, kSeconds) / 60));
+    wr32(ram, kStep, 1);
+    wr32(ram, kTime, 0);
+    if (whole != 0)
+        wr32(ram, kLeft + 4, u32(s32(rd32(ram, player + 0x6BC) * 100) / whole));
+    for (u32 k = 0; k < 5; k++) // the items taken
+        wr32(ram, kLeft + 8 + 4 * k, u32(s32(s16(rd16(ram, force + 0x1DC6 + 2 * k)))));
+    for (u32 k = 0; k < 7; k++)
+        wr32(ram, kCount + 4 * k, 0);
+    out(0x261A38, {rd32(ram, player + 0x6BC)});
+    out(0x24CA18);
+    out(0x21E890, {0x2CA540, 12, player, player, 0, 0});
+}
+
+void force_names_begin(std::span<u8> ram, StepCall call) {
+    const Out out{ram, call};
+    wr32(ram, 0x1D83E28, 1);
+    wr32(ram, 0x1D83E2C, 0);
+    out(0x25CED8);
+    out(0x25FE80);
+    out(0x222EF0, {18});
+}
+
+void force_names_cast(std::span<u8> ram, StepCall call) {
+    const Out out{ram, call};
+    const u32 force = rd32(ram, kForce);
+    // Puts a fighter at a place {x, ?, z, s16 angle at +0xE}; `k` = its five numbers for the angle.
+    const auto place = [&](u32 f, u32 at, u32 k, u32 faces) {
+        wr32(ram, f + 4, 0);
+        for (u32 to : {0u, 0x14u})
+            wr32(ram, f + to, rd32(ram, at));
+        for (u32 to : {8u, 0x1Cu})
+            wr32(ram, f + to, rd32(ram, at + 8));
+        const u16 turn = rd16(ram, at + 0xE);
+        wr16(ram, f + 0xE, turn);
+        wr16(ram, f + 0x7E, turn);
+        const F n = F::raw(ee::from_int(s32(s16(turn)))), half = F::raw(rd32(ram, k));
+        F angle = (n + n) * half / F::raw(rd32(ram, k + 4));
+        if (half < angle)
+            angle = angle - F::raw(rd32(ram, k + 8));
+        else if (angle < F::raw(rd32(ram, k + 12)))
+            angle = angle + F::raw(rd32(ram, k + 16));
+        wr32(ram, f + 0x20, angle.bits);
+        wr32(ram, f + 0xE00, rd32(ram, f));
+        wr32(ram, f + 0xE08, rd32(ram, f + 8));
+        const u32 other = out(0x1BB590) == 21 ? out(0x1B9E08, {0}) : rd32(ram, kFighters + (ram[rd32(ram, kFighters) + 0x19D] == faces ? 0 : 4));
+        out(0x19A248, {f, other, f + 0xE00, rd32(ram, f + 0x54)});
+    };
+    wr32(ram, 0x1D83C04, 0x2DC430);
+    if (const u32 boss = rd32(ram, force + 0x1754); boss != 0) {
+        ram[boss + 0x19B] = 1;
+        wr32(ram, force + 0x1758, 1);
+        place(boss, 0x2DC430, 0x355EA8, 0);
+        out(0x182430, {boss});
+        out(0x1833D0, {boss});
+        out(0x182B08, {boss});
+        wr32(ram, boss + 0x144, 0);
+        wr16(ram, force + 0x174E, 0);
+    }
+    wr32(ram, 0x1D83C4C, 0x2DC420);
+    if (const u32 player = rd32(ram, force + 0x7A8); player != 0)
+        place(player, 0x2DC420, 0x355EBC, 1);
+    for (u32 i = 0; i < 6; i++) { // six soldiers behind
+        const u32 one = 0x1D83C90 + 0x44 * i;
+        wr32(ram, one + 4, 0x2DC440 + 16 * i);
+        wr16(ram, one + 8, 0);
+        const F luck = F::raw(out(0x1D4520));
+        wr16(ram, one + 0xC, luck < F::raw(rd32(ram, 0x355ED0)) ? 3 : 4);
+        wr16(ram, one + 0x10, 100);
+        for (u32 k : {0xEu, 0x12u, 0x14u, 0x1Au, 0x1Cu})
+            wr16(ram, one + k, 0);
+        wr16(ram, one + 0x16, u16(s32(out(0x2A2538)) % 5));
+        wr16(ram, one + 0x18, 7);
+        if (rd32(ram, force + 0x1AC) == 0)
+            continue;
+        const u32 node = out(0x25CBD0, {rd32(ram, force + 0x1AC)}), who = rd32(ram, node + 4);
+        wr32(ram, node, one + 4);
+        wr32(ram, who + 0x144, 0);
+        wr32(ram, who + 0x6BC, 0);
+        ram[who + 0x19B] = 0;
+        wr16(ram, who + 0x27E, 60);
+        out(0x25E7A8, {node, rd32(ram, force + 0x1754)});
+    }
+    for (u32 at : {0x7A8u, 0x1754u}) { // the computer's sides are the ones in the picture
+        const u32 f = rd32(ram, force + at);
+        ram[f + 0x19B] = ram[f + 0x19D] == 0;
+    }
+}
+
 } // namespace t4r::fight

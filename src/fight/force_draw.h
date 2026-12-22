@@ -27,6 +27,11 @@ void force_bars_over(std::span<u8> ram, StepCall call);                         
 void force_bar_over(std::span<u8> ram, StepCall call, u32 alpha, u32 at, u32 f, u32 sp);                                     // 0x261E88
 void force_bar_lost(std::span<u8> ram, u32 who, u32 before);                                                                 // 0x2620B0
 
+// fn @ 0x263DE8(): the last enemy of a stage is down: what there is to count, and the names kept for the end.
+void force_clear_begin(std::span<u8> ram, StepCall call);
+void force_names_keep(std::span<u8> ram, StepCall call);                                    // 0x263098
+void force_boss_keep(std::span<u8> ram, StepCall call, u32 name, u32 title, u32 kind);      // 0x262F50
+u32 force_last_enemy(ByteSpan ram);                                                         // 0x25C0B0
 // fn @ 0x263EE8(): a stage cleared: the bonuses counted, after the last one the four scores and the code.
 void force_clear(std::span<u8> ram, StepCall call, u32 sp);
 void force_code(std::span<u8> ram, StepCall call, u32 to, u32 who, u32 score); // 0x20C018
@@ -34,6 +39,8 @@ u32 force_rank(ByteSpan ram, u32 score);                                        
 void force_all_away(std::span<u8> ram, StepCall call);                          // 0x25CED8
 // fn @ 0x263490(): the names of all the enemies beaten, after the last stage.
 void force_names(std::span<u8> ram, StepCall call);
+void force_names_begin(std::span<u8> ram, StepCall call); // 0x263338
+void force_names_cast(std::span<u8> ram, StepCall call);  // 0x25FE80: who stands in the picture behind them
 s32 force_names_x(std::span<u8> ram, StepCall call, u32 kind, u32 text, u32 font); // 0x263408
 void force_names_words(std::span<u8> ram, StepCall call);                          // 0x263378
 void force_dark(std::span<u8> ram, StepCall call);                                 // 0x2516C0
