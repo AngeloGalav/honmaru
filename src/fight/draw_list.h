@@ -1,0 +1,55 @@
+#pragma once
+
+// The frame's display list (J8.6, docs/specs/draw_pass.md §1): the ring of DMA packets at 0x100000 every drawing routine
+// adds to. The original builds each piece in the scratchpad and copies it out; the ports write their pieces in host memory.
+
+#include <array>
+#include <cstring>
+
+#include "base/bytes.h"
+#include "fight/vec4.h"
+
+namespace t4r::fight {
+
+constexpr u32 kDrawList = 0x100000, kDrawListEnd = 0x180000;
+
+// Where the next packet goes: the scratchpad channel's own address register in the original. One per thread.
+u32 draw_list_at();
+void draw_list_set(u32 at);
+
+// fn @ 0x1803B0: `qwords` more at the end of the list.
+void draw_send(std::span<u8> ram, const void* from, u32 qwords);
+// The same from the game's RAM (0x180368, then 0x1803B0).
+void draw_send_ram(std::span<u8> ram, u32 from, u32 qwords);
+// fn @ 0x180320 and what always follows it: the data of the DMA tag at `tag`.
+void draw_send_tag(std::span<u8> ram, u32 tag);
+
+// A piece being written.
+class Packet {
+  public:
+    Packet& w(u32 a, u32 b, u32 c, u32 d) { // four words
+        const u32 v[4] = {a, b, c, d};
+        std::memcpy(&w_[n_], v, 16);
+        n_ += 4;
+        return *this;
+    }
+    Packet& d(u64 a, u64 b) { return w(u32(a), u32(a >> 32), u32(b), u32(b >> 32)); }
+    Packet& v(const vec::V4& a) { return w(a.v[0], a.v[1], a.v[2], a.v[3]); }
+    Packet& m(const vec::Mat& a) { return v(a[0]).v(a[1]).v(a[2]).v(a[3]); }
+    Packet& ram(ByteSpan from, u32 at, u32 qwords) {
+        std::memcpy(&w_[n_], from.data() + at, 16 * qwords);
+        n_ += 4 * qwords;
+        return *this;
+    }
+    // A tag that has the DMAC fetch `qwords` at `at`, with two VIF codes in it.
+    Packet& ref(u32 at, u32 qwords, u32 vif0, u32 vif1) { return w(0x30000000 | qwords, at & 0x9FFFFFFF, vif0, vif1); }
+    u32& operator[](u32 word) { return w_[word]; }
+    u32 qwords() const { return n_ / 4; }
+    void send(std::span<u8> to) const { draw_send(to, w_.data(), qwords()); }
+
+  private:
+    std::array<u32, 4096> w_; // no more than the scratchpad
+    u32 n_ = 0;
+};
+
+} // namespace t4r::fight

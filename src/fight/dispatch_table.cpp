@@ -98,6 +98,7 @@
 #include "fight/force_target.h"
 #include "fight/force_camera.h"
 #include "fight/force_waves.h"
+#include "fight/draw_fighters.h"
 #include "fight/mode_launch.h"
 #include "fight/main_menu.h"
 #include "fight/options_menu.h"
@@ -1907,6 +1908,9 @@ const Port kTable[] = {
       obj_lists130_fixup_all(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x1FF438, 0, none, "rig_block9", rig_block9(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x1FF4C8, 0, integer, "word_356988", return I(s32(0x356988));),
+    P(0x1FF4D8, 160, none, "draw_rig", draw_rig(c.ram, c.arg(0), c.arg(1)); return kVoid;),
+    P(0x1FF7E0, 48, none, "draw_rig_layer", draw_rig_layer(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
+    P(0x1FF888, 64, none, "draw_fighters", draw_fighters(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x1FFBC8, 0x60, none, "rig_buffers_alloc", rig_buffers_alloc(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2), c.arg(3)); return kVoid;),
     P(0x1FFD78, 0x90, integer, "rig_bones_init", return I(s32(rig_bones_init(c.ram, hook_call_f, c.arg(0), c.arg(1))));),
     P(0x1FFEC8, 0xA0, integer, "rig_model_split", return I(s32((rig_model_split(c.ram, hook_call_f, c.arg(0), c.arg(1)), 0)));),
@@ -1917,6 +1921,7 @@ const Port kTable[] = {
     P(0x2001C8, 0, integer, "flow_s8_2c0989", return I(s32(flow_s8_2c0989(c.ram, c.arg(0))));),
     P(0x2001F0, 0, none, "rig_textures", rig_textures(c.ram, c.arg(0), c.arg(1), RigHooks{hook_call}); return kVoid;),
     P(0x200298, 0, none, "rig_build", rig_build(c.ram, c.arg(0), c.arg(1), RigHooks{hook_call}); return kVoid;),
+    P(0x200338, 176, none, "draw_mesh_list", draw_mesh_list(c.ram, c.arg(0), c.arg(1)); return kVoid;),
     P(0x200530, 0x60, integer, "rig_model_bind", return I(s32(rig_model_bind(c.ram, hook_call_f, c.arg(0), c.arg(1))));),
     P(0x2006D8, 0x40, none, "rig_packets_relocate", rig_packets_relocate(c.ram, c.arg(0), c.arg(1), c.arg(2)); return kVoid;),
     P(0x200B20, 0xB0, none, "code_scramble", code_scramble(c.ram, hook_call_f, c.arg(0), s32(c.arg(1)), c.arg(2), s32(c.arg(3)), s32(c.arg(4)), c.sp); return kVoid;),
@@ -2002,6 +2007,8 @@ const Port kTable[] = {
     P(0x203978, 0x30, none, "res_reloaded_hook", res_reloaded_hook(c.ram, hook_call_f, c.arg(0), c.sp); return kVoid;),
     P(0x203A50, 0, none, "res_init", res_init(c.ram); return kVoid;),
     P(0x203E00, 0x460, none, "res_service", res_service(c.ram, hook_call_f); return kVoid;),
+    P(0x2041E8, 64, none, "draw_model_state", draw_model_state(c.ram, c.arg(0)); return kVoid;),
+    P(0x2042E8, 64, none, "draw_model_state", draw_model_state(c.ram, 0); return kVoid;),
     P(0x204388, 0x50, integer, "area_fighter",
       return I(area_fighter(c.ram, c.arg(0), c.arg(1), c.arg(2)));),
     P(0x204480, 0x30, integer, "area_partner",
@@ -2731,6 +2738,7 @@ const Port kTable[] = {
     P(0x22A040, 0, none, "screen_offset", screen_offset(c.ram, s32(c.arg(0)), s32(c.arg(1))); return kVoid;),
     P(0x22A0C8, 0, integer, "display_flag_b4", return I(s32(c.ram[0x1CCAFB4]));),
     P(0x22A0D8, 0, integer, "display_flag_b5", return I(s32(c.ram[0x1CCAFB5]));),
+    P(0x22A490, 48, none, "draw_environment", draw_environment(c.ram); return kVoid;),
     P(0x22A810, 0, none, "display_wait_set", wr32(c.ram, 0x1CCAFB8, s32(c.arg(0)) < 8 ? c.arg(0) : 1); wr32(c.ram, 0x1CCAFBC, 0); return kVoid;),
     P(0x22A980, 0, none, "set_1ccafb6", set_1ccafb6(c.ram, c.arg(0)); return kVoid;),
     P(0x22AFD0, 0, integer, "text_dec_bcd", return I(s32(text_dec_bcd(c.ram, c.arg(0))));),
@@ -2965,6 +2973,7 @@ const Port kTable[] = {
     P(0x244090, 0x50, none, "chain_joints_build", chain_joints_build(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x244130, 0xB0, none, "rig_textures_load", rig_textures_load(c.ram, hook_call_f, c.arg(0), c.arg(1)); return kVoid;),
     P(0x244508, 0x40, none, "cloth_model_init", cloth_model_init(c.ram, hook_call_f, c.arg(0)); return kVoid;),
+    P(0x244648, 720, none, "draw_cloth", draw_cloth(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x244D40, 0x70, none, "cloth_relocate", cloth_relocate(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x244F00, 0, integer, "record_key_resolve_list",
       return I(s32(record_key_resolve_list(c.ram, c.arg(0), c.arg(1), c.arg(2))));),
@@ -3173,6 +3182,7 @@ const Port kTable[] = {
     // obj_chain_build writes the ctl block into the original's stack scratch.
     P(0x2569C0, 0xA0, integer, "flow_build_1d42af0_table",
       return I(s32(flow_build_1d42af0_table(c.ram, c.arg(0), c.sp)));),
+    P(0x256B40, 48, none, "draw_queued", draw_queued(c.ram); return kVoid;),
     P(0x256BE0, 0xA0, none, "stage_chains_load", stage_chains_load(c.ram, hook_call_f, c.arg(0), c.sp); return kVoid;),
     P(0x256CE0, 0x30, none, "chain_model_load", chain_model_load(c.ram, hook_call_f, c.arg(0), c.arg(1), c.sp); return kVoid;),
     P(0x256D38, 0, integer, "flow_get_1d42af0_12_gate",

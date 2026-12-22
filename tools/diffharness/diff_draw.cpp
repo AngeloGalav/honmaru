@@ -5,7 +5,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <memory>
 
+#include "fight/dispatch.h"
+#include "fight/draw_list.h"
 #include "gs/gs.h"
 #include "state_run.h"
 #include "vu1.h"
@@ -49,6 +53,9 @@ struct Vu0 {
 void drawing_state(Ee& ee) {
     ee.dma = true;
     std::memset(ee.host_ptr(Ee::kScratchBase, 0x4000), 0, 0x4000);
+    const u32 split[] = {0x30000011, 0x31E740, 0x10000000, 0x50000011, 0x70000000};
+    for (u32 k = 0; k < 5; k++)
+        ee.w32(0x70000000 + 4 * k, split[k]);
     ee.w8(0x7000002F, 19);
     ee.w32(0x70000030, 0x7FFF);
     ee.w32(0x70000034, 0x10009000);
@@ -59,23 +66,165 @@ void drawing_state(Ee& ee) {
 
 struct PassEnd {};
 
+// The main loop from a RAM image, up to the end of the frame's drawing.
+struct FrameRun {
+    std::vector<u8> state;
+    std::unique_ptr<Vu0> vu0;
+    bool ready = false;
+    explicit FrameRun(DiffContext& ctx) {
+        if (!load_fight_state(ctx, state))
+            return;
+        Ee& ee = ctx.ee;
+        ee.reset();
+        ee.clear_hle();
+        ee.clear_probes();
+        ee.syscall_nop = true;
+        std::memcpy(ee.host_ptr(0, Ee::kRamSize), state.data(), state.size());
+        drawing_state(ee);
+        vu0 = std::make_unique<Vu0>(state);
+        ee.vu0_micro = [this](Ee& e, u32 pc) { vu0->run(e, pc); };
+        for (u32 a : {0x29A660u, 0x229B60u, 0x286E60u, 0x22A0E8u, 0x2323A0u, 0x22A128u, 0x286EA8u, 0x22A140u})
+            ee.hle(a, [](Ee& e) { e.set_v0(0); }, "wait");
+        ready = true;
+    }
+    static std::string run(Ee& ee) {
+        ee.call_stack.clear();
+        std::string trap;
+        try {
+            ee.call(0x1969F8, {}, 2'000'000'000);
+        } catch (const PassEnd&) {
+        } catch (const EeTrap& x) {
+            trap = std::string(" trap: ") + x.what() + " in";
+            for (u32 a : ee.call_stack)
+                trap += " " + hex32(a);
+        }
+        return trap;
+    }
+    static void done(Ee& ee) {
+        ee.clear_hle();
+        ee.clear_probes();
+        ee.dma = false;
+        ee.vu0_micro = nullptr;
+    }
+};
+
+// Ported builders, each checked at every call of the frame.
+constexpr u32 kBuilders[] = {
+#include "draw_builders.inc"
+};
+Ee* s_ee = nullptr;
+std::map<u32, u32> s_missing;
+
+fight::Ret nested(std::span<u8>, u32 addr, const u32* a, u32 n, const u32* f, u32 nf, u32 sp) {
+    ++s_missing[addr];
+    std::vector<Arg> args;
+    for (u32 i = 0; i < n; i++)
+        args.push_back(Arg::integer(s64(s32(a[i]))));
+    for (u32 i = 0; i < nf; i++)
+        args.push_back(Arg::fbits(f[i]));
+    s_ee->w32(kFrom + 0x10, fight::draw_list_at());
+    const CallResult r = s_ee->call_nested(addr, args, sp);
+    fight::draw_list_set(s_ee->r32(kFrom + 0x10));
+    return fight::Ret{r.v0.lo, r.f0, false};
+}
+
 } // namespace
 
-DIFF_TEST(draw_trial, "the frame's drawing by the original alone, from the main loop; T4R_DRAW_OUT=<file>") {
-    std::vector<u8> state;
-    if (!load_fight_state(ctx, state))
+DIFF_TEST(draw_builders, "every call of a ported builder of the display list in a frame, on the frame's own RAM; T4R_DRAW_ONLY=<hex>") {
+    FrameRun frame(ctx);
+    if (!frame.ready)
         return;
     Ee& ee = ctx.ee;
-    ee.reset();
-    ee.clear_hle();
-    ee.clear_probes();
-    ee.syscall_nop = true;
-    std::memcpy(ee.host_ptr(0, Ee::kRamSize), state.data(), state.size());
-    drawing_state(ee);
-    Vu0 vu0(state);
-    ee.vu0_micro = [&](Ee& e, u32 pc) { vu0.run(e, pc); };
-    for (u32 a : {0x29A660u, 0x229B60u, 0x286E60u, 0x22A0E8u, 0x2323A0u, 0x22A128u, 0x286EA8u, 0x22A140u})
-        ee.hle(a, [](Ee& e) { e.set_v0(0); }, "wait");
+    s_ee = &ee;
+    s_missing.clear();
+    constexpr u32 kEnd = 0x1F00000;
+    const char* only = std::getenv("T4R_DRAW_ONLY");
+    std::map<u32, u32> calls;
+    bool in_port = false;
+    std::vector<u32> todo;
+    for (u32 a : kBuilders)
+        if (!only || a == std::strtoul(only, nullptr, 16))
+            todo.push_back(a);
+    for (u32 addr : todo) {
+        std::function<void(Ee&)>* self = new std::function<void(Ee&)>;
+        *self = [&, addr, self](Ee& e) {
+            if (in_port || ++calls[addr] > 40) { // enough of them; let the original go on
+                e.hle_fall_through = true;
+                return;
+            }
+            const fight::Port* port = fight::find_port(addr);
+            if (!port) {
+                ctx.expect_eq(1, 0, [&] { return "no port for " + hex32(addr); });
+                throw PassEnd{};
+            }
+            u32 a[8], f[8], t[8];
+            std::vector<Arg> args;
+            for (u32 k = 0; k < 8; k++)
+                a[k] = e.g32(int(4 + k)), t[k] = e.g32(int(8 + k)), f[k] = e.fpr[12 + k];
+            for (u32 k = 0; k < 8; k++)
+                args.push_back(Arg::integer(s64(e.a(int(k)))));
+            for (u32 k = 0; k < 8; k++)
+                args.push_back(Arg::fbits(f[k]));
+            const u32 sp = e.g32(29), at = e.r32(kFrom + 0x10);
+            std::span<u8> ram(e.host_ptr(0, Ee::kRamSize), Ee::kRamSize);
+            std::memset(ram.data() + sp - 0x2000, 0, 0x2000);
+            const std::vector<u8> before(ram.begin(), ram.end());
+            std::array<u8, 0x4000> pad;
+            std::memcpy(pad.data(), e.host_ptr(Ee::kScratchBase, 0x4000), pad.size());
+            in_port = true;
+            fight::dispatch_set_outside(nested);
+            fight::dispatch_set_sp(sp - port->frame);
+            fight::draw_list_set(at);
+            const fight::Ret pr = fight::run_port(*port, ram, a, f, t, sp - port->frame);
+            in_port = false;
+            const u32 end = fight::draw_list_at();
+            const std::vector<u8> ported(ram.begin(), ram.begin() + kEnd);
+            std::memcpy(ram.data(), before.data(), before.size());
+            std::memcpy(e.host_ptr(Ee::kScratchBase, 0x4000), pad.data(), pad.size());
+            e.w32(kFrom + 0x10, at);
+            const std::string what = hex32(addr) + " call " + std::to_string(calls[addr]) + " a " + hex32(a[0]) + " " + hex32(a[1]);
+            e.unhle(addr);
+            const CallResult r = e.call_nested(addr, args, sp);
+            e.hle(addr, [self](Ee& x) { (*self)(x); }, "builder");
+            ctx.sample();
+            const u32 orig_end = e.r32(kFrom + 0x10);
+            ctx.expect_eq(orig_end - at, end - at, [&] { return what + ": bytes in the list"; });
+            if (port->result == fight::Result::integer)
+                ctx.expect_eq(u64(u32(r.v0.lo)), u64(u32(pr.v0)), [&] { return what + ": v0"; });
+            u32 bad = 0;
+            for (u32 x = 0; x < kEnd && bad < 6; x += 4)
+                if (const u32 o = rd32(ram, x), p = rd32(ported, x); o != p) {
+                    ++bad;
+                    ctx.expect_eq(o, p, [&] {
+                        return what + (x >= at && x < orig_end ? ": list +" + hex32(x - at) : ": ram @" + hex32(x));
+                    });
+                }
+            e.set_v0(r.v0.lo);
+            e.fpr[0] = r.f0;
+        };
+        ee.hle(addr, [self](Ee& x) { (*self)(x); }, "builder");
+    }
+    ee.probe(0x196C38, [](Ee&) { throw PassEnd{}; });
+    const std::string trap = FrameRun::run(ee);
+    if (!trap.empty())
+        ctx.expect_eq(1, 0, [&] { return trap; });
+    std::string line;
+    for (const auto& [a, n] : calls)
+        line += " " + hex32(a).substr(4) + "x" + std::to_string(n);
+    ctx.note("calls:" + line);
+    line.clear();
+    for (const auto& [a, n] : s_missing)
+        line += " " + hex32(a).substr(4) + "x" + std::to_string(n);
+    ctx.note("routines without a port:" + line);
+    FrameRun::done(ee);
+    fight::dispatch_set_outside(nullptr);
+}
+
+DIFF_TEST(draw_trial, "the frame's drawing by the original alone, from the main loop; T4R_DRAW_OUT=<file>") {
+    FrameRun frame(ctx);
+    if (!frame.ready)
+        return;
+    Ee& ee = ctx.ee;
     static constexpr u32 kSteps[] = {0x196A68, 0x196A78, 0x196A80, 0x196B00, 0x196B08, 0x196B10, 0x196B5C, 0x196B64, 0x196BB8, 0x196BC0, 0x196BC8,
                                      0x196BD0, 0x196BE8, 0x196BF0, 0x196BF8, 0x196C10, 0x196C18, 0x196C20, 0x196C38};
     std::string steps;
@@ -89,15 +238,7 @@ DIFF_TEST(draw_trial, "the frame's drawing by the original alone, from the main 
             if (a == 0x196C38)
                 throw PassEnd{};
         });
-    ee.call_stack.clear();
-    try {
-        ee.call(0x1969F8, {}, 400'000'000);
-    } catch (const PassEnd&) {
-    } catch (const EeTrap& x) {
-        steps += std::string(" trap: ") + x.what() + " in";
-        for (u32 a : ee.call_stack)
-            steps += " " + hex32(a);
-    }
+    steps += FrameRun::run(ee);
     ctx.note("qwords by step:" + steps);
     const u32 end = ee.r32(kFrom + 0x10);
     ctx.note("list ends at " + hex32(end));
@@ -109,10 +250,7 @@ DIFF_TEST(draw_trial, "the frame's drawing by the original alone, from the main 
             std::fclose(f);
         }
     ctx.sample();
-    ee.clear_hle();
-    ee.clear_probes();
-    ee.dma = false;
-    ee.vu0_micro = nullptr;
+    FrameRun::done(ee);
 }
 
 } // namespace t4r::diff
