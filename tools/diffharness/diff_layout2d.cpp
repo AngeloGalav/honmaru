@@ -86,11 +86,11 @@ using Setup = std::function<StateArgs(std::span<u8> ram, Rng& r)>;
 
 // Runs `addr` as the original and as its port from the same randomised capture, comparing RAM below the stack,
 // the result and the GS traffic.
-void run_gs(DiffContext& ctx, u32 addr, int iters, const Setup& setup) {
+void run_gs(DiffContext& ctx, u32 addr, int iters, const Setup& setup, bool menus = true) {
     std::vector<u8> state;
     if (!load_fight_state(ctx, state))
         return;
-    if (rd32(ByteSpan(state), fight::kMenuBlock + 0x14) == 0 || rd32(ByteSpan(state), fight::kFrameList + 0x28) == 0) {
+    if (menus && (rd32(ByteSpan(state), fight::kMenuBlock + 0x14) == 0 || rd32(ByteSpan(state), fight::kFrameList + 0x28) == 0)) {
         ctx.note("skipped: the capture has no menu layouts (main_menu, options_menu, title_press_start do)");
         return;
     }
@@ -405,6 +405,105 @@ DIFF_TEST(force_panel, "fn_00262640 (Tekken Force's panel) vs t4r::fight::force_
         wr32(ram, 0x357424, r.chance(0.3));
         return {{}, {}};
     });
+}
+
+// Practice's settings, lines and answers, any of them (practice.md §1, §3, §4).
+void shake_practice(std::span<u8> ram, Rng& r) {
+    constexpr u32 kSet = 0x2AEF78, kPage = 0x2E0F60;
+    const auto pick = [&](u32 at, s32 most) { wr32(ram, kSet + at, u32(r.chance(0.02) ? most : r.range(0, most - 1))); };
+    const u32 page = u32(r.range(0, 2));
+    wr32(ram, 0x357640, kSet);
+    wr32(ram, kSet + 0x280, page);
+    pick(0x294, 3), pick(0x298, 2), pick(0x29C, 2), pick(0x2A0, 2), pick(0x2C8, 3), pick(0x2D0, 11), pick(0x2D8, 5);
+    const u32 line = u32(r.range(0, page == 0 ? 9 : page == 1 ? 7 : 8));
+    ram[kPage + 0xE] = u8(line);
+    ram[kPage + 0xF] = u8(r.chance(0.5) ? s32(line) : r.range(0, 9));
+    ram[kPage + 0xD] = u8(r.range(0, 1));
+    wr16(ram, kPage + 0x10, u16(r.chance(0.5) ? -1 : r.range(0xA0, 0xE0)));
+    wr32(ram, kPage + 0x30, r.chance(0.1));
+    for (u32 at = 0x357624; at < 0x357634; at += 4)
+        wr32(ram, at, u32(r.range(0, 1)));
+}
+
+DIFF_TEST(practice_page, "practice's page of settings (0x26F310, 0x26F500, 0x26EB50 and below) vs t4r::fight (practice_mode)") {
+    std::vector<u8> state;
+    if (!load_fight_state(ctx, state))
+        return;
+    if (rd32(ByteSpan(state), 0x2A8BF8) != 7 || rd32(ByteSpan(state), 0x2E0F64) == 0) {
+        ctx.note("skipped: not a practice state");
+        return;
+    }
+    const auto list = [](ByteSpan ram) { return rd32(ram, 0x2E0F64); };
+    for (u32 addr : {0x26D508u, 0x26D660u, 0x26D6E8u, 0x26D878u, 0x26D988u, 0x26DFD8u, 0x26E318u, 0x26E650u, 0x26EB50u})
+        run_gs(ctx, addr, addr == 0x26EB50 ? 150 : addr == 0x26E650 ? 120 : 40, [](std::span<u8> ram, Rng& r) -> StateArgs {
+            shake_practice(ram, r);
+            wr32(ram, 0x1CD07A0, 0x1CD07A8);
+            return {{}, {}};
+        }, false);
+    for (u32 addr : {0x26F748u, 0x26FC68u, 0x26F880u})
+        run_gs(ctx, addr, 60, [&](std::span<u8> ram, Rng& r) -> StateArgs {
+            shake_practice(ram, r);
+            const u32 from = u32(r.range(0, 6));
+            return {{from, from + u32(r.range(1, 12)), u32(r.range(0, 17))}, {}};
+        }, false);
+    run_gs(ctx, 0x26F500, 60, [&](std::span<u8> ram, Rng& r) -> StateArgs {
+        shake_practice(ram, r);
+        wr32(ram, 0x35763C, u32(r.range(0, 18)));
+        return {{}, {}};
+    }, false);
+    run_gs(ctx, 0x26F310, 60, [&](std::span<u8> ram, Rng& r) -> StateArgs {
+        shake_practice(ram, r);
+        ram[0x2E0F69] = u8(r.chance(0.7));
+        wr32(ram, 0x357620, u32(r.range(0, 1)));
+        for (u32 k = 0; k < rd32(ram, list(ram) + 0x28); k++)
+            wr16(ram, rd32(ram, list(ram) + 0x30 + 4 * k) + 0x52, u16(r.range(0, 1)));
+        return {{}, {}};
+    }, false);
+    run_gs(ctx, 0x27C460, 20, [&](std::span<u8> ram, Rng& r) -> StateArgs { return {{list(ram), u32(r.range(0, 1)), u32(r.range(0, 1))}, {}}; }, false);
+    for (u32 addr : {0x26FD60u, 0x26FDA0u, 0x26FDC0u})
+        run_gs(ctx, addr, 12, [&](std::span<u8> ram, Rng& r) -> StateArgs {
+            wr32(ram, 0x1CD07A0, 0x1CD07A8);
+            const u32 text = u32(r.range(0x11, 0x12));
+            wr32(ram, 0x1CE50E8 + 12 * text, rd32(ram, 0x1CE50E4 + 12 * text)); // all of it shown
+            return {{addr == 0x26FD60 ? 0xD2u : u32(r.range(0, 1))}, {}};
+        }, false);
+}
+
+DIFF_TEST(practice_lines, "practice's lines over the fight (0x24D630, 0x24DDD0, 0x2359E8) vs t4r::fight (practice_mode)") {
+    std::vector<u8> state;
+    if (!load_fight_state(ctx, state))
+        return;
+    if (rd32(ByteSpan(state), 0x2A8BF8) != 7) {
+        ctx.note("skipped: not a practice state");
+        return;
+    }
+    run_gs(ctx, 0x24D630, 400, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        constexpr u32 kSet = 0x2AEF78;
+        shake_practice(ram, r);
+        wr32(ram, kSet + 0x280, r.chance(0.8) ? 0 : 1);
+        const auto put = [&](u32 k, s32 v) { wr32(ram, kSet + k, u32(v)); };
+        put(0x2E8, r.range(0, 99)), put(0x2EC, r.range(0, 3)), put(0x2F0, r.range(0, 999));
+        put(0x300, r.range(0, 1)), put(0x304, r.range(0, 1)), put(0x630, r.range(-1, 1));
+        put(0x308, r.range(-1, 1) * r.range(0, 200)), wr32(ram, kSet + 0x314, fb(float(r.uniform(0, 300))));
+        put(0x318, r.range(0, 99999)), put(0x31C, r.range(0, 99999));
+        put(0x2A4, r.range(0, 1)), put(0x2A8, r.range(0, 1)), put(0x2BC, r.range(0, 1));
+        wr16(ram, kSet + 0x2B0, u16(r.range(0, 3))), wr16(ram, kSet + 0x2B2, u16(r.range(0, 1)));
+        for (u32 k = 0; k < 0xC0; k++)
+            wr32(ram, 0x2AF2A0 + 4 * k, 0);
+        wr32(ram, 0x2AF2A0, u32(r.range(0, 1)));
+        wr32(ram, 0x35601C, u32(r.chance(0.9) ? r.range(2, 600) : 1));
+        for (u32 at : {0x2AF5B4u, 0x2AF1F8u})
+            wr32(ram, at, u32(r.range(0, 2)));
+        wr32(ram, 0x1CD07A0, 0x1CD07A8);
+        return {{0, kSet}, {}};
+    }, false);
+    run_gs(ctx, 0x24DDD0, 60, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        wr32(ram, 0x3573F4, r.chance(0.9));
+        for (u32 list : {rd32(ram, 0x357AEC), 0x1CE6240u})
+            for (u32 k = 0; k < rd32(ram, list + 0x28); k++)
+                wr16(ram, rd32(ram, list + 0x30 + 4 * k) + 0x52, u16(r.range(0, 1)));
+        return {{}, {}};
+    }, false);
 }
 
 DIFF_TEST(layout_options_page0, "fn_00273C98 (the options page 0) vs t4r::fight::options_page0_draw (options capture)") {

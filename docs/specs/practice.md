@@ -37,3 +37,26 @@ Status: **verified** (`practice_moves`, `practice_chain`).
   (`[f+0x54]` +0x13C, +0x144).
 - `0x1ACFF0(by, on)`: hits in a row, `0x2AF26C`, at most 99.
 - `0x1AD7E0`: once, without a saved file, asks for one (texts 0x11 and `0x26FDC0`) until Start.
+
+## 3. Drawing the page
+
+Status: **verified** (`practice_page`: 1,924 samples, RAM, results and GS traffic). State at `0x2E0F60`: +4 the layout, +9 drawn this frame, +0xD changed, +0xE the
+line, +0xF the line before, +0x10 the help text, +0x30 opening. `0x357640` = the settings.
+
+- `0x26D508` opens it; `0x26F500` slides it in over 17 steps (`0x35763C`) and answers 0 once in place: the title from the left (`0x26F748`, steps 0 to 8, 136 wide to
+  −68), the frame (`0x26FC68`, 0 to 8), the lines one by one (`0x26F880`, 6 to 16, orders at `0x32D0E8`..`0x32D1A0`).
+- `0x26EB50` sets every object by the settings: a line's two objects at `0x2E0E80`/`A8`/`C8` and `0x2E0EF0`/`F18`/`F38` by page; the title's three pictures by page
+  (`0x26E318`); the values (`0x26D988`, `0x26DFD8`), green for a default and another colour otherwise; the arrow (`0x26D6E8`); the bar (`0x26D878`).
+- `0x26E650`, the help text: page 0 0xA1 + line, 0xA4 + move, on/off pairs 0xAF/0xD3, 0xB0/0xD4, 0xB4/0xD5, 0xB1 + (+0x294); page 1 0xB7 + line, 0xBA + act, 0xBF + ...,
+  0xC2/0xD6; page 2 0xC5 + line, 0xC8 + level, 0xCB/0xD7, 0xCC + ..., 0xCF/0xD8; open questions 0xDB, 0xDD, one more for yes. A new line starts its text over.
+- `0x26F310` draws it; `0x27C460(layout, yes, question)` the two answers of a question.
+- `0x26FD60(text)` a note in the help box; `0x26FDC0(k)` text 0x11 or 0x12 in two boxes, the last line beside a button.
+
+## 4. The lines over the fight
+
+Status: **verified** (`practice_lines`). `0x24D630(who, settings)` turns objects on, `0x24DDD0` draws the two lists (`[0x357AEC]`, `0x1CE6240`) when `0x3573F4` is set, and
+turns them off again (`0x2359E8`).
+
+- With +0x294 ≠ 0: hits +0x2E8 and damage +0x2F0 while +0x2EC > 0; with 2 also +0x318 and +0x31C (five digits); +0x308 and +0x314 when +0x308 ≥ 0; three marks by +0x300,
+  +0x304, +0x630. Digit pictures at `0x1CE62A8`, `0x1CE62D0`.
+- The recorder: playing, waiting, recording (blinks with frame bits 4 and 5), at `0x1CE6300` above or `0x1CE6310` below, by +0x2B0, +0x2B2, +0x2A4, +0x2A8.

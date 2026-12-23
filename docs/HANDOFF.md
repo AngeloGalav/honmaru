@@ -6547,10 +6547,16 @@ stand-ins for sound in `text_screen.cpp` are gone. Pieces: `src/audio/spu2`, `sr
 - Fixed: the app never filled the pad driver's record of port 0 (input.md), so the game took player 1's pad for missing: the logo said INSERT
   COIN instead of PRESS P1 START BUTTON (checked against the `title_press_start` screenshot).
 - Practice (J8.8): the page of settings and the recorded moves are in (`09d09b6`, `docs/specs/practice.md`). Its drawing
-  (`src/fight/practice_page.*`, tests `practice_page`, `practice_lines`) is written but not committed, and practice.md has no §3/§4 for it yet.
+  (`src/fight/practice_page.*`, tests `practice_page`, `practice_lines`) came after the build (practice.md §3, §4).
 - **Tekken Force plays to its end.** The bot runs had all stopped at the same place, a beaten last enemy: `0x263DE8` had no port. Ported with
   `0x263098`, `0x262F50`, `0x25C0B0`, and for the names `0x263338`, `0x25FE80` (tekken_force.md §6.3, §6.4). Tests on `tekken_force`:
   `force_clear_begin` 200 samples, `force_names_begin` 60, 0 mismatches. The packaged build with the bot (`T4R_FORCE_BOT`), frames looked at:
   stage 3's end, its bonuses, stage 4; stage 4's end, the four scores, the dedication, the names, Heihachi's scene, the records, the notice.
   The logs show stages 1 and 2 going on to 2 and 3 too. Not checked: a person playing it, losing, the pictures against the console.
 - The full suite v18 (container of `build/scratch/v18.sh`) is paused at about 200 of 1,537 jobs, no failure so far, to leave the machine free.
+
+### 2026-12-23, Angelo tried `20261222c`
+
+- "Most of the stuff worked without problems". **Order from here (Angelo, 2026-12-23):** the rest of the menus (Practice and Training, the pages
+  under Options, Theater), then a proper Linux port with 3D acceleration instead of software rendering. Angelo plays through Tekken Force,
+  Arcade, Time Attack and the other modes: no whole-mode run-throughs by the agent.
