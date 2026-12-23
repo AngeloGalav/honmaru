@@ -8,6 +8,7 @@
 
 #include <array>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 #include "base/bytes.h"
@@ -36,10 +37,11 @@ class Gs {
     ~Gs();
     Gs(const Gs&) = delete;
 
-    Vram& vram() { sync(); return vram_; } // direct access: everything drawn is written back first
+    Vram& vram() { sync(); settle(); return vram_; } // direct access: everything drawn is written back first
     Regs regs;
 
     void gif(const u8* data, size_t qwc, int path = 2); // GIF tags; a packet may continue in the next call
+    bool data_stays = false; // the caller's data lies where it is until the next sync()
     void write(u8 reg, u64 value);                      // one A+D register
     void sync();                                        // draw what is queued and write the surfaces back
     bool restore(ByteSpan state); // developer aid: a PCSX2 save state's GS.bin
@@ -59,18 +61,26 @@ class Gs {
         u32 nloop = 0, nreg = 0, flg = 0, reg = 0;
         bool eop = false;
     };
+    size_t strip(const u8* data, size_t vertices);
     void packed(u32 reg, const u8* q, Path& p);
     void kick(s32 x, s32 y, u32 z, u32 f, bool draw);
     void emit(const Vertex* v, int n);
     u32 draw_state();
     void load_clut(u64 tex0);
+    std::shared_ptr<const std::array<u32, 256>> palette(u32 csa, u32 entries);
     void start_transfer();
     void image(const u8* data, size_t bytes);
+    bool note_image(const u8* data, size_t bytes);
+    void copy_image(const u8* data, size_t bytes);
+    void settle();
+    u32 block_part(u32 block, u32 where, u32 id);
+    void pages_changed(u32 page0, u32 page1);
     void local_copy();
     void flush();
     Surface* surface(u32 page, u32 width, u32 psm, int y1);
     void release_overlaps(u32 page0, u32 page1, const Surface* keep, bool drop);
     std::shared_ptr<const Texture> texture(const Context& c);
+    void forget_textures();
     void touch(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h);
 
     Vram vram_;
@@ -83,9 +93,30 @@ class Gs {
     float s_ = 0, t_ = 0, q_ = 1, packed_q_ = 1;
     u16 u_ = 0, v_ = 0;
 
-    std::array<u32, 512> clut_{}; // the CLUT buffer as 32-bit colours (the only layout the game uses)
-    std::shared_ptr<const std::array<u32, 256>> palette_;
-    u64 palette_key_ = ~0ull;
+    // The local memory by content. Every block of 256 bytes has a number for what is in it, the same for the same transfer: a
+    // frame that sends what the last one sent finds its textures and palettes made. The transfers themselves are only noted, and
+    // done (settle) when something has to read the memory.
+    std::vector<u32> block_{std::vector<u32>(16384)}, block_mem_{std::vector<u32>(16384)}; // the content meant, and the memory's
+    u32 fresh_ = 0; // for content made any other way: never the same twice
+    struct Parts {
+        u32 base = 0, count = 0, id = 0;
+        std::array<std::array<u32, 2>, 16> part{}; // where, what
+    };
+    std::unordered_map<u32, Parts> parts_;
+    struct Noted {
+        const u8* data; // or null: kept_ from `at`
+        size_t at, bytes;
+        u32 psm, bp, bw, x, y, w, h;
+    };
+    std::vector<Noted> noted_;
+    std::vector<u8> kept_;
+    std::vector<u16> noted_blocks_;
+
+    std::array<u32, 256> clut_{}; // the CLUT buffer as 32-bit colours (the only layout the game uses)
+    std::array<u32, 16> clut_id_{}; // the content of each 16 of them
+    using Colours = std::array<u32, 256>;
+    std::unordered_map<u64, Colours> loads_; // what was loaded, by the content of its blocks
+    std::unordered_map<u64, std::shared_ptr<const Colours>> palettes_; // what was drawn with, by clut_id_
     u32 cbp0_ = ~0u, cbp1_ = ~0u;
 
     bool state_dirty_ = true;
@@ -104,11 +135,18 @@ class Gs {
         std::array<u64, 2> key;
         std::shared_ptr<const Texture> tex;
         std::vector<u32> pages;
-        u32 stamp = 0, used = 0;
+        std::vector<u16> blocks;
+        u32 stamp = 0;
     };
     Workers* workers_;
     std::vector<std::vector<Cached>> cache_;
-    size_t cached_ = 0;
+    struct Decoded { // the textures by their content
+        std::shared_ptr<const Texture> tex;
+        u32 used = 0;
+    };
+    std::unordered_map<u64, Decoded> decoded_;
+    size_t decoded_bytes_ = 0;
+    u32 uses_ = 0;
 
     struct Transfer {
         bool active = false;

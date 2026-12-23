@@ -87,7 +87,10 @@ void Gs::gif(const u8* d, size_t qwc, int path) {
                 write(0x00, bits(lo, 47, 11));
             continue;
         }
-        if (p.flg == 0) {
+        if (p.flg == 0 && p.reg == 0 && p.nreg == 3 && (p.regs & 0xFFF) == 0x412 && qwc - i >= 3 && painter_ && bits(regs.prim, 0, 3) == 4) {
+            const size_t n = strip(d + 16 * i, std::min<size_t>(p.nloop, (qwc - i) / 3));
+            i += 3 * n, p.nloop -= u32(n);
+        } else if (p.flg == 0) {
             packed(u32(p.regs >> (4 * p.reg)) & 15, d + 16 * i, p);
             i++;
             if (++p.reg == p.nreg)
@@ -107,6 +110,68 @@ void Gs::gif(const u8* d, size_t qwc, int path) {
             i += n, p.nloop -= u32(n);
         }
     }
+}
+
+// A triangle strip of ST, RGBAQ and XYZF2, as nearly everything in three dimensions comes: the same as packed(), kick() and
+// emit() one after the other, with what stays the same worked out once.
+size_t Gs::strip(const u8* d, size_t n) {
+    const u64 pm = bits(regs.prmodecont, 0, 1) ? regs.prim : regs.prmode;
+    const Context& c = regs.ctx[bits(pm, 9, 1)];
+    const s32 ox = s32(bits(c.xyoffset, 0, 16)), oy = s32(bits(c.xyoffset, 32, 16));
+    const s32 left = s32(bits(c.scissor, 0, 11)) * 16, right = s32(bits(c.scissor, 16, 11)) * 16 + 15, top = s32(bits(c.scissor, 32, 11)) * 16, bottom = s32(bits(c.scissor, 48, 11)) * 16 + 15;
+    const bool fst = bits(pm, 8, 1), flat = !bits(pm, 3, 1);
+    if (queued_ == 3)
+        queue_[0] = queue_[1], queue_[1] = queue_[2], queued_ = 2;
+    Vertex ring[3] = {queue_[0], queue_[1], {}};
+    int have = queued_;
+    u32 a = 0, b = 1, v = 2; // the oldest, the one before, the new one
+    if (have < 2)
+        a = 1, b = have ? 0 : 2, v = have ? 2 : 0;
+    const DrawState* state = nullptr;
+    for (size_t k = 0; k < n; k++, d += 48) {
+        Vertex& w = ring[v];
+        const u32 xy0 = q32(d + 32), xy1 = q32(d + 36), fog = q32(d + 44);
+        w.x = s32(xy0 & 0xFFFF) - ox, w.y = s32(xy1 & 0xFFFF) - oy, w.z = q32(d + 40) >> 4 & 0xFFFFFF, w.fog = u8(fog >> 4);
+        w.rgba[0] = d[16], w.rgba[1] = d[20], w.rgba[2] = d[24], w.rgba[3] = d[28];
+        if (fst)
+            w.s = float(u_) / 16.0f, w.t = float(v_) / 16.0f, w.q = 1.0f;
+        else
+            w.s = qf(d), w.t = qf(d + 4), w.q = qf(d + 8);
+        if (have >= 2 && !(fog & 0x8000)) {
+            const Vertex &p = ring[a], &q = ring[b];
+            const bool out = std::max({p.x, q.x, w.x}) < left || std::min({p.x, q.x, w.x}) > right || std::max({p.y, q.y, w.y}) < top || std::min({p.y, q.y, w.y}) > bottom;
+            if (!out && s64(q.x - p.x) * (w.y - p.y) != s64(w.x - p.x) * (q.y - p.y)) {
+                const u32 st = !state || state_dirty_ ? draw_state() : u32(fill_->states.size()) - 1;
+                if (st != ~0u) {
+                    if (!state) {
+                        state = fill_->states[st].get();
+                        state->fb->dirty = true;
+                        if (state->zb && state->zwrite)
+                            state->zb->dirty = true;
+                    }
+                    Prim& to = fill_->prims.emplace_back();
+                    to.state = st, to.kind = 0, to.flat = flat;
+                    to.v[0] = p, to.v[1] = q, to.v[2] = w;
+                    stats.prims++;
+                    if (fill_->prims.size() >= kBatch)
+                        submit();
+                }
+            }
+        }
+        if (have < 2)
+            have++;
+        const u32 oldest = a;
+        a = b, b = v, v = oldest;
+    }
+    const u8* const last = d - 48;
+    s_ = qf(last), t_ = qf(last + 4), packed_q_ = q_ = qf(last + 8);
+    rgba_[0] = last[16], rgba_[1] = last[20], rgba_[2] = last[24], rgba_[3] = last[28];
+    if (have == 2)
+        queue_[0] = ring[a], queue_[1] = ring[b];
+    else
+        queue_[0] = ring[b];
+    queued_ = have;
+    return n;
 }
 
 void Gs::packed(u32 reg, const u8* q, Path&) {
@@ -229,11 +294,131 @@ void Gs::start_transfer() {
         touch(xfer_.psm, xfer_.bp, xfer_.bw, xfer_.x, xfer_.y, xfer_.w, xfer_.h);
 }
 
-void Gs::image(const u8* d, size_t n) {
-    Transfer& t = xfer_;
-    if (!t.active)
+namespace {
+constexpr size_t kPalettesKept = 768;
+inline u32 mix(u32 h, u32 v) {
+    h = (h ^ v) * 0x9E3779B1u;
+    return h ^ h >> 15;
+}
+// Four sums side by side, then one.
+u32 content(const u8* d, size_t n) {
+    typedef u32 U4 __attribute__((vector_size(16)));
+    U4 h{0x811C9DC5u, 0x01000193u, 0x9E3779B1u, 0x85EBCA77u}, v;
+    size_t i = 0;
+    for (; i + 16 <= n; i += 16) {
+        std::memcpy(&v, d + i, 16);
+        h = (h ^ v) * 0x9E3779B1u;
+        h ^= h >> 15;
+    }
+    u32 r = u32(n);
+    for (int k = 0; k < 4; k++)
+        r = mix(r, h[k]);
+    for (; i < n; i++)
+        r = mix(r, d[i]);
+    return r;
+}
+// The blocks of 256 bytes a rectangle of pixels has something in: f(block, whether it has all of it).
+template <class F> void each_block(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h, F f) {
+    const PsmInfo& i = psm_info(psm);
+    const u32 shift = 11 - i.unit; // of units to a block; 64 blocks' width and height make four pages each way but for the words'
+    const u32 wide = i.unit == 5 ? 3 : i.unit == 2 ? 5 : 4, high = i.unit >= 4 ? 3 : 4;
+    for (u32 by = y >> high; by <= (y + h - 1) >> high; by++) {
+        const Vram::Row row = Vram::row(psm, bp, bw, by << high);
+        const bool rows = (by << high) >= y && ((by + 1) << high) <= y + h;
+        for (u32 bx = x >> wide; bx <= (x + w - 1) >> wide; bx++)
+            f(row.at((bx << wide) & 4095) >> shift & 16383, rows && (bx << wide) >= x && ((bx + 1) << wide) <= x + w);
+    }
+}
+} // namespace
+
+// A block sent in parts: what it was, then each part in its order. A part sent again takes the place of the one before, so
+// the same parts sent every frame make the same number every frame.
+u32 Gs::block_part(u32 block, u32 where, u32 id) {
+    Parts& p = parts_[block];
+    if (p.id != block_[block]) // something else has written it since
+        p.base = block_[block], p.count = 0;
+    u32 n = 0;
+    for (u32 i = 0; i < p.count; i++)
+        if (p.part[i][0] != where)
+            p.part[n++] = p.part[i];
+    if (n == p.part.size()) {
+        p.base = mix(mix(p.base, p.part[0][0]), p.part[0][1]);
+        std::move(p.part.begin() + 1, p.part.end(), p.part.begin());
+        n--;
+    }
+    p.part[n++] = {where, id};
+    p.count = n;
+    u32 h = p.base;
+    for (u32 i = 0; i < n; i++)
+        h = mix(mix(h, p.part[i][0]), p.part[i][1]);
+    return p.id = h;
+}
+
+// Notes a transfer that comes whole and in a common format; the others are done as they come.
+bool Gs::note_image(const u8* d, size_t n) {
+    const Transfer& t = xfer_;
+    const u32 size = psm_info(t.psm).bits;
+    const size_t bytes = size_t(t.w) * t.h * size / 8;
+    if (t.px || t.py || t.bits || n < bytes || t.x + t.w > 2048 || t.y + t.h > 2048 || (t.psm != kCT32 && t.psm != kCT16 && t.psm != kT8 && t.psm != kT4) || (size_t(t.w) * size & 7))
+        return false;
+    if (noted_.size() >= 4096)
+        settle();
+    const u32 what = mix(mix(content(d, bytes), t.psm), t.w << 12 | t.h);
+    u32 k = 0;
+    each_block(t.psm, t.bp, t.bw, t.x, t.y, t.w, t.h, [&](u32 b, bool all) {
+        const u32 id = mix(what, k);
+        block_[b] = all ? id : block_part(b, mix(mix(mix(mix(t.bp, t.bw << 8 | t.psm), t.x << 12 | t.y), t.w << 12 | t.h), k), id);
+        k++;
+        noted_blocks_.push_back(u16(b));
+    });
+    Noted e{d, 0, bytes, t.psm, t.bp, t.bw, t.x, t.y, t.w, t.h};
+    if (!data_stays) {
+        e.data = nullptr, e.at = kept_.size();
+        kept_.insert(kept_.end(), d, d + bytes);
+    }
+    noted_.push_back(e);
+    xfer_.active = false;
+    return true;
+}
+
+// The noted transfers, done.
+void Gs::settle() {
+    if (noted_.empty())
         return;
     const Clock clock(stats.transfer_ms);
+    const Transfer was = xfer_;
+    for (const Noted& e : noted_) {
+        xfer_ = {true, e.psm, e.bp, e.bw, e.x, e.y, e.w, e.h, 0, 0, 0, 0};
+        copy_image(e.data ? e.data : kept_.data() + e.at, e.bytes);
+    }
+    xfer_ = was;
+    for (const u16 b : noted_blocks_)
+        block_mem_[b] = block_[b];
+    noted_.clear(), noted_blocks_.clear(), kept_.clear();
+}
+
+// Pages written in another way.
+void Gs::pages_changed(u32 page0, u32 page1) {
+    stamp_++;
+    for (u32 p = page0; p < page1; p++) {
+        page_stamp_[p & 511] = stamp_;
+        for (u32 b = 0; b < 32; b++)
+            block_[(p & 511) * 32 + b] = block_mem_[(p & 511) * 32 + b] = mix(0x2545F491u, ++fresh_);
+    }
+}
+
+void Gs::image(const u8* d, size_t n) {
+    if (!xfer_.active || note_image(d, n))
+        return;
+    settle();
+    const Transfer& t = xfer_;
+    const Clock clock(stats.transfer_ms);
+    each_block(t.psm, t.bp, t.bw, t.x, t.y, t.w, t.h, [&](u32 b, bool) { block_[b] = block_mem_[b] = mix(0x2545F491u, ++fresh_); });
+    copy_image(d, n);
+}
+
+void Gs::copy_image(const u8* d, size_t n) {
+    Transfer& t = xfer_;
     const u32 pb = psm_info(t.psm).bits;
     const u32 mask = pb == 32 ? ~0u : (1u << pb) - 1;
     size_t i = 0;
@@ -291,7 +476,9 @@ void Gs::local_copy() {
     if (!w || !h)
         return;
     sync();
+    settle();
     touch(dp, db, dw, dx, dy, w, h);
+    each_block(dp, db, dw, dx, dy, w, h, [&](u32 b, bool) { block_[b] = block_mem_[b] = mix(0x2545F491u, ++fresh_); });
     stats.transfers++;
     for (u32 j = 0; j < h; j++) {
         const u32 y = (dir & 1) ? h - 1 - j : j;
@@ -322,32 +509,78 @@ void Gs::load_clut(u64 tex0) {
     if (!load)
         return;
     const u32 n = psm == kT8 || psm == kT8H ? 256 : 16;
-    const u32 base = (csa & 15) * 16;
+    const u32 first = csa & 15;
     // A palette may sit where something was drawn.
     release_overlaps(cbp >> 5, (cbp >> 5) + 1, nullptr, false);
-    bool changed = false;
-    Vram::Row row{};
-    for (u32 i = 0; i < n; i++) {
-        u32 c;
-        if (csm == 0) { // rows of 8, in blocks of 16 by 2
-            if ((i & 7) == 0)
-                row = Vram::row(cpsm, cbp, 1, n == 256 ? (i >> 5) * 2 | (i >> 3 & 1) : i >> 3);
-            const u32 at = row.at((i & 7) | (n == 256 ? i >> 1 & 8 : 0));
-            if (cpsm == kCT32)
-                std::memcpy(&c, vram_.mem.data() + size_t(at) * 4, 4);
-            else
-                c = vram_.read_at(cpsm, at);
-        } else {
-            c = vram_.read(cpsm, cbp, bits(regs.texclut, 0, 6), bits(regs.texclut, 6, 6) * 16 + i, bits(regs.texclut, 12, 10));
+    // Loaded before, with the same in its blocks? (csm 1 reads a line of a picture: not kept)
+    u64 key = 0;
+    Colours* e = nullptr;
+    if (csm == 0) {
+        const u32 blocks = is16(cpsm) ? (n == 256 ? 2 : 1) : (n == 256 ? 4 : 1);
+        u32 a = mix(cpsm, n), b = is16(cpsm) ? mix(u32(regs.texa), u32(regs.texa >> 32)) : 0;
+        for (u32 k = 0; k < blocks; k++) {
+            const u32 id = block_[(cbp + k) & 16383];
+            a = mix(a, id), b = mix(b + 0x1B873593u, id);
         }
-        if (is16(cpsm))
-            c = ct16_to_32(c, bits(regs.texa, 0, 8), bits(regs.texa, 32, 8), bits(regs.texa, 15, 1));
-        u32& slot = clut_[(base + i) & 255];
-        changed |= slot != c;
-        slot = c;
+        key = (u64(a) << 32 | b) | 1;
+        if (const auto it = loads_.find(key); it != loads_.end())
+            e = &it->second;
     }
-    if (changed)
-        palette_ = nullptr, state_dirty_ = true;
+    Colours once;
+    if (!e) {
+        settle();
+        if (loads_.size() >= kPalettesKept)
+            loads_.clear();
+        e = csm == 0 ? &loads_[key] : &once;
+        if (csm)
+            key = u64(++fresh_) << 1;
+        Vram::Row row{};
+        for (u32 i = 0; i < n; i++) {
+            u32 c;
+            if (csm == 0) { // rows of 8, in blocks of 16 by 2
+                if ((i & 7) == 0)
+                    row = Vram::row(cpsm, cbp, 1, n == 256 ? (i >> 5) * 2 | (i >> 3 & 1) : i >> 3);
+                const u32 at = row.at((i & 7) | (n == 256 ? i >> 1 & 8 : 0));
+                if (cpsm == kCT32)
+                    std::memcpy(&c, vram_.mem.data() + size_t(at) * 4, 4);
+                else
+                    c = vram_.read_at(cpsm, at);
+            } else {
+                c = vram_.read(cpsm, cbp, bits(regs.texclut, 0, 6), bits(regs.texclut, 6, 6) * 16 + i, bits(regs.texclut, 12, 10));
+            }
+            if (is16(cpsm))
+                c = ct16_to_32(c, bits(regs.texa, 0, 8), bits(regs.texa, 32, 8), bits(regs.texa, 15, 1));
+            (*e)[i] = c;
+        }
+    }
+    for (u32 k = 0; k < n / 16; k++) {
+        const u32 slot = (first + k) & 15, id = mix(mix(u32(key), u32(key >> 32)), k);
+        if (clut_id_[slot] == id)
+            continue;
+        clut_id_[slot] = id;
+        std::copy_n(e->data() + 16 * k, 16, clut_.data() + 16 * slot);
+        state_dirty_ = true;
+    }
+}
+
+// The buffer's colours from `csa` on, as a texture of so many has them.
+std::shared_ptr<const std::array<u32, 256>> Gs::palette(u32 csa, u32 entries) {
+    u32 a = mix(0x811C9DC5u, entries), b = 0;
+    for (u32 k = 0; k < entries / 16; k++) {
+        const u32 id = clut_id_[(csa + k) & 15];
+        a = mix(a, id), b = mix(b + 0x1B873593u, id);
+    }
+    const u64 key = (u64(a) << 32 | b) | 1;
+    if (palettes_.size() >= kPalettesKept)
+        palettes_.clear();
+    std::shared_ptr<const Colours>& e = palettes_[key];
+    if (!e) {
+        auto p = std::make_shared<Colours>();
+        for (u32 i = 0; i < entries; i++)
+            (*p)[i] = clut_[(csa * 16 + i) & 255];
+        e = std::move(p);
+    }
+    return e;
 }
 
 // ---- Surfaces -------------------------------------------------------------------------------------
@@ -397,12 +630,11 @@ void Gs::release_overlaps(u32 page0, u32 page1, const Surface* keep, bool drop) 
         }
         if (s->dirty && !painter_) {
             flush();
+            settle();
             const Clock clock(stats.surface_ms);
             store_surface(*s, vram_, *workers_);
             s->dirty = false;
-            stamp_++;
-            for (u32 p = s->first_page(); p < s->end_page(); p++)
-                page_stamp_[p & 511] = stamp_;
+            pages_changed(s->first_page(), s->end_page());
         }
         if (const u32 across = std::max(1u, s->width >> (psm_info(s->psm).page_w - 6)); drop && painter_ && page0 >= s->first_page() + across) {
             flush(); // the painter still has the rows above
@@ -444,6 +676,7 @@ Surface* Gs::surface(u32 page, u32 width, u32 psm, int rows) {
         s->px.resize(size_t(rows) * size_t(s->stride));
         s->rows = rows;
         release_overlaps(s->first_page(), s->end_page(), s, true);
+        settle();
         const Clock clock(stats.surface_ms);
         load_surface(*s, vram_, *workers_, old, rows);
     }
@@ -451,6 +684,10 @@ Surface* Gs::surface(u32 page, u32 width, u32 psm, int rows) {
 }
 
 // ---- Textures -------------------------------------------------------------------------------------
+
+namespace {
+constexpr size_t kDecodedMost = 12u << 20; // bytes of decoded textures kept
+}
 
 std::shared_ptr<const Texture> Gs::texture(const Context& c) {
     const u32 tbp = bits(c.tex0, 0, 14), tbw = std::max(1u, bits(c.tex0, 14, 6)), psm = bits(c.tex0, 20, 6);
@@ -490,6 +727,7 @@ std::shared_ptr<const Texture> Gs::texture(const Context& c) {
             }
         std::sort(hit->pages.begin(), hit->pages.end());
         hit->pages.erase(std::unique(hit->pages.begin(), hit->pages.end()), hit->pages.end());
+        each_block(psm, tbp, tbw, u32(x0), u32(y0), u32(x1 - x0 + 1), u32(y1 - y0 + 1), [&](u32 b, bool) { hit->blocks.push_back(u16(b)); });
     }
     if (painter_) // the painter's own?
         for (const auto& s : surfaces_)
@@ -514,6 +752,18 @@ std::shared_ptr<const Texture> Gs::texture(const Context& c) {
         stale |= page_stamp_[p] > hit->stamp;
     if (!stale)
         return hit->tex;
+    hit->stamp = stamp_;
+    // Something else was sent to its pages, or the same again.
+    u32 a = mix(u32(key[0]), u32(key[0] >> 32)), b = mix(u32(key[1]), u32(key[1] >> 32));
+    for (const u16 at : hit->blocks)
+        a = mix(a, block_[at]), b = mix(b + 0x1B873593u, block_[at]);
+    if (decoded_bytes_ > kDecodedMost)
+        forget_textures();
+    Decoded& known = decoded_[u64(a) << 32 | b];
+    known.used = ++uses_;
+    if (known.tex)
+        return hit->tex = known.tex;
+    settle();
     const Clock clock(stats.texture_ms);
     auto t = std::make_shared<Texture>();
     t->x0 = x0, t->y0 = y0, t->w = x1 - x0 + 1, t->h = y1 - y0 + 1;
@@ -545,9 +795,27 @@ std::shared_ptr<const Texture> Gs::texture(const Context& c) {
             }
         }
     }
-    hit->tex = t;
-    hit->stamp = stamp_;
-    return t;
+    decoded_bytes_ += t->idx.size() + t->rgba.size() * 4;
+    known.tex = t;
+    return hit->tex = t;
+}
+
+// The half used longest ago goes.
+void Gs::forget_textures() {
+    std::vector<u32> used;
+    for (const auto& [key, d] : decoded_)
+        used.push_back(d.used);
+    std::nth_element(used.begin(), used.begin() + long(used.size() / 2), used.end());
+    const u32 least = used[used.size() / 2];
+    std::erase_if(decoded_, [&](const auto& e) {
+        if (e.second.used > least)
+            return false;
+        decoded_bytes_ -= e.second.tex ? e.second.tex->idx.size() + e.second.tex->rgba.size() * 4 : 0;
+        return true;
+    });
+    for (auto& bucket : cache_)
+        for (Cached& c : bucket)
+            c.stamp = 0, c.tex = nullptr;
 }
 
 // ---- Drawing --------------------------------------------------------------------------------------
@@ -651,14 +919,8 @@ u32 Gs::draw_state() {
         const u32 psm = bits(c.tex0, 20, 6);
         d->tex = texture(c); // before the surfaces: it may write them back
         if (indexed(psm)) {
-            const u32 csa = psm == kT8 || psm == kT8H ? 0 : bits(c.tex0, 56, 5) & 15;
-            if (!palette_ || palette_key_ != csa) {
-                auto p = std::make_shared<std::array<u32, 256>>();
-                for (u32 i = 0; i < 256; i++)
-                    (*p)[i] = clut_[(csa * 16 + i) & 255];
-                palette_ = p, palette_key_ = csa;
-            }
-            d->pal = palette_;
+            const bool many = psm == kT8 || psm == kT8H;
+            d->pal = palette(many ? 0 : bits(c.tex0, 56, 5) & 15, many ? 256 : 16);
         }
         d->tcc = bits(c.tex0, 34, 1), d->tfx = bits(c.tex0, 35, 2);
         d->u = {bits(c.clamp, 0, 2), 1 << std::min(10u, bits(c.tex0, 26, 4)), int(bits(c.clamp, 4, 10)), int(bits(c.clamp, 14, 10))};
@@ -737,23 +999,28 @@ void Gs::flush() {
 
 void Gs::sync() {
     flush();
+    // What was only noted, and the caller's data may go: where the memory has the same already, there is nothing to do.
+    bool same = true;
+    for (const u16 b : noted_blocks_)
+        same &= block_[b] == block_mem_[b];
+    if (same)
+        noted_.clear(), noted_blocks_.clear(), kept_.clear();
+    settle();
     if (painter_)
         return;
     for (auto& s : surfaces_)
         if (s->dirty) {
             store_surface(*s, vram_, *workers_);
             s->dirty = false;
-            stamp_++;
-            for (u32 p = s->first_page(); p < s->end_page(); p++)
-                page_stamp_[p & 511] = stamp_;
+            pages_changed(s->first_page(), s->end_page());
         }
 }
 
 void Gs::vram_changed() {
     flush();
     surfaces_.clear();
-    stamp_++;
-    page_stamp_.fill(stamp_);
+    settle();
+    pages_changed(0, 512);
     state_dirty_ = true;
 }
 

@@ -62,6 +62,55 @@ void Vif1::unpack(u32 c, const u8* d) {
     const bool usn = c >> 14 & 1, masked = c >> 28 & 1;
     u32 a = (c & 0x3FF) + ((c >> 15 & 1) ? tops_ : 0);
     const u32 comps = vn + 1;
+    if (!masked && mode_ == 0 && (vl != 3 || comps == 4)) { // nearly all of them: no arithmetic on the way
+        const u32 skip = cl_ > wl_ && wl_ ? cl_ - wl_ : 0, run = skip ? wl_ : num;
+        const auto spread = [&](auto quad) {
+            for (u32 e = 0, k = 0; e < num; e++, a++) {
+                if (k == run)
+                    k = 0, a += skip;
+                k++;
+                quad(mem + (a & 1023) * 16, e);
+            }
+        };
+        const auto small = [&]<class T, u32 kComps>() {
+            spread([&](u8* q, u32 e) {
+                T v[4];
+                std::memcpy(v, d + size_t(e) * kComps * sizeof(T), kComps * sizeof(T));
+                u32 x[4];
+                for (u32 k = 0; k < kComps; k++)
+                    x[k] = u32(s32(v[k]));
+                if (kComps == 1)
+                    x[1] = x[2] = x[3] = x[0];
+                else if (kComps == 2)
+                    x[2] = x[0], x[3] = x[1];
+                std::memcpy(q, x, kComps == 3 ? 12 : 16);
+            });
+        };
+        const auto by_comps = [&]<class T>() {
+            switch (comps) {
+            case 1: small.template operator()<T, 1>(); break;
+            case 2: small.template operator()<T, 2>(); break;
+            case 3: small.template operator()<T, 3>(); break;
+            default: small.template operator()<T, 4>(); break;
+            }
+        };
+        if (vl == 0 && comps == 4 && !skip && (a & 1023) + num <= 1024)
+            std::memcpy(mem + (a & 1023) * 16, d, size_t(num) * 16);
+        else if (vl == 0)
+            by_comps.template operator()<u32>();
+        else if (vl == 1)
+            usn ? by_comps.template operator()<u16>() : by_comps.template operator()<s16>();
+        else if (vl == 2)
+            usn ? by_comps.template operator()<u8>() : by_comps.template operator()<s8>();
+        else
+            spread([&](u8* q, u32 e) {
+                u16 h;
+                std::memcpy(&h, d + 2 * e, 2);
+                const u32 x[4] = {(h & 0x1Fu) << 3, (h >> 5 & 0x1Fu) << 3, (h >> 10 & 0x1Fu) << 3, (h >> 15 & 1u) << 7};
+                std::memcpy(q, x, 16);
+            });
+        return;
+    }
     u32 written = 0;
     for (u32 e = 0; e < num; e++) {
         u32 v[4];
