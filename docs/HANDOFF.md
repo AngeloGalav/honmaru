@@ -6651,3 +6651,11 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 - **The commits from `73d9a8d` to `55a86b4` do not build**: `.gitignore`'s `game/` also hid new files of `core/game/`. The rules are now tied to the root; build from a clean checkout before a hand-over.
 - **Verified**: everything unlocked, saved, the game restarted: 19 fighters on the select screen. Software pictures (232) and sound (7 runs) the same before and after the wide picture.
   GPU at 16:9 looked at: title, notices, menus, select, versus, fights, pause, story, film. Tekken Force and the Theater too. Not looked at: the staff roll and the records screen at 16:9.
+
+### 2026-12-23, build `20261223d`: Angelo is trying it, the Vita port waits
+
+- **Verified**: the full suite at `eb6f386`, 1,582 of 1,584; `record_scan` and `mode4_challenger` fail as before. Later commits (`1244923`, `f2252cb`) had only the tests of the camera, Tekken Force's
+  labels and `0x2215C0` run again, which pass. The package starts, and reaches a story fight, the options and the VS select, without a visible window.
+- Two pads: a second gamepad, or `--keyboard-player-2` (`--pad2` for tests). VS BATTLE seen up to the start of its fight. Angelo tests the matches: don't.
+- EXTRAS gives sound (measured in the WAV, not listened to). Not checked: a real window's sizes, fullscreen and vsync; real gamepads; ROUND/FIGHT's colours against the console.
+- Next, once Angelo has tried it: `ports/vita/`, after sh2-vita's model.
