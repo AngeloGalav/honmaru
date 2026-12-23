@@ -30,7 +30,10 @@ data — point it at your own NTSC-U disc image (`SLUS-20328 (1.00).iso`, the US
 
     ./t4r "SLUS-20328 (1.00).iso"
 
-Options: `--width N --height N` (window), `--fullscreen`, `--import-sys Mcd001.ps2` (read your PS2
+The picture is drawn by the graphics card (Vulkan 1.0 or later) at the window's size; without one, by the processor.
+
+Options: `--width N --height N` (window), `--fullscreen` (F11 or Alt+Enter while playing), `--supersample 1..4`
+(pixels drawn for each one shown, each way: 1 is the fastest, 2 the usual), `--software` (no graphics card), `--import-sys Mcd001.ps2` (read your PS2
 memory card's system data), `--export-sys FILE` (write it back), `--screen title|menu|select|
 options|fight|arcade|...` (start at a screen).
 

@@ -65,7 +65,7 @@ lists the remaining debt).
    GPU or OS headers, and use no threads or direct file paths. Window, input, audio output, files and timing
    live in `src/platform/`; GPU code lives in `src/render/`.
 2. **A render backend interface.** The scene hands the backend draw lists: vertices plus the GS state of each
-   run (ALPHA_1, TEST_1, PRIM, TEX0 bits, fade), in platform-free types (`src/render/draw_list.h`). The scene
+   run (ALPHA_1, TEST_1, PRIM, TEX0 bits, fade), in platform-free types (`src/gs/draw.h`). The scene
    says what the GS does, never how a shader does it. SDL_GPU is the first backend. Shader logic stays in
    `src/render/`. Every GS feature a backend can't do exactly has a documented fallback, so a fixed-function
    backend (3DS texture combiners) can approximate it (`docs/specs/gs_blend.md` lists them).

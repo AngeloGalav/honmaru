@@ -198,6 +198,15 @@ void Engine::pump_events() {
             quit_ = true;
         if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_ESCAPE)
             quit_ = true;
+        if (ev.type == SDL_EVENT_KEY_DOWN && (ev.key.key == SDLK_F11 || (ev.key.key == SDLK_RETURN && ev.key.mod & SDL_KMOD_ALT))) {
+            if (!ev.key.repeat)
+                SDL_SetWindowFullscreen((SDL_Window*)window_, !(SDL_GetWindowFlags((SDL_Window*)window_) & SDL_WINDOW_FULLSCREEN));
+            continue; // not the pad's Start
+        }
+        if (ev.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN)
+            SDL_HideCursor();
+        if (ev.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN)
+            SDL_ShowCursor();
         pad_.feed(ev);
     }
 }

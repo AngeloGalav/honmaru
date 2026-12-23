@@ -9,13 +9,13 @@ RUN apt-get update \
       python3 python3-venv zlib1g-dev \
       libx11-dev libxext-dev libxcursor-dev libxrandr-dev libxi-dev libxss-dev libxfixes-dev \
       libxtst-dev libxrender-dev libasound-dev libpulse-dev \
-      libvulkan1 mesa-vulkan-drivers glslang-tools xvfb xdotool gdb \
+      libvulkan1 mesa-vulkan-drivers glslang-tools xvfb openbox xdotool gdb \
  && rm -rf /var/lib/apt/lists/*
 
 # lavapipe (the Mesa software Vulkan driver in mesa-vulkan-drivers) gives SDL_GPU a device inside
 # Docker and CI, so the renderer can be verified headless (VK_ICD_FILENAMES selects it).
 # glslang-tools compiles the renderer's GLSL to SPIR-V (tools/shaders/gen.sh).
-# xvfb and xdotool give the game a real X11 window to resize and close in tests; gdb reads crashes.
+# xvfb, openbox and xdotool give the game a real X11 window to resize and close in tests; gdb reads crashes.
 
 # SDL3 (pinned tag), the engine's only platform layer (docs/ARCHITECTURE.md). Built static; the
 # dummy/offscreen video drivers make the engine run headless (--shot, tests) inside Docker and CI,

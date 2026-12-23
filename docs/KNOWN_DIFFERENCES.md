@@ -30,6 +30,6 @@ The fight is drawn from the display list the ported code builds, on the graphics
 
 ## Platform
 
-- The picture keeps the original's 640:448 in any window, with black around it (`--width/--height`, `--fullscreen`). `--supersample N` sets how many
+- The picture keeps the original's 640:448 in any window, with black around it (`--width/--height`, `--fullscreen`, F11). `--supersample N` sets how many
   pixels are drawn for each one shown, each way (two up to 1440 lines, else one). Films and the texts' letters keep the original's resolution. True widescreen rendering is later J7 work.
 - One PS2 pad is emulated (port 0): keyboard or any SDL-standard gamepad.
