@@ -15,6 +15,7 @@
 #include "fight/frame.h"
 #include "fight/layout2d.h"
 #include "fight/records_page.h"
+#include "fight/theater.h"
 #include "ps2float.h"
 
 namespace t4r::diff {
@@ -902,6 +903,117 @@ DIFF_TEST(records_page_draw, "fn_00278C20 (the page of records drawn) vs t4r::fi
                 std::memcpy(ram.data() + 0x1E34AA0, ram.data() + o + 0x10, 0x40);
         return {{}, {}};
     });
+}
+
+namespace {
+
+constexpr u32 kFound = 0x1B34EC0;
+
+// The Theater's RAM with its parts moved about: the menu, the films' place, the song, a card of replays, the pads.
+void shake_theater(std::span<u8> ram, Rng& r) {
+    using namespace fight;
+    const auto word = [&](u32 at, s64 lo, s64 hi) { wr32(ram, at, u32(r.range(lo, hi))); };
+    const u32 t = kTheater, m = kTheaterFilms, u = kTheaterMusic, p = kTheaterReplays;
+    word(t + 0xC, 0, 1), word(t + 8, 0, 1), word(t + 0x2AC, 0, 3);
+    for (u32 on = 0x356A00; on <= 0x356A0C; on += 4)
+        word(on, 0, 1);
+    wr32(ram, 0x1B34D04, r.chance(0.9));
+    ram[0x1B34D64] = u8(r.range(0, 1));
+    word(0x3569F8, 0, 1), wr32(ram, 0x3569FC, r.chance(0.2)), word(0x3579C8, 3, 4), wr32(ram, 0x3579CC, r.chance(0.5) ? 9 : 0x13);
+    for (u32 at : {0x356020u, 0x356024u, 0x356028u, 0x35602Cu, 0x356054u, 0x356058u}) // held, pressed and repeated buttons
+        wr32(ram, at, r.chance(0.3) ? 0 : r.chance(0.1) ? 0x900 : 1u << r.range(4, 15));
+    // the films: a place, some of them open
+    wr32(ram, rd32(ram, m), u32(r.range(0, 23)));
+    wr32(ram, m + 4, u32(r.range(0, 23))), word(m + 0xC, 0, 1);
+    for (u32 k = 0x40; k < 0x74; k++)
+        ram[0x36C2B8 + k] = u8(r.next());
+    // the lists
+    const auto list = [&](u32 at, s32 count, s32 window) {
+        const s32 cursor = s32(r.range(0, std::max(count - 1, 0))), least = std::clamp(cursor - window + 1, 0, cursor), top = s32(r.range(least, std::max(least, std::min(cursor, count - window))));
+        for (const auto& [k, v] : {std::pair<u32, s32>{0, count}, {4, cursor}, {8, s32(r.range(0, 2))}, {0x14, cursor - top}, {0x18, window}, {0x1C, count}, {0x20, window}, {0x24, top}, {0x28, top + window}})
+            wr32(ram, at + k, u32(v));
+    };
+    list(t + 0x2A8, 4, 4);
+    list(u + 0x90, 0x16, 0xB);
+    word(u + 0x8C, 0, 1), word(u + 0xBC, 0, 1);
+    wr32(ram, u + 0x140, rd32(ram, u + 0xBC) != 0 ? u32(r.range(0, 0x14)) : ~0u); // a song only while it plays
+    wr32(ram, 0x3579C0, r.chance(0.8) ? rd32(ram, u + 0x140) : 3), word(0x356AEC, 0, 0x37), word(0x356AF0, 0, 1);
+    const s32 found = s32(r.range(0, 14));
+    list(p + 0x28, found + 1, std::min(found, 10));
+    wr32(ram, p + 0x44, u32(found + 1));
+    for (u32 k : {0x18u, 0x1Cu, 0x20u, 0x24u, 0x58u})
+        word(p + k, 0, 1);
+    ram[p + 0x5C] = u8(r.range(0, 4)), ram[p + 0x5D] = u8(r.range(0, 1));
+    for (u32 i = 0; i < 16; i++) {
+        const u32 at = kFound + 0x40 * i;
+        for (u32 k = 0; k < 0x40; k++)
+            ram[at + k] = u8(r.range(0, 0x30));
+        wr16(ram, at + 6, u16(r.range(2001, 2003)));
+        ram[at + 0x10] = u8(r.range(0, 2)), ram[at + 0x12] = u8(r.range(0, 15));
+        ram[at + 0x13] = u8(r.range(0, 0x20)), ram[at + 0x14] = u8(r.range(0, 0x20));
+        wr32(ram, 0x1B3CEC0 + 4 * i, at);
+    }
+    for (u32 i = 0; i < 0x40; i++)
+        ram[0x1B34A50 + i] = u8(r.chance(0.5) ? r.range(0, 0x18) : r.range(0x60, 0x70));
+}
+
+bool theater_dump(DiffContext& ctx) {
+    std::vector<u8> st;
+    if (!load_fight_state(ctx, st))
+        return false;
+    if (rd32(ByteSpan(st), 0x357D38) == 13)
+        return true;
+    ctx.note("skipped: not the Theater (mode 13)");
+    return false;
+}
+
+} // namespace
+
+DIFF_TEST(theater_parts, "fn_00213CA0, fn_00212ED0, fn_00213468, fn_00210460, fn_00210000, fn_00210EA8, fn_002120C8, fn_00212410, fn_00211AF0 and the Theater's others vs t4r::fight (Theater dump)") {
+    if (!theater_dump(ctx))
+        return;
+    using namespace fight;
+    const u32 t = kTheater, m = kTheaterFilms, u = kTheaterMusic, p = kTheaterReplays;
+    const std::pair<u32, u32> kParts[] = {{0x213468, t}, {0x213150, t}, {0x212ED0, t + 0x2A8}, {0x212D40, t + 0x278}, {0x210298, m}, {0x210460, m}, {0x2106B8, m}, {0x210DE8, u},
+                                          {0x210EA8, u}, {0x210F18, u}, {0x212410, p}, {0x212510, p}, {0x213110, t}, {0x210D98, u}, {0x212020, p}, {0x210120, m}};
+    for (const auto& [fn, part] : kParts)
+        run_gs(ctx, fn, 40, [part = part](std::span<u8> ram, Rng& r) -> StateArgs {
+            shake_theater(ram, r);
+            for (u32 k = 0; k < 12; k++) // the fader's: whole numbers and floats
+                wr32(ram, kTheater + 0x278 + 4 * k, k < 8 ? u32(r.range(-5, 110)) : fb(float(r.uniform(-10, 140))));
+            return {{part}, {}};
+        });
+    run_gs(ctx, 0x213CA0, 300, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        shake_theater(ram, r);
+        const u32 bits = r.chance(0.5) ? 0x4000 : r.chance(0.7) ? 0x1000 : 0;
+        return {{r.chance(0.5) ? kTheaterMusic + 0x90 : kTheaterReplays + 0x28, r.chance(0.5) ? bits : 0, bits}, {}};
+    });
+    run_gs(ctx, 0x212328, 100, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        shake_theater(ram, r);
+        return {{u32(r.range(0, 0xFFFF)), u32(r.range(0, 0xFFFF)) & u32(r.next()), u32(r.range(0, 1))}, {}};
+    });
+    for (u32 order : {0x210F60u, 0x210FD8u, 0x211030u, 0x211060u, 0x2110B8u})
+        run_gs(ctx, order, 40, [](std::span<u8> ram, Rng& r) -> StateArgs {
+            shake_theater(ram, r);
+            return {{kFound + 0x40 * u32(r.range(0, 7)), kFound + 0x40 * u32(r.range(0, 7))}, {}};
+        });
+    for (u32 fn : {0x2120C8u, 0x211AF0u}) // the card's job over: its byte says how
+        run_gs(ctx, fn, 60, [](std::span<u8> ram, Rng& r) -> StateArgs {
+            shake_theater(ram, r);
+            ram[0x1CD58C1] = r.chance(0.1);
+            ram[0x1CD58C2] = u8(r.range(0, 3));
+            return {{kTheaterReplays}, {}};
+        });
+}
+
+DIFF_TEST(theater_draw, "fn_00213930 (the Theater drawn) vs t4r::fight::theater_draw (Theater dump)") {
+    if (!theater_dump(ctx))
+        return;
+    run_gs(ctx, 0x213930, 150, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        shake_theater(ram, r);
+        wr32(ram, 0x1CD07A0, 0x1CD07A8);
+        return {{u32(r.chance(0.6))}, {}};
+    }, false);
 }
 
 } // namespace t4r::diff

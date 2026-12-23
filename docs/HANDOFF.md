@@ -6572,3 +6572,6 @@ stand-ins for sound in `text_screen.cpp` are gone. Pieces: `src/audio/spu2`, `sr
   and draws. Tests on `options_menu`, all 0 mismatches: `options_pages` 1,900 samples, `options_entrances` 1,120, `options_pages_draw` 400, `records_page` 1,100, `records_page_draw` 160.
   Seen in the app: all six, with values changed. The stand-ins `src/app/options_screen.*` and `menu_screen.*` (`--screen options`, `--screen menu`) are gone.
   LOAD and SAVE DATA call `0x1E2C60` and `0x1E2C40`, the card's job, which has no port. Next: Theater, then the card with its files on the PC, then the GPU renderer.
+- **Theater is in** (J8.8, `docs/specs/theater.md`, `src/fight/theater.*`): tests on a RAM of our own app in mode 13, 0 mismatches: `theater_parts` 3,020 samples, `theater_draw` 300
+  (42,777 GS items). Seen in the app: the menu, the films' grid, the opening film, KAZUYA's prologue, a song played and stopped, EXIT. Its unlocked state was poked in
+  (`T4R_FRONT_POKE`). Not checked: coming back from a film or a fight, the EMBU fights, the replays' list with replays (needs the card), anything against the console.

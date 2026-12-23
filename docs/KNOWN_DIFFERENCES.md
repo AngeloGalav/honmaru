@@ -14,7 +14,7 @@ What the build does differently from the PS2 original, as of 2026-12-22 (tried o
 | TRAINING | The commands against the clock and the table of times, with the name's entry |
 | TEKKEN FORCE | The four stages, the page after each one, the way to the next, the names after the last. Run through by an automatic player, stage by stage; nobody has played it by hand yet |
 | OPTIONS | Every page is the game's. LOAD DATA and SAVE DATA do nothing: there is no memory card yet |
-| THEATER | Not there yet |
+| THEATER | The game's own (it shows once unlocked, as on the console). REPLAY finds none until the memory card is in |
 
 ## In a fight
 
