@@ -307,9 +307,9 @@ DIFF_TEST(move_speed_scale_reset, "fn_001A1530 vs t4r::fight::move_speed_scale_r
         ctx.ee.reset();
         Ee& ee = ctx.ee;
         ee.w32(0x35609C, u32(ctx.rng.range(0, 0xFFFFFFFF)));
-        ee.call(0x001A1530, {});
         std::vector<u8> ram(0x358000);
         ee.read_bytes(0, ram.data(), ram.size());
+        ee.call(0x001A1530, {});
         fight::move_speed_scale_reset(ram);
         ctx.sample();
         ctx.expect_eq(ee.r32(0x35609C), rd32(ByteSpan(ram), 0x35609C), [&] { return "word"; });
@@ -342,9 +342,9 @@ DIFF_TEST(move_speed_scale_f, "fn_001A1558 vs t4r::fight::move_speed_scale_f") {
         // Small magnitudes: cvt.s.w is exact there, and the game only ever stores small values.
         const u32 v = u32(s32(ctx.rng.range(-0x10000, 0x10000))) & 0xFFFFFFFFu;
         ee.w32(0x35609C, v);
-        const u64 orig = ee.call(0x001A1558, {}).f0;
         std::vector<u8> ram(0x358000);
         ee.read_bytes(0, ram.data(), ram.size());
+        const u64 orig = ee.call(0x001A1558, {}).f0;
         ctx.sample();
         ctx.expect_eq(orig, fight::move_speed_scale_f(ByteSpan(ram)), [&] { return "bits"; });
     }

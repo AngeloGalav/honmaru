@@ -50,10 +50,10 @@ DIFF_TEST(moveset_record, "fn_001A0250 vs t4r::fight::moveset_record") {
         indirects += (id & 0x8000) != 0;
         fallbacks += (id & 0x8000) == 0 && s32(id) >= s32(ctx_count);
 
-        u64 orig = ee.call(0x001A0250, {Arg::integer(fa), Arg::integer(id)}).v0.lo;
-
         std::vector<u8> img(kWin);
         ee.read_bytes(0, img.data(), kWin);
+
+        u64 orig = ee.call(0x001A0250, {Arg::integer(fa), Arg::integer(id)}).v0.lo;
         u32 ours = fight::moveset_record(ByteSpan(img), fa, id);
         ctx.expect_eq(orig, ours, [&] {
             return "id=" + std::to_string(id) + " ctx_count=" + std::to_string(ctx_count) +
@@ -79,9 +79,9 @@ DIFF_TEST(move_attr_entry, "fn_001A13A8 vs t4r::fight::move_attr_entry") {
             ee.w32(table + 12 * i + 8, attrs + 0x10 * i);
         }
         ee.w32(record + 0x18, table);
-        u64 orig = ee.call(0x001A13A8, {Arg::integer(0), Arg::integer(0), Arg::integer(record)}).v0.lo;
         std::vector<u8> img(kWin);
         ee.read_bytes(0, img.data(), kWin);
+        u64 orig = ee.call(0x001A13A8, {Arg::integer(0), Arg::integer(0), Arg::integer(record)}).v0.lo;
         u32 ours = fight::move_attr_entry(ByteSpan(img), record);
         ctx.expect_eq(orig, ours, [&] {
             return "n=" + std::to_string(n) + " hit=" + std::to_string(hit);
@@ -172,9 +172,9 @@ DIFF_TEST(bank_entry_u16, "fn_00185650 vs t4r::fight::bank_entry_u16") {
         for (u32 p = bank + 0x28; p < bank + 0x100; p += 2)
             ee.w16(p, u16(ctx.rng.range(0, 0xFFFF)));
         const s32 idx = ctx.rng.range(-2, 9);
-        const u64 orig = ee.call(0x00185650, {Arg::ptr(bank), Arg::integer(u32(idx))}).v0.lo;
         std::vector<u8> ram(0x359000);
         ee.read_bytes(0, ram.data(), ram.size());
+        const u64 orig = ee.call(0x00185650, {Arg::ptr(bank), Arg::integer(u32(idx))}).v0.lo;
         const u32 ours = fight::bank_entry_u16(ByteSpan(ram), bank, u32(idx));
         ctx.sample();
         ctx.expect_eq(u64(s64(s32(u32(orig)))), u64(s64(s32(ours))), [&] { return "v0"; });

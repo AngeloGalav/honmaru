@@ -81,12 +81,12 @@ DIFF_TEST(fight_stage_floor_height, "fn_00189D18 vs t4r::fight::stage_floor_heig
             prev = cell + 0x1C;
             at = (poly + 0x40) & ~15u;
         }
-        const u32 orig = ee.call(0x00189D18, {Arg::integer(point)}).f0;
         std::fill(ram.begin(), ram.end(), u8(0));
         ee.read_bytes(kPoint, ram.data() + kPoint, 0x20);
         ee.read_bytes(kCells, ram.data() + kCells, at - kCells + 0x40);
         ee.read_bytes(kScene, ram.data() + kScene, 0x20);
         ee.read_bytes(0x356C08, ram.data() + 0x356C08, 4);
+        const u32 orig = ee.call(0x00189D18, {Arg::integer(point)}).f0;
         const u32 ours = fight::stage_floor_height(ram, point);
         inside += orig != 0xFF7FFFFF && orig != 0;
         ctx.expect_eq(orig, ours, [&] {
@@ -269,7 +269,6 @@ DIFF_TEST(fight_stage_min_height_56, "fn_00218670 vs t4r::fight::stage_min_heigh
                 at = (poly + 0x40) & ~15u;
             }
         }
-        const u32 orig = ee.call(0x00218670, {Arg::integer(kPoint)}).f0;
         std::fill(ram.begin(), ram.end(), u8(0));
         ee.read_bytes(kPoint, ram.data() + kPoint, 0x20);
         ee.read_bytes(kCells, ram.data() + kCells, at - kCells + 0x40);
@@ -277,6 +276,7 @@ DIFF_TEST(fight_stage_min_height_56, "fn_00218670 vs t4r::fight::stage_min_heigh
         ee.read_bytes(kArray, ram.data() + kArray, 0x20);
         ee.read_bytes(0x356C08, ram.data() + 0x356C08, 4);
         ee.read_bytes(0x356C44, ram.data() + 0x356C44, 4);
+        const u32 orig = ee.call(0x00218670, {Arg::integer(kPoint)}).f0;
         const u32 ours = fight::stage_min_height_56(ram, kPoint);
         hit += orig != 0x7F7FFFFF;
         ctx.expect_eq(orig, ours, [&] { return "coll=" + std::to_string(coll); });
@@ -364,7 +364,6 @@ DIFF_TEST(fight_stage_max_height_floor_1_4,
                 ee.w32(kArray + 4 * u32(c), make_cell(px + r.uniform(-120, 120),
                                                       pz + r.uniform(-120, 120)));
         }
-        const u32 orig = ee.call(0x002185D0, {Arg::integer(kPoint)}).f0;
         std::fill(ram.begin(), ram.end(), u8(0));
         ee.read_bytes(kPoint, ram.data() + kPoint, 0x20);
         ee.read_bytes(kCells, ram.data() + kCells, at - kCells + 0x40);
@@ -373,6 +372,7 @@ DIFF_TEST(fight_stage_max_height_floor_1_4,
         ee.read_bytes(kScene, ram.data() + kScene, 0x40);
         ee.read_bytes(0x356C08, ram.data() + 0x356C08, 4);
         ee.read_bytes(0x356BEC, ram.data() + 0x356BEC, 4);
+        const u32 orig = ee.call(0x002185D0, {Arg::integer(kPoint)}).f0;
         const u32 ours = fight::stage_max_height_floor_1_4(ram, kPoint);
         hit += orig != 0;
         ctx.expect_eq(orig, ours, [&] { return "coll=" + std::to_string(coll); });
@@ -456,12 +456,12 @@ DIFF_TEST(fight_stage_object_height, "fn_0018AC68 vs t4r::fight::stage_object_he
             ee.w32(obj + 0x18, size + 0x10 * u32(r.range(0, 2)));
             at = obj + ee.r32(obj + 0x18);
         }
-        const u32 orig = ee.call(0x0018AC68, {Arg::integer(out), Arg::integer(point), Arg::integer(mask)}).f0;
-        const u32 orig_out = ee.r32(kOut);
         std::fill(ram.begin(), ram.end(), u8(0));
         for (u32 a : {kPoint, kOut, kList, 0x356BF0u, 0x356C08u, 0x3579D8u})
             ee.read_bytes(a, ram.data() + a, 0x40);
         ee.read_bytes(kObjs, ram.data() + kObjs, at - kObjs + 0x40);
+        const u32 orig = ee.call(0x0018AC68, {Arg::integer(out), Arg::integer(point), Arg::integer(mask)}).f0;
+        const u32 orig_out = ee.r32(kOut);
         const u32 ours = fight::stage_object_height(ram, out, point, mask);
         found += orig != 0x7F7FFFFF && orig != 0xFF7FFFFF;
         ctx.expect_eq(orig, ours, [&] { return "objects=" + std::to_string(nobj) + " mask=" + std::to_string(mask); });

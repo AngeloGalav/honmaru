@@ -506,10 +506,10 @@ DIFF_TEST(round_set_357780, "fn_00197DA8 vs t4r::fight::round_set_357780") {
         Ee& ee = ctx.ee;
         ee.w32(0x357780, u32(ctx.rng.range(0, 0x7FFFFFFF)));
         const u32 v = u32(ctx.rng.range(0, 0x7FFFFFFF)) | (ctx.rng.chance(0.5) ? 0x80000000u : 0u);
-        ee.call(0x00197DA8, {Arg::integer(v)});
-        const u64 orig = ee.r32(0x357780);
         std::vector<u8> ram(0x358000);
         ee.read_bytes(0, ram.data(), ram.size());
+        ee.call(0x00197DA8, {Arg::integer(v)});
+        const u64 orig = ee.r32(0x357780);
         fight::round_set_357780(ram, v);
         ctx.sample();
         ctx.expect_eq(orig, rd32(ByteSpan(ram), 0x357780), [&] { return "word"; });
@@ -523,10 +523,10 @@ DIFF_TEST(round_frames, "fn_001BE4A8 vs t4r::fight::round_frames") {
         Ee& ee = ctx.ee;
         ee.w32(0x356100, u32(ctx.rng.range(0, 0x7FFFFFFF)) |
                              (ctx.rng.chance(0.5) ? 0x80000000u : 0u));
-        // lw sign-extends into the 64-bit register; callers use the low 32 bits.
-        const u64 orig = u32(ee.call(0x001BE4A8, {}).v0.lo);
         std::vector<u8> ram(0x358000);
         ee.read_bytes(0, ram.data(), ram.size());
+        // lw sign-extends into the 64-bit register; callers use the low 32 bits.
+        const u64 orig = u32(ee.call(0x001BE4A8, {}).v0.lo);
         ctx.sample();
         ctx.expect_eq(orig, fight::round_frames(ByteSpan(ram)), [&] { return "word"; });
     }
@@ -539,10 +539,10 @@ DIFF_TEST(round_human_lost, "fn_001BB6C8 vs t4r::fight::round_human_lost") {
         Ee& ee = ctx.ee;
         ee.w32(0x357828, u32(ctx.rng.range(0, 0x7FFFFFFF)) |
                              (ctx.rng.chance(0.5) ? 0x80000000u : 0u));
-        // lw sign-extends into the 64-bit register; callers use the low 32 bits.
-        const u64 orig = u32(ee.call(0x001BB6C8, {}).v0.lo);
         std::vector<u8> ram(0x358000);
         ee.read_bytes(0, ram.data(), ram.size());
+        // lw sign-extends into the 64-bit register; callers use the low 32 bits.
+        const u64 orig = u32(ee.call(0x001BB6C8, {}).v0.lo);
         ctx.sample();
         ctx.expect_eq(orig, fight::round_human_lost(ByteSpan(ram)), [&] { return "word"; });
     }
@@ -555,10 +555,10 @@ DIFF_TEST(round_prompt_shown, "fn_0019C8F8 vs t4r::fight::round_prompt_shown") {
         Ee& ee = ctx.ee;
         ee.w32(0x357798, u32(ctx.rng.range(0, 0x7FFFFFFF)) |
                              (ctx.rng.chance(0.5) ? 0x80000000u : 0u));
-        // lw sign-extends into the 64-bit register; callers use the low 32 bits.
-        const u64 orig = u32(ee.call(0x0019C8F8, {}).v0.lo);
         std::vector<u8> ram(0x358000);
         ee.read_bytes(0, ram.data(), ram.size());
+        // lw sign-extends into the 64-bit register; callers use the low 32 bits.
+        const u64 orig = u32(ee.call(0x0019C8F8, {}).v0.lo);
         ctx.sample();
         ctx.expect_eq(orig, fight::round_prompt_shown(ByteSpan(ram)), [&] { return "word"; });
     }
@@ -575,9 +575,9 @@ DIFF_TEST(round_clear_19b_pair_set_357780,
         ee.w8(fa + 0x19B, u8(ctx.rng.range(0, 255)));
         ee.w8(fb + 0x19B, u8(ctx.rng.range(0, 255)));
         ee.w32(0x357780, u32(ctx.rng.range(0, 0xFFFFFFFF)));
-        ee.call(0x001DDDE8, {});
         std::vector<u8> ram(0x359000);
         ee.read_bytes(0, ram.data(), ram.size());
+        ee.call(0x001DDDE8, {});
         fight::round_clear_19b_pair_set_357780(ram);
         ctx.sample();
         for (const u32 addr : {fa + 0x19Bu, fb + 0x19Bu})
@@ -764,9 +764,9 @@ DIFF_TEST(round_move_done_any, "fn_00198A00 vs t4r::fight::round_move_done_any")
             ee.w8(rec + 0x1C, u8(ctx.rng.range(0, 5)));
             ee.w8(f + 0x272, u8(ctx.rng.range(0, 2)));
         }
-        const u32 orig = u32(ee.call(0x00198A00, {Arg::ptr(a), Arg::ptr(b)}).v0.lo);
         std::vector<u8> ram(0x359000);
         ee.read_bytes(0, ram.data(), ram.size());
+        const u32 orig = u32(ee.call(0x00198A00, {Arg::ptr(a), Arg::ptr(b)}).v0.lo);
         ctx.sample();
         ctx.expect_eq(u64(s64(s32(orig))), u64(fight::round_move_done_any(ByteSpan(ram), a, b)),
                       [&] { return "v0"; });
@@ -787,9 +787,9 @@ DIFF_TEST(round_move_done_pick, "fn_00198950 vs t4r::fight::round_move_done_pick
             ee.w8(rec + 0x1C, u8(ctx.rng.range(0, 5)));
             ee.w8(f + 0x272, u8(ctx.rng.range(0, 2)));
         }
-        const u32 orig = u32(ee.call(0x00198950, {Arg::ptr(a), Arg::ptr(b)}).v0.lo);
         std::vector<u8> ram(0x359000);
         ee.read_bytes(0, ram.data(), ram.size());
+        const u32 orig = u32(ee.call(0x00198950, {Arg::ptr(a), Arg::ptr(b)}).v0.lo);
         ctx.sample();
         ctx.expect_eq(u64(s64(s32(orig))), u64(fight::round_move_done_pick(ByteSpan(ram), a, b)),
                       [&] { return "v0"; });

@@ -150,9 +150,9 @@ DIFF_TEST(fighter_list_base, "fn_0025C0C0 vs t4r::fight::fighter_list_base") {
         ctx.ee.reset();
         Ee& ee = ctx.ee;
         setup_scene(ee, ctx.rng);
-        const CallResult r = ee.call(0x0025C0C0, {});
         std::vector<u8> ram(kRam);
         ee.read_bytes(0, ram.data(), kRam);
+        const CallResult r = ee.call(0x0025C0C0, {});
         ctx.sample();
         ctx.expect_eq(u64(r.v0.lo), u64(fight::fighter_list_base(ByteSpan(ram))),
                       [&] { return "return"; });

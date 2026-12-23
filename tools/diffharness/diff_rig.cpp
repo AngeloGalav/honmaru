@@ -334,9 +334,9 @@ DIFF_TEST(rig_extra_bind_one, "fn_00243B48 vs t4r::fight::rig_extra_bind_one") {
             ee.w32(arr + 0x60 * i + 0x4C, u32(ctx.rng.range(0, 0xFFFFFFFF)));
         }
         ee.w32(rec, u32(s32(ctx.rng.range(-1, 7))));
-        ee.call(0x00243B48, {Arg::ptr(rig), Arg::ptr(rec)});
         std::vector<u8> ram(0x359000);
         ee.read_bytes(0, ram.data(), ram.size());
+        ee.call(0x00243B48, {Arg::ptr(rig), Arg::ptr(rec)});
         fight::rig_extra_bind_one(ram, rig, rec);
         ctx.sample();
         for (u32 i = 0; i < 8; i++) {
@@ -353,9 +353,9 @@ DIFF_TEST(rig_extra_param_init, "fn_00243D00 vs t4r::fight::rig_extra_param_init
         const u32 p = 0x340000 + 4 * u32(ctx.rng.range(0, 0x100));  // outside .text
         for (u32 k = 0; k < 0x18; k += 4) ee.w32(p + k, u32(ctx.rng.range(0, 0xFFFFFFFF)));
         const u32 tag = u32(ctx.rng.range(-32768, 32767));
-        ee.call(0x00243D00, {Arg::ptr(p), Arg::integer(s64(s32(tag)))});
         std::vector<u8> ram(0x359000);
         ee.read_bytes(0, ram.data(), ram.size());
+        ee.call(0x00243D00, {Arg::ptr(p), Arg::integer(s64(s32(tag)))});
         fight::rig_extra_param_init(ram, p, u16(tag));
         ctx.sample();
         for (u32 k = 0; k < 0x18; k += 4)  // +0x14.. catches writes past the entry

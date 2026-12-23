@@ -31,9 +31,9 @@ DIFF_TEST(reaction_class, "fn_001A0B68 vs t4r::fight::reaction_class") {
         case 2: key = u16(ctx.rng.range(0, 0x3fff)); break;                   // anything
         default: key = u16(ctx.rng.range(0, 0xffff)); break;                  // incl. sign bit
         }
-        u64 orig = ee.call(0x001A0B68, {Arg::integer(fighter), Arg::integer(key)}).v0.lo & 0xffff;
         std::vector<u8> img(kWin);
         ee.read_bytes(0, img.data(), kWin);
+        u64 orig = ee.call(0x001A0B68, {Arg::integer(fighter), Arg::integer(key)}).v0.lo & 0xffff;
         std::vector<u8> port = img;
         u32 ours = fight::reaction_class(std::span<u8>(port), fighter, key);
         transformed += u16(orig) != key;
@@ -57,9 +57,9 @@ DIFF_TEST(queued_in_window, "fn_001A0B28 vs t4r::fight::queued_in_window") {
         ee.w8(queued + 0x1c, u8(ctx.rng.range(0, 60)));
         ee.w8(queued + 0x30, u8(ctx.rng.chance(0.4) ? 0 : ctx.rng.range(1, 40)));
         ee.w8(queued + 0x31, u8(ctx.rng.range(0, 60)));
-        const u64 orig = ee.call(0x001A0B28, {Arg::integer(fighter)}).v0.lo & 1;
         std::vector<u8> img(kWin);
         ee.read_bytes(0, img.data(), kWin);
+        const u64 orig = ee.call(0x001A0B28, {Arg::integer(fighter)}).v0.lo & 1;
         ctx.sample();
         ctx.expect_eq(orig, u64(fight::queued_in_window(ByteSpan(img), fighter) ? 1 : 0),
                       [&] { return "in-window"; });

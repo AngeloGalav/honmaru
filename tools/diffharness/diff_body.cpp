@@ -1015,9 +1015,9 @@ DIFF_TEST(fighter_clear_wall_hits, "fn_001B9478 vs t4r::fight::fighter_clear_wal
         for (u32 k = 0; k < 6; k++)
             ee.w8(f + 0x280 + k, u8(ctx.rng.range(0, 0xFF)));
         ee.w8(f + 0x277, u8(ctx.rng.range(0, 0xFF)));
-        ee.call(0x001B9478, {Arg::ptr(f)});
         std::vector<u8> ram(0x359000);
         ee.read_bytes(0, ram.data(), ram.size());
+        ee.call(0x001B9478, {Arg::ptr(f)});
         fight::fighter_clear_wall_hits(ram, f);
         ctx.sample();
         ctx.expect_eq(ee.r16(f + 0x292), rd16(ByteSpan(ram), f + 0x292), [&] { return "292"; });
@@ -1061,9 +1061,9 @@ DIFF_TEST(fighter_fill_29c_neg1, "fn_001C1150 vs t4r::fight::fighter_fill_29c_ne
         const u32 f = 0x340000;  // outside .text
         for (u32 k = 0; k < 16; k += 4)
             ee.w32(f + 0x29C + k, u32(ctx.rng.range(0, 0xFFFFFFFF)));
-        ee.call(0x001C1150, {Arg::ptr(f)});
         std::vector<u8> ram(0x359000);
         ee.read_bytes(0, ram.data(), ram.size());
+        ee.call(0x001C1150, {Arg::ptr(f)});
         fight::fighter_fill_29c_neg1(ram, f);
         ctx.sample();
         for (u32 i = 0; i < 8; i++)

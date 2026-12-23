@@ -36,10 +36,10 @@ DIFF_TEST(seg_sphere, "fn_001C0C38 vs t4r::fight::seg_sphere") {
         ee.w32(kSeg + 0x24, u32(r * r));
         ee.w32(kSeg + 0x28, u32(r));
         ctx.sample();
-        const u32 got = u32(ctx.ee.call(0x001C0C38, {Arg::integer(kSeg), Arg::integer(kSeg + 0x18)})
-                                .v0.lo);
         std::vector<u8> ram(kSeg + 0x2C);
         ee.read_bytes(0, ram.data(), u32(ram.size()));
+        const u32 got = u32(ctx.ee.call(0x001C0C38, {Arg::integer(kSeg), Arg::integer(kSeg + 0x18)})
+                                .v0.lo);
         const bool ours = fight::seg_sphere(std::span<const u8>(ram), kSeg, kSeg + 0x18);
         ctx.expect_eq(got, u64(ours ? 1 : 0), [&] {
             return "seg " + std::to_string(ee.r32(kSeg)) + "," + std::to_string(ee.r32(kSeg + 4)) +

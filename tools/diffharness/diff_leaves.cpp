@@ -27,10 +27,10 @@ DIFF_TEST(fighter_list, "fn_001B9DF8/fn_001B9E08 vs t4r::fight::fighter_count/fi
         for (u32 i = 0; i < 8; i++)
             ee.w32(0x2a9420 + i * 4, u32(ctx.rng.range(0, 0x100000)) & ~3u);
         const u32 i = u32(ctx.rng.range(0, 5));
-        const u64 count = ee.call(0x001B9DF8, {}).v0.lo;
-        const u64 ptr = ee.call(0x001B9E08, {Arg::integer(i)}).v0.lo;
         std::vector<u8> ram(kMid);
         ee.read_bytes(0, ram.data(), kMid);
+        const u64 count = ee.call(0x001B9DF8, {}).v0.lo;
+        const u64 ptr = ee.call(0x001B9E08, {Arg::integer(i)}).v0.lo;
         ctx.sample();
         ctx.expect_eq(count, fight::fighter_count(ByteSpan(ram)), [&] { return "count"; });
         ctx.expect_eq(ptr, fight::fighter_at(ByteSpan(ram), i), [&] { return "at"; });
@@ -47,9 +47,9 @@ DIFF_TEST(fighter_count_refresh,
         ee.w32(0x1B33B10, r);
         ee.w32(0x340048, u32(ctx.rng.range(0, 4)));
         ee.w32(0x3560E0, u32(ctx.rng.range(0, 4)));
-        const u64 orig = u32(ee.call(0x001BA050, {}).v0.lo);
         std::vector<u8> ram(0x1B40000);  // the window reaches the roster pointer
         ee.read_bytes(0, ram.data(), ram.size());
+        const u64 orig = u32(ee.call(0x001BA050, {}).v0.lo);
         const u32 ours = fight::fighter_count_refresh(ram);
         ctx.sample();
         ctx.expect_eq(orig, u64(ours), [&] { return "return"; });
@@ -69,9 +69,9 @@ DIFF_TEST(moveset_record_alt, "fn_001A0308 vs t4r::fight::moveset_record_alt") {
             ee.w32(hdr + 0x14 + 4 * i, u32(ctx.rng.range(0, 0x7f)));
         const u32 id =
             ctx.rng.chance(0.5) ? u32(ctx.rng.range(0, 0x7f)) : u32(ctx.rng.range(0, 7)) | 0x8000u;
-        const u64 orig = ee.call(0x001A0308, {Arg::integer(f), Arg::integer(id)}).v0.lo;
         std::vector<u8> ram(kMid);
         ee.read_bytes(0, ram.data(), kMid);
+        const u64 orig = ee.call(0x001A0308, {Arg::integer(f), Arg::integer(id)}).v0.lo;
         ctx.sample();
         ctx.expect_eq(orig, fight::moveset_record_alt(ByteSpan(ram), f, id),
                       [&] { return "id=" + std::to_string(id); });

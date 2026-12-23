@@ -153,6 +153,13 @@ void Game::step(u32 pad) {
     case 3: fight::dispatch(ram_, 0x1E1A20, nullptr, 0); break; // the options
     case 4: {
         const u32 state = rd32(ram_, kState);
+        // A story's scene waits for its files (state 27), on the console longer than the announcer takes for the fighter's name.
+        // Here they are there at once: the name's end would count as the end of the first picture's voice, which then never starts.
+        if (state == 27 && waited_ < 240 && sound_.speaking(1)) {
+            waited_++;
+            break;
+        }
+        waited_ = 0;
         fight::main_loop_mode(ram_, fight::hook_call_f);
         if (after_fight)
             after_fight(*this, state);
@@ -192,7 +199,18 @@ void Game::start_film() {
         std::fprintf(stderr, "game: film %u: %s\n", which, err.c_str());
 }
 
+// The way out of a mode is Select pressed while Start is held (0x1DDF80, input.md §1). The other way round did nothing, and on the
+// select screen Start alone picks a fighter first. Whichever comes first here, the game sees both go down together.
+u32 Game::quit_chord(u32 pad) {
+    constexpr u32 kSelect = 0x100, kStartButton = 0x800, kBoth = kSelect | kStartButton;
+    const bool both = (pad & kBoth) == kBoth;
+    const bool now = both && !chord_;
+    chord_ = both;
+    return now ? pad & ~kBoth : pad; // a frame without either, then both
+}
+
 Game::Shown Game::frame(u32 pad) {
+    pad = quit_chord(pad);
     const u32 pressed = pad & ~last_pad_;
     last_pad_ = pad;
     px_.resize(size_t(kWidth) * kHeight);

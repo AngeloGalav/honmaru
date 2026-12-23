@@ -45,9 +45,9 @@ DIFF_TEST(sdk_float_decompose, "fn_0029E780 vs t4r::sdk::float_decompose") {
         Ee& ee = ctx.ee;
         const u32 xp = 0x340000, out = 0x341000; // outside .text
         ee.w32(xp, bits);
-        const CallResult r = ee.call(0x0029E780, {Arg::ptr(xp), Arg::ptr(out)});
         std::vector<u8> ram(0x359000);
         ee.read_bytes(0, ram.data(), ram.size());
+        const CallResult r = ee.call(0x0029E780, {Arg::ptr(xp), Arg::ptr(out)});
         ctx.sample();
         const u32 got = sdk::float_decompose(ram, xp, out);
         ctx.expect_eq(u64(u32(r.v0.lo)), u64(got),
@@ -82,9 +82,9 @@ DIFF_TEST(sdk_float_recompose_rounded,
         const u32 rp = 0x340000;  // outside .text
         for (int i = 0; i < 4; i++)
             ee.w32(rp + 4u * u32(i), rec[u32(i)]);
-        const CallResult r = ee.call(0x0029E670, {Arg::ptr(rp)});
         std::vector<u8> ram(0x341000);
         ee.read_bytes(0, ram.data(), ram.size());
+        const CallResult r = ee.call(0x0029E670, {Arg::ptr(rp)});
         ctx.sample();
         const u32 got = sdk::float_recompose_rounded(ram, rp);
         ctx.expect_eq(u64(r.f0), u64(got),
@@ -181,9 +181,9 @@ DIFF_TEST(sdk_double_decompose, "fn_0029D350 vs t4r::sdk::double_decompose") {
         Ee& ee = ctx.ee;
         const u32 xp = 0x340000, out = 0x341000; // outside .text
         ee.w64(xp, bits);
-        const CallResult r = ee.call(0x0029D350, {Arg::ptr(xp), Arg::ptr(out)});
         std::vector<u8> ram(0x359000);
         ee.read_bytes(0, ram.data(), ram.size());
+        const CallResult r = ee.call(0x0029D350, {Arg::ptr(xp), Arg::ptr(out)});
         ctx.sample();
         const u32 got = sdk::double_decompose(ram, xp, out);
         ctx.expect_eq(u64(u32(r.v0.lo)), u64(got),

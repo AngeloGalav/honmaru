@@ -251,10 +251,10 @@ DIFF_TEST(scene_holder_object, "fn_00209E58 vs t4r::fight::scene_holder_object")
         const u32 s = u32(ctx.rng.range(0, 64));
         ee.w32(0x2C6E88 + 12 * s, u32(ctx.rng.range(0, 0x7FFFFFFF)) |
                                   (ctx.rng.chance(0.5) ? 0x80000000u : 0u));
-        // lw sign-extends into the 64-bit register; callers use the low 32 bits.
-        const u64 orig = u32(ee.call(0x00209E58, {Arg::integer(s)}).v0.lo);
         std::vector<u8> ram(0x2C8000);  // the window reaches the last scene entry
         ee.read_bytes(0, ram.data(), ram.size());
+        // lw sign-extends into the 64-bit register; callers use the low 32 bits.
+        const u64 orig = u32(ee.call(0x00209E58, {Arg::integer(s)}).v0.lo);
         ctx.sample();
         ctx.expect_eq(orig, fight::scene_holder_object(ByteSpan(ram), s), [&] { return "holder"; });
     }
@@ -268,10 +268,10 @@ DIFF_TEST(scene_root_object, "fn_00209E38 vs t4r::fight::scene_root_object") {
         const u32 s = u32(ctx.rng.range(0, 64));
         ee.w32(0x2C6E88 + 12 * s + 8, u32(ctx.rng.range(0, 0x7FFFFFFF)) |
                                       (ctx.rng.chance(0.5) ? 0x80000000u : 0u));
-        // lw sign-extends into the 64-bit register; callers use the low 32 bits.
-        const u64 orig = u32(ee.call(0x00209E38, {Arg::integer(s)}).v0.lo);
         std::vector<u8> ram(0x2C8000);  // the window reaches the last scene entry
         ee.read_bytes(0, ram.data(), ram.size());
+        // lw sign-extends into the 64-bit register; callers use the low 32 bits.
+        const u64 orig = u32(ee.call(0x00209E38, {Arg::integer(s)}).v0.lo);
         ctx.sample();
         ctx.expect_eq(orig, fight::scene_root_object(ByteSpan(ram), s), [&] { return "root"; });
     }

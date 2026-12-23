@@ -22,6 +22,7 @@ public:
     void commands(ByteSpan bytes, std::span<u8> reply);
     void music_file(u32 which, u32 sector); // RPC 0x2100: where music banks 0x2F, 0x30 and 0x31 start in DATA.BIN
     u32 playing() const;                    // RPC 0x1100
+    bool speaking(int n) const { return voices_[n].playing || voices_[n].phase != Phase::kIdle; } // voice stream n plays, or is about to
     void silence_music();                   // a film takes the music's channel (RPC 0x3000)
 
     // A read the streams wait for. `memory` >= 0: from the game's RAM, `sector` sectors past that kind's base; else from

@@ -101,6 +101,13 @@ void GameSound::ensure_started(std::span<const u8> ram) {
         driver_.music_file(k, rd32(ram, 0x3144F0 - 0x10 * k));
 }
 
+bool GameSound::speaking(int n) {
+    if (!ok())
+        return false;
+    Lock l(lock_);
+    return driver_.speaking(n);
+}
+
 void GameSound::film() {
     if (!ok())
         return;

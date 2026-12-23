@@ -34,11 +34,11 @@ DIFF_TEST(blend_check, "fn_001B23B0 vs t4r::fight::blend_check") {
         const u32 delta = u32(ctx.rng.range(0, 8));
         ee.w16(t15c + 4 * delta, u16(ctx.rng.range(0, 20)));  // start index
         ee.w16(t15c + 4 * delta + 2, u16(ctx.rng.range(0, 1)));  // the flag
+        std::vector<u8> ram(kSpan);
+        ee.read_bytes(0, ram.data(), ram.size());
         const u64 orig = u32(ee.call(0x001B23B0,
                                      {Arg::integer(id), Arg::integer(rec), Arg::integer(delta)})
                                  .v0.lo);
-        std::vector<u8> ram(kSpan);
-        ee.read_bytes(0, ram.data(), ram.size());
         ctx.sample();
         const u32 ours = fight::blend_check(ByteSpan(ram), id, rec, s32(delta));
         ctx.expect_eq(u64(s64(s32(orig))), u64(s64(s32(ours))), [&] { return "result"; });

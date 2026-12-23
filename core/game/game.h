@@ -54,6 +54,7 @@ public:
     bool time_picture = false;
 
 private:
+    u32 quit_chord(u32 pad);
     void load_font();
     void enter();
     void forget_pictures();
@@ -71,6 +72,8 @@ private:
     int frame_ = 0;
     u32 shown_mode_ = ~0u; // the last frame's, to drop its pictures on a change
     u32 last_pad_ = 0;
+    bool chord_ = false;
+    int waited_ = 0;
 
     TextPrinter text_;
     bool have_text_ = false;

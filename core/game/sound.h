@@ -29,6 +29,7 @@ public:
     void load_bank(u32 at, ByteSpan data);        // into the sound RAM
     void serve_memory(std::span<const u8> ram);   // the voice streams' reads from the game's RAM
     void ensure_started(std::span<const u8> ram); // a capture's RAM: the driver as at boot, with the music's files
+    bool speaking(int n); // voice stream n plays or is about to
     void film();                                  // a film takes the music's channel
     void end_field() { field_++; }
 

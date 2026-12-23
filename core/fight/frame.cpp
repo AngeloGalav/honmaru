@@ -3700,15 +3700,11 @@ u32 mem_move(std::span<u8> ram, u32 dst, u32 src, u32 n) {
 }
 
 void mat_init_flip_yz(std::span<u8> ram, u32 p, u32 f12) {
-    wr32(ram, p + 0x00, 0x3F800000);  // sq zero +0x00 then sw 1.0
-    wr32(ram, p + 0x04, 0);
-    wr32(ram, p + 0x10, 0);
-    wr32(ram, p + 0x14, 0xBF800000);  // sw 1.0 then swc1 -1.0: -1.0 wins
-    wr32(ram, p + 0x20, 0);
-    wr32(ram, p + 0x24, 0);
-    wr32(ram, p + 0x28, 0xBF800000);  // sw 1.0 then swc1 -1.0 (delay slot): -1.0 wins
-    wr32(ram, p + 0x30, 0);           // sqc2 vf0 = (0, 0, 0, 1.0), with +0x38 = f12
-    wr32(ram, p + 0x34, 0);
+    for (u32 k = 0; k < 0x40; k += 4) // the rows are cleared whole: the caller's stack has leftovers
+        wr32(ram, p + k, 0);
+    wr32(ram, p + 0x00, 0x3F800000);
+    wr32(ram, p + 0x14, 0xBF800000);  // 1.0, then -1.0 over it; +0x28 too
+    wr32(ram, p + 0x28, 0xBF800000);
     wr32(ram, p + 0x38, f12);
     wr32(ram, p + 0x3C, 0x3F800000);
 }

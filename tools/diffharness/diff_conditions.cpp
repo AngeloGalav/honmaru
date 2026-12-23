@@ -183,8 +183,8 @@ DIFF_TEST(fight_height_correction, "fn_001AF0F8 vs t4r::fight::height_correction
         ee.w32(kA + 0x04, fl(r, -500, 500));
         for (u32 o : {0x2ECu, 0x2F0u, 0x2FCu, 0x300u, 0x304u, 0x308u})
             ee.w32(kA + o, fl(r, -50, 50));
-        const u32 v = ee.call(0x001AF0F8, {Arg::integer(kA)}).f0;
         ee.read_bytes(0, img.data(), kFull);
+        const u32 v = ee.call(0x001AF0F8, {Arg::integer(kA)}).f0;
         const u32 ours = fight::height_correction(ByteSpan(img), kA);
         ctx.expect_eq(u64(v), u64(ours), [&] {
             std::string m = "flag " + std::to_string(ee.r8(kA + 0x270));
@@ -211,8 +211,8 @@ DIFF_TEST(fight_bone_group, "fn_001B4C60 vs t4r::fight::bone_group_match (exhaus
             const u32 at = 0x11000, pos = x & 3;
             for (u32 i = 0; i < 4; i++)
                 ee.w8(at + i, i == pos ? u8(x) : 0xFE);
-            const u32 v0 = u32(ee.call(0x001B4C60, {Arg::integer(at), Arg::integer(p)}).v0.lo);
             ee.read_bytes(0, img.data(), 0x20000);
+            const u32 v0 = u32(ee.call(0x001B4C60, {Arg::integer(at), Arg::integer(p)}).v0.lo);
             const u32 ours = fight::bone_group_match(ByteSpan(img), at, u16(p));
             ctx.sample();
             members += v0 != 0;
@@ -234,10 +234,10 @@ DIFF_TEST(move_group_has, "fn_001B4EC0 vs t4r::fight::move_group_has") {
             ee.w16(list + 2 * i, i < n ? u16(ctx.rng.range(1, 5)) : 0);
         const u32 id = u32(ctx.rng.range(0, 6));
         const u32 p = u32(ctx.rng.range(0, 4));
-        const u64 orig =
-            ee.call(0x001B4EC0, {Arg::integer(a), Arg::integer(id), Arg::integer(p)}).v0.lo;
         std::vector<u8> img(kWin);
         ee.read_bytes(0, img.data(), kWin);
+        const u64 orig =
+            ee.call(0x001B4EC0, {Arg::integer(a), Arg::integer(id), Arg::integer(p)}).v0.lo;
         ctx.sample();
         ctx.expect_eq(orig,
                       u64(fight::move_group_has(ByteSpan(img), a, u16(id), u16(p)) ? 1 : 0),

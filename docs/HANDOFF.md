@@ -6634,3 +6634,13 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 - `INSERT COIN`, `ROUND 1`, the select timer: not interlacing. `tim2` read 4-bit pictures' high nibble first, which swaps each pair of pixels. Low first now, as the GS has it.
 - `ROUND 1`, `READY?`, `FIGHT!` and the timer were all drawn with palette 0: the table of the palettes' places `0x3926C8` was empty, so the 25 descriptors at `0x392600` were equal. Its writer
   `0x1EF140`, with `0x1EF390`, `0x1DCE98` and `0x1DCF38`, is ported (`fonts_in_memory`: 160 samples in each of three captures, 0 mismatches) and runs every frame as in the loop.
+
+### 2026-12-23, leaving a mode, and the story's first picture
+
+- **Start + Select.** The original takes Select pressed while Start is held (`0x1DDF80`), nothing else, and on the select screen Start alone picks a fighter. `Game::quit_chord` lets either
+  come first. Checked on the select screen in both orders and from a fight: back to the menu. A change to the original's behaviour, on purpose.
+- **No voice with the first picture.** The fighter's name, said on the select screen, plays on voice stream 1. The console loads the scene for longer than that; here the files are there at once, the
+  name ends during the scene, and its "ended" mark (bit 13 of `0x1CCA8F0`) counts for the picture's voice. State 27 now waits for the stream, 240 frames at most. Checked: the first picture asks for its voice.
+- **The first picture in blocks after a fight.** `mat_init_flip_yz` (`0x235810`) left 5 words of the matrix unwritten, so the camera had the stack's leftovers. Its test passed because the port's RAM
+  was copied after the original's run, which hides any write a port forgets. **322 tests had that order and are corrected; all pass**, and the old routine now fails its own (5,000 mismatches).
+  Write new tests with the copy before `ee.call`.

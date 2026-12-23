@@ -164,9 +164,9 @@ DIFF_TEST(pad_active_set, "fn_00197BD8 vs t4r::fight::pad_active_set") {
         const u32 v = u32(ctx.rng.range(0, 0xFFFFFFFF));
         for (u32 p = 0; p < 4; ++p)
             ee.w32(0x357D84 + 4 * p, u32(ctx.rng.range(0, 0xFFFFFFFF)));
-        ee.call(0x00197BD8, {Arg::integer(port), Arg::integer(v)});
         std::vector<u8> ram(0x358000);
         ee.read_bytes(0, ram.data(), ram.size());
+        ee.call(0x00197BD8, {Arg::integer(port), Arg::integer(v)});
         fight::pad_active_set(ram, port, v);
         ctx.sample();
         for (u32 p = 0; p < 4; ++p) {
@@ -184,10 +184,10 @@ DIFF_TEST(global_357D58_get, "fn_00197A78 vs t4r::fight::global_357D58_get") {
         Ee& ee = ctx.ee;
         ee.w32(0x357D58, u32(ctx.rng.range(0, 0x7FFFFFFF)) |
                              (ctx.rng.chance(0.5) ? 0x80000000u : 0u));
-        // lw sign-extends into the 64-bit register; callers use the low 32 bits.
-        const u64 orig = u32(ee.call(0x00197A78, {}).v0.lo);
         std::vector<u8> ram(0x358000);
         ee.read_bytes(0, ram.data(), ram.size());
+        // lw sign-extends into the 64-bit register; callers use the low 32 bits.
+        const u64 orig = u32(ee.call(0x00197A78, {}).v0.lo);
         ctx.sample();
         ctx.expect_eq(orig, fight::global_357D58_get(ByteSpan(ram)), [&] { return "word"; });
     }
