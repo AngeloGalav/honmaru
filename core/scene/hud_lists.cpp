@@ -161,12 +161,11 @@ void sprites28(std::span<const u8> ram, u32 base, s32 n, u32 tab, const Canvas& 
             const int cw = int(cs & 0xFFFF), ch = int(s32(cs) >> 16);
             const int u0 = int(rd32(ram, r + 0x20)) * cw * 16;
             const int hx = (cw * 16) >> 1, hy = (ch * 16) >> 1;
-            // The timer's sign for no limit is two cells, 28 pixels apart, and the first is empty from its 27th column on: a line
-            // between the halves. A painter fills it with the column before.
-            if (constexpr int kFull = 27, kStep = 28; cv.painter() && pic == 0 && rd32(ram, r + 0x20) == 10 && p.w != 0) {
-                const int x0 = (x - hx) >> 4, u = u0 + (kFull - 1) * 16;
-                sprite_part(cv, p, x - hx, y - hy, x + hx, y + hy, u0, 0, u0 + cw * 16, ch * 16, bl, x0, x0 + kFull);
-                sprite(cv, p, x - hx + kFull * 16, y - hy, x - hx + kStep * 16, y + hy, u, 0, u, ch * 16, bl);
+            // The timer's sign for no limit is two cells, 28 pixels apart, whose loops don't meet: the first is empty from its 27th
+            // column on, and ends at another height than the second begins. A painter draws the first as the second's mirror image.
+            if (constexpr int kStep = 28 * 16; cv.painter() && pic == 0 && rd32(ram, r + 0x20) == 10) {
+                const int seam = x - hx + kStep, u = u0 + cw * 16;
+                sprite(cv, p, seam - cw * 16, y - hy, seam, y + hy, u + cw * 16 - 16, 0, u - 16, ch * 16, bl);
                 continue;
             }
             sprite(cv, p, x - hx, y - hy, x + hx, y + hy, u0, 0, u0 + cw * 16, ch * 16, bl);

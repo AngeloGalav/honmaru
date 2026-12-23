@@ -11,7 +11,6 @@ namespace t4r {
 namespace {
 
 constexpr u32 kSub = 0x357D44, kPageBlock = 0x1E34C20, kGameBlock = 0x1E34C70, kSaveBlock = 0x1E34DB0, kHelpBox = 0x1E34900;
-constexpr u32 kSongs = 0x313030; // {id, name}, up to id -1
 constexpr u32 kUnlocks = 0x30F7A0, kChains = 0x30F7E8;
 constexpr int kFirstRow = 132, kRow = 24; // the layout's height of the first row, and between rows
 constexpr u32 kRight = 1 << 13, kLeft = 1 << 15, kDown = 1 << 14, kUp = 1 << 12, kConfirm = 0x60, kBack = 0x90;
@@ -23,17 +22,12 @@ u32 call(std::span<u8> ram, u32 addr, std::initializer_list<u32> a = {}, std::in
 }
 void sfx(std::span<u8> ram, u32 n) { call(ram, 0x2248A0, {n, 0, 0x100}); }
 
-std::string text_at(std::span<const u8> ram, u32 at) {
-    std::string s;
-    while (at < ram.size() && ram[at] && s.size() < 40)
-        s += char(ram[at++]);
-    return s;
-}
-int songs(std::span<const u8> ram) {
-    int n = 0;
-    while (n < 64 && rd32(ram, kSongs + 8 * u32(n)) != ~0u)
-        n++;
-    return n;
+// The game's page of its options: its record and its items, and what the page shows of each (menus.md §3).
+constexpr u32 kGamePage = 0x2B9E08, kItem = 0x18, kTheaterOpen = 0x1EC490;
+constexpr size_t kSelectTime = 6, kDefaults = 7; // our row, between the game's six and DEFAULT
+std::string help_of(std::span<const u8> ram, u32 text) { // a text of the options' own (0x248758)
+    const u32 at = rd32(ram, 0x1CE50E0 + 12 * text), n = rd32(ram, 0x1CE50E0 + 12 * text + 4);
+    return u64(at) + n <= ram.size() && n < 0x300 ? std::string(ram.begin() + at, ram.begin() + at + n) : "";
 }
 
 // What is locked, by the game's own tables (saves.md §5.2): each list of the ladder's rewards, the characters' own ones, the bits.
@@ -97,6 +91,7 @@ std::string PortMenu::title() const {
     case kDisplay: return "DISPLAY OPTIONS";
     case kCheats: return "CHEATS";
     case kExtras: return "EXTRAS";
+    case kGame: return "GAME OPTIONS";
     default: return "OPTIONS";
     }
 }
@@ -112,7 +107,7 @@ std::vector<PortMenu::Row> PortMenu::rows(std::span<const u8> ram) const {
              {"RECORDS", "", "See the records of each mode."},
              {"SAVE DATA", "", "Save and load the options, unlocks and records."},
              {"CHEATS", "", "Unlock fighters, costumes, stages and the Theater."},
-             {"EXTRAS", "", "Listen to the music, the sounds and the announcer."}};
+             {"EXTRAS", "", "Listen to the sounds and the announcer."}};
         if (on_.can_quit())
             r.push_back({"QUIT GAME", "", "Close the game."});
         r.push_back({"EXIT", "", "Return to Mode Select.", true, true});
@@ -133,12 +128,27 @@ std::vector<PortMenu::Row> PortMenu::rows(std::span<const u8> ram) const {
         line("EVERYTHING", kEverything, "All of the above.");
         break;
     }
-    case kExtras: {
-        const u32 at = kSongs + 8 * u32(std::clamp(song_, 0, std::max(songs(ram) - 1, 0)));
-        r = {{"MUSIC", text_at(ram, rd32(ram, at + 4)), "Choose with left and right, listen with the \xF0\x65 button."},
-             {"SOUND EFFECT", std::to_string(effect_), "Choose with left and right, listen with the \xF0\x65 button."},
+    case kExtras:
+        r = {{"SOUND EFFECT", std::to_string(effect_), "Choose with left and right, listen with the \xF0\x65 button."},
              {"ANNOUNCER", std::to_string(name_ + 1), "The fighters' names. Listen with the \xF0\x65 button."},
-             {"STOP MUSIC", "", "Silence."}};
+             {"STOP SOUND", "", "Silence."}};
+        break;
+    case kGame: {
+        const auto at = [&](u32 k) { return u32(ram[rd32(ram, rd32(ram, kGamePage) + kItem * k)]); };
+        static constexpr const char* kLevels[5] = {"EASY", "MEDIUM", "HARD", "VERY HARD", "ULTRA HARD"};
+        static constexpr const char* kTimes[6] = {"30", "40", "60", "80", "99", "NO LIMIT"};
+        const u32 level = std::min(at(0), 4u), rounds = std::min(at(1), 4u), time = std::min(at(2), 5u);
+        r = {{"DIFFICULTY LEVEL", kLevels[level], help_of(ram, 0x1A + level), level == 1},
+             {"ROUNDS", std::to_string(rounds + 1), help_of(ram, 0x1F + rounds), rounds == 1},
+             {"ROUND TIME", kTimes[time], help_of(ram, time < 5 ? 0x24 + time : theater_ ? 0x91 : 0x29), time == 2}};
+        static constexpr const char* kSwitches[3][3] = {{"GUARD DAMAGE", "OFF", "ON"}, {"CHARACTER SELECT CURSOR", "DEFAULT", "HOLD"}, {"QUICK SELECT", "OFF", "ON"}};
+        for (u32 k = 0; k < 3; k++) {
+            const u32 on = std::min(at(3 + k), 1u);
+            r.push_back({kSwitches[k][0], kSwitches[k][1 + on], help_of(ram, 0x2A + 2 * k + on), on == 0});
+        }
+        const bool endless = on_.endless_select();
+        r.push_back({"CHARACTER SELECT TIME", endless ? "NO LIMIT" : "30", endless ? "Choose your fighter without a time limit.\n \nPress \xF0\x43\xF0\x44 to change setting." : "Choose your fighter within 30 seconds.\n \nPress \xF0\x43\xF0\x44 to change setting.", !endless});
+        r.push_back({"DEFAULT", asked_ == 0 ? "" : asked_ == 1 ? "NO" : "YES", help_of(ram, asked_ == 0 ? 0x30 : asked_ == 1 ? 0x4C : 0x4D)});
         break;
     }
     }
@@ -152,7 +162,7 @@ void PortMenu::go(std::span<u8> ram, Page page) {
         hub_row_ = row_;
     page_ = page;
     row_ = page == kHub ? hub_row_ : 0;
-    since_ = 0;
+    since_ = asked_ = 0;
     call(ram, 0x279130); // the pages come in again
     wr32(ram, kPageBlock + 0x30, 1);
 }
@@ -165,17 +175,24 @@ void PortMenu::change(std::span<u8> ram, size_t row, int by) {
             return;
         sfx(ram, 0xB);
         on_.set_display(row, round(all[row].value + by, int(all[row].values.size())));
-    } else if (page_ == kExtras && row < 3) {
+    } else if (page_ == kExtras && row < 2) {
         sfx(ram, 0xB);
-        if (row == 0) song_ = round(song_ + by, songs(ram));
-        if (row == 1) effect_ = 1 + round(effect_ - 1 + by, kEffects);
-        if (row == 2) name_ = round(name_ + by, kNames);
+        if (row == 0) effect_ = 1 + round(effect_ - 1 + by, kEffects);
+        if (row == 1) name_ = round(name_ + by, kNames);
+    } else if (page_ == kGame && row < kSelectTime) {
+        call(ram, 0x1E1710, {kGamePage, rd32(ram, kGamePage) + kItem * u32(row), u32(by)});
+    } else if (page_ == kGame && row == kSelectTime) {
+        sfx(ram, 0xB);
+        on_.set_endless_select(!on_.endless_select());
+    } else if (page_ == kGame && row == kDefaults && asked_ != 0) {
+        sfx(ram, 0xB);
+        asked_ = 3 - asked_;
     }
 }
 
 void PortMenu::press(std::span<u8> ram, size_t row) {
     if (page_ == kHub) {
-        static constexpr int kGoes[8] = {3, 4, 5, -kDisplay, 6, 8, -kCheats, -kExtras}; // the handler's own pages, or ours
+        static constexpr int kGoes[8] = {-kGame, 4, 5, -kDisplay, 6, 8, -kCheats, -kExtras}; // the handler's own pages, or ours
         sfx(ram, 8);
         if (row < 8 && kGoes[row] > 0) {
             hub_row_ = row;
@@ -193,9 +210,6 @@ void PortMenu::press(std::span<u8> ram, size_t row) {
     }
     if (shown_[row].leaves) {
         sfx(ram, 8);
-        if (playing_)
-            call(ram, 0x222F80, {~0u, 0x3C, 0}); // the music fades
-        playing_ = false;
         go(ram, kHub);
         return;
     }
@@ -207,13 +221,19 @@ void PortMenu::press(std::span<u8> ram, size_t row) {
     }
     if (page_ == kExtras) {
         if (row == 0)
-            call(ram, 0x222EF0, {rd32(ram, kSongs + 8 * u32(song_))}), playing_ = true;
-        if (row == 1)
             sfx(ram, u32(effect_));
-        if (row == 2)
+        if (row == 1)
             call(ram, 0x224A48, {0, call(ram, 0x1E2C90, {u32(name_)}), 1, 0x100});
-        if (row == 3)
-            call(ram, 0x222F80, {~0u, 0x3C, 0}), playing_ = false;
+        if (row == 2) // the effects' voices, and the streams that speak
+            call(ram, 0x224C60, {0}), call(ram, 0x224B58, {0}), call(ram, 0x224B78);
+    }
+    if (page_ == kGame && row == kDefaults) { // asked first, as on the console
+        sfx(ram, asked_ == 2 ? 8 : 0xB);
+        if (asked_ == 2) {
+            call(ram, 0x1E15D0, {kGamePage});
+            on_.set_endless_select(false);
+        }
+        asked_ = asked_ == 0 ? 1 : 0;
     }
 }
 
@@ -233,6 +253,7 @@ bool PortMenu::frame(std::span<u8> ram, u32 stack) {
         wr32(ram, 0x3576AC, 2);
     }
     ram[0x357898] = 0;
+    theater_ = call(ram, kTheaterOpen) != 0;
     shown_ = rows(ram);
     row_ = std::min(row_, shown_.size() - 1);
     const size_t before = row_;
@@ -258,6 +279,8 @@ bool PortMenu::frame(std::span<u8> ram, u32 stack) {
     }
     if (page_ != was || row_ != before)
         told_ = 0;
+    if (row_ != before)
+        asked_ = 0;
     shown_ = rows(ram);
     call(ram, 0x2791B0, {kPageBlock}); // the frame comes in
     if (shown_[row_].help != help_)
@@ -277,8 +300,7 @@ bool PortMenu::frame(std::span<u8> ram, u32 stack) {
 void PortMenu::leave() {
     up_ = false;
     page_ = kHub;
-    row_ = hub_row_ = 0;
-    playing_ = false;
+    row_ = hub_row_ = asked_ = 0;
 }
 
 // The page of the saves is the game's, but for its name.

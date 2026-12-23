@@ -1,7 +1,7 @@
 #pragma once
 
-// The options' own hub and the pages the port adds to it (docs/PORT_MENUS.md): the display, the cheats, the extras. The console's
-// pages stay the game's; the hub leads to them and takes over when they are left. Everything is drawn with the options' own
+// The options' own hub and the pages the port adds to it (docs/PORT_MENUS.md): the display, the cheats, the extras, and the game's options
+// with a row more. The console's other pages stay the game's; the hub leads to them and takes over when they are left. Everything is drawn with the options' own
 // objects and lettering.
 
 #include <span>
@@ -28,7 +28,7 @@ public:
     void leave(); // the mode changed
 
 private:
-    enum Page { kHub, kDisplay, kCheats, kExtras };
+    enum Page { kHub, kDisplay, kCheats, kExtras, kGame };
     struct Row {
         std::string name, value, help;
         bool usual = true; // the value as it was at first: green
@@ -43,14 +43,15 @@ private:
     Platform& on_;
     MenuLetters letters_;
     Page page_ = kHub;
-    size_t row_ = 0, hub_row_ = 0, asked_ = 0;
+    size_t row_ = 0, hub_row_ = 0;
+    int asked_ = 0; // DEFAULT's question: 0 not up, 1 on no, 2 on yes
     bool up_ = false;
     int since_ = 0; // frames on this page
     std::string help_;
     size_t told_ = 0; // of the help, so far
     std::vector<Row> shown_;
-    int song_ = 0, effect_ = 1, name_ = 0;
-    bool playing_ = false;
+    int effect_ = 1, name_ = 0;
+    bool theater_ = false; // open
 };
 
 } // namespace t4r

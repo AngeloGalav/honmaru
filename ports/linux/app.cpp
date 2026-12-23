@@ -28,7 +28,7 @@ struct Kept {
 };
 constexpr Kept kKept[] = {{"fullscreen", &DisplaySettings::fullscreen, 0, 1}, {"width", &DisplaySettings::width, 320, 16384}, {"height", &DisplaySettings::height, 240, 16384},
                           {"shape", &DisplaySettings::shape, 0, 2}, {"detail", &DisplaySettings::detail, 0, 3}, {"filter", &DisplaySettings::filter, 0, 2}, {"vsync", &DisplaySettings::vsync, 0, 1},
-                          {"bars", &DisplaySettings::bars, 0, 1}, {"films", &DisplaySettings::films, 0, 2}};
+                          {"bars", &DisplaySettings::bars, 0, 1}, {"films", &DisplaySettings::films, 0, 2}, {"stories", &DisplaySettings::stories, 0, 1}, {"endless_select", &DisplaySettings::endless, 0, 1}};
 } // namespace
 
 void DisplaySettings::load(const std::filesystem::path& from) {
@@ -71,11 +71,17 @@ std::vector<Setting> App::display() {
         all.push_back({"ASPECT RATIO", "4:3 is the console's. The wider ones show more\nof the stage at the sides.", {"4:3", "16:9", "16:10"}, settings_.shape});
         all.push_back({"LIFE BARS", "In a fight: 4:3 keeps the console's place, 16:9\ngoes to the sides of a wide picture.", {"4:3", "16:9"}, settings_.bars});
         all.push_back({"MOVIES", "4:3 is how they were made. 16:9 draws them out,\n16:9 CUT leaves out their top and bottom.", {"4:3", "16:9", "16:9 CUT"}, settings_.films});
+        all.push_back({"STORY PICTURES", "The paintings that tell a story. 4:3 is how they\nwere made, 16:9 draws them out.", {"4:3", "16:9"}, settings_.stories});
         all.push_back({"RESOLUTION", "How finely the picture is drawn. Above the screen's\nown, its edges get smoother.", {"CONSOLE", "SCREEN", "SCREEN X2", "SCREEN X3"}, settings_.detail});
         all.push_back({"TEXTURE FILTER", "Smooth filters everything, Console what the game\nfiltered, Sharp nothing.", {"SMOOTH", "CONSOLE", "SHARP"}, settings_.filter});
         all.push_back({"VSYNC", "Waits for the screen, so that the picture\ndoes not tear.", {"OFF", "ON"}, settings_.vsync});
     }
     return all;
+}
+
+void App::set_endless_select(bool on) {
+    settings_.endless = on;
+    settings_.save(settings_file_);
 }
 
 void App::set_display(size_t line, int value) {
@@ -90,9 +96,10 @@ void App::set_display(size_t line, int value) {
     case 2: settings_.shape = value; break;
     case 3: settings_.bars = value; break;
     case 4: settings_.films = value; break;
-    case 5: settings_.detail = value, options_.over = 0; break;
-    case 6: settings_.filter = value; break;
-    case 7:
+    case 5: settings_.stories = value; break;
+    case 6: settings_.detail = value, options_.over = 0; break;
+    case 7: settings_.filter = value; break;
+    case 8:
         settings_.vsync = value;
         if (gpu_ && !gpu_->vsync(value != 0))
             std::fprintf(stderr, "vsync: %s\n", SDL_GetError());

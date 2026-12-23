@@ -6674,3 +6674,13 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
   fail as before.
 - Build `20261223e` (`1305e34`), tried as a package without a visible window: boot to the select, story fight, options, VS select, command list, 16:9 bars and film.
 - Angelo wants an entry of EXTRAS removed; which one is not known yet.
+
+### 2026-12-23, what Angelo found in `20261223e`
+
+- **Skirts** (Xiaoyu's, Miharu's): seven mistakes in the cloth of shape kinds 1 and 2 (`d9bd18f`). **Seams** between the parts of a fighter: the core dropped triangles smaller than a pixel, for
+  the graphics card too (`1ddc553`). Looked at: Xiaoyu's three costumes and Miharu's, standing and kicking at the airport, everything unlocked through CHEATS.
+- **The beach's water**: the wet sand's blend is (A - B) * Ad / 128 + D, the graphics card did it over 255 (`e56fabe`; gs_gpu.md, water.md §7). Closer to `--software` in six frames
+  (difference 0.0229–0.0448 before, 0.0089–0.0162 after); the straight edge is gone.
+- **Menus** (docs/PORT_MENUS.md): GAME OPTIONS is the port's page over the game's own values, with CHARACTER SELECT TIME (30 or NO LIMIT). DISPLAY has STORY PICTURES (4:3 or 16:9). EXTRAS lost
+  MUSIC, and STOP MUSIC became STOP SOUND: measured in the WAV, the announcer and a long effect end at the press. The timer's sign for no limit is one shape (docs/WIDESCREEN.md).
+- **Verified**: with NO LIMIT the select is still up after 2,900 frames; with 30 it had picked by itself. **Not seen**: NO LIMIT on the quick select (mode 7), which uses the same countdown.

@@ -97,7 +97,7 @@ static int draw_icon(std::span<const u8> ram, const Canvas& cv, int x, int y, u3
     return adv;
 }
 
-void draw_text_queue(std::span<const u8> ram, const TextPrinter& text, const Canvas& cv, u32 end) {
+void draw_text_queue(std::span<const u8> ram, const TextPrinter& text, const Canvas& cv, u32 end, bool drawn_out) {
     for (u32 r = 0x1CD07A8; r + 12 <= ram.size() && (end == 0 || r < end);) {
         const u32 size = rd16(ram, r);
         if (size == 0)
@@ -111,7 +111,7 @@ void draw_text_queue(std::span<const u8> ram, const TextPrinter& text, const Can
             if (end != 0 && c.from <= r)
                 inside.top = std::clamp(c.y0, 0, cv.h), inside.h = std::clamp(c.y1, inside.top, cv.h);
         const int x = s16(rd16(ram, r + 2)), y = s16(rd16(ram, r + 4));
-        if (inside.bars && y < Canvas::kBarsLow)
+        if ((inside.bars && y < Canvas::kBarsLow) || (drawn_out && u8(s[0]) == 0xF0))
             inside = inside.moved(x + text.measure(s, ram[r + 8]) / 2.0);
         text.draw(inside, x, y, ram[r + 8], ram[r + 9], ram[r + 10], s,
                   [&](int x, int y, int code, int alpha) { return draw_icon(ram, inside, x, y, u32(code), alpha); });

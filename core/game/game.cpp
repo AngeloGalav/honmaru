@@ -12,6 +12,7 @@
 #include "fight/layout2d.h"
 #include "fight/main_loop.h"
 #include "fight/move_list.h"
+#include "fight/select_draw.h"
 #include "game/outside.h"
 #include "game/save_words.h"
 #include "game/texts.h"
@@ -146,6 +147,9 @@ void Game::step(u32 pad, std::optional<u32> second) {
     fight::dispatch_set_outside(main_menu_outside);
     fight::main_loop_head(ram_, fight::hook_call_f, pad, second.value_or(0));
     reword_saves(ram_);
+    fight::endless_select = on_.endless_select();
+    if (constexpr u32 kSelectTime = 0x36C410 + 8; fight::endless_select && (now == 6 || now == 7) && rd32(ram_, kSelectTime) != 0)
+        wr32(ram_, kSelectTime, 0x708); // both selects count it down
     if (before_handler)
         before_handler(*this);
     wr32(ram_, kTextsEnd, kTexts); // the text queue, empty each frame: the handler and the draws print into it
@@ -297,7 +301,7 @@ void Game::draw_scene(const Canvas& cv) {
     if (!picture_)
         picture_ = std::make_unique<GamePicture>(on_.workers(), cv.painter());
     picture_->timed = time_picture;
-    picture_->wide = !(mode() == 4 && rd32(ram_, kState) == 28);
+    picture_->wide = on_.wide_stories() || !(mode() == 4 && rd32(ram_, kState) == 28);
     fight::dispatch_set_outside(main_menu_outside);
     picture_->draw(ram_, cv);
 }
@@ -308,7 +312,7 @@ void Game::draw(const Canvas& cv) {
     const u32 now = mode(), state = rd32(ram_, kState), kind = rd32(ram_, kKind);
     const auto texts = [&] {
         if (have_text_)
-            draw_panels(ram_, cv), draw_text_queue(ram_, text_, cv, rd32(ram_, kTextsEnd));
+            draw_panels(ram_, cv), draw_text_queue(ram_, text_, cv, rd32(ram_, kTextsEnd), now == 4 && state == 28 && on_.wide_stories());
     };
     if (now == 7 || now == 12 || now == 13) {
         fight::dispatch_set_outside(menu_outside);

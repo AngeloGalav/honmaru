@@ -95,6 +95,11 @@ public:
     virtual float shape() const { return 4.0f / 3; }
     // On a wider picture, the fight's life bars go from side to side of it instead of the console's.
     virtual bool wide_bars() const { return false; }
+    // On a wider picture, the story's paintings are drawn out to its sides instead of keeping the console's shape.
+    virtual bool wide_stories() const { return false; }
+    // The fighters' select without its 30 seconds: a row of the game's options that the console doesn't have, kept by the port.
+    virtual bool endless_select() const { return false; }
+    virtual void set_endless_select(bool on) { (void)on; }
     // A row to leave the program with, where programs are left that way.
     virtual bool can_quit() { return false; }
     virtual void quit() {}

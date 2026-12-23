@@ -39,6 +39,8 @@ struct DisplaySettings {
     int filter = 0;  // GpuPainter::Look::Filter
     int vsync = 1;
     int bars = 0;    // the fight's life bars: 4:3, 16:9
+    int stories = 0; // the story's paintings: 4:3, 16:9
+    int endless = 0; // the select without its countdown
     int films = 0;   // GpuPainter::Look::Film
     void load(const std::filesystem::path& from);
     void save(const std::filesystem::path& to) const;
@@ -61,6 +63,9 @@ public:
     void set_display(size_t line, int value) override;
     float shape() const override;
     bool wide_bars() const override { return settings_.bars != 0; }
+    bool wide_stories() const override { return settings_.stories != 0; }
+    bool endless_select() const override { return settings_.endless != 0; }
+    void set_endless_select(bool on) override;
     bool can_quit() override { return true; }
     void quit() override { quit_ = true; }
 

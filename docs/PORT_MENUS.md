@@ -12,4 +12,8 @@ Not the console's: what the port puts in the options. Code: `core/game/port_menu
 - **SAVE DATA** is the game's own page of the memory card, renamed. The texts of slots `0x40`–`0x49` are reworded in RAM when they are in: no card, no slot, no "do not turn power off".
 - **CHEATS** use the game's own tables and routines (saves.md §5.2): the nine lists of the ladders' rewards (`0x1EC100` on `0x30F7A0`, bits 0–8 of `+0x50`), the characters' own costumes
   (`0x30F7E8`), the stages' bits 10 and 16 (`0x1EC0B8`), the Theater (`0x1EC450`) and the stories' ends (`+0x48`). They only unlock, and are saved like anything earned.
-- **EXTRAS** plays the Theater's list of songs (`0x313030`, `0x222EF0`), the common bank's sounds (`0x2248A0`) and the fighters' names (`0x224A48`, `0x1E2C90`).
+- **EXTRAS** plays the common bank's sounds (`0x2248A0`) and the fighters' names (`0x224A48`, `0x1E2C90`). STOP SOUND ends the effects' voices (`0x224C60`) and the voice streams (`0x224B58`,
+  `0x224B78`). The songs were here too; Angelo had them removed (2026-12-23): the Theater plays them.
+- **GAME OPTIONS** is drawn by the port in place of the console's page (sub-state 3), for one row more. The six rows of the game are its own bytes (`0x36C2B8`), changed by its own routine
+  (`0x1E1710`), set back by its own (`0x1E15D0`), and explained by its own texts. **CHARACTER SELECT TIME** (30 or NO LIMIT) is the port's, kept in `settings.txt`: `Game` holds the countdown of
+  both selects (`0x36C418`, modes 6 and 7) at 30 seconds, and the digits become a sign for no limit, made of the digits' nought and its mirror image. Off by default.
