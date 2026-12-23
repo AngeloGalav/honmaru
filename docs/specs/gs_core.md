@@ -2,7 +2,7 @@
 
 Status (2026-12-22): **verified by picture** on six save states: the chain each one holds, replayed through
 `core/gs` and the developer VU1 interpreter, gives the original's frame (clothes, projected shadows, sparks,
-smoke, bystanders, reflections and sky). Known difference: the beach's wet sand is darker (§5).
+smoke, bystanders, reflections and sky). The beach's wet sand differs from the captures' screenshots, which are wrong there (§5).
 
 ## 1. Why
 
@@ -45,7 +45,9 @@ FRAME 0xA0000 (base 0, width 640, CT32), ZBUF 0x3A00008C (Z16S at page 0x8C), XY
 
 ## 5. Open
 
-- The beach's wet sand (survival capture) is darker than in the original.
+- **The beach's wet sand** is darker than in the captures' screenshots, and their sheet of water ends in a straight edge. Those screenshots are an emulator's
+  hardware renderer's. Replaying the same lists with Ad / 255 in place of the GS's Ad / 128 brings the edge back and halves the difference (mean of the floor's rows, blurred: 0.041 to
+  0.031, 0.049 to 0.026, 0.041 to 0.023 on three captures): **inferred** that the emulator does that. The core keeps Ad / 128. No picture of a console was compared.
 - Mipmaps, AA1 and dithering are not modelled; no capture uses them so far (**inferred** from the pictures).
 
 ## 6. Reproducing

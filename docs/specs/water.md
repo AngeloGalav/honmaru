@@ -237,6 +237,9 @@ docker/dev.sh env VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json SDL_VIDEO
 
 ## 7. Open
 
+- The masks (64 x 64, one row a moment of the wave, the scroll moves 1/8 row a tick) are what the shoreline's shape comes from; the captures' screenshots
+  don't show it right ([gs_core.md](gs_core.md) §5).
+
 - The EE clipper's address and exact rule (§3): which flag bit, a per-batch sphere test against the wide
   planes, and the vertex order of the fan/strip split.
 - Instance 348 (flags 0x290, 216 inline batches): what it is.

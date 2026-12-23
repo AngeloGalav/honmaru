@@ -271,7 +271,11 @@ void GpuPainter::paint(const gs::DrawState& d, std::span<const gs::Prim> prims) 
     u32 source = kNone;
     State st{};
     st.texa[3] = d.zmax == 0xFFFF ? 16 : 24;
-    const Blend b = d.abe ? blend_of(d.ba, d.bb, d.bc, d.bd) : Blend{};
+    // The picture times its own alpha, which is one at 128 of 255: no factor of the pipeline is that. The shader does the whole sum
+    // on a copy of the buffer (the beach's wet sand under its mask).
+    const bool whole = d.abe && d.bc == 1 && (d.ba == 1) != (d.bb == 1) && !d.fb24 && !(d.tme && d.tex->drawn);
+    const bool abe = d.abe && !whole;
+    const Blend b = abe ? blend_of(d.ba, d.bb, d.bc, d.bd) : Blend{};
     int low = 255, high = 0; // the alphas there can be
     for (const gs::Prim& p : prims) {
         const int n = p.kind == 0 ? 3 : p.kind == 3 ? 1 : 2;
@@ -315,12 +319,17 @@ void GpuPainter::paint(const gs::DrawState& d, std::span<const gs::Prim> prims) 
         const auto axis = [](const gs::Axis& a, s32* o) { o[0] = s32(a.mode), o[1] = a.size, o[2] = a.lo, o[3] = a.hi; };
         axis(d.u, st.u), axis(d.v, st.v);
     }
+    if (whole) {
+        source = colour | kCopy;
+        target(source, to->w, to->h, false);
+        st.flags |= 256 | d.ba << 9 | d.bb << 11 | d.bd << 13;
+    }
     if (d.fge)
         st.flags |= 8, st.fog = d.fog[0] | d.fog[1] << 8 | d.fog[2] << 16;
     // Cs * Ad + Cd: the buffer's alpha is over 255 where the GS has it over 128, so the picture gets it twice.
-    const bool twice = d.abe && b.src == SDL_GPU_BLENDFACTOR_DST_ALPHA && b.dst == SDL_GPU_BLENDFACTOR_ONE;
+    const bool twice = abe && b.src == SDL_GPU_BLENDFACTOR_DST_ALPHA && b.dst == SDL_GPU_BLENDFACTOR_ONE;
     st.scale[0] = d.tw * 16, st.scale[1] = d.th * 16, st.scale[2] = scale_x_, st.scale[3] = float(d.fix) / 128;
-    st.blend[0] = b.constant, st.blend[1] = b.times, st.blend[2] = (d.bc == 2 ? 1 : 0) | (b.over ? 2 : 0) | (twice ? 4 : 0) | (d.abe && !twice && b.dst == SDL_GPU_BLENDFACTOR_ONE ? 8 : 0) | (d.abe && (b.dst == SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA || b.dst == SDL_GPU_BLENDFACTOR_ONE_MINUS_CONSTANT_COLOR) ? 16 : 0), st.blend[3] = d.fb16;
+    st.blend[0] = b.constant, st.blend[1] = b.times, st.blend[2] = (d.bc == 2 ? 1 : 0) | (b.over ? 2 : 0) | (twice ? 4 : 0) | (abe && !twice && b.dst == SDL_GPU_BLENDFACTOR_ONE ? 8 : 0) | (abe && (b.dst == SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA || b.dst == SDL_GPU_BLENDFACTOR_ONE_MINUS_CONSTANT_COLOR) ? 16 : 0), st.blend[3] = d.fb16;
     st.limit[0] = st.limit[1] = -1e9f, st.limit[2] = st.limit[3] = 1e9f;
 
     // The alpha test: what passes and what fails are written differently, in two passes when there can be both.
@@ -343,7 +352,7 @@ void GpuPainter::paint(const gs::DrawState& d, std::span<const gs::Prim> prims) 
     if (d.ztst == 0)
         return;
     const bool rgb = (d.fbmsk & 0xF8F8F8) != 0xF8F8F8, alpha = (d.fbmsk >> 31) == 0 && !d.fb24;
-    const u64 base = (d.abe ? u64(d.ba | d.bb << 2 | d.bc << 4 | d.bd << 6 | 0x100) : 0) | u64(d.zb ? 1 : 0) << 14 | u64(d.ztst) << 12;
+    const u64 base = (abe ? u64(d.ba | d.bb << 2 | d.bc << 4 | d.bd << 6 | 0x100) : 0) | u64(d.zb ? 1 : 0) << 14 | u64(d.ztst) << 12;
     const auto pipe = [&](bool c, bool a, bool z) { return base | u64(c && rgb) << 9 | u64(a && alpha) << 10 | u64(z && d.zwrite && d.zb) << 11; };
 
     // The corners.
@@ -418,7 +427,7 @@ void GpuPainter::paint(const gs::DrawState& d, std::span<const gs::Prim> prims) 
     Draw now[4];
     size_t n = 0;
     const auto add = [&](u64 pipe_key, int pass) { now[n++] = {pipe_key, first, count, colour, depth, source, pass, d.abe && d.bc == 2 ? s32(d.fix) : 0, {sx0, sy0, sx1 - sx0, sy1 - sy0}}; };
-    const bool factor = d.abe && (b.dst == SDL_GPU_BLENDFACTOR_SRC_ALPHA || b.dst == SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA);
+    const bool factor = abe && (b.dst == SDL_GPU_BLENDFACTOR_SRC_ALPHA || b.dst == SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA);
     const auto write = [&](bool c, bool a, bool z, int pass) {
         if (c && twice)
             add(pipe(true, false, false), pass);

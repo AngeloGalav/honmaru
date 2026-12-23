@@ -9,7 +9,7 @@ layout(set = 2, binding = 0) uniform sampler2DArray atlas;
 layout(set = 2, binding = 1) uniform sampler2D buffer_;
 
 struct State {
-    uint flags;   // 1 textured, 2 linear, 4 texture's alpha, 8 fog, 16 from a buffer, 32 of 16 bits, 64 pixel for pixel, 128 smooth
+    uint flags;   // 1 textured, 2 linear, 4 texture's alpha, 8 fog, 16 from a buffer, 32 of 16 bits, 64 pixel for pixel, 128 smooth, 256 the blend done here with A, B, D from bits 9, 11, 13
     uint tfx, fog, test; // test: ATST | AREF << 8
     ivec4 place;  // the atlas's x, y, layer
     ivec4 rect;   // x0, y0, w, h: the texels there are
@@ -115,6 +115,14 @@ void main() {
         o = vec4(floor(src * 255.0 / 8.0) * 8.0 / 255.0, c.a >= 128.0 ? 128.0 / 255.0 : 0.0);
     else
         o = vec4(src, c.a / 255.0);
+    if ((st.flags & 256u) != 0u) { // (A - B) * Ad + D on the buffer as it was, in the GS's whole numbers
+        vec4 was = floor(texelFetch(buffer_, ivec2(gl_FragCoord.xy), 0) * 255.0 + 0.5);
+        uvec3 way = uvec3(st.flags >> 9, st.flags >> 11, st.flags >> 13) & 3u;
+        vec3 from = way.x == 0u ? c.rgb : way.x == 1u ? was.rgb : vec3(0.0), less = way.y == 0u ? c.rgb : way.y == 1u ? was.rgb : vec3(0.0);
+        vec3 on = way.z == 0u ? c.rgb : way.z == 1u ? was.rgb : vec3(0.0);
+        vec3 sum = clamp(floor((from - less) * was.a / 128.0) + on, 0.0, 255.0);
+        o.rgb = (st.blend.w != 0 ? floor(sum / 8.0) * 8.0 : sum) / 255.0;
+    }
     if (pass.z != 0)
         o.a = c.a / 128.0;
 }
