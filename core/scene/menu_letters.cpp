@@ -231,7 +231,7 @@ const MenuLetters::Line& MenuLetters::line(const std::string& text, Style style)
         const Letter* from = letter(c, style);
         const bool lent = !from;
         Style whose = style;
-        for (Style other : {kValue, kName}) // what a style has no picture of
+        for (Style other : {style == kTitle ? kName : kValue, style == kTitle ? kValue : kName}) // what a style has no picture of
             if (!from)
                 from = letter(c, other), whose = other;
         if (!from) {

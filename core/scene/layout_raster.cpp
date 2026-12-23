@@ -68,6 +68,16 @@ int LayoutRaster::draw(std::span<const u8> ram, const std::vector<LayoutGsCmd>& 
             if (low - kOffX <= 16 && high - kOffX >= 639 * 16)
                 std::fill(across.begin() + std::ptrdiff_t(k), across.begin() + std::ptrdiff_t(end), true);
         }
+    // What the console's screen didn't show, at its right or left, isn't to be seen on a wide one either.
+    const auto outside = [&](const LayoutGsCmd& c) {
+        const bool shape = c.kind == LayoutGsCmd::kShape;
+        int low = 0x7FFFFFFF, high = -0x7FFFFFFF;
+        for (int k = 0; k < (shape ? c.corners : 2); k++) {
+            const int x = (shape ? c.shape[size_t(k)][8] : c.q[8 + 8 * k]) - kOffX;
+            low = std::min(low, x), high = std::max(high, x);
+        }
+        return low >= 639 * 16 || high <= 0;
+    };
     for (const LayoutGsCmd& c : cmds) {
         if (c.kind == LayoutGsCmd::kPicture) {
             st.picture = u32(c.value);
@@ -84,6 +94,8 @@ int LayoutRaster::draw(std::span<const u8> ram, const std::vector<LayoutGsCmd>& 
             }
             continue;
         }
+        if (cv.painter() && cv.narrow != 1 && outside(c))
+            continue;
         const bool shape = c.kind == LayoutGsCmd::kShape, flat = shape ? !c.textured : c.kind == LayoutGsCmd::kFlat;
         static const RamPicture none;
         const RamPicture& pic = flat ? none : cache_.get(ram, st.picture);
@@ -101,6 +113,15 @@ int LayoutRaster::draw(std::span<const u8> ram, const std::vector<LayoutGsCmd>& 
         if (cv.painter()) { // the same state and shape for the GS's painter
             Canvas wide = cv;
             wide.whole = cv.whole || across[size_t(&c - cmds.data())];
+            if (cv.bars) { // Tekken Force's panel (tekken_force.md §6.2): the score over the left bar, then the bars
+                constexpr int kScore = 375, kLife = 402, kScoreMiddle = 120;
+                const auto x = [&](int k) { return shape ? c.shape[size_t(k)][8] : c.q[8 + 8 * k]; };
+                const int y = std::min(shape ? c.shape[2][9] : c.q[9], shape ? c.shape[0][9] : c.q[17]) - kOffY, middle = (x(0) + x(1)) / 2 - kOffX;
+                if (y >= kLife * 16)
+                    wide.way = cv.way_at(middle < 300 * 16 ? 0 : middle / 16.0); // the left bar goes a little further than a match's
+                else if (y >= kScore * 16)
+                    wide = wide.moved(kScoreMiddle);
+            }
             Canvas::Rule rule{.blend = true, .alpha = st.alpha, .linear = bilinear};
             const auto end = [&](int shift) { return int(st.scissor >> shift & 0x7FF); };
             rule.x0 = end(0), rule.x1 = end(16), rule.y0 = end(32), rule.y1 = end(48);
@@ -120,9 +141,19 @@ int LayoutRaster::draw(std::span<const u8> ram, const std::vector<LayoutGsCmd>& 
                 }
                 for (int k = 2; k < c.corners; k++)
                     if (!off[k - 2] && !off[k - 1] && !off[k])
-                        cv.triangle(d, p[k - 2], p[k - 1], p[k], false);
+                        wide.triangle(d, p[k - 2], p[k - 1], p[k], false);
             } else {
                 const s32* q = c.q;
+                // A light that the console's edge cut (the titles' beam) goes on from there, weaker and weaker to the wide screen's.
+                if (const int edge = std::min(q[8], q[16]) - kOffX; cv.narrow != 1 && !wide.whole && !flat && st.alpha == 0x48 && edge <= 0 && edge > -16) {
+                    const int far = edge - int(320 * 16 * (1 / cv.narrow - 1)) - 16;
+                    const double u = q[8] < q[16] ? q[4] : q[12];
+                    const auto corner = [&](bool out, bool low) {
+                        return Canvas::Corner{.x = out ? far : 0, .y = (low ? q[17] : q[9]) - kOffY, .u = u + 8, .v = double(low ? q[13] : q[5]), .rgba = {q[0], q[1], q[2], out ? 0 : q[3]}, .z = u32(q[18]) >> 4 & 0xFFFFFF};
+                    };
+                    cv.triangle(d, corner(true, false), corner(false, false), corner(true, true), false);
+                    cv.triangle(d, corner(false, false), corner(true, true), corner(false, true), false);
+                }
                 wide.sprite(d, {.x = q[8] - kOffX, .y = q[9] - kOffY, .u = double(q[4]), .v = double(q[5])},
                           {.x = q[16] - kOffX, .y = q[17] - kOffY, .u = double(q[12]), .v = double(q[13]), .rgba = {q[0], q[1], q[2], q[3]}, .z = u32(q[18]) >> 4 & 0xFFFFFF});
             }

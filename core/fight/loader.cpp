@@ -108,6 +108,21 @@ void res_request(std::span<u8> ram, u32 slot, u32 file, u32 id, u32 dest) {
 
 
 
+u32 res_place_back(std::span<u8> ram, u32 table, u32 owner) {
+    const u32 wanted = table + 0x14;
+    const s32 place = s32(rd32(ram, wanted + 4 * owner));
+    if (place < 0)
+        return 0;
+    const u32 at = table + 4 * u32(place);
+    const bool voices = table == 0x1B33AE0;
+    wr32(ram, at + 4, voices ? 0x18 : ~0u);
+    wr32(ram, at + 0xC, voices ? ~0u : 0);
+    wr32(ram, wanted + 4 * u32(place), ~0u);
+    if (voices)
+        wr32(ram, at + 0x1C, ~0u);
+    return 1;
+}
+
 void res_release_slot(std::span<u8> ram, StepCall call, u32 slot, u32 S) {
     const Out out{ram, call};
     if (out(0x201B68, {slot}) != 0)

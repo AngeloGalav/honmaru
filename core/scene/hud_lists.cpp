@@ -46,6 +46,15 @@ void sprite(const Canvas& cv, const RamPicture& p, int x0, int y0, int x1, int y
     }
 }
 
+// The columns from a to b, in pixels, of a sprite that lies across: its texels stay where they were.
+void sprite_part(const Canvas& cv, const RamPicture& p, int x0, int y0, int x1, int y1, int u0, int v0, int u1, int v1, const HudBlend& bl, int a, int b) {
+    a = std::max(a * 16, x0), b = std::min(b * 16, x1);
+    if (a >= b || p.w == 0)
+        return;
+    const auto at = [&](int x) { return u0 + double(u1 - u0) * (x - x0) / (x1 - x0); };
+    cv.sprite(cv.state(p.texture(), bl.rule()), bl.corner(a, y0, at(a), v0), bl.corner(b, y1, at(b), v1));
+}
+
 // One triangle with affine UVs, vertices in 1/16 units (screen, no offset).
 void triangle(const Canvas& cv, const RamPicture& p, const int* X, const int* Y, const int* U,
               const int* V, const HudBlend& bl) {
@@ -152,6 +161,14 @@ void sprites28(std::span<const u8> ram, u32 base, s32 n, u32 tab, const Canvas& 
             const int cw = int(cs & 0xFFFF), ch = int(s32(cs) >> 16);
             const int u0 = int(rd32(ram, r + 0x20)) * cw * 16;
             const int hx = (cw * 16) >> 1, hy = (ch * 16) >> 1;
+            // The timer's sign for no limit is two cells, 28 pixels apart, and the first is empty from its 27th column on: a line
+            // between the halves. A painter fills it with the column before.
+            if (constexpr int kFull = 27, kStep = 28; cv.painter() && pic == 0 && rd32(ram, r + 0x20) == 10 && p.w != 0) {
+                const int x0 = (x - hx) >> 4, u = u0 + (kFull - 1) * 16;
+                sprite_part(cv, p, x - hx, y - hy, x + hx, y + hy, u0, 0, u0 + cw * 16, ch * 16, bl, x0, x0 + kFull);
+                sprite(cv, p, x - hx + kFull * 16, y - hy, x - hx + kStep * 16, y + hy, u, 0, u, ch * 16, bl);
+                continue;
+            }
             sprite(cv, p, x - hx, y - hy, x + hx, y + hy, u0, 0, u0 + cw * 16, ch * 16, bl);
             continue;
         }
@@ -164,7 +181,29 @@ void sprites28(std::span<const u8> ram, u32 base, s32 n, u32 tab, const Canvas& 
             std::swap(u0, u1);
         if (flags & 0x10)
             std::swap(v0, v1);
-        sprite(cv, p, x - hx, y - hy, x + hx, y + hy, u0, v0, u1, v1, bl);
+        // The bars' frame is one half and its mirror, which end inside the timer's: past the seam both are empty, and drawn finer than
+        // the console's pixels a line shows there. Each stops at the seam instead,
+        // and its last column is one of the frame's, away from the edge.
+        if (constexpr int kSeam = 319; cells && cv.painter() && (pic == 1 || (cv.bars && pic >= 1 && pic <= 4))) {
+            const int from = pic == 1 && (flags & 8) ? kSeam + 1 : 0, to = pic == 1 && !(flags & 8) ? kSeam - 1 : 640;
+            if (pic == 1) {
+                Canvas middle = cv;
+                middle.way = cv.bars ? cv.way_at(kSeam) : cv.way;
+                const int column = flags & 8 ? kSeam : kSeam - 1;
+                sprite(middle, p, column * 16, y - hy, column * 16 + 16, y + hy, 296 * 16, v0, 296 * 16, v1, bl);
+            }
+            const int cuts[4] = {0, Canvas::kBarsLeft, Canvas::kBarsRight, 640};
+            for (int k = 0; k < 3; k++) {
+                Canvas part = cv;
+                if (cv.bars)
+                    part.way = cv.way_at(cuts[k]);
+                sprite_part(part, p, x - hx, y - hy, x + hx, y + hy, u0, v0, u1, v1, bl, std::max(cv.bars ? cuts[k] : from, from), std::min(cv.bars ? cuts[k + 1] : to, to));
+                if (!cv.bars)
+                    break;
+            }
+            continue;
+        }
+        sprite(cv.bars && y < Canvas::kBarsLow * 16 ? cv.moved(x / 16.0) : cv, p, x - hx, y - hy, x + hx, y + hy, u0, v0, u1, v1, bl);
     }
 }
 
@@ -273,6 +312,14 @@ void HudBlend::apply(u32& dst, const u8* t) const {
 
 const RamPicture& HudLists::picture(std::span<const u8> ram, u32 hdr) { return cache_.get(ram, hdr); }
 
+bool HudLists::has_bars(std::span<const u8> ram) {
+    const u32 list = table(ram, 0x49), n = std::min(rd32(ram, kSpriteCount), 64u);
+    for (u32 i = 0; i < n && rd32(ram, 0x357AFC) == 2; i++)
+        if (rd32(ram, list + 0x28 * i) == 1)
+            return true;
+    return false;
+}
+
 void HudLists::draw_and_reset(std::span<u8> ram, const Canvas& cv) {
     wr32(ram, kFillGuard, 0);
     // 0x24F0B0: the pictures are uploaded (u32 0x357AFC == 2); otherwise the lists are dropped.
@@ -302,8 +349,11 @@ void HudLists::draw_and_reset(std::span<u8> ram, const Canvas& cv) {
                 U[k] = s32(rd32(ram, q + 0x50 + 8 * ku));
                 V[k] = s32(rd32(ram, q + 0x54 + 8 * kv));
             }
-            triangle(cv, p, X, Y, U, V, bl);
-            triangle(cv, p, X + 1, Y + 1, U + 1, V + 1, bl);
+            Canvas to = cv;
+            if (cv.bars && Y[0] < Canvas::kBarsLow * 16)
+                to.way = cv.way_at((*std::min_element(X, X + 4) + *std::max_element(X, X + 4)) / 32.0);
+            triangle(to, p, X, Y, U, V, bl);
+            triangle(to, p, X + 1, Y + 1, U + 1, V + 1, bl);
         }
         wr32(ram, kQuadCount, 0);
         draw28(0x4A, kPlateCount, plates, false);

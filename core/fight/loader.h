@@ -21,6 +21,8 @@ void res_mark_empty(std::span<u8> ram, u32 a, u32 b);                           
 void res_cancel(std::span<u8> ram, StepCall call, u32 slot);                    // 0x2019F8
 void res_set_loaded(std::span<u8> ram, u32 slot);                               // 0x201AB0
 void res_request(std::span<u8> ram, u32 slot, u32 file, u32 id, u32 dest);      // 0x201AD0
+// 0x20B0C0 (motions, kind 0x19), 0x20B110 (kind 0x1A), 0x20B6D0 (voices, 0x1C and 0x1D): gives back the place a file on its way had; 0: it had none.
+u32 res_place_back(std::span<u8> ram, u32 table, u32 owner);
 void res_release_slot(std::span<u8> ram, StepCall call, u32 slot, u32 S);       // 0x201BE8
 void res_release(std::span<u8> ram, StepCall call, u32 slot, u32 S);            // 0x201CF8
 void res_release_all(std::span<u8> ram, StepCall call);                         // 0x201D48

@@ -6659,3 +6659,16 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 - Two pads: a second gamepad, or `--keyboard-player-2` (`--pad2` for tests). VS BATTLE seen up to the start of its fight. Angelo tests the matches: don't.
 - EXTRAS gives sound (measured in the WAV, not listened to). Not checked: a real window's sizes, fullscreen and vsync; real gamepads; ROUND/FIGHT's colours against the console.
 - Next, once Angelo has tried it: `ports/vita/`, after sh2-vita's model.
+
+### 2026-12-23, what Angelo found in `20261223d`
+
+- **The command list crashed the game**, and before that wrote over the options in memory: the clips' table `0x36C040` was never emptied (`0x1DCA28` is now `icons_empty`, text.md §6; 300 samples in three
+  captures, 0 mismatches). **Verified** with the address checker: 1,000 frames of scrolling, clean; it stopped with an overflow before.
+- **Stray digits, the cut light, the timer's line (also in its sign for no limit), life bars and movies at 4:3 or 16:9, the select's smoke from side to side**: docs/WIDESCREEN.md. Looked at in
+  pictures of the GPU at 1280 by 720: the option pages, the Theater, pause, command list, a story fight, Tekken Force, the opening film.
+- `0x20B0C0`, `0x20B110`, `0x20B6D0` ported (`loader_place_back`: 600 samples in three captures, 0 mismatches). SAVE DATA's title has a proper V.
+- **Open: the box "Loading Tekken 4 System Data." that stayed on the screen.** Not reproduced. In Angelo's screenshot the box is as wide as its first line, so its second line was written over after it
+  opened. Two faults that could do such things are gone: the command list's table, and the text queue, which was not emptied on the select screen (it lies right before the box, `0x1CD07A8` to
+  `0x1CD58C0`). If it comes back: how long the select screen and the command list were open, and what was done in SAVE DATA.
+- **Verified**: `--software`'s pictures and sound, seven runs, the same as before to the byte (before the queue's change).
+- Angelo wants an entry of EXTRAS removed; which one is not known yet.

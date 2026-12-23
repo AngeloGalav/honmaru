@@ -38,6 +38,8 @@ struct DisplaySettings {
     int detail = 2;  // the console's, the window's, twice the window's, three times
     int filter = 0;  // GpuPainter::Look::Filter
     int vsync = 1;
+    int bars = 0;    // the fight's life bars: 4:3, 16:9
+    int films = 0;   // GpuPainter::Look::Film
     void load(const std::filesystem::path& from);
     void save(const std::filesystem::path& to) const;
 };
@@ -58,6 +60,7 @@ public:
     std::vector<Setting> display() override;
     void set_display(size_t line, int value) override;
     float shape() const override;
+    bool wide_bars() const override { return settings_.bars != 0; }
     bool can_quit() override { return true; }
     void quit() override { quit_ = true; }
 

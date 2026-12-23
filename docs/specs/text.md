@@ -228,6 +228,10 @@ Each set is a 0x30-byte descriptor: `+0x00` TEX0 (u64), `+0x08` TEX1/CLAMP words
 
 ## 6. Icon codes `0xF0xx`
 
+Five sets of cells at `0x36B550` (0x230 each: +0x204 the cells' start, +0x208 their end, +0x210 how many in each part, +0x220 the part being filled). A window of the command list registers a
+clip in the table `0x36C040` (16 bytes each) and moves every set to its next part. `0x1DCA28` draws them once a frame and then empties them: counts 0, +0x208 = +0x204, +0x220 = set + 0x210. (verified:
+`icons_empty`, with its drawing left out.) There is no bound: without that step the table runs over the options (`0x36C2B8`) after some 40 clips and over the fonts (`0x371000`) later.
+
 A two-byte code with lead 0xF0 draws a **pad-button icon** instead of a glyph (`fn 0x001DC7E8`), in fonts 6–8
 only. Its advance comes from a per-group size table (`fn 0x001DC5A0`, ported: `text_icon_width`, diff test
 `text_icon_width`):

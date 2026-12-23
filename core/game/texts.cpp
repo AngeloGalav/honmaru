@@ -110,7 +110,10 @@ void draw_text_queue(std::span<const u8> ram, const TextPrinter& text, const Can
         for (const fight::TextClip& c : fight::text_clips)
             if (end != 0 && c.from <= r)
                 inside.top = std::clamp(c.y0, 0, cv.h), inside.h = std::clamp(c.y1, inside.top, cv.h);
-        text.draw(inside, s16(rd16(ram, r + 2)), s16(rd16(ram, r + 4)), ram[r + 8], ram[r + 9], ram[r + 10], s,
+        const int x = s16(rd16(ram, r + 2)), y = s16(rd16(ram, r + 4));
+        if (inside.bars && y < Canvas::kBarsLow)
+            inside = inside.moved(x + text.measure(s, ram[r + 8]) / 2.0);
+        text.draw(inside, x, y, ram[r + 8], ram[r + 9], ram[r + 10], s,
                   [&](int x, int y, int code, int alpha) { return draw_icon(ram, inside, x, y, u32(code), alpha); });
         r += 2 * size;
     }

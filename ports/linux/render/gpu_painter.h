@@ -31,6 +31,7 @@ class GpuPainter : public gs::Painter {
         float shape = 4.0f / 3; // its width over its height
         int over = 1;           // more pixels each way are drawn than shown; 0: the console's own 640 by 448
         enum Filter { kSmooth, kConsole, kSharp } filter = kSmooth; // textures: all smoothed, as the game asks, none
+        enum Film { kFilm43, kFilm169, kFilmCut } film = kFilm43; // the films: the console's shape, drawn out to 16:9, or 16:9 without their top and bottom
     };
     Look look;
     bool vsync(bool on);
@@ -95,7 +96,7 @@ class GpuPainter : public gs::Painter {
     void flush(); // what is recorded goes to the GPU
     void drop_targets();
     void shown_texture(int w, int h);
-    void show(SDL_GPUTexture* from, const Fade& fade, float shape = 0); // shape: its own, or the picture's
+    void show(SDL_GPUTexture* from, const Fade& fade, float shape = 0, bool cut = false); // shape: its own, or the picture's; cut: over the whole width, what is too high left out
     int across(double x) const { return int(x * scale_x_ + 0.5); }
     int down(double y) const { return int(y * scale_y_ + 0.5); }
 
@@ -113,6 +114,7 @@ class GpuPainter : public gs::Painter {
     float scale_x_ = 1, scale_y_ = 1; // pixels a GS pixel
     int turn_ = 0;    // which of the two screens is drawn
     SDL_GPUTexture* shown_ = nullptr;
+    int room_w_ = 0, room_h_ = 0;
     int shown_w_ = 0, shown_h_ = 0;
     SDL_GPUTexture* plain_ = nullptr; // end_pixels()
     int plain_w_ = 0, plain_h_ = 0;

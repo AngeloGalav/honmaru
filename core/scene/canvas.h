@@ -23,6 +23,13 @@ public:
     // side to side of the console's screen goes from side to side of the wide one, unless `middle`; and so does all when `whole`.
     float narrow = 1;
     bool whole = false, middle = false;
+    // The fight's bars reach the sides of a wide screen: the bars are drawn longer, over(x) says where, and what is with them keeps
+    // its shape and goes along (moved()). docs/WIDESCREEN.md.
+    static constexpr int kBarsLeft = 283, kBarsRight = 354, kBarsLow = 80; // the timer is between them; the rows above the last
+    bool bars = false;
+    struct Way { float scale = 0, shift = 0; } way; // a place of its own when the scale isn't 0
+    Way way_at(double x) const; // the bars' at x
+    Canvas moved(double centre) const;
     int top = 0; // the rows from top to h may be drawn (the painter's, and the texts')
     gs::Painter* painter() const { return painter_; }
 

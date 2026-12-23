@@ -179,6 +179,17 @@ DIFF_TEST(loader_init, "fn_00203A50 (the slot table's init) vs t4r::fight::res_i
     });
 }
 
+DIFF_TEST(loader_place_back, "0x20B0C0, 0x20B110, 0x20B6D0 vs t4r::fight::res_place_back (random places)") {
+    for (const auto& [addr, table] : {std::pair<u32, u32>{0x20B0C0, 0x1B33A90}, {0x20B110, 0x1B33AB8}, {0x20B6D0, 0x1B33AE0}})
+        run_state(ctx, addr, 100, [&, table](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+            for (u32 k = 0; k < 10; k++)
+                wr32(ram, table + 4 * k, r.u32_());
+            for (u32 k = 0; k < 2; k++)
+                wr32(ram, table + 0x14 + 4 * k, u32(r.range(-1, 1)));
+            return {u32(r.range(0, 1))};
+        });
+}
+
 DIFF_TEST(loader_slots, "the slot routines 0x2019A0..0x202130 vs t4r::fight::res_* (random slot states)") {
     Ee* ee = &ctx.ee;
     auto prep = [ee](std::span<u8> ram, Rng& r) {

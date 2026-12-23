@@ -93,6 +93,8 @@ public:
     virtual void set_display(size_t line, int value) { (void)line, (void)value; }
     // The picture's width over its height as the player sees it: 4:3 on the console. Wider: the stages show more at the sides.
     virtual float shape() const { return 4.0f / 3; }
+    // On a wider picture, the fight's life bars go from side to side of it instead of the console's.
+    virtual bool wide_bars() const { return false; }
     // A row to leave the program with, where programs are left that way.
     virtual bool can_quit() { return false; }
     virtual void quit() {}

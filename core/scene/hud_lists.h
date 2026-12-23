@@ -58,6 +58,7 @@ public:
     // Draws the three lists over px (640x448 RGBA, 0xAABBGGRR) and resets them as the drawer does:
     // the fill guard 0x3568B0 and the three counts go to 0.
     void draw_and_reset(std::span<u8> ram, const Canvas& cv);
+    static bool has_bars(std::span<const u8> ram); // this frame's lists have the life bars
 
 private:
     const RamPicture& picture(std::span<const u8> ram, u32 hdr);

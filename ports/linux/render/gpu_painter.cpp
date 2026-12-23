@@ -575,6 +575,7 @@ bool GpuPainter::vsync(bool on) {
 }
 
 void GpuPainter::begin(int room_w, int room_h) {
+    room_w_ = room_w, room_h_ = room_h;
     const float high = std::max(112.0f, std::min(float(room_w) / look.shape, float(room_h)));
     const int w = std::max(1, int(high * look.shape + 0.5f)), h = std::max(1, int(high + 0.5f));
     const float x = look.over == 0 ? 1 : float(w * look.over) / 640, y = look.over == 0 ? 1 : float(h * look.over) / 448;
@@ -603,7 +604,7 @@ void GpuPainter::shown_texture(int w, int h) {
     shown_w_ = w, shown_h_ = h;
 }
 
-void GpuPainter::show(SDL_GPUTexture* from, const Fade& fade, float shape) {
+void GpuPainter::show(SDL_GPUTexture* from, const Fade& fade, float shape, bool cut) {
     SDL_GPUColorTargetInfo ct = {};
     ct.texture = shown_, ct.load_op = SDL_GPU_LOADOP_CLEAR, ct.store_op = SDL_GPU_STOREOP_STORE, ct.clear_color = {0, 0, 0, 1};
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd_, &ct, 1, nullptr);
@@ -614,7 +615,11 @@ void GpuPainter::show(SDL_GPUTexture* from, const Fade& fade, float shape) {
         const SDL_GPUTextureSamplerBinding b = {from, linear_};
         SDL_BindGPUFragmentSamplers(pass, 0, &b, 1);
         SDL_PushGPUFragmentUniformData(cmd_, 0, &fade, sizeof fade);
-        if (const float wide = float(shown_h_) * shape; shape > 0 && wide < float(shown_w_)) { // black at its sides
+        if (cut) { // as wide as there is, and higher
+            const float high = float(shown_w_) / shape;
+            const SDL_GPUViewport place = {0, (float(shown_h_) - high) / 2, float(shown_w_), high, 0, 1};
+            SDL_SetGPUViewport(pass, &place);
+        } else if (const float wide = float(shown_h_) * shape; shape > 0 && wide < float(shown_w_)) { // black at its sides
             const SDL_GPUViewport place = {(float(shown_w_) - wide) / 2, 0, wide, float(shown_h_), 0, 1};
             SDL_SetGPUViewport(pass, &place);
         }
@@ -665,7 +670,11 @@ void GpuPainter::end_pixels(const u32* px, int w, int h) {
     }
     if (t)
         SDL_ReleaseGPUTransferBuffer(dev_, t);
-    show(plain_, {}, 4.0f / 3);
+    if (look.film == Look::kFilm43)
+        return show(plain_, {}, 4.0f / 3);
+    const float high = std::max(112.0f, std::min(float(room_w_) * 9 / 16, float(room_h_)));
+    shown_texture(std::max(1, int(high * 16 / 9 + 0.5f)), std::max(1, int(high + 0.5f)));
+    show(plain_, {}, look.film == Look::kFilmCut ? 4.0f / 3 : 0, look.film == Look::kFilmCut);
 }
 
 void GpuPainter::present() {

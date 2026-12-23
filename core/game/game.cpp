@@ -11,6 +11,7 @@
 #include "fight/fight_end.h"
 #include "fight/layout2d.h"
 #include "fight/main_loop.h"
+#include "fight/move_list.h"
 #include "game/outside.h"
 #include "game/save_words.h"
 #include "game/texts.h"
@@ -147,8 +148,7 @@ void Game::step(u32 pad, std::optional<u32> second) {
     reword_saves(ram_);
     if (before_handler)
         before_handler(*this);
-    if (now != 6)
-        wr32(ram_, kTextsEnd, kTexts); // the text queue: the handler and the draws print into it
+    wr32(ram_, kTextsEnd, kTexts); // the text queue, empty each frame: the handler and the draws print into it
     switch (now) {
     case 0: case 1: case 5: case 7: case 9: case 11: case 12: case 13:
         // the start with the memory card, the logo, the notice, the quick select, the end of the game, the records, the results, the Theater
@@ -249,6 +249,7 @@ Game::Shown Game::frame(u32 pad, std::optional<u32> second) {
     gs::Painter* const painter = on_.painter();
     Canvas cv = painter ? Canvas(*painter) : Canvas(px_.data(), kWidth, kHeight);
     cv.narrow = narrow_;
+    cv.bars = narrow_ != 1 && on_.wide_bars() && HudLists::has_bars(ram_);
     draw(cv);
     ++frame_;
     wr32(ram_, 0x2D6C40, 0); // the story scene's draw 0x249A68 clears its flag every frame, in the frames drawn without it too
@@ -341,7 +342,10 @@ void Game::draw(const Canvas& cv) {
     if (saves)
         menu_.draw_saves(cv);
     // 0x250988 by mode: the video, then what is over it.
-    backdrop_.draw(ram_, cv);
+    Canvas behind = cv; // from side to side of a wide picture too: on the console it begins a pixel after the screen does
+    if (narrow_ != 1)
+        behind.way = {642 / 640.0f, -1.5f};
+    backdrop_.draw(ram_, behind);
     switch (now) {
     case 4:
         if (state == 28) { // a story scene: its pictures and subtitles
@@ -360,7 +364,9 @@ void Game::draw(const Canvas& cv) {
                 collect(gs, {0x262640, 0x24C6F0, 0x2723C8, 0x24EF20});
             else
                 collect(gs, {0x262640, 0x24C6F0, 0x2723C8});
-            layout_.draw(ram_, gs, cv);
+            Canvas panel = cv;
+            panel.bars = narrow_ != 1 && on_.wide_bars() && kind == 9 && state == 13;
+            layout_.draw(ram_, gs, panel);
             // Under the names after Tekken Force's last stage: black that clears slowly (0x2515D8, tekken_force.md §6.4).
             const u32 names = rd32(ram_, 0x1D83E28);
             if (const int light = names >= 1 && names <= 5 ? 0 : rd32(ram_, 0x2D8790) == 1 ? 0x80 - ee::to_int(rd32(ram_, 0x2D8794)) : 0x80;
@@ -391,6 +397,7 @@ void Game::draw(const Canvas& cv) {
     }
     if (now != 4 && now != 6 && now != 11)
         texts();
+    fight::icons_empty(ram_);
     if (have_text_) // the direct glyph packets (the timer's digits) go over the lists
         draw_glyph_packets(ram_, kPacketStart1, rd32(ram_, kPacketPtr1), text_, cv);
     if (constexpr u32 kFontsSlot = 0x4B; fight::dispatch(ram_, 0x201A88, &kFontsSlot, 1).v0 != 0)

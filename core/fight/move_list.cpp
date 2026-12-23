@@ -165,6 +165,18 @@ void icon_register(std::span<u8> ram, u64 reg, u64 value) {
     wr32(ram, at + 0x36C048, u32(reg)), wr32(ram, at + 0x36C04C, u32(reg >> 32));
 }
 
+void icons_empty(std::span<u8> ram) {
+    if (rd32(ram, 0x356268) == 0) // their pictures are not up
+        return;
+    for (u32 set = 0x36B550; set < 0x36B550 + 5 * 0x230; set += 0x230) {
+        const u32 cells = rd32(ram, set + 0x204), used = rd32(ram, set + 0x220);
+        if (s32(rd32(ram, set + 0x208) - cells) > 0) // each part's count
+            for (u32 n = set + 0x210; n == set + 0x210 || n <= used; n++)
+                ram[n] = 0;
+        wr32(ram, set + 0x208, cells), wr32(ram, set + 0x220, set + 0x210);
+    }
+}
+
 u32 move_list_gather(std::span<u8> ram, u32 fighter, u32 out, StepCall call) {
     const List c{ram, call};
     const u32 set = rd32(ram, fighter + 0x54), first = rd32(ram, set + 0x154);

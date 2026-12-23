@@ -30,8 +30,9 @@ The fight is drawn from the display list the ported code builds, on the graphics
 
 ## Platform
 
-- **Wide picture** (16:9 by default, 16:10, or the console's 4:3): the stages show more at the sides, the menus and bars keep their shape in the middle, the films, the logos and the story's
-  paintings stay 4:3. The fight is the same whatever the shape (docs/WIDESCREEN.md). The staff roll and the records screen haven't been looked at in 16:9.
+- **Wide picture** (16:9 by default, 16:10, or the console's 4:3): the stages show more at the sides, the menus and bars keep their shape in the middle, the logos and the story's
+  paintings stay 4:3. DISPLAY has the life bars and the films at 4:3 or 16:9. The fight is the same whatever the shape (docs/WIDESCREEN.md). The staff roll and the records screen haven't been looked at in 16:9.
+- The line in the middle of the timer, and in its sign for no limit, is closed on the graphics card (docs/WIDESCREEN.md).
 - Before 2026-12-23 the picture had square pixels (640 by 448); it is now 4:3 or wider, as on a television, so fighters are 7 % slimmer.
 - Start and Select leave a mode whichever is pressed first; the console wanted Start first.
 - The first picture of a story waits for the announcer to end the fighter's name, as the console's slower loading did.

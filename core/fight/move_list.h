@@ -24,6 +24,7 @@ s32 move_list_moving(std::span<u8> ram, u32 fighter);
 void clip_rows(std::span<u8> ram, u32 x, u32 w, u32 y, u32 h, StepCall call);
 // fn @ 0x1DC660(register, value): the same for the button icons' five packets.
 void icon_register(std::span<u8> ram, u64 reg, u64 value);
+void icons_empty(std::span<u8> ram); // 0x1DCA28's end: the five sets start again once they are drawn (text.md §6)
 
 struct TextClip {
     u32 from; // the text queue's write pointer when it was set

@@ -180,4 +180,24 @@ DIFF_TEST(pad_icons_packets, "0x1DC508: the packets that send the pad-button ico
     });
 }
 
+// What it draws isn't compared (the port draws icons as they come): its callees do nothing here.
+DIFF_TEST(icons_empty, "0x1DCA28: the icon sets start again after their drawing vs t4r::fight (its drawing left out)") {
+    Ee* ee = &ctx.ee;
+    run_state(ctx, 0x1DCA28, 300, [ee](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        for (u32 callee : {0x2320E0u, 0x1801F8u, 0x180368u, 0x180470u, 0x1803B0u, 0x1D6EB0u, 0x1D6F80u, 0x1D6F10u, 0x1D6E50u, 0x1D6FF0u, 0x1D9410u, 0x1D7060u, 0x1D6DF8u})
+            ee->hle(callee, [](Ee&) {}, "drawing");
+        wr32(ram, 0x356268, r.range(0, 5) != 0);
+        const u32 parts = u32(r.range(0, 14)); // clips since the last frame
+        for (u32 set = 0x36B550; set < 0x36B550 + 5 * 0x230; set += 0x230) {
+            const u32 cells = 0x1000000 + 0x10 * u32(r.range(0, 0xFFF));
+            wr32(ram, set + 0x20C, 0x1100000), wr32(ram, set + 0x204, cells);
+            wr32(ram, set + 0x208, cells + 0x50 * (r.chance(0.3) ? 0 : u32(r.range(1, 40))));
+            for (u32 k = 0; k < 16; k++)
+                ram[set + 0x210 + k] = u8(r.range(0, 9));
+            wr32(ram, set + 0x220, set + 0x210 + parts);
+        }
+        return {};
+    });
+}
+
 } // namespace t4r::diff

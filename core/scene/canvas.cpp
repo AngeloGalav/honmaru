@@ -51,7 +51,28 @@ gs::DrawState Canvas::state(const std::shared_ptr<const gs::Texture>& tex, const
     return d;
 }
 
+Canvas::Way Canvas::way_at(double x) const {
+    const float aside = 320 * (1 - narrow);
+    if (x < kBarsLeft)
+        return {(kBarsLeft * narrow + aside) / kBarsLeft, 0};
+    if (x < kBarsRight)
+        return {narrow, aside};
+    const float scale = (640 - kBarsRight * narrow - aside) / (640 - kBarsRight);
+    return {scale, 640 - 640 * scale};
+}
+
+Canvas Canvas::moved(double centre) const {
+    Canvas c = *this;
+    const Way w = way_at(centre);
+    c.way = {narrow, float((w.scale - narrow) * centre + w.shift)};
+    return c;
+}
+
 void Canvas::place(gs::DrawState& d, int from, int to) const {
+    if (way.scale != 0) {
+        d.narrow = way.scale, d.aside = way.shift;
+        return;
+    }
     if (narrow == 1 || whole || (!middle && std::min(from, to) <= 0 && std::max(from, to) >= 640 * 16))
         return;
     d.narrow = narrow, d.aside = 320 * (1 - narrow);

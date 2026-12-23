@@ -35,7 +35,7 @@ The picture is drawn by the graphics card (Vulkan 1.0 or later) at the window's 
 Options: `--width N --height N` (window), `--fullscreen` (F11 or Alt+Enter while playing), `--supersample 1..4`
 (pixels drawn for each one shown, each way: 1 is the fastest, 2 the usual), `--software` (no graphics card), `--import-sys Mcd001.ps2` (read your PS2
 memory card's system data), `--export-sys FILE` (write it back). The rest is in the game: OPTIONS, DISPLAY has the
-screen, the window, the aspect ratio (16:9 at first), the resolution, the texture filter and vsync, and remembers them.
+screen, the window, the aspect ratio (16:9 at first), the life bars and the movies at 4:3 or 16:9, the resolution, the texture filter and vsync, and remembers them.
 
 **Controls**
 - Any gamepad SDL knows: DualShock/DualSense, Xbox, Switch Pro, 8BitDo and others. Hot-plugging

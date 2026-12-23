@@ -85,6 +85,8 @@ The image holds only +0..+0xA; the rest is set at boot by `0x203A50` and by requ
 - `0x201BE8(slot, S)` release: nothing when `0x201B68(slot)`. Otherwise r = 1, or by kind 0x1A
   `0x20B110(+6)`, 0x19 `0x20B0C0(+6)`, 0x1C / 0x1D `0x20B6D0(+6)`; when r = 1: `0x2019F8(slot)`, +0x4C = 0,
   +0x1C = 4, +0x18 = 0, +0x20 = 0.
+- `0x20B110(place)` (table `0x1B33AB8`), `0x20B0C0` (`0x1B33A90`), `0x20B6D0` (`0x1B33AE0`): a file's place given back to its table, 1 when it could be
+  (verified, `res_place_back`, test `loader_place_back`).
 - `0x201CF8(slot, S)`: loaded → `0x2019C8(slot, 0)`; else `0x201BE8`. `0x201D48()`: `0x201BE8` on all.
 - `0x201D98(S)`: 1 when each dependency is loaded and `0x2154F0(dep)` is 0. `0x201E68(S)`: 1 when each is
   loaded.
