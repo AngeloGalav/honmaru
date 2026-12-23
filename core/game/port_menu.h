@@ -45,7 +45,7 @@ private:
     MenuLetters letters_;
     Page page_ = kHub;
     size_t row_ = 0, hub_row_ = 0;
-    int asked_ = 0; // DEFAULT's question: 0 not up, 1 on no, 2 on yes
+    int asked_ = 0; // the question of DEFAULT and of LOCK EVERYTHING AGAIN: 0 not up, 1 on no, 2 on yes
     bool up_ = false;
     int since_ = 0; // frames on this page
     std::string help_;

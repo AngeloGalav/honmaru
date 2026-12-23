@@ -6689,3 +6689,11 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 - **Verified**: the full suite at `01756c0`, 1,588 of 1,590 (`record_scan` and `mode4_challenger` fail as before); `--software`'s pictures and sound, seven runs, as before to the byte. After the
   two changes: the 38 tests of the select and the options pass, and every page was left with triangle and square in a run on the GPU. Build `20261223g`.
 - Next: `ports/vita/`.
+
+### 2026-12-23, what Angelo found in `20261223g`
+
+- **The films' subtitles** were never ported: `0x229710` and what it calls (text.md §9), over the film's picture at 4:3, 16:9 and cut, and with `--software`. **The talks before a story's last
+  fights** likewise (`0x1FEE60`, `0x1FEED8`: the "no port for 0x1FEED8" in the log). **Verified**: `film_captions`, `film_caption_light`, `talk_lines` in `story_battle` and `practice_mode`,
+  0 mismatches. Looked at: the opening, Nina's and Xiaoyu's films in the Theater, Kazuya's talk with Heihachi before the last fight (the stage was poked). Films of the others not looked at.
+- **CHEATS has LOCK EVERYTHING AGAIN** (docs/PORT_MENUS.md): asks first; looked at: the five lines, Mode Select without the Theater, the select of Story and Team Battle.
+- Build `20261223h`. Next: `ports/vita/`, when Angelo says so.

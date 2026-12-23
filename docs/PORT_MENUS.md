@@ -11,7 +11,8 @@ Not the console's: what the port puts in the options. Code: `core/game/port_menu
 - **DISPLAY** replaces ADJUST DISPLAY (the console moved its picture on the television). The lines are the port's, kept in `settings.txt` beside the saves' folder.
 - **SAVE DATA** is the game's own page of the memory card, renamed. The texts of slots `0x40`–`0x49` are reworded in RAM when they are in: no card, no slot, no "do not turn power off".
 - **CHEATS** use the game's own tables and routines (saves.md §5.2): the nine lists of the ladders' rewards (`0x1EC100` on `0x30F7A0`, bits 0–8 of `+0x50`), the characters' own costumes
-  (`0x30F7E8`), the stages' bits 10 and 16 (`0x1EC0B8`), the Theater (`0x1EC450`) and the stories' ends (`+0x48`). They only unlock, and are saved like anything earned.
+  (`0x30F7E8`), the stages' bits 10 and 16 (`0x1EC0B8`), the Theater (`0x1EC450`) and the stories' ends (`+0x48`). They are saved like anything earned. LOCK EVERYTHING AGAIN asks first, then clears
+  `+0x40..+0x75` and the Theater's news (`+0x38`), as in a new game's block, and counts the fighters anew (`0x1E2CC0`): what the player won is locked too and can be won again; options, records and replays stay.
 - **EXTRAS** plays the common bank's sounds (`0x2248A0`) and the fighters' names (`0x224A48`, `0x1E2C90`). STOP SOUND ends the effects' voices (`0x224C60`) and the voice streams (`0x224B58`,
   `0x224B78`). The songs were here too; Angelo had them removed (2026-12-23): the Theater plays them.
 - **GAME OPTIONS** is drawn by the port in place of the console's page (sub-state 3), for one row more. The six rows of the game are its own bytes (`0x36C2B8`), changed by its own routine

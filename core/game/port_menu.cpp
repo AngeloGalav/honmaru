@@ -24,7 +24,7 @@ void sfx(std::span<u8> ram, u32 n) { call(ram, 0x2248A0, {n, 0, 0x100}); }
 
 // The game's page of its options: its record and its items, and what the page shows of each (menus.md §3).
 constexpr u32 kGamePage = 0x2B9E08, kItem = 0x18, kTheaterOpen = 0x1EC490;
-constexpr size_t kSelectTime = 6, kDefaults = 7; // our row, between the game's six and DEFAULT
+constexpr size_t kSelectTime = 6, kDefaults = 7, kLockAgain = 5; // our row, between the game's six and DEFAULT; the cheats' last
 std::string help_of(std::span<const u8> ram, u32 text) { // a text of the options' own (0x248758)
     const u32 at = rd32(ram, 0x1CE50E0 + 12 * text), n = rd32(ram, 0x1CE50E0 + 12 * text + 4);
     return u64(at) + n <= ram.size() && n < 0x300 ? std::string(ram.begin() + at, ram.begin() + at + n) : "";
@@ -83,6 +83,16 @@ void unlock(std::span<u8> ram, Unlock what) {
     }
     call(ram, 0x231AE8); // the auto save, where it is on
 }
+// As a new game has them: nothing won (+0x40, +0x50), no story ended, no stage, no costume, no Theater, nor the news of it. What was won can be
+// won again. The options, the records and the replays stay.
+void lock_again(std::span<u8> ram) {
+    const u32 save = call(ram, 0x1E2050);
+    std::fill_n(ram.begin() + save + 0x40, 0x36, u8(0));
+    ram[save + 0x38] = 0;
+    call(ram, 0x1E22A0, {0, 9}), call(ram, 0x1E22A0, {1, 10}); // a cursor that is held may be on one of them
+    call(ram, 0x1E2CC0); // who is there to choose
+    call(ram, 0x231AE8);
+}
 
 } // namespace
 
@@ -106,7 +116,7 @@ std::vector<PortMenu::Row> PortMenu::rows(std::span<const u8> ram) const {
              {"DISPLAY", "", "Screen, resolution, shape of the picture and filtering."},
              {"RECORDS", "", "See the records of each mode."},
              {"SAVE DATA", "", "Save and load the options, unlocks and records."},
-             {"CHEATS", "", "Unlock fighters, costumes, stages and the Theater."},
+             {"CHEATS", "", "Unlock fighters, costumes, stages and the Theater, or lock them."},
              {"EXTRAS", "", "Listen to the sounds and the announcer."}};
         if (on_.can_quit())
             r.push_back({"QUIT GAME", "", "Close the game."});
@@ -126,6 +136,8 @@ std::vector<PortMenu::Row> PortMenu::rows(std::span<const u8> ram) const {
         line("ALL STAGES", kStages, "The two stages that must be won.");
         line("THEATER", kTheater, "The Theater in Mode Select, with every story and film.");
         line("EVERYTHING", kEverything, "All of the above.");
+        r.push_back({"LOCK EVERYTHING AGAIN", asked_ == 0 ? "" : asked_ == 1 ? "NO" : "YES",
+                     asked_ == 0 ? "Lock all of it again, as in a new game." : "What you have won yourself is locked too.\nOptions, records and replays stay.", asked_ != 2});
         break;
     }
     case kExtras:
@@ -184,7 +196,7 @@ void PortMenu::change(std::span<u8> ram, size_t row, int by) {
     } else if (page_ == kGame && row == kSelectTime) {
         sfx(ram, 0xB);
         on_.set_endless_select(!on_.endless_select());
-    } else if (page_ == kGame && row == kDefaults && asked_ != 0) {
+    } else if (asked_ != 0 && ((page_ == kGame && row == kDefaults) || (page_ == kCheats && row == kLockAgain))) {
         sfx(ram, 0xB);
         asked_ = 3 - asked_;
     }
@@ -215,9 +227,15 @@ void PortMenu::press(std::span<u8> ram, size_t row) {
     }
     if (page_ == kDisplay)
         change(ram, row, 1);
-    if (page_ == kCheats) {
+    if (page_ == kCheats && row < kLockAgain) {
         sfx(ram, 8);
         unlock(ram, Unlock(row));
+    }
+    if (page_ == kCheats && row == kLockAgain) { // asked first
+        sfx(ram, asked_ == 2 ? 8 : 0xB);
+        if (asked_ == 2)
+            lock_again(ram);
+        asked_ = asked_ == 0 ? 1 : 0;
     }
     if (page_ == kExtras) {
         if (row == 0)
