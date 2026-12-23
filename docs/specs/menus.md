@@ -210,8 +210,8 @@ The bytes the options pages edit. `ko_match1` holds the defaults. (verified, `t4
 
 E = edges of both ports OR'd (u32 `0x356028` | `0x35602C`), Pu = pulses OR'd (`0x356030` | `0x356034`). The
 current page index is u8 `0x357898` (gp − 0x52D8, "pg" below). First `0x273780(sub)`: u32 `0x3576AC` (gp −
-0x54C4) = the sub-state (`0x273788` reads it back; the draw entry `0x27FDE8` picks the page's draw by it, table
-`0x32DC80`: sub 2 → `0x273C98`, 3 → `0x274A68`, 4 → `0x275518`, 5 → `0x2772C0`, 6 → `0x278C20`, 7 → `0x275D28`,
+0x54C4) = the sub-state (`0x273788` reads it back; the draw entry `0x27FDE8` picks the page's draw by it, with a
+jump table at `0x32DC80`: sub 2 → `0x273C98`, 3 → `0x274A68`, 4 → `0x275518`, 5 → `0x2772C0`, 6 → `0x278C20`, 7 → `0x275D28`,
 8 → `0x277B80`). Then by sub-state:
 
 | Sub | Work |
@@ -372,6 +372,40 @@ re-applies the colour each object already has, so it cannot be seen unless an ob
 
 `options_navigate` caught one wrong fact on its first run. `0x1E15D0` calls the on-change routine with
 (default, target), not with no arguments: the volume routines index their tables with a0.
+
+### 3.5 The other pages' work and draws (verified 2026-12-23: Ghidra, listings; diff tests `options_pages`, `options_entrances`, `options_pages_draw`)
+
+A page's block K has the shape of §3.4: GAME `0x1E34C70` (file 0x65), SOUND `0x1E34CC0` (0x66), DISPLAY `0x1E34D10` (0x68), CONTROLLER `0x1E34D60` (0x67), CARD `0x1E34DB0`
+(0x69). Each update waits for its file and for the entrance (`0x2791B0(K)`), shows every object, then sets colours (`0x2368E8` from the rows at `0x2E1EE0`: +0 the picked
+title, +0x10 a title, +0x20 a square, +0x30 the picked square, +0x40 the answer not picked, +0x60 a changed value, +0x70 a usual value), pictures (`0x236848(to, from)`: a value
+takes the picture of a hidden object) and the help text (u32 `0x35769C`; printed at `0x1E34900`).
+
+- **Draws.** All five are §3.4's draw with their own K, file and title: ids 5 and 7, on CONTROLLER 0x3ED and 0x3EF. On CONTROLLER and DISPLAY the frame hangs 12.0 lower.
+- **GAME** (`0x273FC8`): the values' objects 500 (difficulty: pictures 600, 500, 601, 603, 602), 510 (rounds: 701 + n), 520 and 521 (time, two parts), 530, 540, 550 (off or
+  on). Yes and no are 560 and 561, shown when u32 `0x357C38` = 1, lit by `0x357C3C`.
+- **SOUND** (`0x274E00`): 700 (stereo or mono 701), 610/611 and 620/621 the volumes (10 takes both, else the digit's id from `0x32D5B8`), yes and no 710, 711 (`0x357C40`, `0x357C44`).
+- **CONTROLLER** (`0x276708`): a column for each port, the second's ids 1000 higher; one word for each port at `0x357C50` (row), `0x357C58` (the row before), `0x357C60` (button being
+  set, 8 = none), `0x357C68` (asked), `0x357C70` (yes), `0x3576A0` (help), `0x3576C0` (row changed). A missing pad hides its 40 objects (`0x2E1DA0`) and says so. The eight buttons'
+  objects are at `0x32D650`, their actions' at `0x32D610`, an action's picture at `0x32D5E0 + 4·action` (the actions: the options block + 0xB, 8 bytes a port).
+  `0x276560` skips the vibration's row on a pad without it.
+- **DISPLAY** (`0x2759B0`, keys `0x1E22B8`): the picture's place is two s8 at `0x36C2E4 + 2·video mode`, with the usual place, the most and the least at `0x2B9F58 + 6·mode`; 0x10
+  resets, 0x80 turns SOFT/SHARP (u8 `0x36C2E3`) in the usual video mode, 0x60 leaves. Text by u8 `0x3576B8`: 0 the place, 1 reset, 2 and 3 sharp and soft.
+- **CARD** (`0x2776A0`): 600 (auto save, on or off 601).
+- **Entrances**: `0x273E40`, `0x274C10`, `0x276080`, `0x275760`, `0x277488` (from, to, step): objects come in one after the other, by (step − from)·n / (to − from).
+
+### 3.6 RECORDS (verified 2026-12-23: Ghidra, listings; diff tests `records_page`, `records_page_draw`)
+
+Five pages, 640 apart: score 0, Training 1, Time Attack 2, Survival 3, use 4 (u32 `0x3576C8`), with their layouts at `0x1E366B0`, `0x1E361C0`, `0x1E35CD0`, `0x1E357E0`,
+`0x1E352F0` and a shared one, `0x1E34E00`. Scroll `0x3576CC` (69 a row, down to −0x450), row in sight `0x3576D0` (0–3), row in all `0x3576DC`, one character's list `0x3576E4` of
+row `0x3576E0`; the scroll and row to come back to `0x3576D8`, `0x3576D4`.
+
+- `0x2786A8`: left and right turn the page, up and down move (sound 0xB; once more at an end), 0x60 opens one character's records and closes them (pages 1–3). Views
+  `0x1E36BF0` (scrolled) and `0x1E36C30` (still) are the layout's view moved by 640·page.
+- `0x1FDBD0(kind)`: a kind's best records in order, in rows of 0x18 at `0x39AF38` {place, character, file, —, value, three letters}: 0 Time Attack, 1 Survival, 2 use
+  (`0x1EB7F0`), 3 Training, 4 score. The same record has the same place.
+- `0x27AC90` fills the rows: times in hundredths, frames·100/60, at most 99:59.99; score at most 999999. A digit object is itself a 0, else it takes object 0x2773 + d's picture. The
+  help for one character is put together from two texts, the name after the "(" .
+- `0x278C20` draws it: the frame, heads (`0x27B350`), the mark, and the rows from −scroll/69 to three below (`0x27B630`), inside the window x 50–600, y 0x45–0x161.
 
 ## 4. Front-end resources (resource slots 57–119)
 

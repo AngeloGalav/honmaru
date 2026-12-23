@@ -13,14 +13,14 @@ What the build does differently from the PS2 original, as of 2026-12-22 (tried o
 | PRACTICE | The page of settings, the lines over the fight, the recorder, the dummy's behaviours and the list's demonstrations are the game's; moves can't be kept on a memory card yet |
 | TRAINING | The commands against the clock and the table of times, with the name's entry |
 | TEKKEN FORCE | The four stages, the page after each one, the way to the next, the names after the last. Run through by an automatic player, stage by stage; nobody has played it by hand yet |
-| OPTIONS | The first page is the game's; the pages under it are older stand-ins |
+| OPTIONS | Every page is the game's. LOAD DATA and SAVE DATA do nothing: there is no memory card yet |
 | THEATER | Not there yet |
 
 ## In a fight
 
 - The pause menu, its command list and its controller setup are the game's own.
-- The sound (hits, voices, announcer, menus, stages, music) is the game's own requests on a native version of its driver and sound chip. The older
-  stand-in pages under OPTIONS are still silent. It hasn't been compared by ear with the console yet.
+- The sound (hits, voices, announcer, menus, stages, music) is the game's own requests on a native version of its driver and sound chip. It
+  hasn't been compared by ear with the console yet.
 
 ## The picture
 

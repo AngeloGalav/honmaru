@@ -6568,3 +6568,7 @@ stand-ins for sound in `text_screen.cpp` are gone. Pieces: `src/audio/spu2`, `sr
   `training_draw` 120, `command_window` 500, `crowd` 120. In the app, frames looked at: the page of settings (lines, values, help), the dummy set to guard and guarding, the
   recorder's line, the notice about personal combos; Training's commands and clock, and, with the last step reached by `T4R_FRONT_POKE`, the table and a name written.
   Not checked: a take recorded and played back in the app, a personal combo kept (no memory card yet), anything against the console.
+- **Options is in** (J8.8, menus.md §3.5, §3.6; `src/fight/options_pages.*`, `options_draw.*`, `records_page.*`): GAME, SOUND, CONTROLLER, RECORDS, DISPLAY and CARD, their entrances
+  and draws. Tests on `options_menu`, all 0 mismatches: `options_pages` 1,900 samples, `options_entrances` 1,120, `options_pages_draw` 400, `records_page` 1,100, `records_page_draw` 160.
+  Seen in the app: all six, with values changed. The stand-ins `src/app/options_screen.*` and `menu_screen.*` (`--screen options`, `--screen menu`) are gone.
+  LOAD and SAVE DATA call `0x1E2C60` and `0x1E2C40`, the card's job, which has no port. Next: Theater, then the card with its files on the PC, then the GPU renderer.

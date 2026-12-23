@@ -12,7 +12,6 @@
 #include "app/engine.h"
 #include "app/mode_screen.h"
 #include "app/movie_screen.h"
-#include "app/options_screen.h"
 #include "app/framebuffer.h"
 #include "app/png.h"
 #include "disc/disc.h"
@@ -532,15 +531,6 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
             if (rd32(ram_, 0x357D3C) == 2 && menu_seed_.empty()) // an options capture alone: no menu data
                 wr32(ram_, 0x357D3C, 0xE), wr32(ram_, 0x357D48, 2);
             loop_tail(ram_);
-            const u32 sub = rd32(ram_, 0x357D44);
-            if (rd32(ram_, 0x357D38) == 3 && sub >= 3 && sub <= 8) { // a sub-page: the older page stands in
-                wr32(ram_, 0x357D44, 2);
-                auto s = std::make_unique<OptionsScreen>();
-                if (s->init(eng, err)) {
-                    s->open_page(int(sub) - 2);
-                    eng.push_screen(std::move(s)); // the options resume when it closes
-                }
-            }
         } else if (mode == 6) {
             g_backdrop = &backdrop_;
             wr32(ram_, kPacketPtr1, kPacketStart1); // packet buffer 1 starts empty each frame
@@ -672,12 +662,13 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
         fight::dispatch_set_outside(menu_outside);
         fight::dispatch_set_sp(0x01FFFF00);
         fight::layout_set_sink(&gs);
-        // 0x27FDE8's draw by mode: the main menu, or the options page (table 0x32DC80; page 0 only).
+        // 0x27FDE8's draw by mode: the main menu, or the options' page.
+        static constexpr u32 kOptionsDraws[7] = {0x273C98, 0x274A68, 0x275518, 0x2772C0, 0x278C20, 0x275D28, 0x277B80};
         if (mode_now == 2)
             for (u32 draw : {0x27D8B0u, 0x27D310u, 0x27D000u, 0x2723C8u})
                 fight::dispatch(ram, draw, nullptr, 0);
-        else if (rd32(ram, 0x3576AC) == 2)
-            fight::dispatch(ram, 0x273C98, nullptr, 0);
+        else if (const u32 page = rd32(ram, 0x3576AC); page >= 2 && page <= 8)
+            fight::dispatch(ram, kOptionsDraws[page - 2], nullptr, 0);
         fight::layout_set_sink(nullptr);
     }
     if (mode_now == 8 && live_menu_) { // the film's screen draws

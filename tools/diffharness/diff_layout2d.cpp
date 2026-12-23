@@ -14,6 +14,7 @@
 #include "fight/dispatch.h"
 #include "fight/frame.h"
 #include "fight/layout2d.h"
+#include "fight/records_page.h"
 #include "ps2float.h"
 
 namespace t4r::diff {
@@ -726,6 +727,181 @@ DIFF_TEST(training_draw, "(a training state) 0x24EF20: training's table of times
         wr32(ram, 0x1CD07A0, 0x1CD07A8);
         return {};
     }, false);
+}
+
+namespace {
+
+// The options capture with its pages moved about: rows, answers, records, pads.
+void shake_options(std::span<u8> ram, Rng& r) {
+    wr32(ram, 0x3576A8, u32(r.range(0, 1)));
+    for (u32 file = 0x64; file < 0x6B; file++)
+        wr32(ram, 0x2C1148 + 0x54 * file + 0x1C, r.chance(0.97) ? 3 : 1);
+    wr32(ram, 0x357700, r.chance(0.9) ? 0x11 : u32(r.range(0, 0x10))); // the entrance's step
+    for (u32 k : {0x1E34C70u, 0x1E34CC0u, 0x1E34D10u, 0x1E34D60u, 0x1E34DB0u}) {
+        ram[k + 9] = r.chance(0.9);
+        ram[k + 0xD] = u8(r.range(0, 1));
+        ram[k + 0xE] = u8(r.range(0, k == 0x1E34C70 ? 7 : k == 0x1E34DB0 ? 3 : 4));
+        wr32(ram, k + 0x30, r.chance(0.05));
+    }
+    for (u32 at = 0x357C38; at < 0x357C48; at += 4)
+        wr32(ram, at, u32(r.range(0, 1)));
+    for (u32 port = 0; port < 2; port++) {
+        wr32(ram, 0x357C50 + 4 * port, u32(r.range(0, 3)));
+        wr32(ram, 0x357C60 + 4 * port, u32(r.range(0, 8)));
+        wr32(ram, 0x357C68 + 4 * port, u32(r.range(0, 1)));
+        wr32(ram, 0x357C70 + 4 * port, u32(r.range(0, 1)));
+        wr32(ram, 0x3576C0 + 4 * port, u32(r.range(0, 1)));
+        wr32(ram, 0x1CC9C8C + 0x14 * port, u32(r.range(0, 3)));
+        ram[0x36C2C1 + port] = u8(r.range(0, 1));
+    }
+    for (u32 i = 0; i < 16; i++)
+        ram[0x36C2B8 + 0xB + i] = u8(r.range(0, 11));
+    wr32(ram, 0x3576B0, u32(r.range(0, 1)));
+    ram[0x3576B8] = u8(r.range(0, 4));
+    ram[0x36C2E3] = u8(r.range(0, 1));
+    wr32(ram, 0x356054, r.chance(0.5) ? 0 : 1u << r.range(4, 15));
+    wr32(ram, 0x356058, r.chance(0.4) ? 0 : 1u << r.range(12, 15));
+}
+
+void shake_records(std::span<u8> ram, Rng& r) {
+    shake_options(ram, r);
+    const u32 page = u32(r.range(0, 4)), one = page != 0 && page != 4 && r.chance(0.4);
+    const s32 end = one && page == 1 ? 0 : one || page == 0 ? 16 : 15;
+    wr32(ram, 0x3576C8, page), wr32(ram, 0x3576E4, one);
+    const s32 top = r.chance(0.3) ? end : r.range(0, end), row = r.range(0, 3);
+    wr32(ram, 0x3576CC, u32(-69 * top)), wr32(ram, 0x3576D0, u32(row));
+    wr32(ram, 0x3576D8, u32(-69 * r.range(0, 10))), wr32(ram, 0x3576D4, u32(r.range(0, 3)));
+    wr32(ram, 0x3576DC, u32(top + row)), wr32(ram, 0x3576E0, u32(r.range(0, 18)));
+    wr32(ram, 0x3576FC, u32(r.range(0, 1)));
+    wr32(ram, 0x357C84, r.chance(0.2));
+    for (u32 k = 0; k < 12; k += 4)
+        wr32(ram, 0x3576EC + k, rd32(ram, 0x3576DC + k));
+    wr32(ram, 0x3576E8, r.chance(0.7) ? page : 0);
+    wr32(ram, 0x35789C, r.chance(0.5) ? 0x7FFFF : u32(r.range(0, 0x7FFFF)) | 0xFF); // the characters open
+    ram[0x1E36BA1] = r.chance(0.9);
+    for (u32 i = 0; i < 19 * 20 * 2 + 19 * 4 + 20; i++) { // every record: three letters, a number, the time or the wins
+        const u32 at = 0x36C5F8 + 0xC * i;
+        for (u32 k = 0; k < 3; k++)
+            ram[at + k] = u8(r.chance(0.1) ? '0' : r.chance(0.05) ? '~' : r.range('A', 'Z'));
+        wr16(ram, at + 4, u16(r.range(0, 18)));
+        wr32(ram, at + 8, u32(r.chance(0.3) ? r.range(0, 9) : r.chance(0.5) ? r.range(0, 999) : r.range(0, 1200000)));
+    }
+}
+
+bool options_capture(DiffContext& ctx) {
+    std::vector<u8> st;
+    if (!load_fight_state(ctx, st))
+        return false;
+    if (rd32(ByteSpan(st), 0x357D38) != 3) {
+        ctx.note("skipped: the capture is not the options screen (mode 3)");
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
+DIFF_TEST(options_pages, "fn_00273FC8, fn_00274E00, fn_00276708, fn_002759B0, fn_002776A0, fn_001E22B8 (the options' pages) vs t4r::fight (options capture)") {
+    if (!options_capture(ctx))
+        return;
+    run_gs(ctx, 0x273FC8, 150, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        shake_options(ram, r);
+        return {{u32(r.range(0, 5)), u32(r.range(0, 5)), u32(r.range(0, 6)), u32(r.range(0, 2)), u32(r.range(0, 2)), u32(r.range(0, 2))}, {}};
+    });
+    run_gs(ctx, 0x274E00, 150, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        shake_options(ram, r);
+        return {{u32(r.range(0, 1)), u32(r.range(0, 10)), u32(r.range(0, 10))}, {}};
+    });
+    run_gs(ctx, 0x276708, 150, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        shake_options(ram, r);
+        return {{0x36C2B8}, {}};
+    });
+    run_gs(ctx, 0x2759B0, 100, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        shake_options(ram, r);
+        return {{}, {}};
+    });
+    run_gs(ctx, 0x2776A0, 100, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        shake_options(ram, r);
+        if (r.chance(0.2))
+            ram[0x1E34DBE] = u8(r.chance(0.5) ? r.range(4, 5) : r.range(7, 9));
+        return {{0, 0, u32(r.range(0, 1))}, {}};
+    });
+    run_gs(ctx, 0x1E22B8, 300, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        shake_options(ram, r);
+        for (u32 at = 0x36C2E4; at < 0x36C2EA; at++)
+            ram[at] = u8(r.range(-20, 20));
+        ram[0x1CCAFB4] = r.chance(0.3), ram[0x1CCAFB5] = r.chance(0.3);
+        return {{0x36C5C0, rd32(ram, 0x356054), rd32(ram, 0x356058)}, {}};
+    });
+}
+
+DIFF_TEST(options_entrances, "fn_00273E40, fn_00274C10, fn_00276080, fn_00275760, fn_00277488, fn_00279048, fn_00276560 vs t4r::fight (options capture)") {
+    if (!options_capture(ctx))
+        return;
+    for (u32 enter : {0x273E40u, 0x274C10u, 0x276080u, 0x275760u, 0x277488u, 0x279048u})
+        run_gs(ctx, enter, 60, [enter](std::span<u8> ram, Rng& r) -> StateArgs {
+            shake_options(ram, r);
+            for (u32 list : {rd32(ram, 0x1E34C74), rd32(ram, 0x1E34CC4), rd32(ram, 0x1E34D14), rd32(ram, 0x1E34D64), rd32(ram, 0x1E34DB4), 0x1E34E00u})
+                for (u32 i = 0; i < rd32(ram, list + 0x28); i++)
+                    wr16(ram, rd32(ram, list + 0x30 + 4 * i) + 0x52, 0);
+            const s32 last = enter == 0x276080 ? 15 : 16; // the last step of some asks for a row that isn't there
+            return {{6, 16, u32(r.range(4, r.chance(0.2) ? 18 : last))}, {}};
+        });
+    run_gs(ctx, 0x276560, 200, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        shake_options(ram, r);
+        wr32(ram, 0x357C48, u32(r.range(0, 1)));
+        ram[0x36C5C0] = u8(r.range(0, 3));
+        return {{0x36C5C0}, {}};
+    });
+}
+
+DIFF_TEST(options_pages_draw, "fn_00274A68, fn_00275518, fn_002772C0, fn_00275D28, fn_00277B80 (the options' pages drawn) vs t4r::fight::options_page_draw (options capture)") {
+    if (!options_capture(ctx))
+        return;
+    for (u32 draw : {0x274A68u, 0x275518u, 0x2772C0u, 0x275D28u, 0x277B80u})
+        run_gs(ctx, draw, 40, [](std::span<u8> ram, Rng& r) -> StateArgs {
+            shake_globals(ram, r);
+            shake_options(ram, r);
+            return {{}, {}};
+        });
+}
+
+DIFF_TEST(records_page, "fn_002786A8, fn_001FDBD0 (the page of records) vs t4r::fight::records_page_frame, record_rows (options capture)") {
+    if (!options_capture(ctx))
+        return;
+    run_gs(ctx, 0x1FDBD0, 200, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        shake_records(ram, r);
+        wr32(ram, 0x357938, u32(r.range(0, 1)));
+        return {{u32(r.range(0, 5))}, {}};
+    });
+    run_gs(ctx, 0x2786A8, 250, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        shake_records(ram, r);
+        return {{}, {}};
+    });
+}
+
+DIFF_TEST(records_page_draw, "fn_00278C20 (the page of records drawn) vs t4r::fight::records_draw (options capture)") {
+    if (!options_capture(ctx))
+        return;
+    run_gs(ctx, 0x278C20, 80, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        shake_records(ram, r);
+        for (u32 i = 0; i < 20; i++)
+            ram[0x1E36CB0 + i] = u8(r.next()), ram[0x1E36CC8 + i] = u8(r.next());
+        // The page's two views, as its frame leaves them: moved to the page, one of them scrolled.
+        const u32 page = rd32(ram, 0x3576C8);
+        for (u32 view : {0x1E36BF0u, 0x1E36C30u}) {
+            std::memcpy(ram.data() + view, ram.data() + fight::kLayoutView, 0x40);
+            wr32(ram, view + 0x30, ee::add(rd32(ram, view + 0x30), fb(640.0f * float(page))));
+        }
+        wr32(ram, 0x1E36C24, ee::add(rd32(ram, 0x1E36C24), fb(float(s32(rd32(ram, 0x3576CC))))));
+        fight::records_page_show(ram, page, 1);
+        // The title's matrix while it slides comes from the page's own title.
+        static constexpr u32 kLists[5] = {0x1E366B0, 0x1E361C0, 0x1E35CD0, 0x1E357E0, 0x1E352F0}, kHeads[5] = {0xC355, 0x9C45, 0x7535, 0x4E25, 5};
+        for (u32 i = 0; i < rd32(ram, kLists[page] + 0x28); i++)
+            if (const u32 o = rd32(ram, kLists[page] + 0x30 + 4 * i); rd32(ram, o + 0x54) == kHeads[page])
+                std::memcpy(ram.data() + 0x1E34AA0, ram.data() + o + 0x10, 0x40);
+        return {{}, {}};
+    });
 }
 
 } // namespace t4r::diff

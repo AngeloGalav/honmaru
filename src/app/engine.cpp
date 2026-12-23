@@ -14,10 +14,8 @@
 #include "app/browser.h"
 #include "app/mode_screen.h"
 #include "app/fight_screen.h"
-#include "app/menu_screen.h"
 #include "app/movie_screen.h"
 #include "app/title_screen.h"
-#include "app/options_screen.h"
 #include "app/png.h"
 #include "app/screen.h"
 #include "app/select_screen.h"
@@ -114,18 +112,6 @@ bool Engine::init(const Options& opt, std::string& err) {
     else if (opt.screen == "movie") {
         auto s = std::make_unique<MovieScreen>();
         if (!s->init(*this, opt.movie, err))
-            return false;
-        push_screen(std::move(s));
-    }
-    else if (opt.screen == "options") {
-        auto s = std::make_unique<OptionsScreen>();
-        if (!s->init(*this, err))
-            return false;
-        push_screen(std::move(s));
-    }
-    else if (opt.screen == "menu") {
-        auto s = std::make_unique<MenuScreen>();
-        if (!s->init(*this, err))
             return false;
         push_screen(std::move(s));
     }
