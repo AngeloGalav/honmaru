@@ -154,21 +154,31 @@ struct IdctBasis {
     }
 };
 
+// Most coefficients are zero: they are left out, which changes no sum (the others are added in the same order).
 void idct(const int in[64], int out[64]) {
     static const IdctBasis B;
-    double tmp[64];
-    for (int v = 0; v < 8; v++) // rows: over u
+    double tmp[8][8];
+    int rows[8], n = 0;       // the rows that hold something
+    for (int v = 0; v < 8; v++) { // over u
+        int at[8], m = 0;
+        for (int u = 0; u < 8; u++)
+            if (in[v * 8 + u])
+                at[m++] = u;
+        if (!m)
+            continue;
         for (int x = 0; x < 8; x++) {
             double s = 0;
-            for (int u = 0; u < 8; u++)
-                s += B.c[x][u] * in[v * 8 + u];
-            tmp[v * 8 + x] = s;
+            for (int k = 0; k < m; k++)
+                s += B.c[x][at[k]] * in[v * 8 + at[k]];
+            tmp[v][x] = s;
         }
-    for (int x = 0; x < 8; x++) // columns: over v
-        for (int y = 0; y < 8; y++) {
+        rows[n++] = v;
+    }
+    for (int y = 0; y < 8; y++) // columns: over v
+        for (int x = 0; x < 8; x++) {
             double s = 0;
-            for (int v = 0; v < 8; v++)
-                s += B.c[y][v] * tmp[v * 8 + x];
+            for (int k = 0; k < n; k++)
+                s += B.c[y][rows[k]] * tmp[rows[k]][x];
             out[y * 8 + x] = std::clamp(int(std::floor(s + 0.5)), -256, 255);
         }
 }

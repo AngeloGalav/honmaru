@@ -64,10 +64,10 @@ void BackdropVideo::tick() {
 }
 
 const std::vector<u32>& BackdropVideo::frame(u32 k) {
-    auto it = cache_.find(k);
-    if (it != cache_.end())
-        return it->second;
-    std::vector<u32>& out = cache_[k];
+    std::vector<u32>& out = picture_;
+    if (k == held_)
+        return out;
+    held_ = k, kept_.reset();
     const u32 w = mbw_ * 16, h = mbh_ * 16;
     out.assign(size_t(w) * h, 0);
     const auto [off, size] = index_[k];
@@ -109,7 +109,7 @@ void BackdropVideo::draw(std::span<const u8> ram, const Canvas& cv) {
     sp.rgbaq = l | l << 8 | l << 16 | 0x80ull << 24;
     sp.bilinear = a.flags & 0x20;
     sp.blend = false; // flags & 3 = 0 for both modes: PRIM 0x316
-    gs_draw_rgba_sprite(tex.data(), int(mbw_ * 16), int(mbh_ * 16), kept_[now], sp, cv);
+    gs_draw_rgba_sprite(tex.data(), int(mbw_ * 16), int(mbh_ * 16), kept_, sp, cv);
 }
 
 } // namespace t4r

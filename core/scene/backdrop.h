@@ -5,7 +5,7 @@
 // position as 0x2272A0 does, decodes frames with the IPU's IDEC (core/video) and draws the picture as
 // 0x1FEA70 / 0x24F758 do: one sprite, scaled by the level fade's G and modulated by its L, before the lists.
 
-#include <map>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -32,13 +32,15 @@ public:
     void draw(std::span<const u8> ram, const Canvas& cv);
 
 private:
-    const std::vector<u32>& frame(u32 k); // decoded, row-major w x h RGBA (cached)
+    const std::vector<u32>& frame(u32 k); // decoded, row-major w x h RGBA
 
     Bytes stream_; // the stream's entry (from its header to the end of its last frame)
     u32 mode_ = 0, mbw_ = 0, mbh_ = 0, frames_ = 0, step_ = 0, pos_ = 0, limit_ = 0;
     std::vector<std::pair<u32, u32>> index_; // per frame: (offset in stream_, size)
-    std::map<u32, std::vector<u32>> cache_;
-    std::map<u32, std::shared_ptr<const gs::Texture>> kept_; // the same for a painter
+    // Only the picture shown is kept: a whole loop of them is over 100 MB, more than a small console has.
+    std::vector<u32> picture_;
+    u32 held_ = ~0u;                          // which one it is
+    std::shared_ptr<const gs::Texture> kept_; // the same for a painter
 };
 
 } // namespace t4r

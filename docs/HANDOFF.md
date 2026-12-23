@@ -6705,3 +6705,12 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 
 - **A small square of smoke for one frame before the select**: `0x1FEA70` draws the video only from `0x35697C` = 4 on, which `0x1FE668` sets with the first picture; the port drew it from the load, at
   its raw size. **Verified** frame by frame: of 1,460 frames in two runs only that one changed; the title's video is as before. Build `20261223j`.
+
+### 2026-12-23, the PS Vita port begins, in a repository of its own
+
+- **Decided (Angelo, 2026-12-23)**: the Vita port is a separate repository, `honmaru-vita` (this one is its submodule), and plays from repacked data, not from the disc's image. No QUIT GAME there.
+- **The core is cheaper**, for a processor some ten times slower than a PC's: a fight frame went from 103 M x86 instructions to 43.6 M. The products' lost carry in closed form, a table for the
+  dispatcher, textures and palettes known by their content, transfers noted instead of copied, short ways for the usual VIF and GIF packets.
+- **The backdrop videos** keep the picture shown, not the whole loop (over 100 MB); the IPU's inverse transform leaves out zero coefficients.
+- **Verified**: the full suite, 1,591 of 1,593 (`record_scan` and `mode4_challenger` fail as before), before the change to the videos; after it, `ipu_idec` in two captures, 0 mismatches, 3,000,000
+  random blocks through the old and the new transform, no difference, and 1,500 frames with the same RAM, picture and sound sums. **Not done**: the Linux package was not built or tried since.
