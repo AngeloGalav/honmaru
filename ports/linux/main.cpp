@@ -17,9 +17,10 @@ constexpr const char* kUsage =
     "  --fullscreen            F11 or Alt+Enter while playing\n"
     "  --supersample 1..4      pixels drawn for each one shown, each way\n"
     "  --software              draw with the processor, at the console's size\n"
+    "  --keyboard-player-2     the keyboard is the second player's (else a second gamepad is)\n"
     "  --import-sys FILE       take the options, unlocks and records from a PS2 save or a card's image\n"
     "  --export-sys FILE       write them there at the end\n"
-    "  --frames N, --pad \"frame:button,...\"   for tests: N frames without waiting, with these buttons\n";
+    "  --frames N, --pad \"frame:button,...\"   for tests: N frames without waiting, with these buttons (--pad2: player two)\n";
 }
 
 int main(int argc, char** argv) {
@@ -51,6 +52,8 @@ int main(int argc, char** argv) {
         else if (a == "--export-sys") o.export_sys = text();
         else if (a == "--frames") o.frames = number();
         else if (a == "--pad") o.pad_script = text();
+        else if (a == "--pad2") o.pad2_script = text();
+        else if (a == "--keyboard-player-2") o.keyboard_second = true;
         else if (a[0] != '-' && o.iso.empty()) o.iso = a;
         else {
             std::fprintf(stderr, "what is %s?\n%s", a.c_str(), kUsage);

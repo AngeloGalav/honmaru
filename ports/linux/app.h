@@ -26,6 +26,8 @@ struct Options {
     std::string import_sys, export_sys; // the game's system data: a file or a card's image, into the saves and out of them
     // Developer aids.
     int frames = 0;         // > 0: that many, as fast as they come
+    bool keyboard_second = false; // the keyboard is player two's
+    std::string pad2_script; // as pad_script, for player two
     std::string pad_script; // "frame:button" or "from-to:button", comma-separated
 };
 

@@ -118,11 +118,15 @@ void Game::forget_pictures() { // they are kept by their RAM address
 }
 
 // One frame of the original's loop: the pads, the mode's handler, then the loop's tail.
-void Game::step(u32 pad) {
-    // The pad driver's record of port 0 (input.md): a DualShock 2 is there. Port 1 stays empty.
-    for (u32 k = 0; const u32 v : {0x30u, 0x73u, 6u, 2u})
-        wr32(ram_, 0x1CC9C80 + 4 * k++, v);
-    wr16(ram_, 0x1CC9C90, u16(pad));
+void Game::step(u32 pad, std::optional<u32> second) {
+    // The pad driver's records of the two ports (input.md): a DualShock 2, or zeros on an empty port.
+    for (const u32 port : {0u, 1u}) {
+        const u32 to = 0x1CC9C80 + 0x14 * port;
+        const bool there = port == 0 || second;
+        for (u32 k = 0; const u32 v : {0x30u, 0x73u, 6u, 2u})
+            wr32(ram_, to + 4 * k++, there ? v : 0);
+        wr16(ram_, to + 0x10, u16(port == 0 ? pad : second.value_or(0)));
+    }
     reach = {&disc_, &sound_, &card_, nullptr};
     wr32(ram_, kPanelsEnd, kPanelsEmpty); // packet list 2, the boxes' panels, starts empty each frame
     sound_.ensure_started(ram_);
@@ -139,7 +143,7 @@ void Game::step(u32 pad) {
     // The loop's steps before the mode's handler, with the resource servicer (main_loop.md).
     fight::dispatch_set_sp(kStack);
     fight::dispatch_set_outside(main_menu_outside);
-    fight::main_loop_head(ram_, fight::hook_call_f, pad, 0);
+    fight::main_loop_head(ram_, fight::hook_call_f, pad, second.value_or(0));
     reword_saves(ram_);
     if (before_handler)
         before_handler(*this);
@@ -208,22 +212,24 @@ void Game::start_film() {
 
 // The way out of a mode is Select pressed while Start is held (0x1DDF80, input.md §1). The other way round did nothing, and on the
 // select screen Start alone picks a fighter first. Whichever comes first here, the game sees both go down together.
-u32 Game::quit_chord(u32 pad) {
+u32 Game::quit_chord(u32 pad, bool& held) {
     constexpr u32 kSelect = 0x100, kStartButton = 0x800, kBoth = kSelect | kStartButton;
     const bool both = (pad & kBoth) == kBoth;
-    const bool now = both && !chord_;
-    chord_ = both;
+    const bool now = both && !held;
+    held = both;
     return now ? pad & ~kBoth : pad; // a frame without either, then both
 }
 
-Game::Shown Game::frame(u32 pad) {
-    pad = quit_chord(pad);
-    const u32 pressed = pad & ~last_pad_;
-    last_pad_ = pad;
+Game::Shown Game::frame(u32 pad, std::optional<u32> second) {
+    pad = quit_chord(pad, chord_[0]);
+    if (second)
+        second = quit_chord(*second, chord_[1]);
+    const u32 pressed = pad & ~last_pad_, pressed2 = second.value_or(0) & ~last_second_;
+    last_pad_ = pad, last_second_ = second.value_or(0);
     px_.resize(size_t(kWidth) * kHeight);
     if (film_) {
         constexpr int kSkipDelay = 20; // mpeg2_fmv.md §4
-        if (film_->over() || (film_->fields() >= kSkipDelay && (film_how_ = fight::film_skips(ram_, pressed, 0)) != 0)) {
+        if (film_->over() || (film_->fields() >= kSkipDelay && (film_how_ = fight::film_skips(ram_, pressed, pressed2)) != 0)) {
             film_.reset();
         } else {
             film_->draw(px_.data());
@@ -234,7 +240,7 @@ Game::Shown Game::frame(u32 pad) {
     const float shape = on_.painter() ? on_.shape() : 4.0f / 3;
     narrow_ = shape > 4.0f / 3 ? 4.0f / 3 / shape : 1;
     fight::wide_x = narrow_;
-    step(pad);
+    step(pad, second);
     std::fill(px_.begin(), px_.end(), 0xFF000000);
     if (mode() == 8) { // the film's own picture comes next
         ++frame_;

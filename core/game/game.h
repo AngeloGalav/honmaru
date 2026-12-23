@@ -5,6 +5,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -41,7 +42,8 @@ public:
         float fade[3] = {}, fade_amount = 0;
         const u32* pixels = nullptr; // with the fade in them already
     };
-    Shown frame(u32 pad); // one field; the pad's word as the game reads it (docs/specs/input.md)
+    // One field, with the pads' words as the game reads them (docs/specs/input.md). Without `second`, port 1 is empty.
+    Shown frame(u32 pad, std::optional<u32> second = {});
 
     GameSound& sound() { return sound_; }
     std::span<u8> ram() { return ram_; }
@@ -55,11 +57,11 @@ public:
     bool time_picture = false;
 
 private:
-    u32 quit_chord(u32 pad);
+    u32 quit_chord(u32 pad, bool& held);
     void load_font();
     void enter();
     void forget_pictures();
-    void step(u32 pad);
+    void step(u32 pad, std::optional<u32> second);
     void start_film();
     void collect(std::vector<fight::LayoutGsCmd>& gs, std::initializer_list<u32> draws); // the 2D of a mode, by its draw routines
     void draw(const Canvas& cv);
@@ -73,8 +75,8 @@ private:
     Bytes ram_;
     int frame_ = 0;
     u32 shown_mode_ = ~0u; // the last frame's, to drop its pictures on a change
-    u32 last_pad_ = 0;
-    bool chord_ = false;
+    u32 last_pad_ = 0, last_second_ = 0;
+    bool chord_[2] = {};
     int waited_ = 0;
 
     TextPrinter text_;

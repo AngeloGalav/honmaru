@@ -40,6 +40,7 @@ screen, the window, the aspect ratio (16:9 at first), the resolution, the textur
 **Controls**
 - Any gamepad SDL knows: DualShock/DualSense, Xbox, Switch Pro, 8BitDo and others. Hot-plugging
   works.
+- Two players: a second gamepad, or `--keyboard-player-2` to give the keyboard to player two.
 - The face buttons follow their position: west = Square (Xbox X), north = Triangle (Xbox Y),
   south = Cross (Xbox A), east = Circle (Xbox B).
 - The D-pad or the left stick moves; Start is Start; L1/R1, and the triggers act as L2/R2.

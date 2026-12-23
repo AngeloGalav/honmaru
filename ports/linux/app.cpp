@@ -153,6 +153,7 @@ bool App::open(const Options& options, std::string& err) {
         }
     }
     apply_look();
+    pad_.keyboard = options_.keyboard_second ? 1 : 0;
     pad_.open();
     std::string silent;
     if (!film_sound_.open(silent))
@@ -242,13 +243,19 @@ int App::run() {
     Uint64 next = SDL_GetTicksNS() + kField;
     for (int frame = 0; !quit_ && (options_.frames <= 0 || frame < options_.frames); frame++) {
         events();
-        const PadState& p = pad_.state();
         if (gpu_) {
             int w = 0, h = 0;
             SDL_GetWindowSizeInPixels(window_, &w, &h);
             gpu_->begin(w, h);
         }
-        show(game_->frame(pad_game_raw(p.buttons | scripted_buttons(options_.pad_script, frame), p.lx, p.ly)));
+        const auto word = [&](int player, const std::string& script) {
+            const PadState p = pad_.state(player);
+            return pad_game_raw(p.buttons | scripted_buttons(script, frame), p.lx, p.ly);
+        };
+        std::optional<u32> second;
+        if (pad_.present(1) || !options_.pad2_script.empty())
+            second = word(1, options_.pad2_script);
+        show(game_->frame(word(0, options_.pad_script), second));
         sound_out_.frame();
         if (!paced)
             continue;

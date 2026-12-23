@@ -47,16 +47,21 @@ struct PadState {
 
 class Pad {
 public:
-    // Attach to the first gamepad SDL knows about, if any.
+    // Attach to the first two gamepads SDL knows about, if any: the first is player one's, the second player two's.
     void open();
     // Feed one SDL event (call for every event the engine polls).
     void feed(const SDL_Event& ev);
 
-    const PadState& state() const { return cur_; }
+    PadState state(int player) const;
+    bool present(int player) const { return player == 0 || gamepad_[player] || keyboard == player; }
+
+    int keyboard = 0; // whose the keyboard is
 
 private:
-    void* gamepad_ = nullptr; // SDL_Gamepad*
-    PadState cur_;
+    int slot(uint32_t id) const; // whose this gamepad is, or -1
+    void* gamepad_[2] = {};      // SDL_Gamepad*
+    PadState cur_[2];
+    uint32_t keys_ = 0;
 };
 
 } // namespace t4r

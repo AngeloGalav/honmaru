@@ -9,7 +9,7 @@ What the build does differently from the PS2 original, as of 2026-12-23 (tried o
 | STORY BATTLE | Played through: prologue, eight fights, epilogue, ending film |
 | ARCADE, TIME ATTACK, SURVIVAL | From the select to the fights; whole runs not checked yet |
 | TEAM BATTLE | Its select works; a whole match from the menu isn't checked yet |
-| VS BATTLE | Needs a second pad, as in the original; not checked yet |
+| VS BATTLE | Needs a second pad, as in the original: a second gamepad, or `--keyboard-player-2`. Seen from the select to the start of the fight; whole matches not checked |
 | PRACTICE | The page of settings, the lines over the fight, the recorder, the dummy's behaviours and the list's demonstrations are the game's |
 | TRAINING | The commands against the clock and the table of times, with the name's entry |
 | TEKKEN FORCE | The four stages, the page after each one, the way to the next, the names after the last. Run through by an automatic player, stage by stage; nobody has played it by hand yet |
@@ -35,4 +35,4 @@ The fight is drawn from the display list the ported code builds, on the graphics
 - Before 2026-12-23 the picture had square pixels (640 by 448); it is now 4:3 or wider, as on a television, so fighters are 7 % slimmer.
 - Start and Select leave a mode whichever is pressed first; the console wanted Start first.
 - The first picture of a story waits for the announcer to end the fighter's name, as the console's slower loading did.
-- One PS2 pad is emulated (port 0): keyboard or any SDL-standard gamepad.
+- Two PS2 pads: the first two gamepads SDL knows. The keyboard is player one's as well, or player two's with `--keyboard-player-2`.

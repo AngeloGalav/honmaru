@@ -64,76 +64,70 @@ uint32_t pad_game_raw(uint32_t buttons, int16_t lx, int16_t ly) {
     return raw;
 }
 
+int Pad::slot(uint32_t id) const {
+    for (int i = 0; i < 2; i++)
+        if (gamepad_[i] && SDL_GetGamepadID((SDL_Gamepad*)gamepad_[i]) == id)
+            return i;
+    return -1;
+}
+
+PadState Pad::state(int player) const {
+    PadState s = cur_[player];
+    if (player == keyboard)
+        s.buttons |= keys_;
+    return s;
+}
 
 void Pad::open() {
-    // The first device SDL knows a gamepad mapping for (a bare joystick has no standard layout).
+    // The devices SDL knows a gamepad mapping for (a bare joystick has no standard layout).
     int n = 0;
     SDL_JoystickID* ids = SDL_GetGamepads(&n);
-    for (int i = 0; ids && i < n && !gamepad_; i++)
-        gamepad_ = SDL_OpenGamepad(ids[i]);
+    for (int i = 0; ids && i < n; i++)
+        if (void** to = !gamepad_[0] ? &gamepad_[0] : !gamepad_[1] ? &gamepad_[1] : nullptr; to && slot(ids[i]) < 0)
+            *to = SDL_OpenGamepad(ids[i]);
     SDL_free(ids);
 }
 
 void Pad::feed(const SDL_Event& ev) {
+    const auto set = [](uint32_t& buttons, uint32_t which, bool down) { buttons = down ? buttons | which : buttons & ~which; };
     switch (ev.type) {
     case SDL_EVENT_KEY_DOWN:
-    case SDL_EVENT_KEY_UP: {
-        bool down = ev.type == SDL_EVENT_KEY_DOWN;
+    case SDL_EVENT_KEY_UP:
         for (const auto& m : kKeys)
-            if (ev.key.key == m.key) {
-                if (down)
-                    cur_.buttons |= m.button;
-                else
-                    cur_.buttons &= ~m.button;
-            }
+            if (ev.key.key == m.key)
+                set(keys_, m.button, ev.type == SDL_EVENT_KEY_DOWN);
         break;
-    }
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-    case SDL_EVENT_GAMEPAD_BUTTON_UP: {
-        if (!gamepad_ || ev.gbutton.which != SDL_GetGamepadID((SDL_Gamepad*)gamepad_))
-            break;
-        uint32_t b = gamepad_button((SDL_GamepadButton)ev.gbutton.button);
-        if (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
-            cur_.buttons |= b;
-        else
-            cur_.buttons &= ~b;
+    case SDL_EVENT_GAMEPAD_BUTTON_UP:
+        if (const int i = slot(ev.gbutton.which); i >= 0)
+            set(cur_[i].buttons, gamepad_button((SDL_GamepadButton)ev.gbutton.button), ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN);
         break;
-    }
     case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
-        if (!gamepad_ || ev.gaxis.which != SDL_GetGamepadID((SDL_Gamepad*)gamepad_))
+        const int i = slot(ev.gaxis.which);
+        if (i < 0)
             break;
+        PadState& cur = cur_[i];
         switch (ev.gaxis.axis) {
-        case SDL_GAMEPAD_AXIS_LEFTX: cur_.lx = ev.gaxis.value; break;
-        case SDL_GAMEPAD_AXIS_LEFTY: cur_.ly = ev.gaxis.value; break;
-        case SDL_GAMEPAD_AXIS_RIGHTX: cur_.rx = ev.gaxis.value; break;
-        case SDL_GAMEPAD_AXIS_RIGHTY: cur_.ry = ev.gaxis.value; break;
+        case SDL_GAMEPAD_AXIS_LEFTX: cur.lx = ev.gaxis.value; break;
+        case SDL_GAMEPAD_AXIS_LEFTY: cur.ly = ev.gaxis.value; break;
+        case SDL_GAMEPAD_AXIS_RIGHTX: cur.rx = ev.gaxis.value; break;
+        case SDL_GAMEPAD_AXIS_RIGHTY: cur.ry = ev.gaxis.value; break;
         // SDL3 makes the triggers axes; the DS2 had them as buttons, so threshold them.
-        case SDL_GAMEPAD_AXIS_LEFT_TRIGGER:
-            if (ev.gaxis.value > 100)
-                cur_.buttons |= kPadL2;
-            else
-                cur_.buttons &= ~kPadL2;
-            break;
-        case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER:
-            if (ev.gaxis.value > 100)
-                cur_.buttons |= kPadR2;
-            else
-                cur_.buttons &= ~kPadR2;
-            break;
+        case SDL_GAMEPAD_AXIS_LEFT_TRIGGER: set(cur.buttons, kPadL2, ev.gaxis.value > 100); break;
+        case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER: set(cur.buttons, kPadR2, ev.gaxis.value > 100); break;
         default: break;
         }
         break;
     }
     case SDL_EVENT_GAMEPAD_ADDED:
-        if (!gamepad_)
-            gamepad_ = SDL_OpenGamepad(ev.gdevice.which); // hot-plug: take the first pad that appears
+        open(); // hot-plug: it goes to the first player without one
         break;
     case SDL_EVENT_GAMEPAD_REMOVED:
-        if (gamepad_ && ev.gdevice.which == SDL_GetGamepadID((SDL_Gamepad*)gamepad_)) {
-            SDL_CloseGamepad((SDL_Gamepad*)gamepad_);
-            gamepad_ = nullptr;
-            cur_ = {};
-            open(); // fall back to another pad that is still connected
+        if (const int i = slot(ev.gdevice.which); i >= 0) {
+            SDL_CloseGamepad((SDL_Gamepad*)gamepad_[i]);
+            gamepad_[i] = nullptr;
+            cur_[i] = {};
+            open(); // another one may be there
         }
         break;
     default:
