@@ -16,4 +16,6 @@ Not the console's: what the port puts in the options. Code: `core/game/port_menu
   `0x224B78`). The songs were here too; Angelo had them removed (2026-12-23): the Theater plays them.
 - **GAME OPTIONS** is drawn by the port in place of the console's page (sub-state 3), for one row more. The six rows of the game are its own bytes (`0x36C2B8`), changed by its own routine
   (`0x1E1710`), set back by its own (`0x1E15D0`), and explained by its own texts. **CHARACTER SELECT TIME** (30 or NO LIMIT) is the port's, kept in `settings.txt`: `Game` holds the countdown of
-  both selects (`0x36C418`, modes 6 and 7) at 30 seconds, and the digits become a sign for no limit, made of the digits' nought and its mirror image. Off by default.
+  both selects (`0x36C418`, modes 6 and 7) at 30 seconds, and the digits and their shadow are not drawn. Off by default.
+- **Triangle and square** go back from every page, and from the options to the mode select; when DEFAULT asks, they answer no. The console's navigator (`0x1E17B0`) takes them like the
+  cross, but for RECORDS, which they leave. On CONTROLLER SETUP's line of the buttons only a tap leaves: a button held there is the one to be set.

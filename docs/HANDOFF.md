@@ -6684,3 +6684,8 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 - **Menus** (docs/PORT_MENUS.md): GAME OPTIONS is the port's page over the game's own values, with CHARACTER SELECT TIME (30 or NO LIMIT). DISPLAY has STORY PICTURES (4:3 or 16:9). EXTRAS lost
   MUSIC, and STOP MUSIC became STOP SOUND: measured in the WAV, the announcer and a long effect end at the press. The timer's sign for no limit is one shape (docs/WIDESCREEN.md).
 - **Verified**: with NO LIMIT the select is still up after 2,900 frames; with 30 it had picked by itself. **Not seen**: NO LIMIT on the quick select (mode 7), which uses the same countdown.
+- **Angelo tried `20261223f`: everything works**, with a real window, vsync, real gamepads, and the sound by ear. Two changes asked for, done: triangle and square go back in the options, and with
+  NO LIMIT the select shows no countdown at all (docs/PORT_MENUS.md).
+- **Verified**: the full suite at `01756c0`, 1,588 of 1,590 (`record_scan` and `mode4_challenger` fail as before); `--software`'s pictures and sound, seven runs, as before to the byte. After the
+  two changes: the 38 tests of the select and the options pass, and every page was left with triangle and square in a run on the GPU. Build `20261223g`.
+- Next: `ports/vita/`.

@@ -1096,32 +1096,9 @@ void glyph_packet(std::span<u8> ram, u32 x, u32 y, u32 w, u32 h, u32 ch, u32 fla
 
 bool endless_select = false;
 
-namespace {
-// The port's sign for no limit: a nought cut where its stroke is in the middle, and its mirror image.
-void endless_sign(std::span<u8> ram, u32 x, u32 y, u32 s, u32 alpha, StepCall call) {
-    const Out c{ram, call};
-    constexpr u32 kCut = 50 * 16, kAside = 7 * 16; // of the glyph's 60 pixels; so that it stands where the digits do
-    c(0x1EF420, {0x18});
-    for (const bool mirrored : {false, true})
-        for (const bool below : {false, true}) { // the reflection
-            const u32 packet = c(0x251088, {1}) & 0x01FFFFFF;
-            if (below)
-                c(0x1EF7F0, {x + kAside, y + 0x3C0, 0x3C0, 0x28A, '0', 0x10}, {ee::mul(alpha, rd32(ram, 0x355160)), s});
-            else
-                c(0x1EF7F0, {x + kAside, y, 0x3C0, 0x3D0, '0', 0}, {alpha, s});
-            const auto word = [&](u32 k) { return packet + 8 * k; }; // 14 and 18 the texture's corners, 16 and 20 the places
-            const u32 u = rd16(ram, word(14)), at = rd16(ram, word(16));
-            wr16(ram, word(14), u16(mirrored ? u + kCut - 16 : u));
-            wr16(ram, word(18), u16(mirrored ? u - 16 : u + kCut));
-            wr16(ram, word(16), u16(mirrored ? at + kCut : at));
-            wr16(ram, word(20), u16(mirrored ? at + 2 * kCut : at + kCut));
-        }
-}
-} // namespace
-
 void select_timer_digits(std::span<u8> ram, u32 x, u32 y, s32 frames, u32 s, u32 alpha, StepCall call) {
     if (endless_select)
-        return endless_sign(ram, x, y, s, alpha, call);
+        return;
     const Out c{ram, call};
     s32 n = (frames / 60) % 100;
     const u32 dim = rd32(ram, 0x355160);
@@ -1188,7 +1165,8 @@ void select_timer(std::span<u8> ram, s32 frames, StepCall call) {
     default:
         break;
     }
-    c(0x1F2430, {0xD, 1, 0x1400, 0x1A00, 0x0FFFFFF0, size, size}, {a});
+    if (!endless_select) // the digits' shadow
+        c(0x1F2430, {0xD, 1, 0x1400, 0x1A00, 0x0FFFFFF0, size, size}, {a});
 }
 
 void select_level_fade(std::span<u8> ram, StepCall call) {

@@ -53,7 +53,7 @@ void select_stage_panel(std::span<u8> ram, u32 p0, u32 p1, u32 sp, StepCall call
 void glyph_packet(std::span<u8> ram, u32 x, u32 y, u32 w, u32 h, u32 ch, u32 flags, u32 alpha, u32 s, u32 sp,
                   StepCall call);
 // fn @ 0x1EFBB0(x, y, frames; f12 s, f13 alpha): the two seconds digits and their reflections.
-extern bool endless_select; // the port's: a sign for no limit in place of the digits; false on the console and in every test
+extern bool endless_select; // the port's: no countdown is drawn; false on the console and in every test
 void select_timer_digits(std::span<u8> ram, u32 x, u32 y, s32 frames, u32 s, u32 alpha, StepCall call);
 // fn @ 0x1F6800(frames): the select timer's states and its frame sprite.
 void select_timer(std::span<u8> ram, s32 frames, StepCall call);

@@ -39,6 +39,7 @@ private:
     void go(std::span<u8> ram, Page page);
     void change(std::span<u8> ram, size_t row, int by);
     void press(std::span<u8> ram, size_t row);
+    void back_from_game_page(std::span<u8> ram); // triangle and square on the pages that are the game's
 
     Platform& on_;
     MenuLetters letters_;
@@ -52,6 +53,7 @@ private:
     std::vector<Row> shown_;
     int effect_ = 1, name_ = 0;
     bool theater_ = false; // open
+    bool tapped_[2] = {}; // triangle or square went down on CONTROLLER SETUP's line of the buttons, and has set nothing yet
 };
 
 } // namespace t4r

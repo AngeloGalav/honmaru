@@ -237,7 +237,39 @@ void PortMenu::press(std::span<u8> ram, size_t row) {
     }
 }
 
+// The console's navigator (0x1E17B0) takes triangle and square like the cross. Here they answer DEFAULT's question with no, or leave the page.
+void PortMenu::back_from_game_page(std::span<u8> ram) {
+    constexpr u32 kPages = 0x2B9DF0, kPageSize = 0x18, kHeld = 0x356020, kEdges = 0x356028, kPulses = 0x356030, kButtonsLine = 8;
+    const u32 sub = rd32(ram, kSub);
+    if ((sub != 4 && sub != 5 && sub != 8) || rd32(ram, 0x1CD58C0) % 0x10000 != 0) // RECORDS leaves by itself; a box of the saves is up
+        return void(tapped_[0] = tapped_[1] = false);
+    for (u32 port = 0; port < 2; port++) {
+        const u32 pressed = rd32(ram, kEdges + 4 * port);
+        const u32 page = kPages + kPageSize * (sub == 5 ? call(ram, 0x1E2950, {port, call(ram, 0x197558)}) : sub == 4 ? 2 : 6);
+        if (ram[rd32(ram, page) + kItem * ram[page + 5] + 0x10] == kButtonsLine) { // a button held there is the one to be set: only a tap leaves
+            tapped_[port] = ((pressed & kBack) != 0 || tapped_[port]) && (rd32(ram, kPulses + 4 * port) & (kLeft | kRight)) == 0;
+            if (!tapped_[port] || (rd32(ram, kHeld + 4 * port) & kBack) != 0)
+                continue;
+        } else if ((pressed & kBack) == 0) {
+            tapped_[port] = false;
+            continue;
+        }
+        tapped_[port] = false;
+        wr32(ram, kEdges + 4 * port, pressed & ~kBack);
+        const bool asked = ram[page + 6] != 0;
+        ram[page + 6] = ram[page + 7] = 0;
+        sfx(ram, asked ? 0xB : 8);
+        if (asked)
+            continue;
+        ram[page + 5] = 0;
+        call(ram, 0x197A18, {2});
+        call(ram, 0x279130);
+        return;
+    }
+}
+
 bool PortMenu::frame(std::span<u8> ram, u32 stack) {
+    back_from_game_page(ram);
     if (rd32(ram, kSub) != 2) {
         up_ = false;
         return false;
@@ -269,8 +301,10 @@ bool PortMenu::frame(std::span<u8> ram, u32 stack) {
             change(ram, row_, (pulses & kRight ? 1 : 0) - (pulses & kLeft ? 1 : 0));
         else if (pressed & kConfirm)
             press(ram, row_);
-        else if (pressed & kBack && page_ != kHub)
-            press(ram, shown_.size() - 1);
+        else if (pressed & kBack && asked_ != 0)
+            asked_ = 0, sfx(ram, 0xB);
+        else if (pressed & kBack)
+            press(ram, shown_.size() - 1); // EXIT
     }
     since_++;
     if (rd32(ram, kSub) != 2) {
