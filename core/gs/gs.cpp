@@ -601,8 +601,8 @@ void Gs::emit(const Vertex* v, int n) {
     const u32 type = bits(regs.prim, 0, 3);
     if (n == 3) {
         const s64 area = s64(v[1].x - v[0].x) * (v[2].y - v[0].y) - s64(v[2].x - v[0].x) * (v[1].y - v[0].y);
-        if (area == 0 || ((lo_y + 15) >> 4) > ((hi_y + 15) >> 4) - 1 || ((lo_x + 15) >> 4) > ((hi_x + 15) >> 4) - 1)
-            return; // covers no pixel centre
+        if (area == 0 || (!painter_ && (((lo_y + 15) >> 4) > ((hi_y + 15) >> 4) - 1 || ((lo_x + 15) >> 4) > ((hi_x + 15) >> 4) - 1)))
+            return; // covers no pixel centre (a painter may draw finer than the GS: there a small one can)
     }
     const u32 st = draw_state();
     if (st == ~0u)
@@ -615,7 +615,7 @@ void Gs::emit(const Vertex* v, int n) {
     for (int i = 0; i < n; i++)
         p.v[i] = v[i];
     const int y0 = std::max(d.y0, (lo_y + 15) >> 4), y1 = std::min(d.y1, n == 3 || p.kind == 1 ? ((hi_y + 15) >> 4) - 1 : (hi_y + 15) >> 4);
-    if (y0 > y1)
+    if (y0 > y1 && !painter_)
         return;
     const u32 id = u32(fill_->prims.size());
     fill_->prims.push_back(p);
