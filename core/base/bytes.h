@@ -11,6 +11,14 @@
 #include <string>
 #include <vector>
 
+// The ports' own state is one a thread, for the tests that run many games at once. A program with a single game may define
+// T4R_ONE_GAME: some machines look a thread's own variables up at each use.
+#ifdef T4R_ONE_GAME
+#define T4R_THREAD_LOCAL static
+#else
+#define T4R_THREAD_LOCAL thread_local
+#endif
+
 namespace t4r {
 
 using u8 = std::uint8_t;

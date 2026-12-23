@@ -5,8 +5,8 @@
 namespace t4r::fight {
 
 namespace {
-thread_local u32 s_at = kDrawList;
-thread_local bool s_open = false;
+T4R_THREAD_LOCAL u32 s_at = kDrawList;
+T4R_THREAD_LOCAL bool s_open = false;
 }
 
 u32 draw_list_at() { return s_at; }

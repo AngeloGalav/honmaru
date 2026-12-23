@@ -299,7 +299,7 @@ const EffectHooks kEffectDispatchHooks{
     [](std::span<u8> r, u32 a) { const u32 x[1] = {a}; dispatch(r, 0x216570, x, 1); },
     [](std::span<u8> r, s32 p, u32 pos) { const u32 x[2] = {u32(p), pos}; dispatch(r, 0x241AD8, x, 2); },
     [](std::span<u8> r, s32 p, u32 pos, s32 a) {
-        const u32 x[3] = {u32(p), pos, a};
+        const u32 x[3] = {u32(p), pos, u32(a)};
         dispatch(r, 0x241CA8, x, 3);
     },
     [](std::span<u8> r, s32 p, u32 k) { const u32 x[2] = {u32(p), k}; dispatch(r, 0x220F38, x, 2); },

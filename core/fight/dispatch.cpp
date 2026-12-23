@@ -11,12 +11,12 @@
 namespace t4r::fight {
 
 namespace {
-thread_local OutsideFn t_outside = nullptr;
-thread_local u32 t_sp = 0x01FFFF00;
-thread_local u32 t_skip = 0;
-thread_local u32 t_port = 0; // the port being run
-thread_local u32 t_watch = 0, t_seen = 0; // a word to report the writers of
-thread_local std::vector<std::pair<u32, u32>> t_chain; // the ports being run and their frames, while watching
+T4R_THREAD_LOCAL OutsideFn t_outside = nullptr;
+T4R_THREAD_LOCAL u32 t_sp = 0x01FFFF00;
+T4R_THREAD_LOCAL u32 t_skip = 0;
+T4R_THREAD_LOCAL u32 t_port = 0; // the port being run
+T4R_THREAD_LOCAL u32 t_watch = 0, t_seen = 0; // a word to report the writers of
+T4R_THREAD_LOCAL std::vector<std::pair<u32, u32>> t_chain; // the ports being run and their frames, while watching
 
 Ret no_outside(std::span<u8>, u32, const u32*, u32, const u32*, u32, u32) { return {}; }
 

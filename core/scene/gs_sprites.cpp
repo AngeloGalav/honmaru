@@ -12,8 +12,6 @@ namespace {
 constexpr u32 kFontDescriptors = 0x392600; // 25 TEX0 words, one per CLUT (menus.md §9.11)
 constexpr int kOffX = 0x6C00, kOffY = 0x7200;
 
-u64 rd64(std::span<const u8> ram, u32 a) { return u64(rd32(ram, a)) | u64(rd32(ram, a + 4)) << 32; }
-
 struct Vertex {
     int x = 0, y = 0, u = 0, v = 0; // 12.4 fixed point
 };
