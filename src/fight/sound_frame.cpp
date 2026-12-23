@@ -154,4 +154,35 @@ void sound_start(std::span<u8> ram, StepCall call) {
             wr16(ram, 0x1CCA6B8 + 12 * k + w, 0);
 }
 
+namespace {
+
+constexpr u32 kCrowd = 0x1CC9CB0; // +4 the round's end was heard, +8 a blow, +0x10 the two fighters
+
+void crowd_say(std::span<u8> ram, StepCall call, u32 sound) {
+    const u32 a[2] = {rd16(ram, sound + 4), 5}, loud = 0x3F800000;
+    call(ram, 0x221650, a, 2, &loud, 1);
+}
+
+} // namespace
+
+void crowd_on_blow(std::span<u8> ram, StepCall call, u32 sound) {
+    const u32 one = rd32(ram, kCrowd + 0x10), two = rd32(ram, kCrowd + 0x14);
+    if (rd32(ram, kCrowd + 4) != 0 || rd32(ram, out(ram, call, 0x2155C0)) == 1 || rd32(ram, sound + 0x30) != 0)
+        return;
+    const auto far_in = [&](u32 f) { return rd16(ram, f + 0x164) >= 22; }; // its move
+    const auto walls = [&] { return out(ram, call, 0x1C2D00, {one, two}) != 0; };
+    if (!(ram[one + 0x258] != 0 && far_in(one)) && !(ram[two + 0x258] != 0 && far_in(two)) && !(walls() && (far_in(one) || far_in(two))))
+        return;
+    wr32(ram, sound + 0x30, 30);
+    crowd_say(ram, call, sound);
+    wr32(ram, kCrowd + 8, 1);
+}
+
+void crowd_on_end(std::span<u8> ram, StepCall call, u32 sound) {
+    if (rd32(ram, kCrowd + 4) != 0 || out(ram, call, 0x1BE498) == 0 || rd32(ram, out(ram, call, 0x2155C0)) == 1)
+        return;
+    crowd_say(ram, call, sound);
+    wr32(ram, kCrowd + 4, 1);
+}
+
 } // namespace t4r::fight

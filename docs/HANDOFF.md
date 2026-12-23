@@ -6553,10 +6553,18 @@ stand-ins for sound in `text_screen.cpp` are gone. Pieces: `src/audio/spu2`, `sr
   `force_clear_begin` 200 samples, `force_names_begin` 60, 0 mismatches. The packaged build with the bot (`T4R_FORCE_BOT`), frames looked at:
   stage 3's end, its bonuses, stage 4; stage 4's end, the four scores, the dedication, the names, Heihachi's scene, the records, the notice.
   The logs show stages 1 and 2 going on to 2 and 3 too. Not checked: a person playing it, losing, the pictures against the console.
-- The full suite v18 (container of `build/scratch/v18.sh`) is paused at about 200 of 1,537 jobs, no failure so far, to leave the machine free.
+- The full suite v18 (1,537 jobs, at `76cebab`): only the 4 known failures (`record_scan`, `mode4_challenger` on `practice_mode`; `layout_small`, `layout_draw` on
+  `character_select`). 18 jobs that a pause of the container had timed out were run again and pass.
 
 ### 2026-12-23, Angelo tried `20261222c`
 
 - "Most of the stuff worked without problems". **Order from here (Angelo, 2026-12-23):** the rest of the menus (Practice and Training, the pages
   under Options, Theater), then a proper Linux port with 3D acceleration instead of software rendering. Angelo plays through Tekken Force,
   Arcade, Time Attack and the other modes: no whole-mode run-throughs by the agent.
+- **Practice and Training are in** (J8.8, practice.md §5, §6; `src/fight/practice_frame.*`, `training.*`, `move_list.cpp`): the frame `0x1AD968` with the recorder, the marked
+  moves, the hits' figures, the dummy's 26 behaviours, the demonstrations, the saved moves' files; Training's `0x1D3F90`, its window of commands `0x24A750`, its table
+  of times with the name's entry. Tests, all 0 mismatches: on `practice_mode`, `practice_frame` 706 samples, `practice_hits` 1,000, `dummy_buttons` 1,000, `practice_card`
+  176, `practice_leaves`; on a RAM dump of our own training (`T4R_FRONT_DUMP_AT`, `build/sv/o_training`), `training_frame` 800, `training_name` 1,000, `training_leaves` 172,
+  `training_draw` 120, `command_window` 500, `crowd` 120. In the app, frames looked at: the page of settings (lines, values, help), the dummy set to guard and guarding, the
+  recorder's line, the notice about personal combos; Training's commands and clock, and, with the last step reached by `T4R_FRONT_POKE`, the table and a name written.
+  Not checked: a take recorded and played back in the app, a personal combo kept (no memory card yet), anything against the console.

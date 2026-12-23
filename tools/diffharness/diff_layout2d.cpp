@@ -717,4 +717,15 @@ DIFF_TEST(layout_small, "the layout lookups, colours and the cursor pulse (menu 
     });
 }
 
+DIFF_TEST(training_draw, "(a training state) 0x24EF20: training's table of times as it slides in vs t4r::fight") {
+    run_gs(ctx, 0x24EF20, 60, [](std::span<u8> ram, Rng& r) -> StateArgs {
+        wr32(ram, 0x3573F8, r.chance(0.9));
+        wr32(ram, 0x3573FC, u32(r.range(0, 14)));
+        wr32(ram, 0x1CE65FC, r.chance(0.5)), wr32(ram, 0x1CE6600, r.chance(0.5) ? ~0u : 0);
+        wr32(ram, 0x1CE5C30, r.chance(0.5)), wr32(ram, 0x1CE5C34, r.chance(0.5)), wr32(ram, 0x1CE5C3C, u32(r.range(0, 0x48)));
+        wr32(ram, 0x1CD07A0, 0x1CD07A8);
+        return {};
+    }, false);
+}
+
 } // namespace t4r::diff

@@ -711,8 +711,14 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
             fight::layout_set_sink(&gs);
             fight::dispatch(ram, 0x262640, nullptr, 0); // Tekken Force's panel
             fight::dispatch(ram, 0x24C6F0, nullptr, 0);
-            if (rd32(ram, 0x2A8BF8) != 7) // practice has its own
+            if (rd32(ram, 0x2A8BF8) == 7) { // practice has its own
+                fight::dispatch(ram, 0x24DDD0, nullptr, 0);
+                fight::dispatch(ram, 0x26F310, nullptr, 0);
+            } else {
                 fight::dispatch(ram, 0x2723C8, nullptr, 0);
+            }
+            if (rd32(ram, 0x2A8BF8) == 8) // the table of times
+                fight::dispatch(ram, 0x24EF20, nullptr, 0);
             fight::layout_set_sink(nullptr);
             layout_.draw(ram, gs, px.data(), 640, 448);
             // Under the names after Tekken Force's last stage: black that clears slowly (0x2515D8, tekken_force.md §6.4).

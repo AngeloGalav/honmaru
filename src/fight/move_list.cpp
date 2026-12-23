@@ -37,6 +37,105 @@ bool ahead(s32 at, s32 to, s32 wrap) { return wrap < 1 ? at < to : (to - at + wr
 s32 forward(s32 v, s32 wrap) { return wrap > 0 && v + 1 >= wrap ? 0 : v + 1; }
 s32 back(s32 v, s32 wrap) { return wrap > 0 && v - 1 < 0 ? wrap - 1 : v - 1; }
 
+// Steps a window towards the row it wants first.
+void roll(const List& c, u32 w) {
+    const auto get = [&](u32 at) { return s32(rd32(c.ram, w + at)); };
+    const auto put = [&](u32 at, s32 v) { wr32(c.ram, w + at, u32(v)); };
+    if (get(kStep) != get(kEnd)) {
+        const s32 steps = get(kSteps);
+        put(kStep, ahead(get(kStep), get(kEnd), steps) ? forward(get(kStep), steps) : back(get(kStep), steps));
+        if (get(kStep) == get(kEnd)) {
+            put(kEnd, 0), put(kStep, 0), put(kSteps, 0);
+            if (ahead(get(kTop), get(kGoal), get(kTops)) && get(kTop) != get(kGoal))
+                put(kTop, forward(get(kTop), get(kTops)));
+        }
+    }
+    if (get(kTop) != get(kGoal) && get(kStep) == get(kEnd)) { // the next row
+        if (ahead(get(kTop), get(kGoal), get(kTops))) {
+            put(kStep, 0), put(kEnd, get(kSpeed));
+        } else {
+            put(kTop, back(get(kTop), get(kTops)));
+            put(kStep, get(kSpeed)), put(kEnd, 0);
+        }
+        put(kSteps, 0);
+    }
+}
+
+void clip(const List& c, u32 y, u32 h) {
+    constexpr u32 kAll = 0x280;
+    c(0x251300, {0, kAll, y, h});
+    icon_register(c.ram, 0x41, u64(kAll) << 16 | u64(y) << 32 | u64(h) << 48);
+}
+
+// How far the rows of a window have moved: written at `sp`, and what a place becomes with it.
+struct Shift {
+    std::span<u8> ram;
+    u32 sp;
+    void at(const List& c, u32 w, u32 place) const {
+        c(0x1D4ED8, {sp, place - 16, place}, {ee::div(ee::from_int(s32(rd32(ram, w + kStep))), ee::from_int(s32(rd32(ram, w + kSpeed))))});
+    }
+    u32 right(u32 v) const { return u32(ee::to_int(ee::add(v, rd32(ram, sp)))); }
+    u32 down(u32 v) const { return u32(-ee::to_int(ee::add(v, rd32(ram, sp + 4)))); }
+};
+
+// Prints the rows of a window: a move's name and its command, or how often it hit.
+void print_rows(const List& c, u32 w, u32 moves, s32 count, u32 sp) {
+    const auto ram = c.ram;
+    const auto get = [&](u32 at) { return s32(rd32(ram, w + at)); };
+    const Shift by{ram, sp};
+    u32 place = rd32(ram, w + kPlaces);
+    u32 who = rd32(ram, w + kWho); // L2 or R2 held: how often each move hit
+    if (who != 0 && (rd32(ram, kHeld + 4 * u32(c.half(who + 0x3C))) & 0xC) == 0)
+        who = 0;
+    const bool recording = c.recording();
+    clip(c, rd32(ram, w + kY), rd32(ram, w + kH));
+    if (count < 1) {
+        by.at(c, w, place);
+        wr32(ram, kBox, by.right(rd32(ram, kBox + 0x40)));
+        wr32(ram, kBox + 4, by.down(rd32(ram, kBox + 0x44)));
+        c(0x234710, {kBox, 0x3573D0, 6, 7});
+    }
+    s32 i = get(kTop);
+    for (s32 n = count < 1 ? 0 : get(kRows); n > 0; n--, i++, place += 16) {
+        by.at(c, w, place);
+        if (i >= count)
+            i = 0;
+        const bool grey = recording && c(0x1AD340, {u32(i)}) == 0;
+        const u32 move = rd32(ram, moves + 4 * u32(i));
+        const s32 type = type_of(ram, move);
+        if (const u32 name = rd32(ram, move + (type == 6 ? 0x10 : 4)); name != 0) {
+            const bool wide = who == 0 && s32(rd32(ram, kBox + 8)) < s32(c(0x22C2B0, {6, name}));
+            const u32 box = wide ? kNarrow : kBox;
+            wr32(ram, box, by.right(rd32(ram, box + 0x40)));
+            wr32(ram, box + 4, by.down(rd32(ram, box + 0x44)));
+            c(0x234710, {box, name, 6, grey ? 11u : 7u});
+        }
+        u32 text = type == 6 ? 0 : rd32(ram, move + 0x10), font = 6;
+        if (who != 0) {
+            if (type == 5 || type == 8 || type == 9) {
+                text = 0x329B58;
+            } else {
+                font = 7;
+                if (type != 6) {
+                    const s32 rate = s32(c(0x1AB1F0, {who, move}));
+                    text = sp + 0x10;
+                    c(0x2A2A00, {text, 0x329B68, u32(rate / 100), u32(rate % 100)});
+                }
+            }
+        }
+        if (text == 0)
+            continue;
+        const bool wide = who == 0 && s32(rd32(ram, kBox + 0x28)) < s32(c(0x22C2B0, {6, text}));
+        const u32 box = wide ? kNarrow : kBox;
+        wr32(ram, box + 0x20, by.right(rd32(ram, box + 0x48)));
+        wr32(ram, box + 0x24, by.down(rd32(ram, box + 0x4C)));
+        c(0x1DC638, {grey ? 3u : 1u});
+        c(0x234710, {box + 0x20, text, font, grey ? 10u : 7u});
+        c(0x1DC638, {1});
+    }
+    clip(c, 0, 0x1C0);
+}
+
 } // namespace
 
 s32 move_list_moving(std::span<u8> ram, u32 fighter) {
@@ -141,91 +240,13 @@ void move_list_window(std::span<u8> ram, u32 fighter, u32 two, u32 moves, s32 pi
     far = far < 0 ? -far : far;
     if (left < 2)
         put(kSpeed, far > 1 ? 1 : 4);
-    if (get(kStep) != get(kEnd)) {
-        const s32 steps = get(kSteps);
-        put(kStep, ahead(get(kStep), get(kEnd), steps) ? forward(get(kStep), steps) : back(get(kStep), steps));
-        if (get(kStep) == get(kEnd)) {
-            put(kEnd, 0), put(kStep, 0), put(kSteps, 0);
-            if (ahead(get(kTop), get(kGoal), get(kTops)) && get(kTop) != get(kGoal))
-                put(kTop, forward(get(kTop), get(kTops)));
-        }
-    }
-    if (get(kTop) != get(kGoal) && get(kStep) == get(kEnd)) { // the next row
-        if (ahead(get(kTop), get(kGoal), get(kTops))) {
-            put(kStep, 0), put(kEnd, get(kSpeed));
-        } else {
-            put(kTop, back(get(kTop), get(kTops)));
-            put(kStep, get(kSpeed)), put(kEnd, 0);
-        }
-        put(kSteps, 0);
-    }
+    roll(c, w);
     put(kPlaces, 0x1CE6020 + 16 * get(kPlace));
     if (get(kTop) != get(kGoal) || get(kStep) != get(kEnd))
         put(kRows, get(kRows) + 1);
 
-    if (shown) {
-        constexpr u32 kAll = 0x280;
-        const auto clip = [&](u32 y, u32 h) {
-            c(0x251300, {0, kAll, y, h});
-            icon_register(ram, 0x41, u64(kAll) << 16 | u64(y) << 32 | u64(h) << 48);
-        };
-        u32 place = rd32(ram, w + kPlaces);
-        u32 who = rd32(ram, w + kWho); // L2 or R2 held: how often each move hit
-        if (who != 0 && (rd32(ram, kHeld + 4 * u32(c.half(who + 0x3C))) & 0xC) == 0)
-            who = 0;
-        const bool recording = c.recording();
-        clip(rd32(ram, w + kY), rd32(ram, w + kH));
-        const auto scroll = [&] {
-            c(0x1D4ED8, {sp, place - 16, place}, {ee::div(ee::from_int(get(kStep)), ee::from_int(get(kSpeed)))});
-        };
-        const auto right = [&](u32 v) { return u32(ee::to_int(ee::add(v, rd32(ram, sp)))); };
-        const auto down = [&](u32 v) { return u32(-ee::to_int(ee::add(v, rd32(ram, sp + 4)))); };
-        if (count < 1) {
-            scroll();
-            wr32(ram, kBox, right(rd32(ram, kBox + 0x40)));
-            wr32(ram, kBox + 4, down(rd32(ram, kBox + 0x44)));
-            c(0x234710, {kBox, 0x3573D0, 6, 7});
-        }
-        s32 i = get(kTop);
-        for (s32 n = count < 1 ? 0 : get(kRows); n > 0; n--, i++, place += 16) {
-            scroll();
-            if (i >= count)
-                i = 0;
-            const bool grey = recording && c(0x1AD340, {u32(i)}) == 0;
-            const u32 move = rd32(ram, moves + 4 * u32(i));
-            const s32 type = type_of(ram, move);
-            if (const u32 name = rd32(ram, move + (type == 6 ? 0x10 : 4)); name != 0) {
-                const bool wide = who == 0 && s32(rd32(ram, kBox + 8)) < s32(c(0x22C2B0, {6, name}));
-                const u32 box = wide ? kNarrow : kBox;
-                wr32(ram, box, right(rd32(ram, box + 0x40)));
-                wr32(ram, box + 4, down(rd32(ram, box + 0x44)));
-                c(0x234710, {box, name, 6, grey ? 11u : 7u});
-            }
-            u32 text = type == 6 ? 0 : rd32(ram, move + 0x10), font = 6;
-            if (who != 0) {
-                if (type == 5 || type == 8 || type == 9) {
-                    text = 0x329B58;
-                } else {
-                    font = 7;
-                    if (type != 6) {
-                        const s32 rate = s32(c(0x1AB1F0, {who, move}));
-                        text = sp + 0x10;
-                        c(0x2A2A00, {text, 0x329B68, u32(rate / 100), u32(rate % 100)});
-                    }
-                }
-            }
-            if (text == 0)
-                continue;
-            const bool wide = who == 0 && s32(rd32(ram, kBox + 0x28)) < s32(c(0x22C2B0, {6, text}));
-            const u32 box = wide ? kNarrow : kBox;
-            wr32(ram, box + 0x20, right(rd32(ram, box + 0x48)));
-            wr32(ram, box + 0x24, down(rd32(ram, box + 0x4C)));
-            c(0x1DC638, {grey ? 3u : 1u});
-            c(0x234710, {box + 0x20, text, font, grey ? 10u : 7u});
-            c(0x1DC638, {1});
-        }
-        clip(0, 0x1C0);
-    }
+    if (shown)
+        print_rows(c, w, moves, count, sp);
 
     // The page's own objects: the face, the name, and which move of how many.
     s32 number = none ? 0 : get(kTop) + get(kPick) + 1;
@@ -401,4 +422,195 @@ void move_list_frame(std::span<u8> ram, u32 fighter, u32 other, u32 sp, StepCall
     }
 }
 
+namespace {
+
+constexpr u32 kCommands = kWindows + 0xA0, kLit = 0x1CE60C0; // the third window; from which row and byte to which row and byte is lit
+constexpr u32 kOpen = 0x3573E8, kClose = 0x3573F0;           // the wide brackets
+
+bool a_button(u32 code) { return code - 0x40 < 0x10 || code - 0x55 < 0xF; }
+
+// Which part of the commands is being done: the buttons past `done` of them, to the one at `now`.
+void find_lit(const List& c, u32 moves, s32 count, u32 now, u32 done) {
+    const auto ram = c.ram;
+    const auto keep = [&](u32 to, s32 row, u32 byte) { wr32(ram, kLit + to, u32(row)), wr32(ram, kLit + to + 4, byte); };
+    keep(0, count, 0), keep(8, count, 0);
+    const auto text = [&](s32 row) { return rd32(ram, rd32(ram, moves + 4 * u32(row)) + 0x10); };
+    u32 at = text(0), line = at;
+    s32 left = s32(now), before = s32(done), row = 0;
+    bool aside = false;
+    do {
+        while (at == 0 || ram[at] == 0) {
+            if (++row >= count)
+                return;
+            at = line = text(row);
+        }
+        const u32 ch = ram[at];
+        if (c(0x1EC678, {ch}) == 0) {
+            if (ch == '(')
+                aside = true;
+            else if (ch == ')')
+                aside = false;
+            at++;
+            if (ch == '\n')
+                line = at;
+            continue;
+        }
+        if (!aside && ch == 0xF0 && a_button(ram[at + 1])) {
+            if (before == 0)
+                keep(0, row, at - line);
+            if (left-- == 0)
+                keep(8, row, at - line);
+            before--;
+        }
+        const u32 pair = u32(ram[at + 1]) << 8 | ch;
+        if (pair == rd16(ram, kOpen))
+            aside = true;
+        else if (pair == rd16(ram, kClose))
+            aside = false;
+        at += 2;
+    } while (left >= 0);
+}
+
+// Prints a piece of a command: what stands between brackets in one colour, the rest in another.
+void print_piece(const List& c, u32 from, u32 to, u32 plain, u32 inside) {
+    const auto ram = c.ram;
+    bool out = true;
+    u32 end = to;
+    const auto flush = [&](u32 style) {
+        ram[end] = 0;
+        c(0x1DC638, {style});
+        c(0x22BAF8, {0x3573B8, to});
+        end = to;
+    };
+    for (;;) {
+        const u32 ch = ram[from++];
+        if (c(0x1EC678, {ch}) != 0) {
+            const u32 pair = u32(ram[from]) << 8 | ch;
+            if (pair == rd16(ram, kOpen))
+                flush(plain), out = false;
+            else if (pair == rd16(ram, kClose))
+                flush(inside), out = true;
+            ram[end] = u8(ch), ram[end + 1] = ram[from++];
+            end += 2;
+            continue;
+        }
+        if (ch == 0)
+            break;
+        if (ch == '(')
+            flush(plain), out = false;
+        else if (ch == ')')
+            flush(inside), out = true;
+        ram[end++] = u8(ch);
+    }
+    flush(out ? plain : inside);
+}
+
+// Whether a line of a command has a button outside its brackets.
+bool has_button(std::span<const u8> ram, u32 at) {
+    bool aside = false;
+    for (u32 ch = ram[at++]; ch != 0; ch = ram[at++]) {
+        if (ch == '(' || ch == ')') {
+            aside = ch == '(';
+        } else if (ch == 0xF0) {
+            if (a_button(ram[at++]) && !aside)
+                return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+void command_window(std::span<u8> ram, u32 fighter, u32 moves, s32 count, u32 lit, u32 sp, StepCall call) {
+    const List c{ram, call};
+    constexpr u32 w = kCommands;
+    const auto get = [&](u32 at) { return s32(rd32(ram, w + at)); };
+    const auto put = [&](u32 at, s32 v) { wr32(ram, w + at, u32(v)); };
+    wr32(ram, 0x3573B0, 1);
+    s32 goal = 0;
+    if (lit != 0) {
+        find_lit(c, moves, count, ram[fighter + 0x273], ram[fighter + 0x276]);
+        goal = s32(rd32(ram, kLit));
+        if (goal >= count)
+            goal = count - 1;
+    }
+    goal -= goal > 0; // the row before stays in sight
+    put(kRows, count < 3 ? count : 2);
+    put(0x24, s32(0x1CE5F10 + 0x80 * u32(c.half(fighter + 0x3C))));
+    put(kShown, 1);
+    if (goal == 0)
+        put(kTop, get(kGoal)), put(kStep, 0), put(kEnd, 0), put(kSteps, 0);
+    else
+        roll(c, w);
+    put(kSpeed, 4);
+    const u32 first = 0x1CE60A0 - 16 * u32(get(kRows));
+    if (get(kTop) != goal || get(kStep) != get(kEnd))
+        put(kRows, get(kRows) + 1);
+    put(kGoal, goal);
+    put(kPlaces, s32(first));
+    if (lit == 0) {
+        print_rows(c, w, moves, count, sp);
+        return;
+    }
+    clip(c, rd32(ram, w + kY), rd32(ram, w + kH));
+    const Shift by{ram, sp};
+    const u32 page = sp + 0x70, lines_at = sp + 0x60, piece = page + 0xA88, part = page + 0x988;
+    s32 i = get(kTop);
+    u32 place = first;
+    for (s32 n = count > 0 ? get(kRows) : 0; n > 0; n--, i++, place += 16) {
+        by.at(c, w, place);
+        if (i >= count)
+            i = 0;
+        const s32 from_row = s32(rd32(ram, kLit)), to_row = s32(rd32(ram, kLit + 8));
+        s32 from = 0, to = 0; // the bytes of the row that are lit; -1 for up to its end
+        if (i < from_row) {
+            from = to = -1;
+        } else if (i <= to_row) {
+            from = i == from_row ? s32(rd32(ram, kLit + 4)) : 0;
+            to = i == to_row ? s32(rd32(ram, kLit + 12)) : -1;
+        }
+        const u32 move = rd32(ram, moves + 4 * u32(i));
+        if (const u32 name = rd32(ram, move + 4); name != 0) {
+            const u32 box = s32(rd32(ram, kBox + 8)) < s32(c(0x22C2B0, {6, name})) ? kNarrow : kBox;
+            wr32(ram, box, by.right(rd32(ram, box + 0x40)));
+            wr32(ram, box + 4, by.down(rd32(ram, box + 0x44)));
+            c(0x234710, {box, name, 6, 7});
+        }
+        const u32 text = rd32(ram, move + 0x10);
+        if (text == 0)
+            continue;
+        const u32 box = s32(rd32(ram, kBox + 0x28)) < s32(c(0x22C2B0, {6, text})) ? kNarrow : kBox;
+        wr32(ram, box + 0x20, by.right(rd32(ram, box + 0x48)));
+        wr32(ram, box + 0x24, by.down(rd32(ram, box + 0x4C)));
+        wr32(ram, lines_at, page + 8);
+        c(0x234CA8, {page, text, box + 0x20, 6, lines_at});
+        c(0x22BAF8, {0x3573C0, 6, 7});
+        const auto length = [&](u32 at) { return s32(c(0x22B330, {at})); };
+        for (u32 line = page + 8, left = rd32(ram, page); s32(left) > 0; left--, line += 0x98) {
+            c(0x22BAF8, {0x3573C8, rd32(ram, line), rd32(ram, line + 4)});
+            u32 at = line + 0x18;
+            // Before the lit part, the lit part; false once the line has ended.
+            const auto piece_of = [&](s32 bytes, u32 plain) {
+                if (bytes <= 0)
+                    return true;
+                c(0x22B258, {part, at, u32(bytes)});
+                ram[part + u32(bytes)] = 0;
+                print_piece(c, part, piece, plain, 2);
+                const s32 done = length(part);
+                at += u32(done);
+                return bytes - done < 1;
+            };
+            if (has_button(ram, at)) {
+                const s32 all = length(at) + 1, before = from < 0 ? all : from, now = to >= 0 ? to - from : from < 0 ? all : all - from;
+                if (!piece_of(before, 1) || !piece_of(now, 0))
+                    continue;
+            }
+            print_piece(c, at, piece, 3, 2);
+        }
+        c(0x1DC638, {1});
+    }
+    clip(c, 0, 0x1C0);
+}
+
 } // namespace t4r::fight
+

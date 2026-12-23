@@ -22,5 +22,7 @@ void voice_lists_say(std::span<u8> ram, StepCall call);                         
 void sound_frame(std::span<u8> ram, StepCall call);                                        // 0x222958
 void sound_driver_start(std::span<u8> ram, StepCall call);                                 // 0x222AD0
 void sound_start(std::span<u8> ram, StepCall call);                                        // 0x223B08
+void crowd_on_blow(std::span<u8> ram, StepCall call, u32 sound); // 0x221B58: louder on a long move's blow or a wall
+void crowd_on_end(std::span<u8> ram, StepCall call, u32 sound);  // 0x221C70: and once at the round's end
 
 } // namespace t4r::fight
