@@ -6745,3 +6745,14 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 - Read for ideas, no code taken: kh1-vita (MIT; the same three threads, measured on a console) and PS2RC-Vita (its own share-alike licence).
 - `flow_known` / `flow_know`: a port may bring where the stages' water starts, worked out elsewhere. **Verified**: a fight's 21 checkpoints
   are the same with honmaru-vita's file as with the million steps run.
+
+## 2026-12-23, 18:30 — handed over; the work is on the Vita port
+
+- **Current work and next step: `docs/NEXT-AGENT.md` of honmaru-vita** (`/mnt/DATA2_LINUX/big_projects/honmaru-vita`,
+  <https://github.com/AngeloGalav/honmaru-vita>). It has the state, what Angelo reported, the order of what to do and the rules. The Linux port is with
+  Angelo, who tries the modes themselves.
+- The full original-against-port suite on 28b952d, after the changes to `ee_float` and `ee_vec`: 1,591 of 1,593 jobs pass; `record_scan` and
+  `mode4_challenger` fail, as before.
+- `base/probe.h`: `Probe::on`, so that a port may time a frame now and then, and three more parts (finding a mesh, its kept states, making it).
+  **Verified**: honmaru-vita's pictures of frames 1000 and 1100 are the same bytes as before. The suite was not run again after it: only
+  timers in `core/gs`, which compile to nothing without `T4R_PROBES`.
