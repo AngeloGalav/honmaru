@@ -6743,3 +6743,5 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
   against the compressors' own sums, and 2,000,000 rounds in an ARM build under qemu, no difference.
 - A fight frame's work, in x86 instructions with meshes, by tools/cost.sh of honmaru-vita: 22.9 M, 22.0 with the short carry. NEON doesn't show there.
 - Read for ideas, no code taken: kh1-vita (MIT; the same three threads, measured on a console) and PS2RC-Vita (its own share-alike licence).
+- `flow_known` / `flow_know`: a port may bring where the stages' water starts, worked out elsewhere. **Verified**: a fight's 21 checkpoints
+  are the same with honmaru-vita's file as with the million steps run.

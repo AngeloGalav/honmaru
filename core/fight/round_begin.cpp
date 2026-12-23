@@ -221,16 +221,22 @@ void stage_waves_begin(std::span<u8> ram, StepCall call, u32 stage) {
 
 // The flow's ticks (0x1B1B50) of all of `rounds` times round the ring but the last ones, without what the next times write over.
 // How many times are left. It always starts from (1, 1, 1), so where it gets to is kept: a million steps take a second on a small console.
-struct FlowPlace {
-    u64 steps;
-    u32 dt, beta, x, y, z;
-};
+namespace {
+std::mutex flow_lock;
+std::vector<FlowPlace> flow_places;
+}
+std::vector<FlowPlace> flow_known() {
+    const std::lock_guard l(flow_lock);
+    return flow_places;
+}
+void flow_know(std::span<const FlowPlace> places) {
+    const std::lock_guard l(flow_lock);
+    flow_places.insert(flow_places.end(), places.begin(), places.end());
+}
 FlowPlace flow_place(u64 steps, u32 dt, u32 beta) {
-    static std::mutex lock;
-    static std::vector<FlowPlace> known;
     {
-        const std::lock_guard l(lock);
-        for (const FlowPlace& k : known)
+        const std::lock_guard l(flow_lock);
+        for (const FlowPlace& k : flow_places)
             if (k.steps == steps && k.dt == dt && k.beta == beta)
                 return k;
     }
@@ -242,9 +248,9 @@ FlowPlace flow_place(u64 steps, u32 dt, u32 beta) {
         z = fast::add(z, fast::mul(fast::add(fast::mul(x, y), neg(fast::mul(z, beta))), dt));
         x = nx, y = ny;
     }
-    const FlowPlace p{steps, dt, beta, x, y, z};
-    const std::lock_guard l(lock);
-    known.push_back(p);
+    const FlowPlace p{steps, dt, beta, x, y, z, 0};
+    const std::lock_guard l(flow_lock);
+    flow_places.push_back(p);
     return p;
 }
 constexpr u32 kWaveRounds = 0x400;

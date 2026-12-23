@@ -5,6 +5,7 @@
 
 #include <functional>
 #include <span>
+#include <vector>
 
 #include "base/bytes.h"
 #include "base/ee_float.h"
@@ -24,6 +25,13 @@ void stage_waves_begin(std::span<u8> ram, StepCall call, u32 stage);            
 void wave_clear(std::span<u8> ram, u32 wave);                                    // 0x1B1FB0
 // The slow part of every stage's waves, to be run once on a thread to spare: a fight that finds it done begins at once.
 std::function<void()> waves_beforehand(std::span<const u8> ram);
+// Where the flow is after so many steps, for a port that keeps them in a file: all that is known by now, and more to know.
+struct FlowPlace {
+    u64 steps;
+    u32 dt, beta, x, y, z, spare;
+};
+std::vector<FlowPlace> flow_known();
+void flow_know(std::span<const FlowPlace> places);
 u32 wave_begin(std::span<u8> ram, StepCall call, u32 at, u32 kind, ee::F f12, ee::F f13); // 0x1B1D70
 void first_taunt_pick(std::span<u8> ram, StepCall call);                         // 0x1D3E78
 void rows_1b217c0_clear(std::span<u8> ram);                                      // 0x2074F0
