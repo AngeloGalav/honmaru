@@ -34,8 +34,8 @@ The picture is drawn by the graphics card (Vulkan 1.0 or later) at the window's 
 
 Options: `--width N --height N` (window), `--fullscreen` (F11 or Alt+Enter while playing), `--supersample 1..4`
 (pixels drawn for each one shown, each way: 1 is the fastest, 2 the usual), `--software` (no graphics card), `--import-sys Mcd001.ps2` (read your PS2
-memory card's system data), `--export-sys FILE` (write it back), `--screen title|menu|select|
-options|fight|arcade|...` (start at a screen).
+memory card's system data), `--export-sys FILE` (write it back). The rest is in the game: OPTIONS, DISPLAY has the
+screen, the window, the aspect ratio (16:9 at first), the resolution, the texture filter and vsync, and remembers them.
 
 **Controls**
 - Any gamepad SDL knows: DualShock/DualSense, Xbox, Switch Pro, 8BitDo and others. Hot-plugging
@@ -44,7 +44,7 @@ options|fight|arcade|...` (start at a screen).
   south = Cross (Xbox A), east = Circle (Xbox B).
 - The D-pad or the left stick moves; Start is Start; L1/R1, and the triggers act as L2/R2.
 - Keyboard: arrows = D-pad, Enter = Start, Backspace = Select, Z/X/A/S = Cross/Circle/Triangle/Square,
-  Q/W = L1/R1, 1/2 = L2/R2. Esc quits.
+  Q/W = L1/R1, 1/2 = L2/R2. Esc quits, and so does QUIT GAME in the options.
 
 **What to expect.** `./play.sh "<iso>"` (or `./t4r "<iso>"`) starts like the console: the notice, the opening
 film, the main menu; left alone, the menu goes on to the logo and the demo fights. Start pauses a fight and

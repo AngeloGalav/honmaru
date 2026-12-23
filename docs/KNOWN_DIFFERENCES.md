@@ -1,6 +1,6 @@
 # Known differences from the original
 
-What the build does differently from the PS2 original, as of 2026-12-22 (tried one menu entry at a time).
+What the build does differently from the PS2 original, as of 2026-12-23 (tried one menu entry at a time).
 
 ## Modes
 
@@ -13,7 +13,7 @@ What the build does differently from the PS2 original, as of 2026-12-22 (tried o
 | PRACTICE | The page of settings, the lines over the fight, the recorder, the dummy's behaviours and the list's demonstrations are the game's |
 | TRAINING | The commands against the clock and the table of times, with the name's entry |
 | TEKKEN FORCE | The four stages, the page after each one, the way to the next, the names after the last. Run through by an automatic player, stage by stage; nobody has played it by hand yet |
-| OPTIONS | The game's own, with LOAD DATA, SAVE DATA and AUTO SAVE. The memory card in slot 1 is a folder on the PC (`T4R_SAVES`, or `t4r/memcard` in the user's data folder); it is always there, formatted and with room |
+| OPTIONS | The hub is the port's, in the game's lettering, with DISPLAY (in place of ADJUST DISPLAY), CHEATS, EXTRAS and QUIT GAME added; the other pages are the game's own. MEMORY CARD is called SAVE DATA and its messages speak of a save folder (`T4R_SAVES`, or `t4r/memcard` in the user's data folder) |
 | Start | The memory card's system data is loaded before the notice, as on the console. The question about progressive scan (triangle and cross held at the start) is left out |
 | THEATER | The game's own (it shows once unlocked, as on the console). Replays are saved, listed, played and deleted by the game's own code |
 
@@ -30,6 +30,9 @@ The fight is drawn from the display list the ported code builds, on the graphics
 
 ## Platform
 
-- The picture keeps the original's 640:448 in any window, with black around it (`--width/--height`, `--fullscreen`, F11). `--supersample N` sets how many
-  pixels are drawn for each one shown, each way (two up to 1440 lines, else one). Films and the texts' letters keep the original's resolution. True widescreen rendering is later J7 work.
+- **Wide picture** (16:9 by default, 16:10, or the console's 4:3): the stages show more at the sides, the menus and bars keep their shape in the middle, the films, the logos and the story's
+  paintings stay 4:3. The fight is the same whatever the shape (docs/WIDESCREEN.md). The staff roll and the records screen haven't been looked at in 16:9.
+- Before 2026-12-23 the picture had square pixels (640 by 448); it is now 4:3 or wider, as on a television, so fighters are 7 % slimmer.
+- Start and Select leave a mode whichever is pressed first; the console wanted Start first.
+- The first picture of a story waits for the announcer to end the fighter's name, as the console's slower loading did.
 - One PS2 pad is emulated (port 0): keyboard or any SDL-standard gamepad.
