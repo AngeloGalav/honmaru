@@ -6592,3 +6592,6 @@ stand-ins for sound in `text_screen.cpp` are gone. Pieces: `src/audio/spu2`, `sr
   (gs_gpu.md §2). The dispatch table checks its own order at the first call.
 - The full suite v19 (1,579 jobs, at `e39c005`, before this item): 1,576 pass. `record_scan` and `mode4_challenger` on `practice_mode` are the known two; `flow_call_1ac228_pair` compared a
   leftover register that the only caller (`0x199BE4`) doesn't read: the test now compares the RAM alone, and passes.
+- **Build `20261223b` for Angelo**, from `1a0910a`: `build/release/t4r-linux-x86_64-20261223b` in the main checkout, with the GPU renderer. Tried as packaged on the Radeon (no window, 1280x896), all exit 0,
+  frames looked at: the notice, film skipped, menu, story's prologue; first fights of Arcade, Story, Training; Team's select; Tekken Force's first wave; Theater (unlocked by a poke). `main` is fast-forwarded to
+  `integrate/qwen`. Stand-in left: the question about progressive scan (`0x1EDB78`). Open: a second pad for VS BATTLE; other graphics cards; Angelo's own play-through.
