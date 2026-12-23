@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstring>
 
 #include "gs/gs.h"
@@ -10,7 +11,7 @@
 namespace t4r::gs {
 
 namespace {
-constexpr u32 kPlain = 0x295, kScroll = 0x456, kSkin = 0x58D, kSegment = 0x654, kWait = 0;
+constexpr u32 kPlain = 0x295, kScroll = 0x456, kLit = 0x65, kMirror = 0x3ED, kSkin = 0x58D, kSegment = 0x654, kWait = 0;
 constexpr u32 kPlaces = 0x5E, kBonesAt = 0x0E;
 
 // The strip's triangles, their fronts all to one side; with the part before when nothing changes between them.
@@ -22,7 +23,7 @@ void add(Mesh& mesh, MeshPart& p, u32 base, u32 n, u32 turn, u32 step) {
         if (same(a, b) || same(b, c) || same(a, c))
             continue; // the strip turns here
         const bool odd = (turn & 0x20) ^ (k & 1 ? 0 : 0x20); // the side test's bit, which changes before every place
-        for (const u32 i : {odd ? a : b, odd ? b : a, c})
+        for (const u32 i : {a, odd ? b : c, odd ? c : b}) // from the strip's first, where the game's cut starts as well
             mesh.order.push_back(u16(i));
     }
     p.count = u32(mesh.order.size()) - p.first;
@@ -31,7 +32,7 @@ void add(Mesh& mesh, MeshPart& p, u32 base, u32 n, u32 turn, u32 step) {
     if (!mesh.parts.empty())
         if (MeshPart& was = mesh.parts.back(); std::memcmp(was.head, p.head, sizeof p.head) == 0 && was.prim == p.prim && was.both_sides == p.both_sides &&
                                                was.backdrop == p.backdrop && was.scrolls == p.scrolls && was.shine == p.shine && was.shine_doubled == p.shine_doubled &&
-                                               was.shine_by == p.shine_by && was.mirror == p.mirror) {
+                                               was.shine_by == p.shine_by && was.mirror == p.mirror && was.shade == p.shade) {
             was.count += p.count, was.low = std::min(was.low, p.low), was.high = std::max(was.high, p.high);
             return;
         }
@@ -189,6 +190,95 @@ class Baker final : public Vif1 {
         add(mesh, p, base, n, turn, 1);
     }
 };
+// The light and the mirror of the corners of a polygon.
+struct Bent {
+    float place[3], normal[3], rgba[4], s, t;
+};
+void shade(const MeshShade& s, const ModelAt& at, Bent* corners, u32 n) {
+    struct V {
+        float x, y, z;
+        V operator+(V o) const { return {x + o.x, y + o.y, z + o.z}; }
+        V operator-(V o) const { return {x - o.x, y - o.y, z - o.z}; }
+        V operator*(V o) const { return {x * o.x, y * o.y, z * o.z}; }
+        V operator*(float k) const { return {x * k, y * k, z * k}; }
+        float dot(V o) const { return x * o.x + y * o.y + z * o.z; }
+    };
+    const auto row = [](const float* r) { return V{r[0], r[1], r[2]}; };
+    const auto turn = [&](const float (*m)[4], V v) { return row(m[0]) * v.x + row(m[1]) * v.y + row(m[2]) * v.z; };
+    const auto unit = [](V v) {
+        const float n = v.dot(v);
+        return n > 0 ? v * (1 / std::sqrt(n)) : v;
+    };
+    constexpr float kTurn = 0.318309886f; // one over pi
+    const V eye = row(at.view[3]), ambient = row(at.lights[3]), sight = {at.view[0][2], at.view[1][2], at.view[2][2]};
+    float before = 0.5f; // the last s, for the sphere's seam
+    for (u32 k = 0; k < n; k++) {
+        Bent& c = corners[k];
+        const V normal = row(c.normal);
+        const auto mirrored = [&](float up) { // the way to the eye off the corner; `up` stretches its height
+            V v = eye - (turn(at.world, row(c.place)) + row(at.world[3]));
+            v.y *= up, v = unit(v);
+            const V m = turn(at.world, normal);
+            return m * (2 * v.dot(m)) - v;
+        };
+        if (s.mirror || s.look == 1) {
+            const V r = mirrored(3);
+            c.s = (1 + r.x) / 2, c.t = (1 + r.z) / 2;
+        } else if (s.look == 2 || s.look == 3 || s.look == 9) {
+            const V r = turn(at.view, normal);
+            c.s = (1 + r.x + (s.look == 9 ? at.scroll[0] : 0)) / 2, c.t = (1 + r.y + (s.look == 9 ? at.scroll[1] : 0)) / 2;
+        } else if (s.look == 4) {
+            const V r = turn(at.view, normal);
+            c.s += r.x / 4, c.t += r.y / 4;
+        } else if (s.look >= 5 && s.look <= 7) { // round a sphere
+            const V r = mirrored(1);
+            const float x = std::fabs(r.x), z = std::fabs(r.z);
+            float u = x < z ? 0.5f - std::atan(x / z) * kTurn : (x > 0 ? std::atan(z / x) : 1.5707963f) * kTurn;
+            if (std::signbit(r.x))
+                u = 1 - u;
+            if (std::signbit(r.z))
+                u = 0 - u;
+            float a = u / 2 + 0.5f;
+            if (s.look == 7) { // at most half a turn from the last one
+                for (int i = 0; i < 2 && before - a >= 0.5f; i++)
+                    a += 1;
+                for (int i = 0; i < 2 && a - before >= 0.5f; i++)
+                    a -= 1;
+                before = a;
+            } else if (s.look == 5 || std::signbit(u)) {
+                a += 1;
+            }
+            c.s = a, c.t = -(r.y / 2 + 0.5f);
+        } else if (s.look == 8) {
+            c.s += at.scroll[0], c.t += at.scroll[1];
+        }
+        if (s.mirror || s.light < 1 || s.light > 5)
+            continue;
+        const V own = row(c.rgba);
+        V light{};
+        if (s.lit) {
+            const V d = turn(at.lamps, normal);
+            light = turn(at.lights, {std::max(d.x, 0.0f), std::max(d.y, 0.0f), std::max(d.z, 0.0f)});
+        }
+        V rgb{};
+        if (s.light == 1)
+            rgb = own + ambient;
+        else if (s.light == 3)
+            rgb = ambient + light * 128 + own;
+        else if (s.light != 5)
+            rgb = ambient + light * own;
+        if (s.light >= 4) { // with the first light's shine
+            float x = turn(at.lamps, sight - normal * (2 * sight.dot(normal))).x;
+            if (!std::signbit(x)) {
+                for (u32 e = s.doublings; e > 0; e--)
+                    x *= x;
+                rgb = rgb + row(at.lights[0]) * own * (s.shine * x);
+            }
+        }
+        c.rgba[0] = std::min(rgb.x, 255.0f), c.rgba[1] = std::min(rgb.y, 255.0f), c.rgba[2] = std::min(rgb.z, 255.0f);
+    }
+}
+
 std::atomic<u64> g_ids{0};
 constexpr bool kFrontIsNegative = true; // of add()'s triangles, y down
 } // namespace
@@ -219,7 +309,7 @@ std::shared_ptr<const Mesh> stage_model(ByteSpan ram, u32 at) {
             else if (kind != 0 && kind != 1 && kind != 0x10 && kind != 0x11)
                 return nullptr;
         }
-        if (!head || !colours || !corners || n < 3 || 3 * n > 255 || (program != kPlain && program != kScroll) || (word(head + 80) & 0x7FFF) != n || mesh->corners.size() + n > 65535)
+        if (!head || !colours || !corners || n < 3 || 3 * n > 255 || (program != kPlain && program != kScroll && program != kLit && program != kMirror) || (word(head + 80) & 0x7FFF) != n || mesh->corners.size() + n > 65535)
             return nullptr;
         MeshPart part;
         for (u32 k = 0; k < 5; k++)
@@ -230,17 +320,29 @@ std::shared_ptr<const Mesh> stage_model(ByteSpan ram, u32 at) {
         part.prim = word(head + 84) >> 15 & 0x7FF;
         const u32 turn = u16(word(head + 28)), base = u32(mesh->corners.size());
         const bool painted = u16(word(head + 60)) != 0;
-        part.backdrop = u16(word(head + 12)) != 0, part.both_sides = turn & ~0x20u, part.scrolls = program == kScroll;
+        part.backdrop = u16(word(head + 12)) != 0, part.both_sides = program == kMirror || turn & ~0x20u, part.scrolls = program == kScroll;
         for (u32 k = 0; k < n; k++) {
             const u32 c = corners + 36 * k;
             mesh->corners.push_back({real(c + 24), real(c + 28), real(c + 32), painted ? word(colours + 4 * k) : 0x80808080, real(c), real(c + 4), real(c + 8), 0});
             const u8 alpha = u8(mesh->corners.back().rgba >> 24);
             part.low = std::min(part.low, alpha), part.high = std::max(part.high, alpha);
+            mesh->normals.push_back({real(c + 12), real(c + 16), real(c + 20)});
+        }
+        if (program == kLit || program == kMirror) {
+            part.backdrop &= program == kLit;
+            const MeshShade how{s16(word(head + 40)), s16(word(head + 92)), u16(word(head + 44)) != 0, program == kMirror, real(head + 76), word(head + 76) & 0xFF};
+            auto& all = mesh->shades;
+            const auto was = std::find(all.begin(), all.end(), how);
+            part.shade = s32(was - all.begin());
+            if (was == all.end())
+                all.push_back(how);
         }
         add(*mesh, part, base, n, turn, 1);
     }
     if (mesh->parts.empty())
         return nullptr;
+    if (mesh->shades.empty())
+        mesh->normals.clear();
     mesh->id = ++g_ids, mesh->calls = pieces;
     return mesh;
 }
@@ -257,10 +359,11 @@ u32 stage_model_sum(ByteSpan ram, u32 at) {
     return sum | 1;
 }
 
-void place_part(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, const std::function<void(const Placed (&)[3])>& to) {
+void place_part(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, const ModelAt& lit, const std::function<void(const Placed (&)[3])>& to) {
     struct Corner {
-        float v[11]; // the place times w, the colour, the texture's place and the depth's shift
+        float v[17]; // the place times w, the colour, the texture's place, the depth's shift; to be shaded: the model's place and normal too
     };
+    const u32 numbers = part.shade >= 0 ? 17 : 11;
     const auto corner = [&](u32 i) {
         const MeshCorner& c = mesh.corners[i];
         Corner r;
@@ -270,27 +373,33 @@ void place_part(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, con
             r.v[4 + k] = float(c.rgba >> (8 * k) & 0xFF);
         r.v[7] *= at.alpha;
         r.v[8] = c.s + (part.scrolls ? at.scroll[0] : 0), r.v[9] = c.t + (part.scrolls ? at.scroll[1] : 0), r.v[10] = c.bias;
+        if (part.shade >= 0)
+            r.v[11] = c.x, r.v[12] = c.y, r.v[13] = c.z, std::memcpy(&r.v[14], mesh.normals[i].data(), 12);
         return r;
     };
-    constexpr float kNear = 1.0f, kWide = 4095, kDeep = 16777215;
+    constexpr float kMiddle = 2048, kDeep = 16777215;
+    const float near = part.backdrop ? 1 : lit.near; // the backdrop's depth is the farthest there is, whatever comes out
     const auto inside = [&](const Corner& c, int side) { // how far within
         switch (side) {
-        case 0: return c.v[3] - kNear;
-        case 1: return c.v[0];
-        case 2: return kWide * c.v[3] - c.v[0];
-        case 3: return c.v[1];
-        case 4: return kWide * c.v[3] - c.v[1];
-        case 5: return kDeep * c.v[3] - c.v[2];
-        default: return c.v[2];
+        case 0: return c.v[3] - near;
+        case 1: return c.v[1] - (kMiddle - lit.down) * c.v[3];
+        case 2: return (kMiddle + lit.down) * c.v[3] - c.v[1];
+        case 3: return c.v[0] - (kMiddle - lit.across) * c.v[3];
+        default: return (kMiddle + lit.across) * c.v[3] - c.v[0];
         }
     };
-    const int sides = part.backdrop ? 5 : 7; // its depth is the farthest there is, whatever comes out
     for (u32 k = part.first; k + 2 < part.first + part.count; k += 3) {
         Corner poly[12], next[12];
         u32 n = 3;
-        for (u32 j = 0; j < 3; j++)
-            poly[j] = corner(mesh.order[k + j]);
-        for (int side = 0; side < sides && n >= 3; side++) {
+        const u16* const o = &mesh.order[k];
+        const bool other = o[1] > o[2]; // every second one of a strip is turned round: cut as it was
+        poly[0] = corner(o[0]), poly[1] = corner(o[other ? 2 : 1]), poly[2] = corner(o[other ? 1 : 2]);
+        bool cut = false;
+        for (u32 j = 0; j < 3; j++) {
+            const float *const v = poly[j].v, edge = 2 * kMiddle * v[3];
+            cut |= v[3] < near || v[0] < 0 || v[0] > edge || v[1] < 0 || v[1] > edge;
+        }
+        for (int side = 0; cut && side < 5 && n >= 3; side++) {
             u32 m = 0;
             for (u32 j = 0; j < n; j++) {
                 const Corner &a = poly[j], &b = poly[j + 1 == n ? 0 : j + 1];
@@ -299,8 +408,14 @@ void place_part(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, con
                     next[m++] = a;
                 if ((da >= 0) != (db >= 0)) {
                     const float t = da / (da - db);
-                    for (u32 i = 0; i < 11; i++)
-                        next[m].v[i] = a.v[i] + (b.v[i] - a.v[i]) * t;
+                    float* const v = next[m].v;
+                    for (u32 i = 0; i < numbers; i++)
+                        v[i] = a.v[i] + (b.v[i] - a.v[i]) * t;
+                    if (part.shade >= 0) {
+                        const float len = std::sqrt(v[14] * v[14] + v[15] * v[15] + v[16] * v[16]);
+                        for (u32 i = 14; i < 17 && len > 0; i++)
+                            v[i] /= len;
+                    }
                     m++;
                 }
             }
@@ -309,17 +424,27 @@ void place_part(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, con
         }
         if (n < 3)
             continue;
+        if (part.shade >= 0) {
+            Bent bent[12];
+            for (u32 j = 0; j < n; j++) {
+                const float* const v = poly[j].v;
+                bent[j] = {{v[11], v[12], v[13]}, {v[14], v[15], v[16]}, {v[4], v[5], v[6], v[7]}, v[8], v[9]};
+            }
+            shade(mesh.shades[size_t(part.shade)], lit, bent, n);
+            for (u32 j = 0; j < n; j++)
+                std::copy(bent[j].rgba, bent[j].rgba + 3, poly[j].v + 4), poly[j].v[8] = bent[j].s, poly[j].v[9] = bent[j].t;
+        }
         Placed p[12];
         for (u32 j = 0; j < n; j++) {
             const float* const v = poly[j].v;
             const float q = 1 / v[3];
-            p[j] = {v[0] * q, v[1] * q, part.backdrop ? 0 : std::clamp(v[2] * q + v[10], 0.0f, kDeep), {v[4], v[5], v[6], v[7]},
+            p[j] = {v[0] * q, v[1] * q, part.backdrop ? 0 : std::clamp(v[2] * q + v[10], 0.0f, kDeep), {std::max(v[4], 0.0f), std::max(v[5], 0.0f), std::max(v[6], 0.0f), v[7]},
                     std::clamp(at.fog + at.fog_by_w * v[3], 0.0f, 255.0f), v[8] * q, v[9] * q, q};
         }
         float area = 0;
         for (u32 j = 1; j + 1 < n; j++)
             area += (p[j].x - p[0].x) * (p[j + 1].y - p[0].y) - (p[j + 1].x - p[0].x) * (p[j].y - p[0].y);
-        if (!part.both_sides && (at.turned ? area > 0 : area < 0) != kFrontIsNegative)
+        if (!part.both_sides && (area == 0 || (at.turned != other ? area > 0 : area < 0) != kFrontIsNegative))
             continue;
         for (u32 j = 1; j + 1 < n; j++)
             to({p[0], p[j], p[j + 1]});

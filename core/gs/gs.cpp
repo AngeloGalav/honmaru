@@ -321,25 +321,25 @@ void Gs::load_late_cluts() {
         load_clut(v);
 }
 
-void Gs::mesh(const Mesh& m, const MeshPart& part, const MeshPlace& place, bool taken) {
-    if (!taken) {
-        gif(reinterpret_cast<const u8*>(part.head), 5, 1);
-        path_[1] = {};
-        write(0x00, part.prim);
-        const u64 off = regs.ctx[bits(part.prim, 9, 1)].xyoffset;
-        const float ox = float(bits(off, 0, 16)), oy = float(bits(off, 32, 16));
-        place_part(m, part, place, [&](const Placed (&p)[3]) {
-            Vertex v[3];
-            for (int k = 0; k < 3; k++) {
-                v[k].x = s32(p[k].x * 16 - ox), v[k].y = s32(p[k].y * 16 - oy), v[k].z = u32(p[k].z), v[k].fog = u8(p[k].fog);
-                for (int c = 0; c < 4; c++)
-                    v[k].rgba[c] = u8(p[k].rgba[c]);
-                v[k].s = p[k].s, v[k].t = p[k].t, v[k].q = p[k].q;
-            }
-            emit(v, 3);
-        });
-        return;
-    }
+void Gs::mesh(const Mesh& m, const MeshPart& part, const MeshPlace& place, const ModelAt& lit) {
+    gif(reinterpret_cast<const u8*>(part.head), 5, 1);
+    path_[1] = {};
+    write(0x00, part.prim);
+    const u64 off = regs.ctx[bits(part.prim, 9, 1)].xyoffset;
+    const float ox = float(bits(off, 0, 16)), oy = float(bits(off, 32, 16));
+    place_part(m, part, place, lit, [&](const Placed (&p)[3]) {
+        Vertex v[3];
+        for (int k = 0; k < 3; k++) {
+            v[k].x = s32(p[k].x * 16 - ox), v[k].y = s32(p[k].y * 16 - oy), v[k].z = u32(p[k].z), v[k].fog = u8(p[k].fog);
+            for (int c = 0; c < 4; c++)
+                v[k].rgba[c] = u8(p[k].rgba[c]);
+            v[k].s = p[k].s, v[k].t = p[k].t, v[k].q = p[k].q;
+        }
+        emit(v, 3);
+    });
+}
+
+void Gs::mesh(const Mesh& m, const MeshPart& part, const MeshPlace& place) {
     const auto draw = [&](const DrawState& s) {
         s.fb->dirty = true;
         if (s.zb && s.zwrite)

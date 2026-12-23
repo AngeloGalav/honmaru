@@ -13,6 +13,11 @@ struct ModelAt { // rows as in MeshPlace
     float scroll[2] = {};
     float fog = 0, fog_by_w = 0, alpha = 1;
     bool turned = false;
+    // For models that are lit or mirror: the matrix to the world, the one to the view with the eye's place in its last row, the lamps'
+    // directions in the model's own space by its x, y, z, and their colours with what is there without them.
+    // What crosses the GS's edges or `near` is cut at `near` and so many pixels from the middle: the corners made there are lit.
+    float across = 2040, down = 2040, near = 1;
+    float world[4][4], view[4][4], lamps[3][4], lights[4][4];
 };
 
 class ModelSink {

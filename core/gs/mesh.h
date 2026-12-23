@@ -4,11 +4,14 @@
 // corners and triangles, so that a painter with a graphics chip can place and colour them itself. A block never changes while its
 // model is loaded.
 
+#include <array>
 #include <functional>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "base/bytes.h"
+#include "gs/scene.h"
 
 namespace t4r::gs {
 
@@ -34,10 +37,20 @@ struct MeshPart {
     u32 first = 0, count = 0; // in Mesh::order
     u8 low = 255, high = 0;   // the corners' alphas
     bool both_sides = false, backdrop = false, scrolls = false;
+    s32 shade = -1; // in Mesh::shades: its corners are lit or mirror
     // Of a fighter's (docs/specs/character_render.md §4).
     u8 shine = 0, shine_doubled = 0; // 1 a shine is added, 2 there is nothing else; the doublings of its power
     bool mirror = false;             // the texture's place is by the normal
     float shine_by = 0;
+};
+
+// How corners get their colours or their texture's place anew each frame.
+struct MeshShade {
+    s32 look = 0, light = 0; // how the texture's place and the colour are made (docs/specs/stage_vertex_pipeline.md)
+    bool lit = false, mirror = false; // mirror: the program that only mirrors
+    float shine = 0;
+    u32 doublings = 0;
+    bool operator==(const MeshShade&) const = default;
 };
 
 struct Mesh {
@@ -48,6 +61,8 @@ struct Mesh {
     std::vector<MeshPart> parts;
     u32 calls = 0; // of programs: each turns VIF1's double buffer over
     u32 last_pc = 0;
+    std::vector<MeshShade> shades;
+    std::vector<std::array<float, 3>> normals; // of every corner, when there are shades
 };
 
 // A fighter's batch in a frame: rows as VU1 has them.
@@ -79,6 +94,7 @@ u32 stage_model_sum(ByteSpan ram, u32 at);
 struct Placed {
     float x, y, z, rgba[4], fog, s, t, q; // x, y in the GS's pixels, s and t times q
 };
-void place_part(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, const std::function<void(const Placed (&)[3])>& to);
+// `lit`: for parts that are lit or mirror; their corners are so after the cut, as the game's are.
+void place_part(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, const ModelAt& lit, const std::function<void(const Placed (&)[3])>& to);
 
 } // namespace t4r::gs

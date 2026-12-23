@@ -18,16 +18,21 @@ stays for what is not converted and as the reference.
 | | State |
 | --- | --- |
 | Stage strips of programs 0x295 (plain) and 0x456 (shifting texture) | native |
-| A model with any lit (0x65), mirroring (0x3ED) or projected (0x37D, 0x780) strip | packets, whole |
-| A node the fighter's shadow falls on (node+0xA5 = 1) | packets |
+| Lit (0x65) and mirroring (0x3ED) strips | native; always placed by `gs::place_part`, not yet by a graphics chip |
+| A node the fighters' shadows fall on (node+0xA5 = 1), its strips of 0x37D and 0x780 | packets |
 | Bystanders, fighters, shadows, effects, 2D | packets |
+
+**The light after the cut (verified by the pictures below).** What crosses the GS's edges or the near plane is cut near (z = -w of `0x2DB5D0`), then above and below, then at the sides, at 2,040 pixels from the
+middle (less across in a wide picture), always from the strip's own first corner; the corners made there are lit and mirror like the others. Big floor triangles show it: lighting
+first and cutting after, or another order of the cut, moves the reflections on the airport's floor.
 
 **Still the PS2's in the native part:** a material is the four registers of the strip's header (ALPHA, CLAMP, TEX0, TEST), the texture is found through the GS's memory, and the order is kept by a mark
 in the display list. These go next.
 
 ## Checked (2026-12-24)
 
-- Pictures at frames 1000 to 1300 of three fights, old way against new, both placed by the processor: at most 110 of 522,240 pixels differ by more than 24 of 255, seven of the twelve pictures
-  by 5 or fewer. Up to 35,911 differ at all.
+- Pictures at frames 1000 to 1300 of three fights, old way against new, both placed by the processor: at most 110 of 522,240 pixels differ by more than 24 of 255, ten of the twelve
+  pictures by 18 or fewer. Up to 37,036 differ at all.
+- Nodes in frames 1 to 1,200 of six fights (three or four stages): all native but the shadows' floor, 900 of 48,159 in the airport and 225 of 10,407 or 12,097 in the others.
 - The game's RAM without the list's room (0x100000 to 0x17FFFF) and the sound: the same sums at 150 points of each of the three fights (1,500 frames each).
 - Not checked: stages other than the ones those fights load, the story's scenes, Tekken Force, speed.
