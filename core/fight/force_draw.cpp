@@ -6,6 +6,7 @@
 #include <initializer_list>
 
 #include "base/ee_float.h"
+#include "fight/camera_view.h"
 
 namespace t4r::fight {
 
@@ -166,7 +167,9 @@ u32 force_label(std::span<u8> ram, StepCall call, u32 at, u32 text, u32 font, s3
     if (right < 0 || y < 0 || left > 640 || y > 448 || z < 0 || z > 0xFFFF)
         return 0;
     const u32 seen = u32(std::clamp(alpha, 0, 0x80));
-    out(0x22BAF8, {0x32A900, font, seen, u32(left), u32(y - 16), u32(z), text});
+    const s32 aside = over_wide(x) - x;
+    wr32(ram, kPanel + 0x9F8, u32(x + aside));
+    out(0x22BAF8, {0x32A900, font, seen, u32(left + aside), u32(y - 16), u32(z), text});
     wr32(ram, kPanel + 0xA04, seen);
     wr32(ram, kPanel + 0x9FC, u32(y - 16));
     wr32(ram, kPanel + 0xA00, u32(z));
@@ -236,6 +239,7 @@ u32 force_on_screen(std::span<u8> ram, StepCall call, u32 x, u32 y, u32 at, u32 
     const s32 down = (word(ram, sp + 4) >> 4) - 0x720, z = word(ram, sp + 8);
     wr32(ram, y, u32(down));
     const s32 across = word(ram, x);
+    wr32(ram, x, u32(over_wide(across)));
     return across >= 0 && down >= 0 && across <= 640 && down <= 448 && z >= 0 && z <= 0xFFFF;
 }
 

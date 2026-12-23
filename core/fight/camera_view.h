@@ -4,12 +4,18 @@
 // block at 0x1CC9620 into the frame's focal length, look-at matrix, projection object and their
 // product. The facts are in docs/specs/camera_view.md.
 
+#include <array>
+
 #include "base/bytes.h"
 
 namespace t4r::fight {
 
 // The wide pictures' (docs/WIDESCREEN.md): the width of a thing on the screen over what the console gives it. 1 on the console, and in every test.
 inline float wide_x = 1.0f;
+// The console's own matrix from the world to the screen, while the picture is wide: what the computer's player reads of the screen comes from it.
+inline std::array<u32, 16> console_screen{};
+// Where a 2D thing goes to be over the place x of the 3D picture, once the 2D is drawn narrower around the middle.
+inline s32 over_wide(s32 x) { return wide_x == 1 ? x : 320 + s32(float(x - 320) / wide_x); }
 
 // fn @ 0x216BB8(): takes no arguments (its caller's fighter pointers stay in registers it does not
 // read). `sp` is the port's stack frame base (the original's $sp: the scratch quads sit at

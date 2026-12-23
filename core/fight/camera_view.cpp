@@ -128,13 +128,20 @@ u32 camera_view_build(std::span<u8> ram, u32 sp, Call call) {
     // stack argument at sp+0, which the jal delay slot fills with f0 = f32@(s2+0x80) on both paths.
     wr32(ram, sp + 0x00, rd32(ram, kBlock + 0x80));
     const u32 ao[2] = {kBlock + 0xD0, 0x40};
-    const u32 fo[8] = {focal, std::bit_cast<u32>(wide_x), rd32(ram, kAspect), k2048, k2048, 0u,
+    u32 fo[8] = {focal, kOne, rd32(ram, kAspect), k2048, k2048, 0u,
                        rd32(ram, kMax16), rd32(ram, kBlock + 0x7C)};
     call(ram, 0x001D5EE0, ao, 2, fo, 8);
     const u32 al[4] = {kBlock + 0x90, sp + 0x20, sp + 0x30, sp + 0x10};
     call(ram, 0x001D5DF0, al, 4, nullptr, 0);
     const u32 am[3] = {kBlock + 0x110, kBlock + 0xD0, kBlock + 0x90};
     call(ram, 0x001D57C0, am, 3, nullptr, 0);
+    if (wide_x != 1) { // the console's is kept aside, and the wide one made in its place
+        for (u32 k = 0; k < 16; k++)
+            console_screen[k] = rd32(ram, kBlock + 0x110 + 4 * k);
+        fo[1] = std::bit_cast<u32>(wide_x);
+        call(ram, 0x001D5EE0, ao, 2, fo, 8);
+        call(ram, 0x001D57C0, am, 3, nullptr, 0);
+    }
 
     // §5: the tail. The backup copy clobbers a0 with u32@(s2+0x140); without it a0 is still s2+0x110.
     u32 a0_tail = kBlock + 0x110;

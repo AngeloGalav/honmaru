@@ -5,6 +5,7 @@
 #include <initializer_list>
 
 #include "base/ee_float.h"
+#include "fight/camera_view.h"
 #include "fight/draw_fighters.h"
 #include "sdk/rand.h"
 #include "sdk/sqrt.h"
@@ -29,6 +30,13 @@ struct Out {
 F real(ByteSpan ram, u32 a) { return F::raw(rd32(ram, a)); }
 void put(std::span<u8> ram, u32 a, F v) { wr32(ram, a, v.bits); }
 F chance(std::span<u8> ram) { return ee::int_to_f(s32(sdk::rand_lcg(ram))) / F::raw(0x4F000000); }
+
+Mat console_matrix() { // the camera's, as the console has it, while the picture is wide
+    Mat m;
+    for (u32 k = 0; k < 16; k++)
+        m[k / 4].v[k % 4] = console_screen[k];
+    return m;
+}
 
 // 0x208388: whether the fight's end shows the winner in lamps of their own.
 u32 own_lamps(std::span<u8> ram, StepCall call) {
@@ -193,7 +201,7 @@ void fighters_ready(std::span<u8> ram, StepCall call, u32 sp) {
         if (rd32(ram, rig + 0x208 + 0xB0 * rd32(ram, rig + 0x1EC)) < 2)
             rig_ready(ram, call, rig, view);
         // 0x182A80: where the head is on the screen
-        const V4 head = mat_mul(load_m(ram, rd32(ram, rig + 0x18C) + 0x790), load_m(ram, out(0x216670, {0})))[3];
+        const V4 head = mat_mul(load_m(ram, rd32(ram, rig + 0x18C) + 0x790), wide_x == 1 ? load_m(ram, out(0x216670, {0})) : console_matrix())[3];
         const V4 place = scale4(head, ee::div(0x3F800000, head.v[3]));
         wr32(ram, fighter + 0xDA8, u32(ee::to_int(place.v[0])));
         wr32(ram, fighter + 0xDAC, u32(ee::to_int(place.v[2])));

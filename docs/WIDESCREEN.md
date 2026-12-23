@@ -8,4 +8,6 @@
 - The 3D is drawn in the game's own 640 columns, which the painter makes as wide as the screen.
 - The 2D (`Canvas`) keeps its shape around the middle: x times `narrow`. What goes from side to side on the console still does (backgrounds, fades), also when it is sent as strips
   (`LayoutRaster`). The title's and notices' logos (`middle`) and the story's paintings (`Canvas::scene(false)`) stay 4:3, as do the films.
-- The fight's rules read nothing of this.
+- Places projected for the 2D (Tekken Force's labels and notes) are spread by `over_wide`, since the 2D is then drawn narrower.
+- **The computer's player reads the screen**: each head's place (fighter +0xDA8, `0x182A80`) and a projected point (`0x2215C0`). Those use `console_screen`, the console's own matrix, kept while
+  the picture is wide. Verified: a Survival fight with the same buttons at 4:3 and 16:9, RAM compared after 1,700 frames: in the program's data only the camera's matrices and the planes differ.
