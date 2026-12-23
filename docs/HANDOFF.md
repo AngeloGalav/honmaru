@@ -6644,3 +6644,10 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 - **The first picture in blocks after a fight.** `mat_init_flip_yz` (`0x235810`) left 5 words of the matrix unwritten, so the camera had the stack's leftovers. Its test passed because the port's RAM
   was copied after the original's run, which hides any write a port forgets. **322 tests had that order and are corrected; all pass**, and the old routine now fails its own (5,000 mismatches).
   Write new tests with the copy before `ee.call`.
+
+### 2026-12-23, the port's menus and the wide picture
+
+- docs/PORT_MENUS.md (options hub, DISPLAY, SAVE DATA, CHEATS, EXTRAS) and docs/WIDESCREEN.md. Default: 16:9, twice the window's pixels, smoothed.
+- **The commits from `73d9a8d` to `55a86b4` do not build**: `.gitignore`'s `game/` also hid new files of `core/game/`. The rules are now tied to the root; build from a clean checkout before a hand-over.
+- **Verified**: everything unlocked, saved, the game restarted: 19 fighters on the select screen. Software pictures (232) and sound (7 runs) the same before and after the wide picture.
+  GPU at 16:9 looked at: title, notices, menus, select, versus, fights, pause, story, film. Not looked at: the staff roll, the records screen, Tekken Force and Theater at 16:9.

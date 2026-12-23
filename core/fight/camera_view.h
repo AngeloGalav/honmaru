@@ -8,6 +8,9 @@
 
 namespace t4r::fight {
 
+// The wide pictures' (docs/WIDESCREEN.md): the width of a thing on the screen over what the console gives it. 1 on the console, and in every test.
+inline float wide_x = 1.0f;
+
 // fn @ 0x216BB8(): takes no arguments (its caller's fighter pointers stay in registers it does not
 // read). `sp` is the port's stack frame base (the original's $sp: the scratch quads sit at
 // sp+0x10/0x20/0x30/0x40, and the obj-init callee reads its stack argument at sp+0). `call` runs the

@@ -51,11 +51,18 @@ gs::DrawState Canvas::state(const std::shared_ptr<const gs::Texture>& tex, const
     return d;
 }
 
+void Canvas::place(gs::DrawState& d, int from, int to) const {
+    if (narrow == 1 || whole || (!middle && std::min(from, to) <= 0 && std::max(from, to) >= 640 * 16))
+        return;
+    d.narrow = narrow, d.aside = 320 * (1 - narrow);
+}
+
 void Canvas::sprite(const gs::DrawState& s, const Corner& a, const Corner& b) const {
     gs::Prim p;
     p.kind = 1, p.flat = true;
     p.v[0] = vertex(a), p.v[1] = vertex(b);
     gs::DrawState d = s;
+    place(d, a.x, b.x);
     if (d.zwrite || d.ztst > 1)
         d.zb = &depth();
     painter_->paint(d, {&p, 1});
@@ -66,6 +73,7 @@ void Canvas::triangle(const gs::DrawState& s, const Corner& a, const Corner& b, 
     p.kind = 0, p.flat = flat;
     p.v[0] = vertex(a), p.v[1] = vertex(b), p.v[2] = vertex(c);
     gs::DrawState d = s;
+    place(d, std::min({a.x, b.x, c.x}), std::max({a.x, b.x, c.x}));
     if (d.zwrite || d.ztst > 1)
         d.zb = &depth();
     painter_->paint(d, {&p, 1});
@@ -78,14 +86,16 @@ void Canvas::rect(int x0, int y0, int x1, int y1, u32 rgba, const Rule& rule) co
     sprite(state(nullptr, rule), a, b);
 }
 
-void Canvas::scene() const {
+void Canvas::scene(bool wide) const {
     static const auto frame = [] {
         auto t = std::make_shared<gs::Texture>();
         t->w = 640, t->h = 448, t->drawn = true;
         return t;
     }();
     gs::DrawState d = state(frame, {});
-    d.copy = true, d.tfx = 1;
+    d.copy = wide || narrow == 1, d.tfx = 1;
+    if (!d.copy)
+        d.linear = true, d.narrow = narrow, d.aside = 320 * (1 - narrow);
     sprite(d, {}, {.x = 640 * 16, .y = 448 * 16, .u = 640 * 16, .v = 448 * 16});
 }
 

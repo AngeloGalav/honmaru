@@ -5,6 +5,8 @@
 
 #include "fight/camera_view.h"
 
+#include <bit>
+
 #include "base/ee_float.h"
 
 namespace t4r::fight {
@@ -126,7 +128,7 @@ u32 camera_view_build(std::span<u8> ram, u32 sp, Call call) {
     // stack argument at sp+0, which the jal delay slot fills with f0 = f32@(s2+0x80) on both paths.
     wr32(ram, sp + 0x00, rd32(ram, kBlock + 0x80));
     const u32 ao[2] = {kBlock + 0xD0, 0x40};
-    const u32 fo[8] = {focal, kOne, rd32(ram, kAspect), k2048, k2048, 0u,
+    const u32 fo[8] = {focal, std::bit_cast<u32>(wide_x), rd32(ram, kAspect), k2048, k2048, 0u,
                        rd32(ram, kMax16), rd32(ram, kBlock + 0x7C)};
     call(ram, 0x001D5EE0, ao, 2, fo, 8);
     const u32 al[4] = {kBlock + 0x90, sp + 0x20, sp + 0x30, sp + 0x10};

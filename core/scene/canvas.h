@@ -19,6 +19,10 @@ public:
 
     u32* px = nullptr;
     int w = 0, h = 0;
+    // On a wide screen the 2D keeps its shape: `narrow` is its width over what the console gives it, around the middle. What goes from
+    // side to side of the console's screen goes from side to side of the wide one, unless `middle`; and so does all when `whole`.
+    float narrow = 1;
+    bool whole = false, middle = false;
     int top = 0; // the rows from top to h may be drawn (the painter's, and the texts')
     gs::Painter* painter() const { return painter_; }
 
@@ -41,9 +45,10 @@ public:
     void sprite(const gs::DrawState& s, const Corner& a, const Corner& b) const; // the colour is b's
     void triangle(const gs::DrawState& s, const Corner& a, const Corner& b, const Corner& c, bool flat = true) const;
     void rect(int x0, int y0, int x1, int y1, u32 rgba, const Rule& rule) const; // whole pixels
-    void scene() const; // the 3D picture, over everything
+    void scene(bool wide = true) const; // the 3D picture, over everything; not wide: it was made for the console's screen
 
 private:
+    void place(gs::DrawState& d, int from, int to) const;
     gs::Painter* painter_ = nullptr;
 };
 

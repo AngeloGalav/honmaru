@@ -1,9 +1,11 @@
 #include "fight/frame.h"
 
+#include <bit>
 #include <initializer_list>
 
 #include "base/ee_float.h"
 #include "disc/lz.h"
+#include "fight/camera_view.h"
 #include "fight/demo.h"
 #include "fight/fighters.h"
 #include "fight/hitbox.h"
@@ -5349,7 +5351,7 @@ void flow_state_1d_body(std::span<u8> ram) {
 void table_310ab0_normalize(std::span<u8> ram, u32 dst, u32 f12, u32 f13, u32 f14) {
     constexpr u32 half = 0x3F000000, one = 0x3F800000;
     // The two replacement z lanes: f12 × 0.5 ÷ f14, and f13 × 0.5 ÷ f14 ÷ f32@0x3553C0.
-    const u32 z01 = ee::div(ee::mul(f12, half), f14);
+    const u32 z01 = ee::div(ee::mul(f12, wide_x == 1 ? half : std::bit_cast<u32>(0.5f / wide_x)), f14);
     const u32 z23 = ee::div(ee::div(ee::mul(f13, half), f14), rd32(ram, 0x3553C0));
     for (u32 i = 0; i < 4; i++) {
         vec::V4 q = vec::load(ByteSpan(ram), (0x310AB0u + 0x10u * i) & ~15u);

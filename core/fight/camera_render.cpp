@@ -4,7 +4,10 @@
 
 #include "fight/camera_render.h"
 
+#include <bit>
+
 #include "base/ee_float.h"
+#include "fight/camera_view.h"
 #include "fight/frame.h"
 #include "fight/vec4.h"
 
@@ -32,7 +35,7 @@ void camera_render_setup(std::span<u8> ram,
 
     // §2: the 0x258DB0 call. The delay slots see the previous callee's v0, so f17 reads
     // block+0x7C (0x2167E0's 0x1CC969C) and f18 reads block+0x80 (0x216800's 0x1CC96A0).
-    const u32 fl[7] = {focal, 0x43A00000u, 0x43700000u, 0x44FF0000u, rd32(ram, 0x355DA0),
+    const u32 fl[7] = {focal, std::bit_cast<u32>(320.0f / wide_x), 0x43700000u, 0x44FF0000u, rd32(ram, 0x355DA0),
                        rd32(ram, kBlock + 0x7C), rd32(ram, kBlock + 0x80)};
     call(ram, 0x00258DB0, nullptr, 0, fl, 7);
 }

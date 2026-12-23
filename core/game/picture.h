@@ -20,6 +20,7 @@ public:
     void draw(std::span<u8> ram, const Canvas& cv);
     bool restore(ByteSpan gs_bin) { return gs_.restore(gs_bin); } // developer aid: the GS of the capture the RAM comes from
     bool timed = false; // developer aid: where the time goes, on stderr
+    bool wide = true; // what is painted fills a wide screen (Canvas::scene)
 
 private:
     gs::Gs gs_;

@@ -1,13 +1,13 @@
 # The user's disc: never in git
-game/
+/game/
 # PCSX2 save states (mid-fight captures): game data, never in git
-saves/
+/saves/
 # decompdecomp's home and projects: toolchains, and decompiler output (progress/ included). Never in git.
-data/
+/data/
 # MCP connection with its bearer token
 opencode.json
 # Builds and every tool output derived from the disc
-build/
+/build/
 # Python bytecode
 __pycache__/
 external-tools/

@@ -364,7 +364,7 @@ void GpuPainter::paint(const gs::DrawState& d, std::span<const gs::Prim> prims) 
         if (p.kind == 0) {
             for (int k = 0; k < 3; k++) {
                 const gs::Vertex& v = p.v[k];
-                corner(v, p.flat ? p.v[2].rgba : v.rgba, float(v.x) / 16 * scale_x_ + 0.5f, float(v.y) / 16 * scale_y_ + 0.5f, v.s, v.t, v.q);
+                corner(v, p.flat ? p.v[2].rgba : v.rgba, (float(v.x) / 16 * d.narrow + d.aside) * scale_x_ + 0.5f, float(v.y) / 16 * scale_y_ + 0.5f, v.s, v.t, v.q);
             }
             continue;
         }
@@ -373,7 +373,7 @@ void GpuPainter::paint(const gs::DrawState& d, std::span<const gs::Prim> prims) 
             const double dx = c.x - a.x, dy = c.y - a.y, len = std::max(1.0, std::hypot(dx, dy)), nx = -dy / len * 8, ny = dx / len * 8;
             const double ex = p.kind == 3 ? 8 : 0;
             const auto put = [&](const gs::Vertex& v, double ox, double oy) {
-                corner(v, p.flat ? c.rgba : v.rgba, float((v.x + ox) / 16 * scale_x_ + 0.5), float((v.y + oy) / 16 * scale_y_ + 0.5), v.s, v.t, v.q);
+                corner(v, p.flat ? c.rgba : v.rgba, float(((v.x + ox) / 16 * d.narrow + d.aside) * scale_x_ + 0.5), float((v.y + oy) / 16 * scale_y_ + 0.5), v.s, v.t, v.q);
             };
             if (p.kind == 3) {
                 for (const auto& [x, y] : {std::pair{-ex, -ex}, {ex, -ex}, {-ex, ex}, {-ex, ex}, {ex, -ex}, {ex, ex}})
@@ -387,18 +387,18 @@ void GpuPainter::paint(const gs::DrawState& d, std::span<const gs::Prim> prims) 
             continue;
         // A sprite covers whole GS pixels, and its texture's coordinates stay within those the GS would reach.
         const float qa = a.q == 0 ? 1 : a.q, qb = c.q == 0 ? 1 : c.q;
-        const auto side = [&](float scale, int from, int to_, float sa, float sb, float times, float& p0, float& p1, float& t0, float& t1, float& lo, float& hi) {
+        const auto side = [&](float scale, float shift, int from, int to_, float sa, float sb, float times, float& p0, float& p1, float& t0, float& t1, float& lo, float& hi) {
             const int n0 = (std::min(from, to_) + 15) >> 4, n1 = (std::max(from, to_) + 15) >> 4;
             const auto at = [&](double n) { return float(sa + (sb - sa) * (n * 16 - from) / (to_ - from)); };
-            p0 = float(int(n0 * double(scale) + 0.5)), p1 = float(int(n1 * double(scale) + 0.5));
-            t0 = at(p0 / scale - 0.5), t1 = at(p1 / scale - 0.5);
+            p0 = float(std::floor(n0 * double(scale) + shift + 0.5)), p1 = float(std::floor(n1 * double(scale) + shift + 0.5));
+            t0 = at((p0 - shift) / scale - 0.5), t1 = at((p1 - shift) / scale - 0.5);
             lo = std::min(at(n0), at(n1 - 1)) * times, hi = std::max(at(n0), at(n1 - 1)) * times;
             return n1 > n0;
         };
         float x0, x1, y0, y1, s0, s1, t0, t1;
         State own_state = st;
-        if (!side(scale_x_, a.x, c.x, a.s / qa, c.s / qb, st.scale[0], x0, x1, s0, s1, own_state.limit[0], own_state.limit[2]) ||
-            !side(scale_y_, a.y, c.y, a.t / qa, c.t / qb, st.scale[1], y0, y1, t0, t1, own_state.limit[1], own_state.limit[3]))
+        if (!side(scale_x_ * d.narrow, d.aside * scale_x_, a.x, c.x, a.s / qa, c.s / qb, st.scale[0], x0, x1, s0, s1, own_state.limit[0], own_state.limit[2]) ||
+            !side(scale_y_, 0, a.y, c.y, a.t / qa, c.t / qb, st.scale[1], y0, y1, t0, t1, own_state.limit[1], own_state.limit[3]))
             continue;
         if (d.tme && !d.copy && !(states_.back() == own_state))
             states_.push_back(own_state);
@@ -409,7 +409,8 @@ void GpuPainter::paint(const gs::DrawState& d, std::span<const gs::Prim> prims) 
     const u32 count = u32(verts_.size()) - first;
     if (count == 0)
         return;
-    const int sx0 = across(d.x0), sy0 = down(d.y0), sx1 = std::min(across(d.x1 + 1), across(to->w)), sy1 = std::min(down(d.y1 + 1), down(to->h));
+    const bool all_across = d.x0 <= 0 && d.x1 >= 639;
+    const int sx0 = all_across ? 0 : across(d.x0 * d.narrow + d.aside), sy0 = down(d.y0), sx1 = all_across ? across(to->w) : std::min(across((d.x1 + 1) * d.narrow + d.aside), across(to->w)), sy1 = std::min(down(d.y1 + 1), down(to->h));
     if (sx1 <= sx0 || sy1 <= sy0)
         return;
     // One paint is up to four draws over the same corners; a run of paints alike keeps them together when their order

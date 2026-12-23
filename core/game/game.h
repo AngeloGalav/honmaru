@@ -87,6 +87,7 @@ private:
     std::unique_ptr<Film> film_;
     u32 film_how_ = 0; // how the film ended (film_over)
     std::vector<u32> px_, last_px_;
+    float narrow_ = 1; // Canvas::narrow
 };
 
 } // namespace t4r

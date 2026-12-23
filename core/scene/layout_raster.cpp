@@ -48,6 +48,26 @@ int LayoutRaster::draw(std::span<const u8> ram, const std::vector<LayoutGsCmd>& 
         begin_frame(w, h);
     State st;
     int drawn = 0;
+    // On a wide screen: the sprites that are strips of one picture (layout2d.md §2.5, each going on where the one before it ends), when
+    // together they go from side to side.
+    std::vector<bool> across(cmds.size());
+    if (cv.painter() && cv.narrow != 1)
+        for (size_t k = 0, end; k < cmds.size(); k = std::max(end, k + 1)) {
+            end = k;
+            if (cmds[k].kind != LayoutGsCmd::kSprite && cmds[k].kind != LayoutGsCmd::kFlat)
+                continue;
+            const s32* const first = cmds[k].q;
+            int low = std::min(first[8], first[16]), high = std::max(first[8], first[16]);
+            for (end = k + 1; end < cmds.size() && cmds[end].kind == cmds[k].kind; end++) {
+                const s32* const q = cmds[end].q;
+                const int a = std::min(q[8], q[16]), b = std::max(q[8], q[16]);
+                if (std::abs(q[9] - first[9]) > 16 || std::abs(q[17] - first[17]) > 16 || (std::abs(a - high) > 16 && std::abs(b - low) > 16))
+                    break;
+                low = std::min(low, a), high = std::max(high, b);
+            }
+            if (low - kOffX <= 16 && high - kOffX >= 639 * 16)
+                std::fill(across.begin() + std::ptrdiff_t(k), across.begin() + std::ptrdiff_t(end), true);
+        }
     for (const LayoutGsCmd& c : cmds) {
         if (c.kind == LayoutGsCmd::kPicture) {
             st.picture = u32(c.value);
@@ -79,6 +99,8 @@ int LayoutRaster::draw(std::span<const u8> ram, const std::vector<LayoutGsCmd>& 
         const int sa = int(st.alpha & 3), sb = int(st.alpha >> 2 & 3), sc = int(st.alpha >> 4 & 3),
                   sd = int(st.alpha >> 6 & 3), fix = int(st.alpha >> 32 & 0xFF);
         if (cv.painter()) { // the same state and shape for the GS's painter
+            Canvas wide = cv;
+            wide.whole = cv.whole || across[size_t(&c - cmds.data())];
             Canvas::Rule rule{.blend = true, .alpha = st.alpha, .linear = bilinear};
             const auto end = [&](int shift) { return int(st.scissor >> shift & 0x7FF); };
             rule.x0 = end(0), rule.x1 = end(16), rule.y0 = end(32), rule.y1 = end(48);
@@ -101,7 +123,7 @@ int LayoutRaster::draw(std::span<const u8> ram, const std::vector<LayoutGsCmd>& 
                         cv.triangle(d, p[k - 2], p[k - 1], p[k], false);
             } else {
                 const s32* q = c.q;
-                cv.sprite(d, {.x = q[8] - kOffX, .y = q[9] - kOffY, .u = double(q[4]), .v = double(q[5])},
+                wide.sprite(d, {.x = q[8] - kOffX, .y = q[9] - kOffY, .u = double(q[4]), .v = double(q[5])},
                           {.x = q[16] - kOffX, .y = q[17] - kOffY, .u = double(q[12]), .v = double(q[13]), .rgba = {q[0], q[1], q[2], q[3]}, .z = u32(q[18]) >> 4 & 0xFFFFFF});
             }
             continue;

@@ -25,7 +25,7 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
         std::fprintf(stderr, "picture: FRAME %llX %llX\n", (unsigned long long)gs_.regs.ctx[0].frame, (unsigned long long)gs_.regs.ctx[1].frame);
     if (cv.painter()) {
         gs_.sync();
-        cv.scene();
+        cv.scene(wide);
     } else {
         gs_.read_frame(0, 10, 0, 640, 448, cv.px);
         for (int i = 0; i < 640 * 448; i++)

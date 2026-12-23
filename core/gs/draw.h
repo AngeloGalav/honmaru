@@ -70,6 +70,7 @@ struct DrawState {
     u32 fbmsk = 0, zmax = 0xFFFFFFFF;
     bool fb16 = false, fb24 = false;
     bool smooth = false; // the 2D layers: filtered where the picture is larger than the GS's
+    float narrow = 1, aside = 0; // where it goes: x times the one plus the other, in the GS's pixels (docs/WIDESCREEN.md)
     bool copy = false;   // the texture is a buffer of the same size: pixel for pixel
 };
 

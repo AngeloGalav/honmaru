@@ -6,6 +6,7 @@
 #include "base/ee_float.h"
 #include "disc/elf.h"
 #include "fight/boot.h"
+#include "fight/camera_view.h"
 #include "fight/dispatch.h"
 #include "fight/fight_end.h"
 #include "fight/layout2d.h"
@@ -229,6 +230,10 @@ Game::Shown Game::frame(u32 pad) {
             return {.pixels = px_.data()};
         }
     }
+    // The stages' camera takes in more at the sides of a wide picture; the story's pictures were painted for the console's.
+    const float shape = on_.painter() ? on_.shape() : 4.0f / 3;
+    narrow_ = shape > 4.0f / 3 ? 4.0f / 3 / shape : 1;
+    fight::wide_x = narrow_;
     step(pad);
     std::fill(px_.begin(), px_.end(), 0xFF000000);
     if (mode() == 8) { // the film's own picture comes next
@@ -236,7 +241,9 @@ Game::Shown Game::frame(u32 pad) {
         return {.pixels = px_.data()};
     }
     gs::Painter* const painter = on_.painter();
-    draw(painter ? Canvas(*painter) : Canvas(px_.data(), kWidth, kHeight));
+    Canvas cv = painter ? Canvas(*painter) : Canvas(px_.data(), kWidth, kHeight);
+    cv.narrow = narrow_;
+    draw(cv);
     ++frame_;
     wr32(ram_, 0x2D6C40, 0); // the story scene's draw 0x249A68 clears its flag every frame, in the frames drawn without it too
 
@@ -283,6 +290,7 @@ void Game::draw_scene(const Canvas& cv) {
     if (!picture_)
         picture_ = std::make_unique<GamePicture>(on_.workers(), cv.painter());
     picture_->timed = time_picture;
+    picture_->wide = !(mode() == 4 && rd32(ram_, kState) == 28);
     fight::dispatch_set_outside(main_menu_outside);
     picture_->draw(ram_, cv);
 }
@@ -366,7 +374,12 @@ void Game::draw(const Canvas& cv) {
         texts();
         lists_.draw_records_and_reset(ram_, cv);
         break;
-    case 1: case 5: lists_.draw_title_and_reset(ram_, cv); break;
+    case 1: case 5: { // the logos are pictures as wide as the screen
+        Canvas middle = cv;
+        middle.middle = true;
+        lists_.draw_title_and_reset(ram_, middle);
+        break;
+    }
     case 9: lists_.draw_ending_and_reset(ram_, cv); break;
     default: lists_.draw_and_reset(ram_, cv); break;
     }
