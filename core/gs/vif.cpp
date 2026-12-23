@@ -226,6 +226,8 @@ size_t Vif1::chain(std::span<const u8> ram, std::span<const u8> scratch, u32 tag
             return a + n <= scratch.size() ? scratch.data() + a : nullptr;
         }
         a &= 0x1FFFFFFF;
+        if (a - copy_of.at < copy_of.bytes.size())
+            return a - copy_of.at + n <= copy_of.bytes.size() ? copy_of.bytes.data() + (a - copy_of.at) : nullptr;
         return a + n <= ram.size() ? ram.data() + a : nullptr;
     };
     for (size_t count = 1; count < 200000; count++) {

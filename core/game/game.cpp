@@ -326,7 +326,7 @@ Game::Shown Game::frame(u32 pad, std::optional<u32> second) {
 Game::Spent Game::spent() {
     Spent s = std::exchange(spent_, {});
     if (picture_)
-        s.lists = std::exchange(picture_->spent.lists, 0), s.geometry = std::exchange(picture_->spent.geometry, 0);
+        s.lists = std::exchange(picture_->spent.lists, 0), s.geometry = picture_->spent.geometry.exchange(0);
     return s;
 }
 

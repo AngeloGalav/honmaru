@@ -6,6 +6,7 @@
 
 #include "base/bytes.h"
 #include "base/ee_float.h"
+#include "base/ee_vec.h"
 
 #include <array>
 
@@ -159,6 +160,10 @@ inline Mat identity() { // 0x1D59D8
 // 0x1D57C0(dst, b, a): row i of dst = a[i] (as a row vector) times b, the four rows read first.
 inline Mat mat_mul(const Mat& a, const Mat& b) {
     Mat r;
+#if T4R_EE_VEC
+    ee::v4::rows(b[0].v, a[0].v, r[0].v, 4);
+    return r;
+#endif
     for (u32 i = 0; i < 4; i++)
         for (u32 l = 0; l < 4; l++)
             r[i].v[l] = fmadd(fmadd(fmadd(fmul(b[0].v[l], a[i].v[0]), b[1].v[l], a[i].v[1]), b[2].v[l],
@@ -215,6 +220,10 @@ inline u32 normalize3_to(std::span<u8> ram, u32 dst, u32 src) {
 // 0x1D5750(dst, m, v): v (row) times m.
 inline V4 vec_mat(const Mat& m, const V4& v) {
     V4 r;
+#if T4R_EE_VEC
+    ee::v4::rows(m[0].v, v.v, r.v, 1);
+    return r;
+#endif
     for (u32 l = 0; l < 4; l++)
         r.v[l] = fmadd(fmadd(fmadd(fmul(m[0].v[l], v.v[0]), m[1].v[l], v.v[1]), m[2].v[l], v.v[2]),
                           m[3].v[l], v.v[3]);

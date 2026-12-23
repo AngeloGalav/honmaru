@@ -2,7 +2,7 @@
 # tools/check_core.py keeps it so. A port links t4r_game and gives it a Platform (platform/platform.h).
 
 # Byte access and the PS2's floats.
-add_library(t4r_base STATIC base/ee_float.cpp)
+add_library(t4r_base STATIC base/ee_float.cpp base/ee_vec.cpp)
 target_include_directories(t4r_base PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 # The disc: ISO9660, the program, the DATA.BIN archive and its formats (docs/formats/data_bin.md).

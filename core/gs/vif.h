@@ -19,6 +19,11 @@ class Vif1 {
     // Walk the chain whose first tag is at `tag`; stops at END, REFE or an unbalanced RET. `scratch` is
     // the scratchpad (addresses with bit 31). Returns the number of tags, 0 if the chain is broken.
     size_t chain(std::span<const u8> ram, std::span<const u8> scratch, u32 tag);
+    // Part of the RAM as it was when the list was made; chain() reads it there.
+    struct Copy {
+        u32 at = 0;
+        ByteSpan bytes;
+    } copy_of;
     void feed(const u8* data, size_t bytes); // VIF codes, whole words; a code's data may span calls
 
     alignas(16) u8 mem[16384]{}; // VU1's data memory

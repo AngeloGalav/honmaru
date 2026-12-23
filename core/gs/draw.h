@@ -3,6 +3,7 @@
 // What the GS draws, as its two painters get it: the threads' rasteriser (gs.cpp) and a GPU (ports/linux/render/gpu_painter.h).
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <span>
 #include <vector>
@@ -101,6 +102,9 @@ class Painter {
     // Whether it takes this mesh (gs/mesh.h; null: any at all), then draws of parts of it, by triangles that nobody has clipped or turned away.
     virtual bool takes(const std::shared_ptr<const Mesh>& mesh) { return (void)mesh, false; }
     virtual void mesh(const DrawState& state, const Mesh& mesh, const MeshPart& part, const MeshPlace& place) { (void)state, (void)mesh, (void)part, (void)place; }
+    // Work of this picture's that can wait for its turn among what is painted (gs/later.h); false: do it now. What it draws goes to direct().
+    virtual bool later(std::function<void()> work) { return (void)work, false; }
+    virtual Painter* direct() { return this; }
 };
 
 } // namespace t4r::gs

@@ -6729,3 +6729,17 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
   of timing text have changed since.
 - `base/probe.h`: timers for a port that asks (`T4R_PROBES`), nothing otherwise.
 - Not done: baking in the packer (meshes are made at first use), programs 0x65, 0x3ED, 0x37D, 0x780 as meshes.
+
+## 2026-12-23 — J9: the GS on a thread of its own, the EE's vectors four at a time (for the Vita)
+
+- **Target (Angelo, 2026-12-23): a stable 60 pictures a second on the Vita, always**, with what never changes converted offline. Not reached
+  or measured yet.
+- `gs::Later` and `Painter::later()`: a port may keep a picture's drawing and play it on another thread while the game does its next frame,
+  as the console's DMA does. The frame's display lists are copied; what they refer to is read in the game's RAM, up to a frame late.
+  **Verified**: painted a whole frame late, and on a thread beside the game, the sums of 141 checkpoints (fight, other, demo) are those of
+  painting at once. **Not done**: a thread sanitizer's run (its build crashes before main). Linux paints at once, as before.
+- `ee_vec.h`: additions, products and matrix rows in NEON, bit for bit the EE's. The multiplier's lost carry has a short form when the first
+  number's low 16 bits are 0 (a power of two, say): 1,024 of 65,536 cases keep it. **Verified**: `tools/ee_vec_test`, all 65,536 values
+  against the compressors' own sums, and 2,000,000 rounds in an ARM build under qemu, no difference.
+- A fight frame's work, in x86 instructions with meshes, by tools/cost.sh of honmaru-vita: 22.9 M, 22.0 with the short carry. NEON doesn't show there.
+- Read for ideas, no code taken: kh1-vita (MIT; the same three threads, measured on a console) and PS2RC-Vita (its own share-alike licence).

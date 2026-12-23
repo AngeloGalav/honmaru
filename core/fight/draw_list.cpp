@@ -5,14 +5,19 @@
 namespace t4r::fight {
 
 namespace {
-T4R_THREAD_LOCAL u32 s_at = kDrawList;
+T4R_THREAD_LOCAL u32 s_at = kDrawList, s_most = kDrawList;
 T4R_THREAD_LOCAL bool s_open = false;
 }
 
 u32 draw_list_at() { return s_at; }
+u32 draw_list_most() { return std::max(s_most, s_at); }
 void draw_list_set(u32 at) { s_at = at; }
 bool draw_list_open() { return s_open; }
-void draw_list_open(bool open) { s_open = open; }
+void draw_list_open(bool open) {
+    s_open = open;
+    if (open)
+        s_most = kDrawList;
+}
 
 void draw_send(std::span<u8> ram, const void* from, u32 qwords) {
     const u8* p = static_cast<const u8*>(from);
@@ -21,7 +26,7 @@ void draw_send(std::span<u8> ram, const void* from, u32 qwords) {
         std::memcpy(ram.data() + s_at, p, 16 * n);
         p += 16 * n, qwords -= n, s_at += 16 * n;
         if (s_at == kDrawListEnd)
-            s_at = kDrawList;
+            s_at = kDrawList, s_most = kDrawListEnd;
     }
 }
 

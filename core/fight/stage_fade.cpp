@@ -3,6 +3,7 @@
 #include <array>
 
 #include "base/ee_float.h"
+#include "base/ee_vec.h"
 
 namespace t4r::fight {
 
@@ -36,6 +37,10 @@ void store(std::span<u8> ram, u32 a, const Q& q) {
 // M · v for a matrix given as four rows: lane j = ((M0[j]·v.x + M1[j]·v.y) + M2[j]·v.z) + M3[j]·v.w.
 Q xform(const std::array<Q, 4>& m, const Q& v) {
     Q r;
+#if T4R_EE_VEC
+    ee::v4::rows(m[0].data(), v.data(), r.data(), 1);
+    return r;
+#endif
     for (u32 j = 0; j < 4; j++) {
         u32 acc = ee::mul(m[0][j], v[0]);
         acc = ee::madd(acc, m[1][j], v[1]);

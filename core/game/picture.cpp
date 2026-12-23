@@ -2,11 +2,23 @@
 
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 
 #include "fight/dispatch.h"
 #include "fight/draw_frame.h"
 
 namespace t4r {
+
+size_t GamePicture::send(ByteSpan ram) {
+    size_t tags = 0;
+    for (const u32 list : {fight::kDrawList, fight::kDrawFrame}) {
+        const size_t n = geometry_.chain(ram, {}, list);
+        if (n == 0)
+            std::fprintf(stderr, "picture: the display list at 0x%X is broken\n", list);
+        tags += n;
+    }
+    return tags;
+}
 
 void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     const auto now = [] { return std::chrono::steady_clock::now(); };
@@ -17,9 +29,27 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     fight::draw_frame(ram, fight::hook_call_f);
     fight::draw_list_open(false);
     const auto t1 = now();
-    for (const u32 list : {fight::kDrawList, fight::kDrawFrame})
-        if (geometry_.chain(ram, {}, list) == 0)
-            std::fprintf(stderr, "picture: the display list at 0x%X is broken\n", list);
+    if (cv.painter()) {
+        Lists& l = lists_[turn_];
+        l.size = fight::draw_list_most() + 16 - fight::kDrawList;
+        if (l.size > l.room)
+            l.room = l.size + 65536, l.bytes = std::make_unique_for_overwrite<u8[]>(l.room);
+        std::memcpy(l.bytes.get(), ram.data() + fight::kDrawList, l.size);
+        const auto work = [this, ram, &l] {
+            const auto t = std::chrono::steady_clock::now();
+            geometry_.copy_of = {fight::kDrawList, {l.bytes.get(), l.size}};
+            send(ram);
+            gs_.sync();
+            spent.geometry += u32(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t).count());
+        };
+        if (cv.painter()->later(work)) {
+            turn_ = (turn_ + 1) % std::size(lists_);
+            cv.scene(wide);
+            spent.lists += u32(std::chrono::duration_cast<std::chrono::microseconds>(now() - t0).count());
+            return;
+        }
+    }
+    send(ram);
     const auto t2 = now();
     if (timed)
         std::fprintf(stderr, "picture: FRAME %llX %llX\n", (unsigned long long)gs_.regs.ctx[0].frame, (unsigned long long)gs_.regs.ctx[1].frame);

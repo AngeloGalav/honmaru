@@ -127,12 +127,18 @@ inline void compress42(u32 a, u32 b, u32 c, u32 d, u32& s, u32& k) {
 }
 } // namespace
 
+constexpr u64 kKept = 0x33CCCCCC33333333ull; // by y's bits 10 to 15, its bits 1, 3, 5, 7 and 9 being 0
+
 // The EE's multiplier as measured: radix-4 Booth rows of a's mantissa by b's (a digit of -0 is a zero row; a negative row is
 // the one's complement, its +1 placed in the next row at the row's own column), four 4:2 compressors and a 3:2 in three
 // levels (rows 0-3, 4-7, 8-11 and 12 alone), then a carry-propagate add of the two vectors above column 16 only: the carry
 // out of the low 16 columns is lost, so a product is now and then one below the chopped exact one.
 // Only that carry is worked out, from the low 16 columns, where rows 8 to 12 have nothing but row 7's +1.
 bool lost_carry(u32 x, u32 y) {
+    // A power of two, a small whole number and the like: with nothing in x's low 16 bits only y's count, and the carry stays for
+    // 1,024 of their values. tools/ee_vec_test goes through all of them.
+    if (!(x & 0xFFFF))
+        return (y & 0x2AA) || !(kKept >> (y >> 10 & 63) & 1);
     const u32 digits = y << 1;
     u32 r[9], plus = 0;
     for (int i = 0; i < 8; ++i) {

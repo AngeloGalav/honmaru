@@ -15,6 +15,7 @@ constexpr u32 kDrawList = 0x100000, kDrawListEnd = 0x180000;
 
 // Where the next packet goes: the scratchpad channel's own address register in the original. One per thread.
 u32 draw_list_at();
+u32 draw_list_most(); // the end of what has been written since draw_list_open(true)
 void draw_list_set(u32 at);
 // Whether the 2D goes to the list (or to layout2d.h's sink).
 bool draw_list_open();
