@@ -28,10 +28,9 @@ bool lt(u32 a, u32 b) { return ee::compare(a, b) < 0; }
 bool le(u32 a, u32 b) { return ee::compare(a, b) <= 0; }
 bool eq(u32 a, u32 b) { return ee::compare(a, b) == 0; }
 
-Q load(ByteSpan ram, u32 a) { return {rd32(ram, a), rd32(ram, a + 4), rd32(ram, a + 8), rd32(ram, a + 12)}; }
+Q load(ByteSpan ram, u32 a) { return read_le<Q>(ram, a); }
 void store(std::span<u8> ram, u32 a, const Q& q) {
-    for (u32 i = 0; i < 4; i++)
-        wr32(ram, a + 4 * i, q[i]);
+    write_le<Q>(ram, a, q);
 }
 
 // M · v for a matrix given as four rows: lane j = ((M0[j]·v.x + M1[j]·v.y) + M2[j]·v.z) + M3[j]·v.w.
@@ -52,6 +51,11 @@ Q xform(const std::array<Q, 4>& m, const Q& v) {
 std::array<Q, 4> rows(ByteSpan ram, u32 a) { return {load(ram, a), load(ram, a + 16), load(ram, a + 32), load(ram, a + 48)}; }
 // The object's rows each multiplied by M (the four products of the original's VU0 block).
 std::array<Q, 4> times(const std::array<Q, 4>& m, const std::array<Q, 4>& obj) {
+#if T4R_EE_VEC
+    std::array<Q, 4> r;
+    ee::v4::rows(m[0].data(), obj[0].data(), r[0].data(), 4);
+    return r;
+#endif
     return {xform(m, obj[0]), xform(m, obj[1]), xform(m, obj[2]), xform(m, obj[3])};
 }
 
@@ -181,9 +185,16 @@ void stage_object_update(std::span<u8> ram, u32 obj, s32 pass, const StageFadeHo
     if (flags & 0x400)
         scroll(ram, obj, inst);
     const std::array<Q, 4> view = rows(ram, kView);
-    const Q c = xform(view, load(ram, obj + 0x50));
+    const std::array<Q, 2> own{load(ram, obj + 0x50), load(ram, obj + 0x30)};
+#if T4R_EE_VEC
+    std::array<Q, 2> seen;
+    ee::v4::rows(view[0].data(), own[0].data(), seen[0].data(), 2);
+#else
+    const std::array<Q, 2> seen{xform(view, own[0]), xform(view, own[1])};
+#endif
+    const Q c = seen[0];
     store(ram, obj + 0x60, c);
-    store(ram, obj + 0x40, xform(view, load(ram, obj + 0x30)));
+    store(ram, obj + 0x40, seen[1]);
     const u32 r = rd32(ram, obj + 0x70);
     u32 result = sphere(ram, c, r, kView + 0x150, kView + 0x180);
     if (result == 2)

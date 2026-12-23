@@ -186,22 +186,22 @@ namespace {
 // digit the selection sees the remainder only shifted while the register takes it through the adder with 0. 25 digits
 // (weights 2^0 .. 2^-24), never corrected: the top 24 bits are the result, so a quotient is the chopped one or one above.
 // In software every digit's three possible remainders are formed and the digit picks one with masks (no branches: the digits
-// are random). No register mask either: bits only move up, and the selection reads fixed places.
+// are random). No register mask either: bits only move up, and the selection reads fixed places, so 32 bits do.
 u32 srt_quotient(u32 x, u32 y) {
-    const u64 d = u64(y) << 1, nd = ~d; // 25 fraction bits; -d as ~d plus a carry-in
-    u64 s = x, c = 0, vs = s, vc = 0;   // x / 2
-    s64 q = 0;
+    const u32 d = y << 1, nd = ~d; // 25 fraction bits; -d as ~d plus a carry-in
+    u32 s = x, c = 0, vs = s, vc = 0; // x / 2
+    u32 q = 0;
     for (int j = 0; j < 25; ++j) {
-        const u64 s2 = s << 1, c2 = c << 1, x2 = s2 ^ c2, a2 = s2 & c2;
-        const u32 top = u32((vs >> 23) + (vc >> 23)) & 7, low = u32((vs | vc) >> 22) & 1;
-        const u64 zero = 0 - u64((0xC001u >> (top * 2 + low)) & 1), neg = 0 - u64(top >> 2); // 0: top 0 with low 0, or top 7
-        const u64 plus = ~zero & ~neg, minus = ~zero & neg;
+        const u32 s2 = s << 1, c2 = c << 1, x2 = s2 ^ c2, a2 = s2 & c2;
+        const u32 top = ((vs >> 23) + (vc >> 23)) & 7, low = ((vs | vc) >> 22) & 1;
+        const u32 zero = 0 - ((0xC001u >> (top * 2 + low)) & 1), neg = 0 - (top >> 2); // 0: top 0 with low 0, or top 7
+        const u32 plus = ~zero & ~neg, minus = ~zero & neg;
         s = (x2 & zero) | ((x2 ^ nd) & plus) | ((x2 ^ d) & minus);
         c = ((a2 << 1) & zero) | ((((a2 | (x2 & nd)) << 1) | 1) & plus) | (((a2 | (x2 & d)) << 1) & minus);
         vs = (s2 & zero) | (s & ~zero), vc = (c2 & zero) | (c & ~zero);
-        q = q * 2 + s64(plus & 1) - s64(minus & 1);
+        q = q * 2 + (plus & 1) - (minus & 1);
     }
-    return u32(u64(q) >> ((q >> 24) ? 1 : 0)) & 0xFFFFFFu;
+    return q >> (q >> 24 ? 1 : 0) & 0xFFFFFFu;
 }
 
 // The same unit's square root: the root s built from 0 by 25 digits (weights 2^-1 .. 2^-25) of the same selection, the
@@ -209,21 +209,21 @@ u32 srt_quotient(u32 x, u32 y) {
 // fraction bits; the root multiple s + q 2^-(j+2) enters the adder at 25 fraction bits (complemented there, its carry-in at
 // that last place). Uncorrected; the top 24 bits of s are the result.
 u32 srt_root(u32 x, bool odd) {
-    constexpr u64 kAdder = ~u64(1); // the multiple's bits at the adder (not its 26th fraction bit)
-    u64 s = u64(x) << int(odd), c = 0, vs = s, vc = 0, root = 0; // x' / 2 and s at 26 fraction bits
+    constexpr u32 kAdder = ~1u; // the multiple's bits at the adder (not its 26th fraction bit)
+    u32 s = x << int(odd), c = 0, vs = s, vc = 0, root = 0; // x' / 2 and s at 26 fraction bits
     for (int j = 0; j < 25; ++j) {
-        const u64 s2 = s << 1, c2 = c << 1, x2 = s2 ^ c2, a2 = s2 & c2;
-        const u64 step = u64(1) << (24 - j); // 2^-(j+2)
-        const u64 mp = ~(root + step) & kAdder, mn = (root - step) & kAdder; // -(s + step): complement plus a carry-in
-        const u32 top = u32((vs >> 24) + (vc >> 24)) & 7, low = u32((vs | vc) >> 23) & 1;
-        const u64 zero = 0 - u64((0xC001u >> (top * 2 + low)) & 1), neg = 0 - u64(top >> 2);
-        const u64 plus = ~zero & ~neg, minus = ~zero & neg;
+        const u32 s2 = s << 1, c2 = c << 1, x2 = s2 ^ c2, a2 = s2 & c2;
+        const u32 step = 1u << (24 - j); // 2^-(j+2)
+        const u32 mp = ~(root + step) & kAdder, mn = (root - step) & kAdder; // -(s + step): complement plus a carry-in
+        const u32 top = ((vs >> 24) + (vc >> 24)) & 7, low = ((vs | vc) >> 23) & 1;
+        const u32 zero = 0 - ((0xC001u >> (top * 2 + low)) & 1), neg = 0 - (top >> 2);
+        const u32 plus = ~zero & ~neg, minus = ~zero & neg;
         s = (x2 & zero) | ((x2 ^ mp) & plus) | ((x2 ^ mn) & minus);
         c = ((a2 << 1) & zero) | ((((a2 | (x2 & mp)) << 1) | 2) & plus) | (((a2 | (x2 & mn)) << 1) & minus);
         vs = (s2 & zero) | (s & ~zero), vc = (c2 & zero) | (c & ~zero);
         root += (2 * step) & plus, root -= (2 * step) & minus;
     }
-    return u32(root >> 2) & 0xFFFFFFu;
+    return root >> 2 & 0xFFFFFFu;
 }
 } // namespace
 
@@ -254,8 +254,10 @@ u32 quotient(u32 x, u32 y) { // (24-bit mantissas)
     // The recurrence is the chopped quotient where it cannot end above it: an exact one, and for x >= y one whose dropped
     // half (the 25th digit, a guard) is under 1/2 (its remainder stays under d, so the 25 digits are within one of q).
     const bool big = x >= y;
-    const u64 n = u64(x) << (big ? 23 : 24), chop = n / y, rem = n - chop * y;
-    r = rem == 0 || (big && 2 * rem < y) ? u32(chop) : srt_quotient(x, y);
+    // In doubles, which a processor without a division of whole numbers has: x 2^23 or 2^24 is exact, and the quotient, under 2^25, lies
+    // 2^-24 or more from a whole number it isn't, so rounding never takes it to one. The remainder fits 32 bits.
+    const u32 up = big ? 23 : 24, chop = u32(double(x) * double(1u << up) / double(y)), rem = (x << up) - chop * y;
+    r = rem == 0 || (big && 2 * rem < y) ? chop : srt_quotient(x, y);
     g_quotients.put(slot, key, r);
     return r;
 }
@@ -305,21 +307,6 @@ u32 sqrt(u32 a, Flags* f) {
 
 // The square root first, then the division (the same unit twice).
 u32 rsqrt(u32 a, u32 b, Flags* f) { return div(a, sqrt(b, f), f); }
-
-int compare(u32 a, u32 b) {
-    double x = to_double(a), y = to_double(b);
-    return x < y ? -1 : (x > y ? 1 : 0);
-}
-
-u32 max(u32 a, u32 b) { return compare(a, b) >= 0 ? a : b; }
-u32 min(u32 a, u32 b) { return compare(a, b) <= 0 ? a : b; }
-
-s32 to_int(u32 a) {
-    double v = std::trunc(to_double(a));
-    if (v >= 2147483647.0) return 0x7FFFFFFF;
-    if (v <= -2147483648.0) return s32(0x80000000u);
-    return s32(v);
-}
 
 u32 from_int(s32 v, Round r) { return from_double(double(v), r); }
 

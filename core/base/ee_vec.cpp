@@ -3,10 +3,87 @@
 #if T4R_EE_VEC
 namespace t4r::ee::v4 {
 
+namespace {
+T4R_EE_INLINE bool any(Q a) { return vget_lane_u64(vreinterpret_u64_u32(vorr_u32(vget_low_u32(a), vget_high_u32(a))), 0) != 0; }
+
+struct Factor { // four numbers taken apart
+    Q raw, some, e, m; // some: all ones where it is not nothing; e: the exponent, less 127 for the second one
+};
+T4R_EE_INLINE Factor apart(Q a, u32 less) {
+    const Q e = exponent(a);
+    return {a, vtstq_u32(e, e), vsubq_u32(e, all(less)), mantissa(a)};
+}
+// Exponents out of 1 to 254 are left to the careful way: `odd` marks them.
+T4R_EE_INLINE Q outside(Q e) { return vcgeq_u32(vsubq_u32(e, all(1)), all(254)); }
+
+// The product as mul() has it where neither `odd` nor `may` is marked: those are its rare cases.
+template <int kLane>
+T4R_EE_INLINE Q product(const Factor& a, const Factor& b, Q short_b, Q& odd, Q& may) {
+    const uint32x2_t mb = kLane < 2 ? vget_low_u32(b.m) : vget_high_u32(b.m), eb = kLane < 2 ? vget_low_u32(b.e) : vget_high_u32(b.e),
+                     rb = kLane < 2 ? vget_low_u32(b.raw) : vget_high_u32(b.raw), sb = kLane < 2 ? vget_low_u32(b.some) : vget_high_u32(b.some),
+                     lb = kLane < 2 ? vget_low_u32(short_b) : vget_high_u32(short_b);
+    constexpr int k = kLane & 1;
+    const Q h = vcombine_u32(vshrn_n_u64(vmull_lane_u32(vget_low_u32(a.m), mb, k), 16), vshrn_n_u64(vmull_lane_u32(vget_high_u32(a.m), mb, k), 16));
+    const Q hi = vshrq_n_u32(h, 31), w = vshlq_u32(h, vreinterpretq_s32_u32(veorq_u32(hi, all(1))));
+    const Q some = vandq_u32(a.some, vdupq_lane_u32(sb, k)), e = vaddq_u32(vaddq_u32(a.e, vdupq_lane_u32(eb, k)), hi);
+    odd = vorrq_u32(odd, vandq_u32(outside(e), some));
+    may = vorrq_u32(may, vandq_u32(vbicq_u32(vdupq_lane_u32(lb, k), vtstq_u32(w, all(0xFF))), some));
+    const Q size = vandq_u32(vsliq_n_u32(vshrq_n_u32(w, 8), e, 23), some);
+    return vbslq_u32(all(0x80000000u), veorq_u32(a.raw, vdupq_lane_u32(rb, k)), size);
+}
+
+// add() of two that have no denormals, but for what `odd` marks.
+T4R_EE_INLINE Q sum(Q a, Q b, Q& odd) {
+    const Q top = all(0x80000000u), ma = vbicq_u32(a, top), mb = vbicq_u32(b, top);
+    const Q x = vmaxq_u32(ma, mb), y = vminq_u32(ma, mb), ex = vshrq_n_u32(x, 23), ey = vshrq_n_u32(y, 23);
+    const Q signs = vbslq_u32(vcgtq_u32(mb, ma), b, a); // the larger's, in the top bit
+    const Q big = vshlq_n_u32(mantissa(x), 1);
+    const int32x4_t by = vmaxq_s32(vreinterpretq_s32_u32(vsubq_u32(vaddq_u32(ey, all(1)), ex)), vdupq_n_s32(-31));
+    const Q small = vandq_u32(vshlq_u32(mantissa(y), by), vtstq_u32(y, y));
+    const Q against = vreinterpretq_u32_s32(vshrq_n_s32(vreinterpretq_s32_u32(veorq_u32(a, b)), 31));
+    const Q s = vaddq_u32(big, vsubq_u32(veorq_u32(small, against), against));
+    const Q lead = vclzq_u32(s), e = vsubq_u32(vaddq_u32(ex, all(7)), lead);
+    const Q there = vandq_u32(vtstq_u32(s, s), vtstq_u32(x, x)); // not nothing
+    odd = vorrq_u32(odd, vandq_u32(outside(e), there));
+    const Q size = vsliq_n_u32(vshrq_n_u32(vshlq_u32(s, vreinterpretq_s32_u32(lead)), 8), e, 23);
+    const Q both = vbicq_u32(vandq_u32(vandq_u32(a, b), top), vtstq_u32(x, x)); // two zeros: a sign when both have it
+    return vorrq_u32(vandq_u32(vbslq_u32(top, signs, size), there), both);
+}
+} // namespace
+
+// The same as rows() of the header for each v: the matrix is taken apart once, and nothing is put together that is taken apart again;
+// what this can't tell goes the careful way.
 void rows(const u32* m, const u32* v, u32* to, u32 n) {
     const Q r[4] = {load(m), load(m + 4), load(m + 8), load(m + 12)};
-    for (u32 k = 0; k < n; k++)
-        store(to + 4 * k, rows(r, load(v + 4 * k)));
+    const Factor f[4] = {apart(r[0], 0), apart(r[1], 0), apart(r[2], 0), apart(r[3], 0)};
+    // Nearly always the last number is 1 (a place) or 0 (a direction): the fourth row by 1 is itself, less its denormals.
+    const Q top = all(0x80000000u), itself = vandq_u32(r[3], vorrq_u32(f[3].some, top)), itself_odd = vandq_u32(outside(f[3].e), f[3].some);
+    for (u32 k = 0; k < n; k++) {
+        const u32 last = v[4 * k + 3];
+        const Q x = load(v + 4 * k), short_x = vtstq_u32(x, all(0xFFFF));
+        const Factor g = apart(x, 127);
+        Q odd = all(0), may = all(0);
+        Q p0 = product<0>(f[0], g, short_x, odd, may), p1 = product<1>(f[1], g, short_x, odd, may), p2 = product<2>(f[2], g, short_x, odd, may), p3;
+        if (last == 0x3F800000)
+            p3 = itself, odd = vorrq_u32(odd, itself_odd);
+        else if (last << 1 == 0)
+            p3 = all(0); // not looked at
+        else
+            p3 = product<3>(f[3], g, short_x, odd, may);
+        if (__builtin_expect(any(may), 0)) {
+            const uint32x2_t lo = vget_low_u32(x), hi = vget_high_u32(x);
+            p0 = mul(r[0], vdupq_lane_u32(lo, 0)), p1 = mul(r[1], vdupq_lane_u32(lo, 1)), p2 = mul(r[2], vdupq_lane_u32(hi, 0)), p3 = mul(r[3], vdupq_lane_u32(hi, 1)); // the same as above where it was no product
+        }
+        const Q all3 = sum(sum(p0, p1, odd), p2, odd);
+        Q all4;
+        if (last << 1 == 0) { // only signs to add, which tell where there is nothing
+            const Q sign = vandq_u32(veorq_u32(r[3], vdupq_lane_u32(vget_high_u32(x), 1)), top);
+            all4 = vbslq_u32(vtstq_u32(all3, all(0x7FFFFFFF)), all3, vandq_u32(all3, sign));
+        } else {
+            all4 = sum(all3, p3, odd);
+        }
+        store(to + 4 * k, __builtin_expect(any(odd), 0) ? rows(r, x) : all4);
+    }
 }
 
 } // namespace t4r::ee::v4

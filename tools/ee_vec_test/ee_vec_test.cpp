@@ -35,6 +35,14 @@ u32 number() {
     }
     return (any() & 0x80000000u) | e << 23 | m;
 }
+// Nothing far from one, so that sums cancel and no product is out of bounds; zeros and round numbers among them.
+u32 tame() {
+    const u32 r = any(), k = r & 15;
+    if (k < 2)
+        return r & 0x80000000u;
+    const u32 m = k < 5 ? any() & 0x7F0000 : k < 6 ? any() & 0x7FFFFF & (0xFFFFFFu << (r >> 8 & 15)) : any() & 0x7FFFFF;
+    return (any() & 0x80000000u) | (r >> 16 & 7 ? 122 + any() % 10 : 90 + any() % 70) << 23 | m;
+}
 // The rows of the multiplier's low 16 columns, added as its compressors do (docs of ee_float.cpp).
 void full(u32 a, u32 b, u32 c, u32& s, u32& k) { s = a ^ b ^ c, k = ((a & b) | (a & c) | (b & c)) << 1; }
 void four(u32 a, u32 b, u32 c, u32 d, u32& s, u32& k) {
@@ -81,9 +89,20 @@ int main(int argc, char** argv) {
         }
     }
     u32 m[16], v[16], to[16];
-    for (u32 n = 0; n < rounds / 8; n++) {
+    for (u32 n = 0; n < rounds / 2; n++) {
         for (u32 k = 0; k < 16; k++)
-            m[k] = number(), v[k] = number();
+            m[k] = n % 4 ? tame() : number(), v[k] = n % 4 ? tame() : number();
+        if (n % 4 == 1) // two products alike but for their sign, or nearly
+            for (u32 k = 0; k < 4; k++)
+                m[4 + k] = (m[k] ^ 0x80000000u) + (n & 8 ? any() & 3 : 0), v[4 * k + 1] = v[4 * k];
+        if (n & 16) // places and directions, as nearly all are; and nothing but signs to add up
+            for (u32 k = 0; k < 4; k++) {
+                const u32 what = any();
+                v[4 * k + 3] = what & 1 ? 0x3F800000 : (what >> 1 & 1) << 31;
+                if ((what >> 2 & 7) == 0)
+                    for (u32 j = 0; j < 3; j++)
+                        v[4 * k + j] = any() & 0x80000000u;
+            }
         ee::v4::rows(m, v, to, 4);
         for (u32 k = 0; k < 16; k++) {
             const u32* w = v + (k & ~3u);

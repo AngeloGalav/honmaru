@@ -166,7 +166,7 @@ bool Geometry::block(u32 at, ByteSpan data) {
         };
         u32 sum = words;
         for (u32 k = 0; k < 6; k++) // far apart, each likely a wait for the memory
-            sum = (sum ^ word_at(u32(u64(words - 1) * k / 5))) * 0x9E3779B1u, sum ^= sum >> 15;
+            sum = (sum ^ word_at((words - 1) * k / 5)) * 0x9E3779B1u, sum ^= sum >> 15;
         Known& e = known_[at];
         found = &e;
         if (e.size != data.size() || e.sum != sum) {

@@ -24,10 +24,9 @@ struct V4 {
 };
 using Mat = std::array<V4, 4>;
 
-inline V4 load(ByteSpan ram, u32 a) { return {{rd32(ram, a), rd32(ram, a + 4), rd32(ram, a + 8), rd32(ram, a + 12)}}; }
+inline V4 load(ByteSpan ram, u32 a) { return read_le<V4>(ram, a); }
 inline void store(std::span<u8> ram, u32 a, const V4& x) {
-    for (u32 i = 0; i < 4; i++)
-        wr32(ram, a + 4 * i, x.v[i]);
+    write_le<V4>(ram, a, x);
 }
 inline V4 add4(const V4& a, const V4& b) { // 0x1D4CF8
     V4 r;

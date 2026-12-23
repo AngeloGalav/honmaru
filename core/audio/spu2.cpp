@@ -2,7 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <numbers>
+
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 namespace t4r::audio {
 
@@ -36,19 +41,41 @@ std::array<s16, 512> kernel() {
 }
 
 // The reverb's half-band filter, 48 to 24 kHz and back (the odd taps are 0 but the middle one).
-constexpr s32 kHalf[10] = {-1, 2, -10, 35, -103, 266, -616, 1332, -2960, 10246};
 constexpr s32 kMiddle = 0x4000;
 
-s32 half_band(const s16* ring, u32 newest) { // 39 taps of a 64-entry ring
-    s64 v = s64(kMiddle) * ring[(newest - 19) & 63];
-    for (u32 k = 0; k < 10; k++)
-        v += s64(kHalf[k]) * (ring[(newest - 2 * k) & 63] + ring[(newest - 38 + 2 * k) & 63]);
-    return s32(v >> 15);
+// Of its 39 taps the even ones are of one half of the samples, every other one, and the middle one of the other half. A ring has 32 of a
+// half, twice, one after the other. The taps' sizes add up to 47,526, so 32 bits hold the sum.
+s32 half_band(const s16* ring, u32 newest) { // the even taps, before the shift
+    static constexpr s16 kEven[10] = {10246, -2960, 1332, -616, 266, -103, 35, -10, 2, -1};
+    static constexpr auto kAll = [] {
+        std::array<s16, 20> t{};
+        for (size_t k = 0; k < 10; k++)
+            t[9 - k] = t[10 + k] = kEven[k];
+        return t;
+    }();
+    const s16* const at = ring + 32 + (newest & 31) - 19;
+#if defined(__ARM_NEON)
+    int32x4_t v = vmull_s16(vld1_s16(at), vld1_s16(kAll.data()));
+    for (int k = 4; k < 20; k += 4)
+        v = vmlal_s16(v, vld1_s16(at + k), vld1_s16(kAll.data() + k));
+    const int32x2_t two = vadd_s32(vget_low_s32(v), vget_high_s32(v));
+    return vget_lane_s32(vpadd_s32(two, two), 0);
+#else
+    s32 v = 0;
+    for (int k = 0; k < 20; k++)
+        v += s32(kAll[size_t(k)]) * at[k];
+    return v;
+#endif
 }
+s32 middle(const s16* ring, u32 at) { return kMiddle * ring[at & 31]; }
+void push(s16* ring, u32 at, s16 v) { ring[at & 31] = ring[32 + (at & 31)] = v; }
 
 } // namespace
 
-Spu2::Spu2() : ram_(kRamSize), gauss_(kernel()) {
+Spu2::Spu2() : ram_(kRamSize) {
+    const std::array<s16, 512> g = kernel();
+    for (u32 f = 0; f < 256; f++) // for the four samples, the oldest first
+        gauss_[f] = {g[0xFF - f], g[0x1FF - f], g[0x100 + f], g[f]};
     // The library's start: a work area at the end of each core's megabyte part.
     for (int c = 0; c < kCores; c++) {
         core_[c].end = c == 0 ? 0x1E0000 : 0x200000;
@@ -69,7 +96,7 @@ void Spu2::key_on(int core, u32 mask) {
         s.at = s.loop = s.start;
         s.phase = 0;
         s.hist[0] = s.hist[1] = 0;
-        std::fill(std::begin(s.before), std::end(s.before), s16(0));
+        std::fill_n(s.pcm, 31, s16(0));
         s.env = kAttack;
         s.level = 0;
         core_[core].ended &= ~(1u << v);
@@ -98,7 +125,7 @@ void Spu2::load_block(int core, int v) {
         const s32 x = clamp16((nibble >> shift) + ((s.hist[0] * kF0[f] + s.hist[1] * kF1[f] + 32) >> 6));
         s.hist[1] = s.hist[0];
         s.hist[0] = x;
-        s.pcm[i] = s16(x);
+        s.pcm[3 + i] = s16(x);
     }
 }
 
@@ -135,88 +162,155 @@ void Spu2::reverb(int core, const Reverb& r, s16 left, s16 right) {
     c.base = c.cursor = c.end - r.size;
 }
 
-void Spu2::run_reverb(Core& c, const s32 in[2], s32 out[2]) {
-    const u32 t = c.tick++;
+// The reverb of a run of samples: `io` has what is sent to it, and gets what comes back.
+void Spu2::run_reverb(Core& c, s32 (*io)[2], u32 n) {
     const Reverb& r = c.rv;
-    for (int s = 0; s < 2; s++)
-        c.down[s][t & 63] = s16(clamp16(in[s]));
     const u32 size = c.end - c.base;
-    const auto wrap = [&](s64 byte) { return c.base + u32((s64(c.cursor - c.base) + byte % size + size) % size); };
-    const auto get = [&](s64 byte) { return s32(s16(rd16(ram_, wrap(byte)))); };
-    const auto put = [&](s64 byte, s32 v) { wr16(ram_, wrap(byte), u16(clamp16(v))); };
-    const int s = int(t & 1); // left on even samples, right on odd ones: 24 kHz each
-    {
-        const s32 x = half_band(c.down[s], t) * r.in[s] >> 15;
+    u32 from_base = c.cursor - c.base; // under `size`
+    u8* const area = ram_.data() + c.base;
+    const auto wrap = [&](s32 byte) {
+        // An offset within the area, or some before it, as the presets have them: a division is dear on some processors.
+        if (byte < 0)
+            byte += s32(size);
+        if (u32(byte) >= size)
+            byte = s32(s64(byte) % s64(size) + (byte < 0 ? s64(size) : 0)), byte = byte == s32(size) ? 0 : byte;
+        const u32 at = from_base + u32(byte);
+        return at >= size ? at - size : at;
+    };
+    const auto get = [&](s32 byte) {
+        s16 v;
+        std::memcpy(&v, area + wrap(byte), 2);
+        return s32(v);
+    };
+    const auto put = [&](s32 byte, s32 v) {
+        const s16 to = s16(clamp16(v));
+        std::memcpy(area + wrap(byte), &to, 2);
+    };
+    for (u32 k = 0; k < n; k++) {
+        const u32 t = c.tick++, at = t >> 1;
+        const int s = int(t & 1); // left on even samples, right on odd ones: 24 kHz each
+        for (int side = 0; side < 2; side++)
+            push(c.down[side][s], at, s16(clamp16(io[k][side])));
+        const s32 x = ((half_band(c.down[s][s], at) + middle(c.down[s][s ^ 1], (t - 19) >> 1)) >> 15) * r.in[s] >> 15;
         const auto reflect = [&](u16 to, u16 from) {
-            const s32 old = get(8 * s64(to) - 2);
-            put(8 * s64(to), (clamp16(x + (get(8 * s64(from)) * r.wall >> 15) - old) * r.iir >> 15) + old);
+            const s32 old = get(8 * s32(to) - 2);
+            put(8 * s32(to), (clamp16(x + (get(8 * s32(from)) * r.wall >> 15) - old) * r.iir >> 15) + old);
         };
         reflect(r.same[s], r.same_src[s]);
         reflect(r.diff[s], r.diff_src[s ^ 1]);
-        s32 v = clamp16((get(8 * s64(r.comb1[s])) * r.comb[0] >> 15) + (get(8 * s64(r.comb2[s])) * r.comb[1] >> 15) +
-                        (get(8 * s64(r.comb3[s])) * r.comb[2] >> 15) + (get(8 * s64(r.comb4[s])) * r.comb[3] >> 15));
-        const auto all_pass = [&](u16 at, s16 len, s16 gain) {
-            const s32 late = get(8 * (s64(at) - len));
+        s32 v = clamp16((get(8 * s32(r.comb1[s])) * r.comb[0] >> 15) + (get(8 * s32(r.comb2[s])) * r.comb[1] >> 15) +
+                        (get(8 * s32(r.comb3[s])) * r.comb[2] >> 15) + (get(8 * s32(r.comb4[s])) * r.comb[3] >> 15));
+        const auto all_pass = [&](u16 to, s16 len, s16 gain) {
+            const s32 late = get(8 * (s32(to) - len));
             v = clamp16(v - (late * gain >> 15));
-            put(8 * s64(at), v);
+            put(8 * s32(to), v);
             v = clamp16((v * gain >> 15) + late);
         };
         all_pass(r.all1[s], r.apf1, r.apf_gain1);
         all_pass(r.all2[s], r.apf2, r.apf_gain2);
-        c.up[s][t & 63] = s16(v);
-        c.up[s ^ 1][t & 63] = 0;
+        push(c.up[s], at, s16(v));
+        if (s == 1 && (from_base += 2) >= size)
+            from_base = 0;
+        // Back to 48 kHz: the other side has nothing at this sample, and only its middle tap falls on one of its own.
+        io[k][s] = clamp16(2 * (half_band(c.up[s], at) >> 15)) * c.depth[s] >> 15;
+        io[k][s ^ 1] = clamp16(2 * (middle(c.up[s ^ 1], (t - 19) >> 1) >> 15)) * c.depth[s ^ 1] >> 15;
     }
-    if (s == 1 && (c.cursor += 2) >= c.end)
-        c.cursor = c.base;
-    for (int k = 0; k < 2; k++)
-        out[k] = clamp16(2 * half_band(c.up[k], t)) * c.depth[k] >> 15;
+    c.cursor = c.base + from_base;
 }
 
-void Spu2::step(s16 out[2]) {
-    constexpr s32 kMaster = 0x3F00 * 2; // both cores' master volume, as the driver sets it
-    s32 carry[2] = {};                  // core 0's output, core 1's input
-    for (int n = 0; n < kCores; n++) {
-        Core& c = core_[n];
-        s32 dry[2] = {carry[0], carry[1]}, wet[2] = {};
-        for (int v = 0; v < kVoices; v++) {
-            Voice& s = c.voice[v];
-            if (s.env == kOff)
-                continue;
-            const int i = int(s.phase >> 12);
-            const u32 f = s.phase >> 4 & 0xFF;
-            const auto at = [&](int k) { return s32(k >= 0 ? s.pcm[k] : s.before[k + 3]); };
-            const s32 x = (gauss_[0xFF - f] * at(i - 3) + gauss_[0x1FF - f] * at(i - 2) + gauss_[0x100 + f] * at(i - 1) + gauss_[f] * at(i)) >> 15;
-            const s32 e = x * s.level >> 15;
-            for (int k = 0; k < 2; k++) {
-                const s32 y = e * s32(s.vol[k] * 2) >> 15;
-                dry[k] += y;
-                if (c.sends >> v & 1)
-                    wet[k] += y;
-            }
-            envelope(s);
-            s.phase += std::min<u32>(s.pitch, 0x3FFF);
-            if (s.phase >> 12 >= 28) {
-                s.phase -= 28 << 12;
-                std::copy(s.pcm + 25, s.pcm + 28, s.before);
-                s.at = (s.at + 16) & (kRamSize - 1);
-                if (s.flags & 1) { // the last block: loop, or stop
-                    c.ended |= 1u << v;
-                    s.at = s.loop;
-                    if (!(s.flags & 2)) {
-                        s.env = kOff;
-                        s.level = 0;
-                    }
+// A voice's next samples, before its volumes; fewer than n when it ends.
+u32 Spu2::run_voice(int core, int v, s32* to, u32 n) {
+    Core& c = core_[core];
+    Voice& s = c.voice[v];
+    const u32 pitch = std::min<u32>(s.pitch, 0x3FFF);
+    u32 k = 0;
+    while (k < n && s.env != kOff) {
+        const bool steady = s.env == kSustain && s.level == 0x7FFF; // most of the time
+        do {
+            const s16* const at = s.pcm + (s.phase >> 12);
+            const s16* const g = gauss_[s.phase >> 4 & 0xFF].data();
+            to[k++] = ((g[0] * at[0] + g[1] * at[1] + g[2] * at[2] + g[3] * at[3]) >> 15) * s.level >> 15;
+            if (!steady)
+                envelope(s);
+            s.phase += pitch;
+        } while (k < n && s.phase >> 12 < 28 && s.env != kOff);
+        if (s.phase >> 12 >= 28) {
+            s.phase -= 28 << 12;
+            std::copy(s.pcm + 28, s.pcm + 31, s.pcm);
+            s.at = (s.at + 16) & (kRamSize - 1);
+            if (s.flags & 1) { // the last block: loop, or stop
+                c.ended |= 1u << v;
+                s.at = s.loop;
+                if (!(s.flags & 2)) {
+                    s.env = kOff;
+                    s.level = 0;
                 }
-                load_block(n, v);
             }
+            load_block(core, v);
         }
-        s32 back[2];
-        run_reverb(c, wet, back);
-        for (int k = 0; k < 2; k++)
-            carry[k] = clamp16(clamp16(dry[k]) + back[k]) * kMaster >> 15;
     }
-    out[0] = s16(carry[0]);
-    out[1] = s16(carry[1]);
+    return k;
+}
+
+// How many samples there are, n at most, up to the one at whose end a voice of core 1 reaches the block that is watched for.
+u32 Spu2::until_reached(u32 n) const {
+    for (const Voice& s : core_[1].voice) {
+        if (s.env == kOff)
+            continue;
+        const u32 pitch = std::min<u32>(s.pitch, 0x3FFF);
+        u32 phase = s.phase, at = s.at, loop = s.loop;
+        u8 flags = s.flags;
+        for (u32 k = 0; k < n;) {
+            while (k < n && phase >> 12 < 28)
+                phase += pitch, k++;
+            if (phase >> 12 < 28)
+                break;
+            phase -= 28 << 12;
+            at = flags & 1 ? loop : (at + 16) & (kRamSize - 1);
+            if (at == watch_) {
+                n = k;
+                break;
+            }
+            if ((flags & 3) == 1)
+                break; // it stops
+            flags = ram_[at + 1];
+            if (flags & 4)
+                loop = at;
+        }
+    }
+    return n;
+}
+
+u32 Spu2::run(s16* out, u32 n) {
+    constexpr s32 kMaster = 0x3F00 * 2; // both cores' master volume, as the driver sets it
+    constexpr u32 kRun = 64;
+    n = reached_ ? std::min(n, 1u) : until_reached(std::min(n, kRun));
+    s32 carry[kRun][2] = {}; // core 0's output, core 1's input
+    for (int k = 0; k < kCores; k++) {
+        Core& c = core_[k];
+        s32 wet[kRun][2] = {}, one[kRun];
+        for (int v = 0; v < kVoices; v++) {
+            if (c.voice[v].env == kOff)
+                continue;
+            const s32 left = c.voice[v].vol[0] * 2, right = c.voice[v].vol[1] * 2;
+            const u32 m = run_voice(k, v, one, n);
+            if (c.sends >> v & 1)
+                for (u32 i = 0; i < m; i++) {
+                    const s32 l = one[i] * left >> 15, r = one[i] * right >> 15;
+                    carry[i][0] += l, carry[i][1] += r, wet[i][0] += l, wet[i][1] += r;
+                }
+            else
+                for (u32 i = 0; i < m; i++)
+                    carry[i][0] += one[i] * left >> 15, carry[i][1] += one[i] * right >> 15;
+        }
+        run_reverb(c, wet, n);
+        for (u32 i = 0; i < n; i++)
+            for (int side = 0; side < 2; side++)
+                carry[i][side] = clamp16(clamp16(carry[i][side]) + wet[i][side]) * kMaster >> 15;
+    }
+    for (u32 i = 0; i < n; i++)
+        out[2 * i] = s16(carry[i][0]), out[2 * i + 1] = s16(carry[i][1]);
+    return n;
 }
 
 } // namespace t4r::audio

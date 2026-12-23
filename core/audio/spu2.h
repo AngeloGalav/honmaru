@@ -47,15 +47,16 @@ public:
     bool reached() const { return reached_; }
     u32 position(int core, int voice) const { return core_[core].voice[voice].at; }
 
-    // One output frame (left, right).
-    void step(s16 out[2]);
+    // Up to n output frames (left, right); fewer when the watched block is reached, right after that one. How many.
+    u32 run(s16* out, u32 n);
+    void step(s16 out[2]) { run(out, 1); }
 
 private:
     enum Phase : u8 { kOff, kAttack, kDecay, kSustain, kRelease };
     struct Voice {
         u16 vol[2] = {}, pitch = 0;
         u32 start = 0, at = 0, loop = 0, phase = 0; // the position in the block, 12 fraction bits
-        s16 pcm[28] = {}, before[3] = {};           // the block, and the three samples before it
+        s16 pcm[31] = {};                           // the block, after the three samples before it
         s32 hist[2] = {};
         u8 flags = 0;
         Phase env = kOff;
@@ -67,16 +68,18 @@ private:
         Reverb rv;
         s16 depth[2] = {};
         u32 base = 0, end = 0, cursor = 0;
-        s16 down[2][64] = {}, up[2][64] = {};
+        s16 down[2][2][64] = {}, up[2][64] = {}; // rings of the reverb's filters: by side, and by the sample's being even or odd
         u32 tick = 0;
     };
     void load_block(int core, int v);
-    void run_reverb(Core& c, const s32 in[2], s32 out[2]);
+    void run_reverb(Core& c, s32 (*io)[2], u32 n);
+    u32 run_voice(int core, int voice, s32* to, u32 n);
+    u32 until_reached(u32 n) const;
     static void envelope(Voice& v);
 
     std::vector<u8> ram_;
     std::array<Core, kCores> core_;
-    std::array<s16, 512> gauss_;
+    std::array<std::array<s16, 4>, 256> gauss_;
     u32 watch_ = ~0u;
     bool reached_ = false;
 };

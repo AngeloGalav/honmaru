@@ -5,8 +5,8 @@
 // call, or a word the original leaves from an earlier batch, comes out the same.
 
 #include <memory>
-#include <unordered_map>
 
+#include "base/near_map.h"
 #include "gs/mesh.h"
 #include "gs/vif.h"
 
@@ -50,7 +50,7 @@ class Geometry : public Vif1 {
         u32 size = 0, sum = 0; // the sum of some of its words: another model may have been loaded there
         std::shared_ptr<const Mesh> mesh;
     };
-    std::unordered_map<u32, Known> known_;
+    NearMap<u32, Known, 12> known_;
     u32 instance_ = 0; // counts them
     F4 clip_from_model_[4]{}, lights_[3]{}, colours_[4]{}, view_[4]{}, light0_{};
     F4 last_[2]{};       // the previous two places (stage and two-bone strips)

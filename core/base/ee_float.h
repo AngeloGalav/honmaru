@@ -85,12 +85,12 @@ inline u32 msub(u32 acc, u32 b, u32 c, Flags* f) {
 inline u32 neg(u32 a) { return a ^ 0x80000000u; }
 inline u32 abs(u32 a) { return a & 0x7FFFFFFFu; }
 // -1 / 0 / 1; +0 == -0 and denormals compare as zero.
-int compare(u32 a, u32 b);
-u32 max(u32 a, u32 b);
-u32 min(u32 a, u32 b);
+inline int compare(u32 a, u32 b);
+inline u32 max(u32 a, u32 b) { return compare(a, b) >= 0 ? a : b; }
+inline u32 min(u32 a, u32 b) { return compare(a, b) <= 0 ? a : b; }
 
 // Float to int: truncates toward zero, saturates to INT32_MIN/MAX.
-s32 to_int(u32 a);
+inline s32 to_int(u32 a);
 // Int to float (the FPU's and VU0's conversion).
 u32 from_int(s32 v, Round r = Round::Chop);
 // VU0's fixed-point conversions with n fractional bits (0, 4, 12, 15).
@@ -198,6 +198,11 @@ T4R_EE_INLINE s32 key(u32 x) {
 }
 } // namespace fast
 
+inline int compare(u32 a, u32 b) {
+    const s32 x = fast::key(a), y = fast::key(b);
+    return (x > y) - (x < y);
+}
+inline s32 to_int(u32 a) { return fast::to_int(a); }
 inline u32 add(u32 a, u32 b) { return fast::add(a, b); }
 inline u32 sub(u32 a, u32 b) { return fast::add(a, neg(b)); }
 inline u32 mul(u32 a, u32 b) { return fast::mul(a, b); }

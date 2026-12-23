@@ -560,7 +560,25 @@ void Gs::settle() {
         return;
     const Clock clock(stats.transfer_ms);
     const Transfer was = xfer_;
-    for (const Noted& e : noted_) {
+    // One that a later one covers exactly need not be done: often half of them. The last of each place, by a small table.
+    std::array<u16, 1024> last; // index + 1
+    last.fill(0);
+    const auto same = [](const Noted& a, const Noted& b) {
+        return a.bp == b.bp && a.psm == b.psm && a.bw == b.bw && a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
+    };
+    noted_skip_.assign(noted_.size(), 0);
+    for (size_t k = noted_.size(); k-- > 0;) {
+        const Noted& e = noted_[k];
+        u16& at = last[mix(mix(e.bp, e.psm << 24 | e.w << 12 | e.h), e.x << 12 | e.y) >> 22];
+        if (at && same(noted_[at - 1u], e))
+            noted_skip_[k] = 1;
+        else
+            at = u16(k + 1);
+    }
+    for (size_t k = 0; k < noted_.size(); k++) {
+        const Noted& e = noted_[k];
+        if (noted_skip_[k])
+            continue;
         xfer_ = {true, e.psm, e.bp, e.bw, e.x, e.y, e.w, e.h, 0, 0, 0, 0};
         copy_image(e.data ? e.data : kept_.data() + e.at, e.bytes);
     }

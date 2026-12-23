@@ -117,7 +117,8 @@ void Vif1::unpack(u32 c, const u8* d) {
             });
         return;
     }
-    u32 written = 0;
+    u32 turn = 0; // which of a cycle's writes this is: counted, as a division is dear
+    const u32 turns = std::max(wl_, 1u);
     for (u32 e = 0; e < num; e++) {
         u32 v[4];
         if (vl == 3) {
@@ -147,13 +148,13 @@ void Vif1::unpack(u32 c, const u8* d) {
         for (u32 k = 0; k < 4; k++) {
             u32 x = v[k];
             if (masked) {
-                const u32 m = mask_ >> (std::min(written % std::max(wl_, 1u), 3u) * 8 + 2 * k) & 3;
+                const u32 m = mask_ >> (std::min(turn, 3u) * 8 + 2 * k) & 3;
                 if (m == 3)
                     continue;
                 if (m == 1)
                     x = row_[k];
                 else if (m == 2)
-                    x = col_[std::min(written % std::max(wl_, 1u), 3u)];
+                    x = col_[std::min(turn, 3u)];
             } else if (comps == 3 && k == 3) {
                 continue; // V3 leaves w alone
             } else if (mode_ == 1) {
@@ -163,8 +164,9 @@ void Vif1::unpack(u32 c, const u8* d) {
             }
             std::memcpy(q + 4 * k, &x, 4);
         }
-        written++;
-        a += (cl_ >= wl_ && wl_ && written % wl_ == 0) ? cl_ - wl_ + 1 : 1;
+        if (++turn == turns)
+            turn = 0;
+        a += (cl_ >= wl_ && wl_ && turn == 0) ? cl_ - wl_ + 1 : 1;
     }
 }
 

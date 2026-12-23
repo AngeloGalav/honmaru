@@ -109,30 +109,37 @@ Ret run_port(const Port& p, std::span<u8> ram, const u32 a[8], const u32 f[8], c
     return r;
 }
 
-Ret dispatch(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf, const u32 t[8]) {
-    u32 aa[8] = {}, ff[8] = {};
-    for (u32 i = 0; i < n && i < 8; i++)
-        aa[i] = a[i];
-    for (u32 i = 0; i < nf && i < 8; i++)
-        ff[i] = f[i];
-    if (const Port* p = find_port(addr); p && addr != t_skip) {
-        const Ret r = run_port(*p, ram, aa, ff, t, t_sp - p->frame);
+namespace {
+Ret run_known(const Known& to, std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf, const u32 t[8]) {
+    static constexpr u32 kNone[8] = {};
+    u32 aa[8], ff[8]; // filled by hand: thousands of calls a frame, most with a few of the first and none of the second
+    for (u32 i = 0; i < 8; i++)
+        aa[i] = i < n ? a[i] : 0;
+    if (nf)
+        for (u32 i = 0; i < 8; i++)
+            ff[i] = i < nf ? f[i] : 0;
+    const u32* const fs = nf ? ff : kNone;
+    if (const Port* p = to.port; p && addr != t_skip) {
+        const Ret r = run_port(*p, ram, aa, fs, t, t_sp - p->frame);
         if (!r.declined)
             return r;
     }
-    return (t_outside ? t_outside : no_outside)(ram, addr, aa, n, ff, nf, t_sp);
+    return (t_outside ? t_outside : no_outside)(ram, addr, aa, n, fs, nf, t_sp);
+}
+} // namespace
+
+Ret dispatch(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf, const u32 t[8]) {
+    return run_known(known(addr), ram, addr, a, n, f, nf, t);
 }
 
 bool returns_float(u32 addr) { return known(addr).real; }
 
-u32 hook_call(std::span<u8> ram, u32 addr, const u32* a, u32 n) {
-    const Ret r = dispatch(ram, addr, a, n);
-    return u32(returns_float(addr) ? r.f0 : r.v0);
-}
+u32 hook_call(std::span<u8> ram, u32 addr, const u32* a, u32 n) { return hook_call_f(ram, addr, a, n, nullptr, 0); }
 
 u32 hook_call_f(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf) {
-    const Ret r = dispatch(ram, addr, a, n, f, nf);
-    return u32(returns_float(addr) ? r.f0 : r.v0);
+    const Known& to = known(addr);
+    const Ret r = run_known(to, ram, addr, a, n, f, nf, nullptr);
+    return u32(to.real ? r.f0 : r.v0);
 }
 
 // The frame of a routine that the port of another runs as a plain call (fight_tick's): `from` says whose call this is.

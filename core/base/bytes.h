@@ -37,10 +37,14 @@ struct FormatError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
+// Apart, so that the thousands of reads and writes the ports are made of stay small.
+[[noreturn, gnu::cold, gnu::noinline]] inline void past_end_read() { throw FormatError("read past end of buffer"); }
+[[noreturn, gnu::cold, gnu::noinline]] inline void past_end_write(size_t offset) { throw FormatError("write past end of buffer @" + std::to_string(offset)); }
+
 template <typename T>
 inline T read_le(ByteSpan data, size_t offset) {
     if (offset > data.size() || data.size() - offset < sizeof(T))
-        throw FormatError("read past end of buffer");
+        past_end_read();
     T v;
     std::memcpy(&v, data.data() + offset, sizeof(T));
     return v; // host is little endian on every supported platform
@@ -56,7 +60,7 @@ inline float rdf(ByteSpan d, size_t o) { return read_le<float>(d, o); }
 template <typename T>
 inline void write_le(std::span<u8> data, size_t offset, T v) {
     if (offset > data.size() || data.size() - offset < sizeof(T))
-        throw FormatError("write past end of buffer @" + std::to_string(offset));
+        past_end_write(offset);
     std::memcpy(data.data() + offset, &v, sizeof(T));
 }
 // EE segment aliasing: kseg0/kseg1 addresses (>= 0x80000000) and the uncached mirrors

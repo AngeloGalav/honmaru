@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "base/bytes.h"
+#include "base/near_map.h"
 #include "gs/draw.h"
 #include "gs/vram.h"
 #include "platform/platform.h"
@@ -111,6 +112,7 @@ class Gs {
         u32 psm, bp, bw, x, y, w, h;
     };
     std::vector<Noted> noted_;
+    std::vector<u8> noted_skip_; // settle()'s
     std::vector<u8> kept_;
     std::vector<u16> noted_blocks_;
 
@@ -163,7 +165,7 @@ class Gs {
         u32 stamp = 0, what = 0, palette[4]{};
         std::vector<u16> pages, blocks;
     };
-    std::unordered_map<u64, std::vector<Remembered>> remembered_; // by mesh: two for each part
+    NearMap<u64, std::vector<Remembered>, 12> remembered_; // by mesh: two for each part
     u64 around_ = 0;
     bool around_changed_ = true;
     std::vector<u64> late_cluts_; // TEX0's loads that nothing has needed yet

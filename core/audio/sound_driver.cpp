@@ -448,12 +448,13 @@ void SoundDriver::render(s16* pcm, size_t frames) {
         std::fill_n(pcm, 2 * frames, s16(0));
         return;
     }
-    for (size_t k = 0; k < frames; k++) {
-        if (--until_tick_ == 0) {
-            until_tick_ = kFrameTick;
+    for (size_t k = 0; k < frames;) { // a tick comes before its sample
+        if (until_tick_ == 1) {
+            until_tick_ = kFrameTick + 1;
             tick();
         }
-        spu_.step(pcm + 2 * k);
+        const u32 n = spu_.run(pcm + 2 * k, u32(std::min<size_t>(frames - k, size_t(until_tick_ - 1))));
+        k += n, until_tick_ -= decltype(until_tick_)(n);
         if (spu_.reached())
             ring_half();
     }

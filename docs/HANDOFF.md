@@ -6756,3 +6756,18 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 - `base/probe.h`: `Probe::on`, so that a port may time a frame now and then, and three more parts (finding a mesh, its kept states, making it).
   **Verified**: honmaru-vita's pictures of frames 1000 and 1100 are the same bytes as before. The suite was not run again after it: only
   timers in `core/gs`, which compile to nothing without `T4R_PROBES`.
+
+## 2026-12-23, 22:00 — J9: fewer instructions on an ARM
+
+- Counted on honmaru-vita's ARM build (its `tools/arm_cost.sh`, fight frames 1100 to 1120, with meshes, sound and GS): 25.76 million instructions a
+  frame before, 18.33 after. A count, not a time; nothing of it has run on a console.
+- `Spu2::run`: the voices and the reverb in runs of samples, up to the next tick or the block a voice is watched for; the reverb's filters in 32 bits.
+  **Verified**: old and new side by side with random voices, reverbs, keys and watched blocks, output, positions and RAM: 0 differences (PC and ARM).
+- `ee_float`: comparisons, divisions and roots without 64-bit divisions. **Verified** against the old ones: every mantissa for the root, some 570 million
+  pairs for the rest, 0 differences. `ee_vec`'s `rows` takes the matrix apart once, and a last number of 0 or 1 goes a shorter way:
+  `tools/ee_vec_test` tries both, 3,000,000 rounds on ARM, 0 differ.
+- `Gs::settle` leaves out a transfer that a later one covers exactly: about half the bytes in a fight. `NearMap`: look-ups without a division.
+- **Verified**: `play` gives the same RAM, picture and sound sums over 1,500 frames of a fight and 600 with made-up films; `view`'s pictures of
+  frames 1000 and 1100 are the same bytes in all four ways of drawing the models.
+- The full original-against-port suite on this code: 1,591 of 1,593 jobs pass; `record_scan` and
+  `mode4_challenger` fail, as before.
