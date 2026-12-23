@@ -6700,3 +6700,8 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 - **The Theater's stories had no paintings and no button prompts**: the port drew them in Story mode's state 28 only, while `0x249A68` goes by its own flag in any mode (theater.md). Looked at:
   Kazuya's prologue and epilogue, Xiaoyu's and Steve's prologues, 4:3 and 16:9, a second story after the first.
 - Build `20261223i`. Next: `ports/vita/`, when Angelo says so.
+
+### 2026-12-23, what Angelo found in `20261223i`
+
+- **A small square of smoke for one frame before the select**: `0x1FEA70` draws the video only from `0x35697C` = 4 on, which `0x1FE668` sets with the first picture; the port drew it from the load, at
+  its raw size. **Verified** frame by frame: of 1,460 frames in two runs only that one changed; the title's video is as before. Build `20261223j`.

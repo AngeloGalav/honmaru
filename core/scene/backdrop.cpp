@@ -87,7 +87,8 @@ const std::vector<u32>& BackdropVideo::frame(u32 k) {
 }
 
 void BackdropVideo::draw(std::span<const u8> ram, const Canvas& cv) {
-    if (!loaded())
+    // 0x1FEA70 waits for the reader's first picture; before it the size and the light are not the select's yet.
+    if (!loaded() || rd32(ram, 0x35697C) < 4)
         return;
     const DrawArgs a = draw_args(mode_);
     const u32 now = std::min(pos_ >> 8, frames_ - 1);

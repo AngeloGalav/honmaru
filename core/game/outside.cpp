@@ -123,6 +123,8 @@ fight::Ret select_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, cons
     case 0x1FE668: // 0x2272A0(0x80): the backdrop video's frame
         if (reach.backdrop)
             reach.backdrop->tick();
+        if (rd32(ram, 0x35697C) >= 3)
+            wr32(ram, 0x35697C, 4); // there is a picture: 0x1FEA70 may draw
         return fight::Ret{};
     default:
         return main_menu_outside(ram, addr, a, n, f, nf, sp);
