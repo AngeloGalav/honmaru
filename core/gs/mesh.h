@@ -14,7 +14,7 @@ namespace t4r::gs {
 struct MeshCorner {
     float x, y, z;
     u32 rgba;
-    float s, t, bias; // added to the depth after the divide
+    float s, t, bias; // added to the depth after the divide; of a fighter: what w is less, for the depth and the texture
     u32 spare;
 };
 static_assert(sizeof(MeshCorner) == 32);

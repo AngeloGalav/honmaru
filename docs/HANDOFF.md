@@ -6715,6 +6715,16 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 - **Verified**: the full suite, 1,591 of 1,593 (`record_scan` and `mode4_challenger` fail as before), before the change to the videos; after it, `ipu_idec` in two captures, 0 mismatches, 3,000,000
   random blocks through the old and the new transform, no difference, and 1,500 frames with the same RAM, picture and sound sums. **Not done**: the Linux package was not built or tried since.
 
+## 2026-12-24: every fighter's block is a mesh
+
+- **Verified** (four fights counted): the blocks `bake` refused all had a depth of their own, -50 in the normal's fourth word: programs 0x58D and 0x654 divide
+  the depth and the texture by w less that, the place by w. `MeshCorner::bias` has it now. 11 to 25 batches and 91 to 183 segments a frame went through VU1 for it; none now.
+- **For a painter that takes meshes**: the side turned away must be left out, as VU1 does (`MeshPart::both_sides`, `MeshPlace::turned`). Without it the inside of
+  a glove's cuff shows, since the skin is put 50 farther.
+- **Verified** (ARM build, frames 1300 to 1320 of three fights): 18.8, 25.2 and 28.4 million instructions a frame before, 16.8, 23.6 and 25.2 now.
+- Still through VU1: two bones and silhouettes (0x318, 0x3B9, 60 to 170 calls a frame), lit stage parts (0x65), reflections (0x3ED), thrown pictures (0x37D, 0x780).
+- **Verified**: the full suite with the test program of `01028f2`: 1,591 of 1,593, the two known ones fail.
+
 ## 2026-12-24, 00:20: the select's film can be decoded beforehand
 
 - The film behind the character select (75 pictures of 240 by 176) was decoded one a field on the game's thread. A port may now bring them:

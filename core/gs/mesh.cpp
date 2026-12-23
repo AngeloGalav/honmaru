@@ -91,7 +91,8 @@ class Baker final : public Vif1 {
                 h.hold.bone[k] = u8(bone), h.hold.weight[k] = real(q + 2, k);
                 mesh.bones = std::max(mesh.bones, bone + 1);
             }
-            good &= word(q + 1, 3) == 0 && held_.size() < 256; // no depth of its own
+            h.at.bias = real(q + 1, 3);
+            good &= held_.size() < 256;
             held_.push_back(h);
             if (word(q + 2, 0) & 1)
                 break;
