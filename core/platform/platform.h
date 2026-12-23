@@ -75,6 +75,9 @@ public:
     virtual bool open(const Disc& disc, int film, std::string& err) = 0;
     virtual bool next(Picture& out) = 0; // false at the end
     virtual void read_audio(size_t frames, std::vector<s16>& out) = 0; // up to so many stereo frames, added to `out`
+    // One that goes by the time, and gives the port the sound itself: the number of the picture that next() gave last. It is asked every
+    // field then, and leaves `out` alone while the picture stays. Below 0: a picture is wanted every two fields.
+    virtual int at() const { return -1; }
 };
 
 // One line of the display page: what the port lets the player choose about the picture.

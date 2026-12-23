@@ -219,11 +219,12 @@ void Game::start_film() {
 
 // The film's picture, then its captions (0x229710, text.md §9), which the console lays over it at the display.
 Game::Shown Game::film_frame() {
-    const bool fresh = film_->fields() % 2 == 0;
-    film_->draw(px_.data());
+    const bool fresh = film_->step();
+    if (!on_.painter())
+        film_->draw(px_.data());
     wr32(ram_, kPanelsEnd, kPanelsEmpty);
     wr32(ram_, kTextsEnd, kTexts);
-    const u32 picture = u32(film_first_ + (film_->fields() - 1) / 2);
+    const u32 picture = u32(film_first_ + film_->picture());
     fight::dispatch_set_sp(kStack);
     fight::dispatch_set_outside(main_menu_outside);
     fight::dispatch(ram_, 0x229710, &picture, 1);
@@ -232,7 +233,7 @@ Game::Shown Game::film_frame() {
     if (painter) {
         cv.narrow = std::min(4.0f / 3 / on_.shape(), 1.0f);
         if (fresh || !film_picture_)
-            film_picture_ = rgba_texture(px_.data(), kWidth, kHeight);
+            film_picture_ = film_->take();
         const double cut = on_.cut_films() ? kHeight * 16 / 8.0 : 0;
         Canvas whole = cv;
         whole.whole = true;

@@ -40,6 +40,7 @@ struct Texture {
     bool drawn = false;
     u32 page = 0, psm = 0, ta0 = 0, ta1 = 0;
     bool aem = false;
+    bool opaque = false; // the alphas of `rgba` are all 255
     static u64 next_id();
 };
 

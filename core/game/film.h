@@ -1,11 +1,13 @@
 #pragma once
 
-// One of the game's films, as mode 8 shows it (docs/specs/modes.md §3): a picture every two fields, with its sound.
+// One of the game's films, as mode 8 shows it (docs/specs/modes.md §3): a picture every two fields, with its sound; or by the time, when
+// the port's decoder does that (FilmDecoder::at).
 
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "gs/draw.h"
 #include "platform/platform.h"
 
 namespace t4r {
@@ -14,8 +16,11 @@ class Film {
 public:
     ~Film();
     bool open(Platform& on, const Disc& disc, int film, std::string& err);
-    // One field, into 640 by 448 pixels.
-    void draw(u32* px);
+    bool step(); // one field; true: there is another picture
+    void draw(u32* px) const; // the picture, into 640 by 448 pixels
+    // The same for a painter, without a copy of it when it has that size. Once a picture: draw() has nothing after it.
+    std::shared_ptr<const gs::Texture> take();
+    int picture() const; // its number
     bool over() const { return over_; }
     int fields() const { return fields_; } // shown so far
 
