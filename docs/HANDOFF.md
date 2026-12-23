@@ -6670,5 +6670,7 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 - **Open: the box "Loading Tekken 4 System Data." that stayed on the screen.** Not reproduced. In Angelo's screenshot the box is as wide as its first line, so its second line was written over after it
   opened. Two faults that could do such things are gone: the command list's table, and the text queue, which was not emptied on the select screen (it lies right before the box, `0x1CD07A8` to
   `0x1CD58C0`). If it comes back: how long the select screen and the command list were open, and what was done in SAVE DATA.
-- **Verified**: `--software`'s pictures and sound, seven runs, the same as before to the byte (before the queue's change).
+- **Verified**: `--software`'s pictures and sound, seven runs, the same as before to the byte. The full suite: 1,588 of 1,590; `record_scan` and `mode4_challenger`
+  fail as before.
+- Build `20261223e` (`1305e34`), tried as a package without a visible window: boot to the select, story fight, options, VS select, command list, 16:9 bars and film.
 - Angelo wants an entry of EXTRAS removed; which one is not known yet.
