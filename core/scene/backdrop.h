@@ -15,11 +15,24 @@
 
 namespace t4r {
 
+// A stream's pictures decoded beforehand, for a port on a slow machine: they never change. `sum` is the stream's, BackdropVideo::sum().
+struct BackdropPictures {
+    u64 sum = 0;
+    u32 frames = 0, w = 0, h = 0;
+    std::vector<u32> px; // one picture after the other
+};
+
 class BackdropVideo {
 public:
     // Finds the stream of `mode` (1 or 6) in ram (the loaded-file table 0x1B213C0) and reads its container.
     bool load(std::span<const u8> ram, u32 mode, std::string& err);
+    bool read(std::span<const u8> ram, u32 file, std::string& err); // the same of a file at that place
     bool loaded() const { return frames_ > 0; }
+
+    // Decoded beforehand, from any thread, for the rest of the program's life. Another stream's are not used.
+    static void know(BackdropPictures all);
+    BackdropPictures decoded(); // all of them now, for know()
+    u64 sum() const { return sum_; }
 
     // The player's position (8.8 frames). start() is where 0x226E88 leaves it: the first tick shows frame 0.
     void start() { pos_ = limit_; }
@@ -32,9 +45,10 @@ public:
     void draw(std::span<const u8> ram, const Canvas& cv);
 
 private:
-    const std::vector<u32>& frame(u32 k); // decoded, row-major w x h RGBA
+    const u32* frame(u32 k); // decoded, row-major w x h RGBA
 
     Bytes stream_; // the stream's entry (from its header to the end of its last frame)
+    u64 sum_ = 0;
     u32 mode_ = 0, mbw_ = 0, mbh_ = 0, frames_ = 0, step_ = 0, pos_ = 0, limit_ = 0;
     std::vector<std::pair<u32, u32>> index_; // per frame: (offset in stream_, size)
     // Only the picture shown is kept: a whole loop of them is over 100 MB, more than a small console has.

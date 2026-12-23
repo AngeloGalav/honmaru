@@ -1,6 +1,7 @@
 #include "scene/backdrop.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 
 #include "scene/gs_sprites.h"
@@ -14,6 +15,7 @@ constexpr u32 kFileTable = 0x1B213C0; // the loaded-file pointers (0x205CE8)
 struct DrawArgs {
     u32 flags, w, h, cx, cy;
 };
+std::atomic<const BackdropPictures*> g_known{nullptr};
 DrawArgs draw_args(u32 mode) { return mode == 6 ? DrawArgs{0x20, 0xF0, 0xB0, 0x140, 0xE0} : DrawArgs{0, 0x280, 0x1C0, 0x140, 0xE0}; }
 } // namespace
 
@@ -23,7 +25,10 @@ bool BackdropVideo::load(std::span<const u8> ram, u32 mode, std::string& err) {
         return false;
     }
     mode_ = mode;
-    const u32 file = rd32(ram, kFileTable + 4 * (mode == 6 ? 0x8A : 0x77)) & 0x1FFFFFF;
+    return read(ram, rd32(ram, kFileTable + 4 * (mode == 6 ? 0x8A : 0x77)) & 0x1FFFFFF, err);
+}
+
+bool BackdropVideo::read(std::span<const u8> ram, u32 file, std::string& err) {
     if (!file || file + 0x40 > ram.size() || rd32(ram, file) == 0) {
         err = "the backdrop stream is not loaded";
         return false;
@@ -52,6 +57,9 @@ bool BackdropVideo::load(std::span<const u8> ram, u32 mode, std::string& err) {
     }
     stream_.assign(ram.begin() + entry, ram.begin() + end);
     limit_ = frames_ << 8;
+    sum_ = stream_.size();
+    for (size_t k = 0; k + 4 <= stream_.size(); k += 4)
+        sum_ = (sum_ ^ rd32(stream_, u32(k))) * 0x100000001B3ull, sum_ ^= sum_ >> 32;
     start();
     return true;
 }
@@ -63,12 +71,32 @@ void BackdropVideo::tick() {
         pos_ = 0;
 }
 
-const std::vector<u32>& BackdropVideo::frame(u32 k) {
-    std::vector<u32>& out = picture_;
-    if (k == held_)
-        return out;
-    held_ = k, kept_.reset();
+void BackdropVideo::know(BackdropPictures all) {
+    if (all.px.size() == size_t(all.frames) * all.w * all.h) // never freed: a picture may be on its way to the screen
+        g_known = new BackdropPictures(std::move(all));
+}
+
+BackdropPictures BackdropVideo::decoded() {
+    BackdropPictures all{sum_, frames_, mbw_ * 16, mbh_ * 16, {}};
+    for (u32 k = 0; k < frames_; k++) {
+        const u32* const px = frame(k);
+        all.px.insert(all.px.end(), px, px + size_t(all.w) * all.h);
+    }
+    return all;
+}
+
+const u32* BackdropVideo::frame(u32 k) {
     const u32 w = mbw_ * 16, h = mbh_ * 16;
+    if (k != held_)
+        kept_.reset();
+    if (const BackdropPictures* const all = g_known; all && all->sum == sum_ && all->frames == frames_ && all->w == w && all->h == h) {
+        held_ = k, picture_.clear();
+        return all->px.data() + size_t(k) * w * h;
+    }
+    std::vector<u32>& out = picture_;
+    if (k == held_ && !out.empty())
+        return out.data();
+    held_ = k;
     out.assign(size_t(w) * h, 0);
     const auto [off, size] = index_[k];
     video::IdecParams p;
@@ -78,12 +106,12 @@ const std::vector<u32>& BackdropVideo::frame(u32 k) {
     std::string err;
     if (!video::idec_decode(ByteSpan(stream_).subspan(off + 1, size - 1), p, int(mbw_ * mbh_), mbs, err)) {
         std::fprintf(stderr, "backdrop: frame %u: %s\n", k, err.c_str());
-        return out;
+        return out.data();
     }
     for (u32 m = 0; m < mbw_ * mbh_; m++) // macroblock raster order, as 0x1FE8C0 uploads them
         for (u32 y = 0; y < 16; y++)
             std::copy_n(mbs.begin() + m * 256 + y * 16, 16, out.begin() + ((m / mbw_) * 16 + y) * w + (m % mbw_) * 16);
-    return out;
+    return out.data();
 }
 
 void BackdropVideo::draw(std::span<const u8> ram, const Canvas& cv) {
@@ -92,7 +120,7 @@ void BackdropVideo::draw(std::span<const u8> ram, const Canvas& cv) {
         return;
     const DrawArgs a = draw_args(mode_);
     const u32 now = std::min(pos_ >> 8, frames_ - 1);
-    const std::vector<u32>& tex = frame(now);
+    const u32* const tex = frame(now);
     const s32 gx = s32(rd32(ram, 0x39B118)), gy = s32(rd32(ram, 0x39B11C)), lv = s32(rd32(ram, 0x39B120));
     const s32 hw = s32(u32(a.w * 16 * gx) >> 9), hh = s32(u32(a.h * 16 * gy) >> 9); // srl: unsigned
     const s32 cx = s32(a.cx << 4), cy = s32(a.cy << 4), tu = s32(a.w * 16 - 8), tv = s32(a.h * 16 - 8);
@@ -109,7 +137,7 @@ void BackdropVideo::draw(std::span<const u8> ram, const Canvas& cv) {
     sp.rgbaq = l | l << 8 | l << 16 | 0x80ull << 24;
     sp.bilinear = a.flags & 0x20;
     sp.blend = false; // flags & 3 = 0 for both modes: PRIM 0x316
-    gs_draw_rgba_sprite(tex.data(), int(mbw_ * 16), int(mbh_ * 16), kept_, sp, cv);
+    gs_draw_rgba_sprite(tex, int(mbw_ * 16), int(mbh_ * 16), kept_, sp, cv);
 }
 
 } // namespace t4r

@@ -6715,6 +6715,13 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 - **Verified**: the full suite, 1,591 of 1,593 (`record_scan` and `mode4_challenger` fail as before), before the change to the videos; after it, `ipu_idec` in two captures, 0 mismatches, 3,000,000
   random blocks through the old and the new transform, no difference, and 1,500 frames with the same RAM, picture and sound sums. **Not done**: the Linux package was not built or tried since.
 
+## 2026-12-24, 00:20: the select's film can be decoded beforehand
+
+- The film behind the character select (75 pictures of 240 by 176) was decoded one a field on the game's thread. A port may now bring them:
+  `BackdropVideo::know` (`core/scene/backdrop.h`); without them it decodes as before. The Vita port's packer makes them (`honmaru-backdrop`).
+- **Verified** (PC): 700 frames through the select, RAM, picture and sound sums the same in 11 checkpoints; 9 pictures of the Vita port's drawing the
+  same bytes. **Verified** (`tools/arm_cost.sh` there): 9.1 to 3.2 million ARM instructions a frame of the select.
+
 ## 2026-12-23 — J9: models drawn as meshes, the GS's state remembered (for the Vita)
 
 - `core/gs/mesh.*`: a static display list block (programs 0x295, 0x456, and the fighters' 0x58D with 0x654) is turned once into corners and
