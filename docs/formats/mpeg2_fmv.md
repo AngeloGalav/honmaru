@@ -80,8 +80,8 @@ than its video lasts, so sound accumulates ahead of the picture and the tail is 
 
 ## 5. The port
 
-`src/video/movie_stream.*` holds the interleave, the table and the ADPCM decode. `src/video/fmv.*` decodes the
+`core/video/movie_stream.*` holds the interleave, the table and the ADPCM decode. `ports/linux/video/film_ffmpeg.*` decodes the
 picture through FFmpeg (D14; optional, CMake `T4R_FFMPEG`: without it `open` fails with a message).
-`--screen movie --movie N` plays one movie with sound (`src/app/movie_screen.*`), one picture every two
+`--screen movie --movie N` plays one movie with sound (`core/game/film.*`), one picture every two
 59.94 Hz ticks, and closes at the end or on a skip. It always uses kind 1's skip rule and does not
 deinterlace. Not wired into the game flow yet.

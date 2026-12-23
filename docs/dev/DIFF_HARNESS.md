@@ -49,7 +49,7 @@ CD streaming; none of them touches fighter state). Pad input: `--stub 221540=<p0
 whole-frame diff test `fight_frame_spine` reads such an image from `T4R_FIGHT_STATE` (frames:
 `T4R_FIGHT_FRAMES`). Swapped-in ports: `T4R_FRAME_SWAPS` and `T4R_FRAME_LEAVES` (`all`, `none`/`0`, or a
 comma list of hex addresses; `docs/specs/frame_spine.md` §6.1). The leaves are the whole port table
-`src/fight/dispatch_table.cpp` (`fight/dispatch.h`), each entry run in place of its original, so the
+`core/fight/dispatch_table.cpp` (`fight/dispatch.h`), each entry run in place of its original, so the
 test verifies the table the engine uses. `T4R_FRAME_COVERAGE=<file>` writes, per routine start in
 `build/re/functions.tsv`, how often the original entered it (input to `tools/re/port_queue.py`).
 Debugging aids: `T4R_FRAME_WATCH=<hex>`

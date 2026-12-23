@@ -1,4 +1,4 @@
-// Differential tests for the CPU AI leaves (src/fight/ai.cpp) against the originals -
+// Differential tests for the CPU AI leaves (core/fight/ai.cpp) against the originals -
 // synthetic fighters, AI blocks and queues in emulated RAM, no game data.
 
 #include "harness.h"

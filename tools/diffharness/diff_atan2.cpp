@@ -1,4 +1,4 @@
-// Differential test: the SDK libm atan chain port (src/sdk/atan2.cpp) against the originals —
+// Differential test: the SDK libm atan chain port (core/sdk/atan2.cpp) against the originals —
 // the atan2f wrapper 0x297EA8 and atanf 0x2976E0 (docs/specs/sdk_libm.md). Random bit patterns
 // plus the specials the routines branch on (zeros, infinities, NaN, the reduction thresholds);
 // only the returned float bits are compared — the wrapper's errno write on (0, 0) is not

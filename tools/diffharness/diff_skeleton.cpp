@@ -1,5 +1,5 @@
 // Differential test for the body against the stage 0x187808 (t4r::fight::body_collision,
-// src/fight/skeleton.cpp). It starts from the user's own mid-fight save state (T4R_FIGHT_STATE; game
+// core/fight/skeleton.cpp). It starts from the user's own mid-fight save state (T4R_FIGHT_STATE; game
 // data, never committed; skipped without it) and randomizes what the routine reads: the fighter's
 // fields and move record, the pose (the whole body moved up or down so the bone steps fire), the
 // per-side tables (anchor, planted feet, bone steps, head) and the globals. The motion sample

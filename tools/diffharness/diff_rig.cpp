@@ -1,4 +1,4 @@
-// Differential test for the rig fill 0x1FFD78 (t4r::fight::rig_fill, src/fight/rig.cpp) and 0x253F50.
+// Differential test for the rig fill 0x1FFD78 (t4r::fight::rig_fill, core/fight/rig.cpp) and 0x253F50.
 // It starts from the user's own fight save state (T4R_FIGHT_STATE; game data, never committed; skipped
 // without it), where the rigs and their CHRTK4 containers are resident, scrambles what the routine
 // writes (node parents and translations, the rest tables, the sample-node links, the root matrix) and

@@ -1,78 +1,66 @@
 # Architecture
 
-The engine follows GT3 Revisited's architecture (`THIRD-PARTY-NOTICES.md`, `docs/PLAN-2026-12-02.md` §3).
-`src/base/`, `src/disc/`, `src/vfs/`, `src/input/`, `src/audio/` and the `app/` skeleton exist (J1–J2); the
-rest is the target, updated as modules land.
+The repository has two halves (Angelo, 2026-12-23), so that another machine needs a port and not a copy of the game:
 
-```
-            ┌──────────────────────────── app/ ─────────────────────────────┐
-            │ SDL3 callback main · screen stack · asset browser · settings  │
-            │ game menus · fight · modes · practice · tools                 │
-            └───────┬───────────────┬───────────────┬───────────────┬───────┘
-                    │               │               │               │
-              input/            audio/          formats/          vfs/
-     virtual DualShock 2,    SDL audio streams, textures (GS     mods over
-     bindings, devices       SPU2-style mixer   memory model),   DATA.BIN
-                                                models, motion,     │
-                                                sound banks       disc/
-                                                                ISO9660, disc id,
-                                                                SLUS_203.28, DATA.BIN
-                                                                    │
-                                                                 base/
-                                       logging, files, INI, bytes, PS2 float semantics
-```
+| Folder | What it is |
+| --- | --- |
+| `core/` | The game. Platform-free C++20: `tools/check_core.py` finds platform headers, threads, files and the environment in it, and the pre-commit hook runs it. |
+| `ports/common/` | The parts of the interface that the C++ library is enough for: the disc's image and the saves as files, the threads, PNG. For the PC ports and the tools. |
+| `ports/linux/` | SDL3's window, events, pads and sound; the picture through SDL_GPU (Vulkan); the films through FFmpeg; the developer aids; the program `t4r`. |
+| `tools/` | The differential harness and the other developer tools. They need the core and `ports/common`, not a port. |
+
+`cmake -DT4R_PORT=none` builds the core and the tools without SDL or FFmpeg.
+
+## The interface
+
+`core/platform/platform.h` is all a port implements:
+
+| What | For |
+| --- | --- |
+| `ByteSource` | the disc's image: bytes at a place, from any thread |
+| `Platform::painter` (`gs::Painter`, `core/gs/draw.h`) | draws the GS's primitives, with the state of each, at any size; without one the core draws 640 × 448 pixels itself |
+| `Platform::workers` | jobs on threads, for the core's own rasteriser |
+| `Platform::saves` (`SaveStore`) | folders and files for the game's saves |
+| `Platform::film` (`FilmDecoder`), `film_sound` | the films' pictures, and where their sound goes |
+
+The port opens a `Disc`, makes a `Game` (`core/game/game.h`), and once a field (59.94 a second) calls `Game::frame` with the pad's word. What it gets back says whether the painter
+has the picture or pixels are given, and the fade over it. The sound is pulled the other way: the port's audio thread calls `GameSound::render` for 48 kHz stereo, and something calls
+`GameSound::serve_disc` for the reads its streams wait for.
+
+## The core
+
+| Module | Holds |
+| --- | --- |
+| `base/` | bytes, the PS2's floats (`ee_float.h`) |
+| `platform/` | the interface |
+| `disc/` | ISO9660, the program, `DATA.BIN` and its formats |
+| `sdk/` | the console's math library |
+| `fight/` | the game's own code, ported routine by routine: fights, modes, menus, loader, drawing, all on the 32 MB RAM image through the dispatch table |
+| `gs/` | the Graphics Synthesizer and the VU programs' geometry |
+| `scene/` | the 2D layers: lists, layouts, texts, the backdrop video |
+| `audio/` | the sound chip and the I/O processor's sound driver |
+| `video/` | the backdrop videos' decoder, the films' stream |
+| `save/` | the memory card's library on a `SaveStore`; the console's save files |
+| `game/` | `Game`: the frame, what the ported code calls outside itself (`outside.cpp`), the picture, the films, the sound |
+
+The first prototypes (the asset browser, the first fight, select and title screens, their renderer, `--mod`) were taken out with the split; they are in the history before it.
 
 ## Principles (from GT3 Revisited)
 
-- **No game data in the repo, none written to disk.** Assets are read from the user's image on demand.
-  Only the developer tools extract, and only to `build/` when asked.
-- **Everything through the VFS.** Engine code asks for an asset by name or id, never "the disc", so mods can
-  override anything.
-- **The game sees a DualShock 2.** Engine logic reads pad state exactly as the original reads the pad.
-  Remapping and modern features live in `input/`.
-- **Decode through hardware models where the data depends on them.** PS2 textures only make sense through GS
-  memory (CLUT layouts, swizzles). VU-generated geometry is modelled the same way where needed.
-- **SDL3 is the only platform layer**, confined to `src/platform/`, `src/render/` and `app/` (see Portability).
-  Windowing, input, audio, files. Rendering goes through SDL_GPU (Vulkan, Metal), with an **OpenGL ES 3.0** path.
-  The GLES path is also the PS Vita route (vitaGL) for later targets.
-- **The fight core is exact.** The game tick (moves, hits, damage, juggles, AI) reproduces the original's order
-  of operations and PS2 single-precision rounding (`src/base/ee_float.h`), checked step by step with the
-  differential harness. It is deterministic, so replays and the attract demos play out as on the PS2.
-
-## Modules
-
-| Module | Responsibility | Status |
-|---|---|---|
-| `base/` | bytes, logging, files, INI, PS2 float helpers (`ee_float.h`) | exists (J0) |
-| `disc/` | ISO9660, disc identification, `SLUS_203.28`, `DATA.BIN` | exists (J1) |
-| `vfs/` | mods layered over `DATA.BIN` | exists (J2, record-level) |
-| `formats/` | decoders: textures, models, skeletons, motion, stages, sound banks, text, FMV | J3 |
-| `input/` | virtual DualShock 2, bindings, devices | exists (J2, keyboard + SDL gamepad) |
-| `audio/` | SDL audio, SPU2-style voice mixer, sequencer | device open (J2); mixer J5 |
-| `video/` | MPEG-2 decoder and movie player | J5 |
-| `render/`, `scene/` | SDL_GPU device, shaders, character and stage rendering, effects | J3/J5 |
-| `fight/` | the exact game tick: characters, moves, hits, rounds, AI | J4 |
-| `menu/`, `game/` | menus, game modes, saves | J6 |
-| `app/` | screens, main menu, asset browser, developer tools | skeleton (J2): window, loop, screen stack, browser, `--shot` |
+- **No game data in the repo, none written to disk.** Everything is read from the user's image on demand. Only the developer tools extract, and only to `build/` when asked.
+- **The game sees a DualShock 2.** It reads the pad's word as the original does. Remapping lives in the port.
+- **Decode through hardware models where the data depends on them.** PS2 textures only make sense through GS memory; VU-generated geometry is modelled the same way.
+- **The fight core is exact.** The game's code reproduces the original's order of operations and PS2 single-precision rounding, checked with the differential harness. It is
+  deterministic, so replays and the demos play out as on the PS2.
 
 ## Portability (decision D21, Angelo 2026-12-17)
 
-The architecture stays portable to PS Vita and 3DS. These rules apply to all new code, Qwen's branches
-included when they are integrated. Existing code is refactored when it is touched anyway (`docs/HANDOFF.md`
-lists the remaining debt).
+The targets after Linux are PS Vita and later 3DS, so:
 
-1. **Platform-free layers.** `src/fight/`, `src/scene/`, `src/disc/` and the format decoders include no SDL,
-   GPU or OS headers, and use no threads or direct file paths. Window, input, audio output, files and timing
-   live in `src/platform/`; GPU code lives in `src/render/`.
-2. **A render backend interface.** The scene hands the backend draw lists: vertices plus the GS state of each
-   run (ALPHA_1, TEST_1, PRIM, TEX0 bits, fade), in platform-free types (`src/gs/draw.h`). The scene
-   says what the GS does, never how a shader does it. SDL_GPU is the first backend. Shader logic stays in
-   `src/render/`. Every GS feature a backend can't do exactly has a documented fallback, so a fixed-function
-   backend (3DS texture combiners) can approximate it (`docs/specs/gs_blend.md` lists them).
-3. **A memory budget.** Texture decoding is bounded to the area the UVs use, not the declared wrap size, and
-   decoded textures are shared between users. The atlas has a configurable budget; an overflow is logged, never
-   a silent fallback. Stretch target: a fight scene (stage, two fighters, HUD) in 64 MB of assets (the old 3DS),
-   measured and reported.
+1. **The core is platform-free**, as above.
+2. **A port says how, the core says what.** The painter gets what the GS would do, never how a shader does it. Every GS feature a backend can't do exactly has a documented
+   fallback, so a fixed-function backend (3DS texture combiners) can approximate it (`docs/specs/gs_blend.md`).
+3. **A memory budget.** Texture decoding is bounded to the area the UVs use, and decoded textures are shared. Stretch target: a fight in 64 MB of assets (the old 3DS), measured.
 4. **Asset loading** goes through one cache with explicit lifetimes (per screen, per fight), so a port can
    stream or evict. An optional one-time conversion of the user's disc data into a platform-native cache (under
    `build/` or the user's data directory, never committed) must be possible without engine changes.

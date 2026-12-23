@@ -1,4 +1,4 @@
-// Differential test for the rig builder (src/fight/rig_builder.cpp, docs/specs/rig_builder.md):
+// Differential test for the rig builder (core/fight/rig_builder.cpp, docs/specs/rig_builder.md):
 // 0x18FD30 on the user's save states (T4R_FIGHT_STATE). The routine is a leaf, so the shared
 // runner would do; it is open-coded here only to skip captures whose fighters carry no builder
 // block (u32 rig+0x1BC == 0 in tekken_force, team_battle and ko_final_round_match2).

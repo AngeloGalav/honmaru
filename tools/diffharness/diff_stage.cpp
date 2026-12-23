@@ -1,4 +1,4 @@
-// Differential test for the stage floor query (src/fight/stage.cpp) against the original at
+// Differential test for the stage floor query (core/fight/stage.cpp) against the original at
 // 0x189D18. Synthetic collision cells and polygons — no game data. Facts only
 // (docs/specs/stage_floor.md).
 

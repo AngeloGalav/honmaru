@@ -95,7 +95,7 @@ Side-effecting, **ported** — called through the dispatcher hook: `0x222F80`
 
 ## Port and verification
 
-`t4r::fight::pause_control(ram, call)` in `src/fight/pause_control.{h,cpp}`, dispatch entry
+`t4r::fight::pause_control(ram, call)` in `core/fight/pause_control.{h,cpp}`, dispatch entry
 `P(0x1A9100, 0x90, none, …)`. Diff test `pause_control`
 (`tools/diffharness/diff_pause_control.cpp`): the control block, the demo byte, the enable
 words, the pad bits, the state table, `0x35606C`, `0x2AF140`, kind, and the sound gate word

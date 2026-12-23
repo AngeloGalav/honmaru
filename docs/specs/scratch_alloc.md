@@ -37,7 +37,7 @@ work block `W` in its own frame and nothing in the ported flow reads the scratch
 
 ## 3. Port
 
-`P(0x2320E0, 0, integer, "scratch_alloc", …)` (`src/fight/dispatch_table.cpp`): returns
+`P(0x2320E0, 0, integer, "scratch_alloc", …)` (`core/fight/dispatch_table.cpp`): returns
 `0x70000050` and writes nothing. The engine models main RAM only — the scratchpad is an
 interpreter artifact — and the control block is unread by the ported flow (§2), so the port's
 observable effect equals the original's on all modeled state. The diff test (`scratch_alloc`)

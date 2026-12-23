@@ -1,4 +1,4 @@
-// --float-check <library> [millions]: src/base/ee_float's multiply, multiply-add, divide, square root and reciprocal square
+// --float-check <library> [millions]: core/base/ee_float's multiply, multiply-add, divide, square root and reciprocal square
 // root against an outside float model's results (a shared library with oracle_mul / _madd / _msub / _div / _sqrt / _rsqrt,
 // as T4R_FLOAT_ORACLE loads it, u32 bit patterns in and out): random bit patterns, every exponent pair, zero and denormal
 // operands, and every square root bit pattern; prints the first differences of each and their counts.

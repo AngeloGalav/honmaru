@@ -51,7 +51,7 @@ owning entry fires (§5). Ids `0..0x106` are conditions (§3); ids `0x107..0x7ff
 
 ## 3. Condition ids — `fn @ 0x001B5088(req, A, B)` (verified; diff test `fight_req_condition`)
 
-**Verified 2026-12-05** by the port `t4r::fight::req_condition` (`src/fight/conditions.cpp`) and the diff
+**Verified 2026-12-05** by the port `t4r::fight::req_condition` (`core/fight/conditions.cpp`) and the diff
 test `fight_req_condition` (`tools/diffharness/diff_conditions.cpp`): every id 0..0x106 plus ids with bit
 15 and ids past the table, 80 random states per id, raw `v0` and all RAM below `0x358000` compared,
 0 mismatches. Every non-constant id both passed and failed in the run. The corrections the test forced are

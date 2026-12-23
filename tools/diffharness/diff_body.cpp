@@ -1,4 +1,4 @@
-// Differential tests for the fighter body against the stage (src/fight/body.cpp) against the
+// Differential tests for the fighter body against the stage (core/fight/body.cpp) against the
 // original. Synthetic stages and states, no game data. Facts only (docs/specs/juggle_walls.md).
 
 #include "harness.h"

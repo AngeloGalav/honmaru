@@ -238,7 +238,7 @@ run (they ride branch delay slots).
   delay slot); when `16.0 < f1`: `state = 3`; else when `4.0 < f1`: `state = 2`; else when
   `16.0 < f[+0x50]² + f[+0x58]²`: `state = 2`; else `state` **unchanged** (the `bc1f` at
   `0x254F14` jumps straight to the `jr`; the dirty `v0` is the OR'd `*M` word). Ported already
-  as `ai_speed_state` (`src/fight/ai.cpp`) — the cluster reuses it.
+  as `ai_speed_state` (`core/fight/ai.cpp`) — the cluster reuses it.
 - `0x254F48` (state 2): `ai+0x118 += 6`; `*M |= 0x4040` (always, delay slot); `f1 > 16` →
   `state = 3`; `9 < f1 ≤ 16` → stay; `f1 ≤ 9` → `state = 1`.
 - `0x254FA8` (state 3): `ai+0x118 += 6` (delay slot of the first `bc1f`, always); `f1 > 9`:

@@ -146,7 +146,7 @@ Markers: **verified** (command, capture or code read), **inferred**, **unknown**
 
 ### 2.1 Ported (verified, 2026-12-09)
 
-`src/fight/rig.{h,cpp}`. The heap (0x213E70) and the display-list patch (0x2006D8) go through
+`core/fight/rig.{h,cpp}`. The heap (0x213E70) and the display-list patch (0x2006D8) go through
 `RigHooks`. Diff tests in `tools/diffharness/diff_rig.cpp`, bit-exact on stance_a, mid_swing and
 practice_mode:
 
@@ -279,7 +279,7 @@ Slot order in the captures: kind 0x13 runs **before** 0x12. It is what creates t
         type (+4 >> 11 & 0x1F) 14 or 15, and +0x28 & 0x10020 == 0x20 takes move 0x8020's
         +8, +0x18 and +0x2C..0x2F. Then +0x32 = 0, +0x30 = 1, +0x31 = +0x1C >> 1.
       - u16 h+2 = 1.
-- **Port:** `fight::moveset_setup` (`src/fight/moveset_setup.{h,cpp}`).
+- **Port:** `fight::moveset_setup` (`core/fight/moveset_setup.{h,cpp}`).
 - **Test:** `fight_moveset_setup` re-runs the original decompressor to restore the raw record, then
   compares. It is bit-exact on stance_a, mid_swing and practice_mode (448 of 1000 iterations from a
   raw record, the rest on an already set-up one, with demo mode on and off).
@@ -323,7 +323,7 @@ Slot order in the captures: kind 0x13 runs **before** 0x12. It is what creates t
   are ported: `flow_get_357814` / `flow_get_357818`, diff tests of the same name. The standalone
   clearer of that pair, `fn 0x2598E8`, is ported: `flow_clear_357460_pair`, diff test
   `flow_clear_357460_pair`.
-- **Port:** `fight::fighter_objects` / `fight::fighter_place` (`src/fight/fighter_init.{h,cpp}`).
+- **Port:** `fight::fighter_objects` / `fight::fighter_place` (`core/fight/fighter_init.{h,cpp}`).
 - **Test:** `fight_fighter_init` uses a random start table and extra-fighter count, demo mode on and
   off, the floor path, and f = 0. It is bit-exact on stance_a, mid_swing and practice_mode.
 - **Consequence for D18:** P0/P1's start positions do not come from here (the count is 0). They come

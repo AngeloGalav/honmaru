@@ -1,4 +1,4 @@
-// Differential tests for the opponent choice (src/fight/opponent.cpp) against the originals at
+// Differential tests for the opponent choice (core/fight/opponent.cpp) against the originals at
 // 0x1B3D18 (pending swap), 0x1B3108 (angle pick), 0x1B2F60 (fallback pick) and 0x25C0C0 (list
 // base) — the whole tree runs in the interpreter, real atan2 chain included. Synthetic fighter
 // list, records and state object in emulated RAM — no game data. The compared windows cover the

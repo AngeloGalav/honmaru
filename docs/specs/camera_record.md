@@ -135,7 +135,7 @@ All other callees were already ported (`camera_slot_ptr`, `camera_slot_focal_ptr
 `sdk::quad_scale`, `camera_result_float`, `demo_active`, `demo_bit`, `flow_test_3579e4`,
 `flow_get_1cc9900`, `pad_active_p2`), so the port needs **no hook**.
 
-Port `t4r::fight::camera_view_record_build(ram, a0, sp)` (`src/fight/camera_record.cpp`),
+Port `t4r::fight::camera_view_record_build(ram, a0, sp)` (`core/fight/camera_record.cpp`),
 dispatch entry `P(0x180498, 0xE0, integer, …)`; `sp` is the port frame base (the shuffle
 scratch sits at `sp+0..0x3F`, the projected quad at `sp+0x40..0x4F`, like the original).
 Diff test `camera_view_record` fuzzes the slot matrix, the focal matrix, the gp floats, the

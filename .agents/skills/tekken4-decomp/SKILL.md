@@ -13,7 +13,7 @@ main loop is the skill `t4r-research`. decompdecomp is optional and helps with *
 
 **Its output is decompiler output (AGENTS.md rule 1).** Read it, write the *facts* into `docs/specs/` or
 `docs/FORMATS.md` in your own words, and implement from those. Never paste its C, its assembly or its headers
-into `src/`, `tools/` or `docs/`. Its project folder (`data/`) is gitignored entirely, `progress/` included.
+into `core/`, `tools/` or `docs/`. Its project folder (`data/`) is gitignored entirely, `progress/` included.
 Matching functions is not a goal of this project. Don't spend time on scores.
 
 You run on the **host**. decompdecomp runs in Docker (`docker/serve.sh`, `docker/host-build.sh`) and you use it

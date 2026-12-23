@@ -8,7 +8,7 @@ matrix and tested against the view volume. A fighter outside the view is not ste
 Read from the raw disassembly (`0x1B9E50..0x1BA050`, `0x201130..0x201190`, `0x200F40..0x201038`) with
 every branch target and delay slot checked. **Verified** by the diff tests `fight_view_sphere_test` and
 `fight_view_probe` (`tools/diffharness/diff_view.cpp`, 4000 samples each, 0 mismatches, 2026-12-04). Port:
-`src/fight/view.cpp`.
+`core/fight/view.cpp`.
 
 ## `fn @ 0x200F40(p, r)`: sphere against the view volume
 

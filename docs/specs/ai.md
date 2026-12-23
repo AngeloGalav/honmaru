@@ -1,4 +1,4 @@
-# CPU AI: entry chain, state block, queue (verified 2026-12-04; porting in src/fight/ai.*)
+# CPU AI: entry chain, state block, queue (verified 2026-12-04; porting in core/fight/ai.*)
 
 Facts transcribed from the raw disassembly. The AI synthesises a virtual pad word for the CPU
 fighter: the per-fighter input glue `fn @ 0x19F200` calls `fn @ 0x1C3A08` instead of reading a
@@ -69,7 +69,7 @@ Status: entry chain, state block, action queue and the small leaves verified and
   If `idx < 0` return idx. Entry `e = 0x365CE0 + 12*idx`: `fn @ 0x1C4548(lhu [e+8]+0, lhu [e+8]+2,
   lw e+4)`, then `fn @ 0x1CB5B0(lw e+4, 1)`; return idx.
 
-## Small leaves (verified, ported in src/fight/ai.*)
+## Small leaves (verified, ported in core/fight/ai.*)
 
 - `fn @ 0x1C3E28()` -> 0 unless `lw self+0x6D0 == 1`; else `1` when `lw 0x35601C % 24 == 0`
   (unsigned div, `movn` on the remainder), else 0.
@@ -602,7 +602,7 @@ AI+0x410 are zero - the `bnez` on 0x40C and the `beqz` on 0x410 merge into the s
 ## Queue behaviour `fn @ 0x1CAFC0()` (ported batch 14)
 
 Gate: `sdk::fptoui_sat` (the SDK 0x29F110 with its decomposer 0x29E780, ported as
-`src/sdk/cvt.*`) of the f32 global 0x357858; a result > 0xB86 returns 0. The conversion
+`core/sdk/cvt.*`) of the f32 global 0x357858; a result > 0xB86 returns 0. The conversion
 reads the bits as plain IEEE-754: zero/subnormal/NaN/negative -> 0, +Inf or unbiased
 exponent >= 32 -> 0xFFFFFFFF, else the truncated value. The decomposer `0x29E780(x, out)`
 writes a 16-byte record: out+4 = sign; kind at out+0 and in v0 — 2 zero/subnormal,

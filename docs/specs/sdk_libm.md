@@ -1,7 +1,7 @@
 # SDK libm: atan2f and atanf (verified)
 
 The SDK's single-precision `atan2f`/`atanf` (Sun/fdlibm-style libm, labelled `sdk` by
-`tools/re`). Ported in `src/sdk/atan2.cpp` (`t4r::sdk::atan2f`, `t4r::sdk::atanf`, raw float
+`tools/re`). Ported in `core/sdk/atan2.cpp` (`t4r::sdk::atan2f`, `t4r::sdk::atanf`, raw float
 bits in and out, every arithmetic step through the shared PS2 float model `t4r::ee`); diff tests
 `sdk_atan2` / `sdk_atanf`. Called from the fight code via the wrapper (e.g. the facing update,
 `docs/specs/frame_data.md` "Facing").
@@ -193,7 +193,7 @@ with mask `m = 0x7FFFFF >> j0`: x if `bits & m == 0`; else, when `0 < x + 1e30`,
 
 copysignf `0x29A528` (`f12` = x, `f13` = y): `(x & 0x7FFFFFFF) | (y & 0x80000000)`.
 
-Ported as `t4r::sdk::cosf/sinf/kernel_cosf/kernel_sinf/rem_pio2f` (`src/sdk/trig.cpp`); diff
+Ported as `t4r::sdk::cosf/sinf/kernel_cosf/kernel_sinf/rem_pio2f` (`core/sdk/trig.cpp`); diff
 tests `sdk_cosf`, `sdk_sinf`, `sdk_kernel_cos`, `sdk_kernel_sin`, `sdk_rem_pio2f`,
 `sdk_scalbnf`, `sdk_floorf`, `sdk_payne_hanek_tables` (random
 inputs per band, table-match and near-pi/2 cases, thresholds and their neighbours, inf/NaN).
@@ -244,8 +244,8 @@ runs 25 passes from `bit = 0x01000000` (lui 0x100): `trial = root + bit`; if `re
 (including the last, delay slot). Then `if (rem) acc += acc & 1` (round to odd),
 `acc = (s32)acc >> 1`, result bits `= acc + 0x3F000000 + t0`.
 
-Ported as `t4r::sdk::acosf/ieee754_acosf` (`src/sdk/acos.cpp`) and
-`t4r::sdk::ieee754_sqrtf` (`src/sdk/sqrt.cpp`); diff tests `sdk_acosf`, `sdk_ieee754_acosf`,
+Ported as `t4r::sdk::acosf/ieee754_acosf` (`core/sdk/acos.cpp`) and
+`t4r::sdk::ieee754_sqrtf` (`core/sdk/sqrt.cpp`); diff tests `sdk_acosf`, `sdk_ieee754_acosf`,
 `sdk_ieee754_sqrtf` (band edges +-1/0.5/2^-122, subnormals, exact squares, negatives,
 inf/NaN).
 
@@ -286,7 +286,7 @@ Kernel `0x298658`: `ix = |x|` as bits (integer AND).
 
 `pio2_hi = 0x3FC90FDA`, `pio2_lo = 0x33A22168` (the same split π/2 words as acosf).
 
-Ported as `t4r::sdk::asinf/ieee754_asinf/asinf_errno` (`src/sdk/asin.cpp`); diff tests
+Ported as `t4r::sdk::asinf/ieee754_asinf/asinf_errno` (`core/sdk/asin.cpp`); diff tests
 `sdk_ieee754_asinf`, `sdk_asinf`, `sdk_asinf_errno` (band edges ±1/0.5/0.975/2^-28, subnormals,
 uniform values per band, negatives, |x| > 1, inf/NaN, errno word compared).
 
@@ -326,5 +326,5 @@ Kernel `0x299FF8(f12 = x, f13 = y, a0 = n ∈ {±1})` — fdlibm `__kernel_tanf`
   `f0 = nf − f0`, result `= s·f0` where `s = float(1 − ((bits(x) >> 30) & 2))` = ±1 by the
   sign of the original x (the upper band negated it first).
 
-Ported as `t4r::sdk::tanf/kernel_tanf` (`src/sdk/trig.cpp`); diff tests `sdk_tanf`,
+Ported as `t4r::sdk::tanf/kernel_tanf` (`core/sdk/trig.cpp`); diff tests `sdk_tanf`,
 `sdk_kernel_tan` (the `trig_arg` bands, both `n = ±1`, pole and threshold neighbours).

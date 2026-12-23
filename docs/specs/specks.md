@@ -2,7 +2,7 @@
 
 The low fog that covers the laboratory's floor (map 6), and the much fainter mist of map 11: a few hundred large soft puffs that drift through a box and fade in and out
 (looked at in the running game, with and without them). Built once by
-`0x23F980` (`src/fight/fight_load.cpp`, `stage_specks_build`), drawn each frame with the packet's own VU program (entry `0x4D5`, `src/gs/geometry.cpp`).
+`0x23F980` (`core/fight/fight_load.cpp`, `stage_specks_build`), drawn each frame with the packet's own VU program (entry `0x4D5`, `core/gs/geometry.cpp`).
 **Verified**: test `specks_build` (RAM and calls), 0 mismatches.
 
 ## 1. The shape

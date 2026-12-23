@@ -83,7 +83,7 @@ bone pair (byte +0x2e) is non-zero. `0x1C0FB0` tests up to `min(fighter+0x26b, 4
 
 **Hit-condition list (record+0x18):** entries of 12 bytes `{ptr requirements, u32 damage, ptr reaction}`.
 `fn @ 0x001A4298(attacker, defender, record)` walks it and takes the **first entry whose requirement list
-passes** (ported: `src/fight/moveset.cpp` `move_hit_condition`, diff test `move_hit_condition`; the
+passes** (ported: `core/fight/moveset.cpp` `move_hit_condition`, diff test `move_hit_condition`; the
 requirement ids are evaluated through an injected callback since `0x1B5088` is not ported yet). A requirement list is a sequence of `{u16 id, u16 param}` ended by id **0x107**; each is evaluated
 by `fn @ 0x001B5088` (an empty list — just 0x107 — always passes). While walking, id 0x18 sets
 defender+0x32e and id 0xe9 sets defender+0x32c. The chosen entry's `damage & 0x3fff` goes to
@@ -95,7 +95,7 @@ attacker+0x152; its reaction pointer to defender+0x338. (LP: first entry `{0x133
 delta (3 × s16); +0x1c s16 hurtbox index; +0x24 s16 raw damage (copy of attacker+0x152); +0x26 s16 applied
 damage; +0x28 u8 in use; +0x29..+0x2e flags read by the damage formula.
 
-**Applied damage** (`fn @ 0x001A4858`, per slot; ported: `src/fight/damage.cpp`
+**Applied damage** (`fn @ 0x001A4858`, per slot; ported: `core/fight/damage.cpp`
 `hit_apply_damage`, diff test `hit_apply_damage`): raw `d` = attacker+0x152, then
 
 - slot+0x29 set: 0, or `d/10 + 2` if slot+0x2a is set (special cases);
@@ -154,7 +154,7 @@ frame's applied total. Starting value in the save: 165.0 for both fighters (veri
 
 ## Reactions — what decides hitstun and blockstun (verified structure)
 
-Ported: `src/fight/reaction.cpp` (`reaction_class` = `fn @ 0x001A0B68` + helper `0x1A0B28`,
+Ported: `core/fight/reaction.cpp` (`reaction_class` = `fn @ 0x001A0B68` + helper `0x1A0B28`,
 `reaction_indirect` = `fn @ 0x001B19B8` (six-entry id table at `0x30A6B0`, indexed by the
 direction class stored at `+0x158`; `+0x331 = 1` when the bit-9 path finds `+0x15a == 0`),
 `reaction_pick` = `fn @ 0x001A21D0`; diff tests `reaction_class` / `reaction_indirect` /
@@ -162,7 +162,7 @@ direction class stored at `+0x158`; `+0x331 = 1` when the bit-9 path finds `+0x1
 
 **Reaction-application leaves — ported** (diff tests in `diff_leaves.cpp`): the fighter roster
 `fighter_count` (`fn @ 0x001B9DF8`, `u32@0x3560E0`) and `fighter_at` (`fn @ 0x001B9E08`,
-`u32@0x2A9420 + (i+2)·4`; the per-fighter stride is 0xf20 — `src/fight/fighters.cpp`);
+`u32@0x2A9420 + (i+2)·4`; the per-fighter stride is 0xf20 — `core/fight/fighters.cpp`);
 `moveset_record_alt` (`fn @ 0x001A0308`, like `moveset_record` but always through the own header
 `fighter+0x54`); `reaction_whiff` (`fn @ 0x001A18C8`: queues move 0x8019 at frame 1 — +0x328 =
 0x8019, +0x94 = +0x322 = 1, record at +0x334 (stored in the class call's delay slot), class of
@@ -210,7 +210,7 @@ the seven pointers at the start of the reaction block (**inferred**, not yet rea
 ## Move-setup leaves — clocks and reaction bookkeeping (verified, ported)
 
 Six small routines read and write the fighter's clock and reaction fields and are called **only** by
-the move-setup step `fn @ 0x1A25A8` (callgraph). Ported as `src/fight/setup.cpp` with diff tests
+the move-setup step `fn @ 0x1A25A8` (callgraph). Ported as `core/fight/setup.cpp` with diff tests
 `reaction_frame_count` / `reaction_exit_ok` / `move_clock` / `move_clock_blend` / `pos_from_source` /
 `reaction_block_apply`.
 
@@ -257,8 +257,8 @@ turned: `+0x0E = +0x7E = u16(+0x7E − block s16)`.
 
 ## Facing — the direction index at +0x88 (`fn @ 0x1A54A0`, verified)
 
-Ported: `src/fight/facing.cpp` (`facing_update`); diff test `facing_update`. The SDK atan2 wrapper
-`fn @ 0x297EA8` is ported in `src/sdk/atan2.cpp` (docs/specs/sdk_libm.md); the diff test lets the
+Ported: `core/fight/facing.cpp` (`facing_update`); diff test `facing_update`. The SDK atan2 wrapper
+`fn @ 0x297EA8` is ported in `core/sdk/atan2.cpp` (docs/specs/sdk_libm.md); the diff test lets the
 original run its real chain.
 
 Called with (fighter, other). Ten float constants live at `0x354D08..0x354D2C` (gp−0x7e68, C0..C9).
@@ -289,7 +289,7 @@ Called with (fighter, other). Ten float constants live at `0x354D08..0x354D2C` (
   `A = [0..2]`, `B = [3..5]` in world units. `fn @ 0x001B4340` writes A each frame from the record's bone
   (node world point, adjusted by `fn @ 0x001B4210`, float → int). The contact point stored on a hit is B,
   and B − A the stored delta, so an entry is a **segment** (inferred: the bone's path over the frame).
-- **A-point builder `fn @ 0x001B4340(fighter)` — ported:** `src/fight/hitbox.cpp` (`hitbox_build`),
+- **A-point builder `fn @ 0x001B4340(fighter)` — ported:** `core/fight/hitbox.cpp` (`hitbox_build`),
   diff test `hitbox_build`. Verified facts:
   - Gated on `fighter+0x4c`: **0** → move-record pass; **6** → node pass; anything else does nothing.
   - Box list: `*(fighter+0xc0) + 0x2c`, `fighter+0x17d` (u8) entries of `{u8 id, u8 skip}`; `skip != 0`
@@ -309,7 +309,7 @@ Called with (fighter, other). Ten float constants live at `0x354D08..0x354D2C` (
 - **Hurtboxes** (defender): **14 spheres** at fighter+0x39c, stride 0x14: `{int x, y, z, r², r}`, built
   by `fn @ 0x001B4538` from skeleton nodes. Radii in the LP capture: 200, 200, 120, 120, 300, 300, 100,
   100, 250, 300, 300, 200, 400, 400 (verified dump).
-- **Box/hurtbox builder `fn @ 0x001B4538(fighter)` — ported:** `src/fight/hurtbox.cpp`
+- **Box/hurtbox builder `fn @ 0x001B4538(fighter)` — ported:** `core/fight/hurtbox.cpp`
   (`hurtbox_build`), diff test `hurtbox_build`. It writes **both box points** (so it owns point B,
   which `fn @ 0x001B4340` never touches), the 14 sphere centres and 8 radius-source points.
   Verified facts:
@@ -344,7 +344,7 @@ Called with (fighter, other). Ten float constants live at `0x354D08..0x354D2C` (
     so aliasing `out == m2` is safe). Only row 3 of each product is stored (`sq` to +0x610/+0x620).
     The multiply's **operand order matters**: the VU0 multiplies (m1 element, m2 element) and the
     shared float model's multiply is operand-order sensitive.
-- **Hit test — ported:** `src/fight/hittest.cpp` (`seg_sphere` = `fn @ 0x001C0C38`, `hit_test` =
+- **Hit test — ported:** `core/fight/hittest.cpp` (`seg_sphere` = `fn @ 0x001C0C38`, `hit_test` =
   `fn @ 0x001C0FB0`), diff tests `seg_sphere`/`hit_test`. Verified facts (all int32, wrapping):
   - `seg_sphere(seg, sph)` with `seg` = box entry (A xyz, B xyz) and `sph` = sphere (centre xyz,
     r², r): rejects on **x, then z, then y** when `|extent|/2 + r < |centre − midpoint|` (midpoint
@@ -363,8 +363,8 @@ Called with (fighter, other). Ten float constants live at `0x354D08..0x354D2C` (
     +0x14 and the sphere index (u16) at +0x1c, and the routine returns 1. The wrapper
     `fn @ 0x001C1128` (hit_test's result truncated to s16 — a no-op for the 0/1 result) is
     ported as `hit_test_s16`, diff test `hit_test_s16`; the port of `0x1A5A48` inlines it.
-- **Hit consumer — ported:** `src/fight/hitconfirm.cpp` (`hit_confirm` = `fn @ 0x001A5A48`,
-  `src/fight/demo.cpp` for the recorder cluster `fn @ 0x25C028/0x215E60/0x25CAA0/0x1B4040/0x263D20`),
+- **Hit consumer — ported:** `core/fight/hitconfirm.cpp` (`hit_confirm` = `fn @ 0x001A5A48`,
+  `core/fight/demo.cpp` for the recorder cluster `fn @ 0x25C028/0x215E60/0x25CAA0/0x1B4040/0x263D20`),
   diff tests `hit_confirm`, `hit_confirm_demo`, `demo_recorder`. The defender has **two hit slots**
   (+0x544, +0x574), free when the flag byte at +0x56c / +0x59c is 0; a recorded slot gets the
   attacker pointer at +0x00, 1 at +0x28, and `hit_test`'s contact data from slot+4. Gate order (all verified): no free slot → tail; then with `bit(m, i)` =
@@ -400,7 +400,7 @@ Called with (fighter, other). Ten float constants live at `0x354D08..0x354D2C` (
 
 ## Poses — the blend-pose evaluator (`fn @ 0x1B2438`, verified, ported)
 
-**Ported:** `src/fight/pose.cpp` (`pose_eval` = `fn @ 0x1B2438`, `pose_slot_apply` = `fn @ 0x1AAA60`,
+**Ported:** `core/fight/pose.cpp` (`pose_eval` = `fn @ 0x1B2438`, `pose_slot_apply` = `fn @ 0x1AAA60`,
 with gates `fn @ 0x1B7308/0x1B7390/0x1B23B0/0x19BE58/0x1AC2D8/0x1AC448/0x1E2F80` (0x1AC2D8 ported:
 `flow_get_2af1f8`, diff test `flow_get_2af1f8`)), diff tests
 `pose_eval`, `pose_slot_apply` (1000 synthetic samples each, green; pose_eval also run clean at 3000).

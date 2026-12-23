@@ -1,4 +1,4 @@
-// Differential tests for the pose step's node writers (src/fight/skeleton_steps.cpp,
+// Differential tests for the pose step's node writers (core/fight/skeleton_steps.cpp,
 // docs/specs/skeleton_steps.md), on the user's save states with the animation inputs randomised.
 // mid_fight2 (character 4) and tekken_force (character 0x12) carry costume nodes.
 

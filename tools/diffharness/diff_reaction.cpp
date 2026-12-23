@@ -1,4 +1,4 @@
-// Differential test: the reaction selection ports (src/fight/reaction.cpp) against the originals
+// Differential test: the reaction selection ports (core/fight/reaction.cpp) against the originals
 // at 0x1A0B68 (class), 0x1B19B8 (indirect id) and 0x1A21D0 (picker) — docs/specs/frame_data.md
 // "Reactions". Synthetic defender/attacker/reaction-block/record layouts in emulated RAM — no game
 // data — with random state bits; the whole RAM image is compared after each call. Facts only.

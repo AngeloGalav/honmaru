@@ -1,4 +1,4 @@
-// Unit tests for src/disc (plan J1). Disc-dependent tests read the user's image from $T4R_DISC and skip
+// Unit tests for core/disc (plan J1). Disc-dependent tests read the user's image from $T4R_DISC and skip
 // without it (docs/REVERSE_ENGINEERING.md rule 4). Run: build/dev/t4r_disc_tests
 
 #include <algorithm>
@@ -9,6 +9,7 @@
 
 #include "disc/chrmesh.h"
 #include "disc/chrtk4.h"
+#include "common/files.h"
 #include "disc/disc.h"
 #include "disc/lz.h"
 #include "disc/motion.h"
@@ -125,7 +126,7 @@ int main() {
 
     Disc disc;
     std::string err;
-    if (!disc.open(disc_path, err)) {
+    if (!open_disc(disc, disc_path, err)) {
         std::printf("FAIL: open %s: %s\n", disc_path, err.c_str());
         return 1;
     }

@@ -1,4 +1,4 @@
-// The IPU's IDEC (src/video/ipu_idec.*) against the IPU itself: a front-end capture holds the backdrop
+// The IPU's IDEC (core/video/ipu_idec.*) against the IPU itself: a front-end capture holds the backdrop
 // video's stream, the player's state and the buffer the IPU decoded the current frame into (menus.md §9.15).
 // Decode that frame and compare every byte, within 4 per channel: the colour conversion is fitted and the
 // IPU's integer IDCT is not reproduced (menus.md §9.15). A wrong code, scan or quantiser is far larger; the

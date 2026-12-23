@@ -1,7 +1,7 @@
 # A fighter's pose for the frame (J8.5)
 
 `0x25ABA0(f, still)`, called for every fighter after the walls. Facts from Ghidra and the listing. **Verified** by
-`mode4_frames`: 0 mismatches over 20,000 frames (four runs). Port: `src/fight/fighter_pose.{h,cpp}`.
+`mode4_frames`: 0 mismatches over 20,000 frames (four runs). Port: `core/fight/fighter_pose.{h,cpp}`.
 The pose block is at fighter +0xF0C; it holds the current quads (+0x2C), the quads blended from (+0x30), the local matrices
 (+0x20), the world matrices (+0x24), the parents (+0x1C) and the bone count (+0x18). `still` keeps the head and the floor.
 

@@ -527,12 +527,12 @@ epilogue stores the return 1 back to `u32@0x3560F0` (the gate word cleared on en
 - Ported: `0x1BB580`, `0x1BB5A8`, `0x1BB5E8`, `0x1BB628`, `0x1BB6D0`, `0x1BC808`, `0x1BCB08`, `0x1BCC18`,
   `0x1BBC70`, `0x1BBE70`, `0x1BBB28`, `0x1BBC08`, `0x1973E8` (with `0x1972C0`, `0x197328`), `0x26ACA8`,
   `0x1F0F50`, the tick `0x1BE1D0` (part 1); `0x1BC2A8`, `0x1BC4A0`, `0x1BC660`, `0x1BC888`, `0x1BCC38`,
-  `0x1BE540`, `0x1989C0`, `0x199D08` (part 2). In `src/fight/round.cpp`; diff tests `fight_round_tick`,
+  `0x1BE540`, `0x1989C0`, `0x199D08` (part 2). In `core/fight/round.cpp`; diff tests `fight_round_tick`,
   `fight_round_end`, `fight_round_states`.
 - Part 3: every state handler 9–0x1E, `0x1BB840`, `0x1988C8`, `0x19C890`, `0x19ABB0`, `0x19B260`,
   `0x25C068`; diff test `fight_round_later`. The text helpers `0x1BB7B0`/`0x1BB9F0` stay outside calls.
 - Part 4: `0x198DD0`, `0x199E08`, `0x199C78` and their small leaves (`0x19B030`, `0x1BF2A8`, `0x1BF2F0`,
   `0x199D88`, `0x1A4CD0`, `0x1B0E78`, `0x1A59E0`, `0x1B0CB0`, `0x1B9478`, `0x1AC3F8`, the getters), in
-  `src/fight/round_actions.cpp`; diff test `fight_round_action`, and every round test now runs them
+  `core/fight/round_actions.cpp`; diff test `fight_round_action`, and every round test now runs them
   instead of a stub. Job 7 is complete: the round flow runs ported code down to the presentation, camera,
   sound and per-fighter subsystems, which stay outside calls.

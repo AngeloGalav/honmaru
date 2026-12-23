@@ -22,7 +22,7 @@ sys.dont_write_bytecode = True
 ISO = "/game/SLUS-20328 (1.00).iso"
 HARNESS = "./build/dev/t4r_diffharness"
 DISASM = "build/re/disasm.s"
-TABLE = "src/fight/dispatch_table.cpp"
+TABLE = "core/fight/dispatch_table.cpp"
 SPINE_STATES = [
     "build/ref/stance_a/ee.bin",
     "build/ref/mid_swing/ee.bin",

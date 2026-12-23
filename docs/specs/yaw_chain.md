@@ -1,4 +1,4 @@
-# Yaw chain: 0x1A0D40 via 0x184A98 / 0x1844D8 (verified 2026-12-04, ported in src/sdk/vu0.* and src/fight/yaw.*)
+# Yaw chain: 0x1A0D40 via 0x184A98 / 0x1844D8 (verified 2026-12-04, ported in core/sdk/vu0.* and core/fight/yaw.*)
 
 The reaction yaw step of `fn @ 0x1A25A8`. All facts transcribed from the raw disassembly and
 probed in the interpreter (VU0 included). It uses the ported `acosf` (`fn @ 0x297CA8`)
@@ -118,9 +118,9 @@ Each `1 - 2*x` is `(1.0f - x) - x` with `x` the summed product pair (one `add`, 
 
 ## Port plan
 
-`acosf` (`0x297CA8`) first (sdk, diff test); then `src/sdk/vu0.{h,cpp}`: `vu0_sincos`
+`acosf` (`0x297CA8`) first (sdk, diff test); then `core/sdk/vu0.{h,cpp}`: `vu0_sincos`
 (`1D4C60`), `rot_y_write` (`1D68C0`), `rot_y_compose` (`1D5C60`), `quad_scale` (`1D4DB8`/
-`1D4DD8`); then `src/fight/yaw.cpp`: `quat_axis` (`252B88`), `quat_slerp` (`252D38`),
+`1D4DD8`); then `core/fight/yaw.cpp`: `quat_axis` (`252B88`), `quat_slerp` (`252D38`),
 `quat_to_yaw` (`252C28`+`1844D8`), `yaw_params` (`184A98`), `reaction_yaw` (`1A0D40`).
 Diff test each against the interpreter (VU0 state is modelled; fighters/rows as in the
 follow tests). The `0x355AF4/AF8` scale is pi, `0x355AF0/0x355C00` are 1e-5, `0x35515C` is

@@ -41,8 +41,8 @@ ls build/dev/t4r_diffharness || docker/dev.sh sh -c 'cmake -S . -B build/dev -G 
 
 ## 3. Implement from the facts
 
-- Engine code goes in `src/<module>/` (`docs/ARCHITECTURE.md`). C++20, plain structs, no PS2 code.
-- Game logic keeps the original's order of operations. Use `src/base/ee_float.h` (`t4r::ee::add/mul/div/...`)
+- Engine code goes in `core/<module>/` (`docs/ARCHITECTURE.md`). C++20, plain structs, no PS2 code.
+- Game logic keeps the original's order of operations. Use `core/base/ee_float.h` (`t4r::ee::add/mul/div/...`)
   wherever the original computes in single precision and exactness matters (fight core, camera, anything
   replayed).
 - Assets are read through the disc/VFS layer from the user's image. Nothing is extracted at runtime.

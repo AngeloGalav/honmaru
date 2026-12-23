@@ -2,7 +2,7 @@
 
 What a round's first state runs: places, skeletons, trails, the crowd's poses, the camera, the computer players.
 Facts from Ghidra and the listing. **Verified** by `mode4_frames` (whole frames from the end of state 9, 0
-mismatches; the branches marked † were not reached by it). Port: `src/fight/round_start.{h,cpp}`.
+mismatches; the branches marked † were not reached by it). Port: `core/fight/round_start.{h,cpp}`.
 Stage lists come from `0x20CAB8(layer)`; a place is 0x70 bytes: position +0x30, rotation in radians +0x40, id +0x60.
 
 ## 1. The places, `0x1A74C0(act)`

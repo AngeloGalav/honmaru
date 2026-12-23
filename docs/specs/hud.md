@@ -150,7 +150,7 @@ Shows `∞` (cells 10, 11, step 28 px) when the timer hold `0x356080 ≠ 0` outs
 (kind 7) when `0x1AD4B0() == 0`, and not in TEKKEN FORCE. Otherwise two digits (cells = digits, step 29 px);
 when `0x1AD4B0() ≠ 0` the value is `30 − u32@0x35601C / 60`. (verified, Ghidra; practice screenshot shows ∞)
 
-### 3.6 The fill as ported (verified 2026-12-16: listings, ports in `src/fight/hud_fill.cpp`, diff tests in `tools/diffharness/diff_hud_fill.cpp`)
+### 3.6 The fill as ported (verified 2026-12-16: listings, ports in `core/fight/hud_fill.cpp`, diff tests in `tools/diffharness/diff_hud_fill.cpp`)
 
 Coordinates are 1/16 px; `Z` = 0x0FFFFFF0; the sprite scale words are 0x100.
 
@@ -249,7 +249,7 @@ mirror V; bit 5 forces bilinear filtering in TEX1. Vertex RGB 0x80,0x80,0x80. (v
 - **Time-out percentages** `0x1EADD8`: `%3d%%` for both sides at (212, 74) and (372, 74), font 1, colour 1
   for the leader, 3 for the other, 7 on a tie. (verified, `state timeout_match3`)
 
-### 5.1 The driver and the text side as ported (verified 2026-12-16: listings, ports in `src/fight/hud_text.cpp`, diff tests in `tools/diffharness/diff_hud_text.cpp`)
+### 5.1 The driver and the text side as ported (verified 2026-12-16: listings, ports in `core/fight/hud_text.cpp`, diff tests in `tools/diffharness/diff_hud_text.cpp`)
 
 `G` is the game record `0x2A8BF8` (u32 `G+0` the game kind). Every routine below has a diff test that passes
 on practice_mode, survival, ko_match1 and tekken_force; 31 mutants were run against them (§5.2).
@@ -341,7 +341,7 @@ list and the result.
 With `T4R_FIGHT_SEED` + `T4R_LIVE_DISPATCH`, the round tick runs `0x1EB758` as its port, so the game's own
 lists and text are produced. The engine collects the text records where every printer call ends
 (`0x22B6A0`, which is not ported: it terminates, draws and rewinds the queue `0x1CD07A0`, text.md §3.1) and
-draws them with the text layer; the lists are drawn and reset by `src/scene/hud_lists.cpp` as §4 says.
+draws them with the text layer; the lists are drawn and reset by `core/scene/hud_lists.cpp` as §4 says.
 **Inferred** from the survival capture's pixels: queue text is **added** to the frame, Cd + Cs·As with As =
 texel alpha × vertex alpha (alpha/128 · 64) >> 7 — the reference's `SURVIVAL` (font 1, colour 7, texels up to
 194) is saturated white over a (70, 70, 148) sky, which a normal blend cannot produce. The ALPHA register

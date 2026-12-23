@@ -1,5 +1,5 @@
 // Differential test for the fighter-object init 0x1BA088 and the start placement 0x259E00
-// (t4r::fight::fighter_objects / fighter_place, src/fight/fighter_init.cpp). It starts from the user's
+// (t4r::fight::fighter_objects / fighter_place, core/fight/fighter_init.cpp). It starts from the user's
 // own fight save state (T4R_FIGHT_STATE; game data, never committed; skipped without it), whose kind-9
 // record (the side-less movesets) is resident and already set up. The test gives the stage descriptor
 // a random start table and the extra-fighter count 0x3560E0 a random value, so the placement loop runs.

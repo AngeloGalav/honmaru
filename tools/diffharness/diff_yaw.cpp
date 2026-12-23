@@ -1,4 +1,4 @@
-// Differential tests for the yaw chain (src/sdk/vu0.cpp, src/fight/yaw.cpp) against the
+// Differential tests for the yaw chain (core/sdk/vu0.cpp, core/fight/yaw.cpp) against the
 // originals — synthetic fighters, keyframe tables and frames in emulated RAM, no game data.
 
 #include "harness.h"

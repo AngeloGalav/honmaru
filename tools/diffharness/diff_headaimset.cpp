@@ -1,4 +1,4 @@
-// Differential tests for the head-aim rig setters (src/fight/headaim.cpp) against the originals at
+// Differential tests for the head-aim rig setters (core/fight/headaim.cpp) against the originals at
 // 0x18B260 and 0x18B320 (which also runs rot_y_transpose_write 0x1D6918, rot_z_compose 0x1D5CD0 and
 // rot_y_compose 0x1D5C60), including its callees rot_z (0x18DCC0), sdk::rot_x_compose (0x1D5BF0),
 // quat_from_matrix (0x252FE0), quat_slerp (0x252D38) and quat_matrix (0x252C28). Synthetic bone

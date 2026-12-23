@@ -3,7 +3,7 @@
 `fn @ 0x1833D0(f)`, the root-motion step (juggle_walls.md §1), is the only writer of a fighter's
 position `f+0xE00` in a frame. The engine's fighters do not move until it and its subtree are
 ported (HANDOFF 2026-12-16). This file holds the facts for the routines under it, read from the
-disassembly with every branch target computed. Ported in `src/fight/motion.cpp` unless noted.
+disassembly with every branch target computed. Ported in `core/fight/motion.cpp` unless noted.
 The SDK math they use is in `libm.md` (`fmodf`, the ±π wrap `0x251940`).
 
 ## 1. Re-level: `fn @ 0x185168(obj, mode)` → 0/1 (verified 2026-12-16; port `motion_relevel`, diff test `motion_relevel`)

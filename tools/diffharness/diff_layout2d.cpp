@@ -1,4 +1,4 @@
-// Differential tests for the 2D layout engine (src/fight/layout2d.cpp, docs/specs/layout2d.md) on a front-end
+// Differential tests for the 2D layout engine (core/fight/layout2d.cpp, docs/specs/layout2d.md) on a front-end
 // capture (T4R_FIGHT_STATE: main_menu, options_menu or title_press_start hold the menu layouts). Besides RAM,
 // they compare what goes to the GS. The original's register writes, picture uploads and sprites are taken
 // from probes on its packet builders (layout2d.md §4); the port's come from its sink. Its DMA kicks are

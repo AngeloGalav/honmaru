@@ -1,4 +1,4 @@
-// Differential tests for the keyframe family (src/fight/keyframe.cpp) against the originals —
+// Differential tests for the keyframe family (core/fight/keyframe.cpp) against the originals —
 // the shared callees of the position-follow and yaw steps. Synthetic buffers and fighters in
 // emulated RAM — no game data. Facts only.
 

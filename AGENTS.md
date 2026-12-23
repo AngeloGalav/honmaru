@@ -33,7 +33,7 @@ precedence over both.
    outputs. Tests that need real data read the user's disc at test time (`T4R_DISC`) and skip without it.
    Tool output goes to `build/` (gitignored).
 3. **The fight core is exact.** Game logic is ported routine by routine in the original's order of operations,
-   with PS2 float rounding (`src/base/ee_float.h`), and every ported routine gets a differential test
+   with PS2 float rounding (`core/base/ee_float.h`), and every ported routine gets a differential test
    (`tools/diffharness`, `docs/dev/DIFF_HARNESS.md`). "Looks right" is not verification.
 4. **The agent runs on the host; every tool runs in Docker.** Never install anything on the host (no `pip`,
    `uv tool`, `npm -g`, `dnf`, nothing in `~/.local`). Use `docker/dev.sh` (C++/CMake/Python/rabbitizer). If a
@@ -47,13 +47,15 @@ precedence over both.
 
 | Path | What it is | In git |
 | --- | --- | --- |
-| `src/base/` | Byte helpers and PS2 single-precision semantics (`ee_float.*`), from GT3 Revisited | yes |
+| `core/base/` | Byte helpers and PS2 single-precision semantics (`ee_float.*`), from GT3 Revisited | yes |
 | `tools/re/` | RE toolkit: function bounds, RTTI, SDK labels, xrefs, disassembly, symbols, from the disc (`docs/dev/RE_TOOLKIT.md`) | yes |
 | `tools/diffharness/` | R5900 interpreter + differential tests against the original (`docs/dev/DIFF_HARNESS.md`) | yes |
 | `tools/check_program_code.py` | Finds the program's instruction words in the tree (rule 1, needs the disc) | yes |
 | `tools/check_tree.py` | Disc-free guard: no game data, no decompiler output (`FUN_`, `undefined4`, `param_1`, …) | yes |
 | `tools/ghidra/` | Ghidra headless scripts and runner (`docs/dev/GHIDRA.md`) | yes |
-| `CMakeLists.txt` | `t4r_base` and the developer tools; the engine (`t4r_engine`, `t4r`) lands at J2 | yes |
+| `core/` | The game, platform-free (`docs/ARCHITECTURE.md`; `tools/check_core.py` keeps it so) | yes |
+| `ports/common/`, `ports/linux/` | What a machine gives the game; the Linux port, `t4r` | yes |
+| `CMakeLists.txt` | The core, one port (`-DT4R_PORT=linux` or `none`), the developer tools | yes |
 | `docs/` | `HANDOFF.md`, `PLAN-*.md`, `REVERSE_ENGINEERING.md`, `ARCHITECTURE.md`, `FORMATS.md`, `formats/`, `specs/`, `behaviour/`, `dev/` | yes |
 | `docker/dev.Dockerfile`, `docker/dev.sh` | Dev image `tekken4-dev:local`; one-shot commands with the repo at `/work` and the game at `/game` (read-only) | yes |
 | `docker/ghidra.Dockerfile`, `docker/ghidra.sh` | Ghidra 12.2 + R5900 extension (`tekken4-ghidra:local`); project in `build/ghidra` | yes |
@@ -86,6 +88,8 @@ docker/dev.sh ./build/dev/t4r_diffharness "/game/SLUS-20328 (1.00).iso" --call <
 
 # Before committing (the pre-commit hook runs all of this; docs/dev/TESTING.md)
 docker/dev.sh python3 -I tools/check_tree.py .
+docker/dev.sh python3 -I tools/check_core.py .
+docker/dev.sh python3 -I tools/check_core.py .
 docker/dev.sh python3 -I tools/check_program_code.py . "/game/SLUS-20328 (1.00).iso"
 ```
 

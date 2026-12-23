@@ -1,4 +1,4 @@
-// Whole-frame differential test of the fight frame spine (src/fight/frame.cpp, J4 job 9). The original's
+// Whole-frame differential test of the fight frame spine (core/fight/frame.cpp, J4 job 9). The original's
 // sub-mode 13 handler 0x1DFE80 runs one frame from a mid-fight EE RAM image; the port's spine then runs
 // the same frame from the same image, its calls going to the original's subsystems in the interpreter,
 // and the whole RAM must match. Frame after frame, each starting from the original's result.

@@ -1,7 +1,7 @@
-// Differential test: the facing port (src/fight/facing.cpp) against the original at 0x1A54A0 —
+// Differential test: the facing port (core/fight/facing.cpp) against the original at 0x1A54A0 —
 // docs/specs/frame_data.md "Facing". Synthetic fighters, positions, facing constants and zone
 // tables in emulated RAM — no game data; the whole RAM image (the interpreter stack excluded) is
-// compared after each call. The original runs its real atan2 chain (ported in src/sdk/atan2.cpp);
+// compared after each call. The original runs its real atan2 chain (ported in core/sdk/atan2.cpp);
 // positions are kept away from the atan2 (0, 0) domain-error path, whose errno write the port
 // does not reproduce. Facts only.
 

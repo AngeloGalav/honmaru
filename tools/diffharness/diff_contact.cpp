@@ -1,6 +1,6 @@
-// Differential tests for the contact phase's hit steps (src/fight/contact.cpp, docs/specs/contact.md),
+// Differential tests for the contact phase's hit steps (core/fight/contact.cpp, docs/specs/contact.md),
 // the movement phase's fighter step and attachment triggers (docs/specs/attachments.md) and the pose
-// drivers (src/fight/pose_drivers.cpp, docs/specs/pose_drivers.md).
+// drivers (core/fight/pose_drivers.cpp, docs/specs/pose_drivers.md).
 //
 // They run on the user's save state (T4R_FIGHT_STATE, a fight EE RAM image read at run time; skipped
 // without one) with the fields each routine reads randomised. The original runs whole; then the port

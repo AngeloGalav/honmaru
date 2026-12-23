@@ -1,6 +1,6 @@
-// Differential tests for the sound driver (docs/specs/sound.md §9, src/audio/sound_driver.cpp). The original driver is an I/O
+// Differential tests for the sound driver (docs/specs/sound.md §9, core/audio/sound_driver.cpp). The original driver is an I/O
 // processor program inside the boot program: its own code runs here in the interpreter, with the sound library's calls going to
-// one copy of the chip (src/audio/spu2.cpp) and its reads answered at once. Ours runs next to it on another copy, from the
+// one copy of the chip (core/audio/spu2.cpp) and its reads answered at once. Ours runs next to it on another copy, from the
 // same random commands and the same data, and every output sample and every reply is compared.
 
 #include "harness.h"
@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "audio/sound_driver.h"
+#include "common/files.h"
 #include "disc/disc.h"
 #include "disc/elf.h"
 #include "disc/lz.h"
@@ -32,7 +33,7 @@ bool boot_program(DiffContext& ctx, Bytes& boot, Bytes& image) {
     const char* path = std::getenv("T4R_DISC");
     static Disc disc;
     std::string err;
-    if (!path || !disc.open(path, err)) {
+    if (!path || !open_disc(disc, path, err)) {
         ctx.note("skipped: set T4R_DISC to the disc image");
         return false;
     }

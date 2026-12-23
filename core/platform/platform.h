@@ -1,0 +1,93 @@
+#pragma once
+
+// What the game needs of the machine it runs on. The core (core/) holds the game and has no window, graphics, sound or file
+// library in it; a port (ports/<name>/) gives it these. docs/ARCHITECTURE.md has the whole picture.
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "base/bytes.h"
+
+namespace t4r {
+
+class Disc;
+namespace gs {
+class Painter;
+}
+
+// Bytes at a place: the disc's image.
+class ByteSource {
+public:
+    virtual ~ByteSource() = default;
+    virtual u64 size() const = 0;
+    virtual bool read_at(u64 at, void* to, size_t n) = 0; // all of them, or false
+};
+
+// Jobs 0 to n - 1, on as many threads as the port likes. start() may return before they are done; the caller helps in wait().
+class Workers {
+public:
+    virtual ~Workers() = default;
+    virtual void start(size_t n, std::function<void(size_t)> job) = 0;
+    virtual void wait() = 0;
+    void run(size_t n, std::function<void(size_t)> job) { start(n, std::move(job)), wait(); }
+};
+
+// The same on the caller's thread alone.
+class NoWorkers final : public Workers {
+public:
+    void start(size_t n, std::function<void(size_t)> job) override {
+        for (size_t i = 0; i < n; i++)
+            job(i);
+    }
+    void wait() override {}
+};
+
+// Where the saves are: folders and files by their path from the store's root, as "folder/file"; "" is the root.
+class SaveStore {
+public:
+    struct Entry {
+        std::string name;
+        bool folder = false;
+        u64 size = 0;
+        s64 changed = 0; // seconds since 1970
+    };
+    virtual ~SaveStore() = default;
+    virtual bool prepare() = 0;                                               // the root is there, or is made
+    virtual std::optional<Entry> find(const std::string& path) = 0;
+    virtual std::vector<Entry> list(const std::string& folder) = 0;           // in any order
+    virtual bool read(const std::string& path, Bytes& to) = 0;
+    virtual bool write(const std::string& path, ByteSpan bytes) = 0;          // whole: a write cut short leaves the old file
+    virtual bool make_folder(const std::string& path) = 0;
+    virtual bool remove(const std::string& path) = 0;                         // a file, or an empty folder
+};
+
+// One film of the disc, picture by picture (docs/formats/mpeg2_fmv.md); core/video has the stream and its sound.
+class FilmDecoder {
+public:
+    struct Picture {
+        int width = 0, height = 0;
+        std::vector<u32> rgba; // 0xAABBGGRR
+    };
+    virtual ~FilmDecoder() = default;
+    virtual bool open(const Disc& disc, int film, std::string& err) = 0;
+    virtual bool next(Picture& out) = 0; // false at the end
+    virtual void read_audio(size_t frames, std::vector<s16>& out) = 0; // up to so many stereo frames, added to `out`
+};
+
+class Platform {
+public:
+    virtual ~Platform() = default;
+    // Draws in the place of the core's own rasteriser and keeps the picture; none: the core gives pixels.
+    virtual gs::Painter* painter() { return nullptr; }
+    virtual Workers& workers() = 0;
+    virtual SaveStore& saves() = 0;
+    virtual std::unique_ptr<FilmDecoder> film() = 0; // none: films are passed over
+    // A film's sound, interleaved stereo, played after what was given before. The game's own goes through GameSound (game/sound.h).
+    virtual void film_sound(const s16* pcm, size_t frames, int rate) = 0;
+    virtual void film_sound_stop() = 0;
+};
+
+} // namespace t4r

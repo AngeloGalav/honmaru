@@ -1,5 +1,5 @@
 // Differential test for the per-frame movement 0x1AF168 (t4r::fight::fighter_movement,
-// src/fight/movement.cpp). It starts from the user's own mid-fight save state (T4R_FIGHT_STATE; game
+// core/fight/movement.cpp). It starts from the user's own mid-fight save state (T4R_FIGHT_STATE; game
 // data, never committed; skipped without it) and randomizes the fields the routine reads: the
 // fighter's movement fields, its move record, the opponent's, the frame-rate global and the demo
 // mode. The calls into other subsystems are stubbed and logged on both sides. Facts only

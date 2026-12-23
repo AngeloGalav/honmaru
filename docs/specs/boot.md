@@ -1,7 +1,7 @@
 # The game's start
 
 What the program sets up before its first screen, so that the front end runs from the disc alone.
-Ports: `src/fight/boot.{h,cpp}`. **Verified** unless marked: listings, and the differential tests of §6.
+Ports: `core/fight/boot.{h,cpp}`. **Verified** unless marked: listings, and the differential tests of §6.
 
 ## 1. Order
 

@@ -1,4 +1,4 @@
-// Differential test for the launch arc (src/fight/launch.cpp) against the original at 0x1B1550.
+// Differential test for the launch arc (core/fight/launch.cpp) against the original at 0x1B1550.
 // Synthetic fighters, records, reaction blocks and stage cells — no game data. Facts only
 // (docs/specs/move_setup.md "fn @ 0x1B1550").
 

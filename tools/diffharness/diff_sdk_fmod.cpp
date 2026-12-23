@@ -1,5 +1,5 @@
 // Differential tests for the SDK fmodf core (0x298CE0), its wrapper (0x297FD0) and the angle wrap
-// (0x251940) (src/sdk/fmod.cpp, docs/specs/libm.md). Inputs: game-range angles and periods, plus
+// (0x251940) (core/sdk/fmod.cpp, docs/specs/libm.md). Inputs: game-range angles and periods, plus
 // raw bit patterns (denormals, zeros, infinities, NaNs, huge ratios). Compared bit for bit.
 
 #include "harness.h"

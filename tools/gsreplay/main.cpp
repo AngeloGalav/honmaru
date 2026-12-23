@@ -13,7 +13,8 @@
 #include <iterator>
 #include <string>
 
-#include "app/png.h"
+#include "common/png.h"
+#include "common/threads.h"
 #include "gs/geometry.h"
 #include "gs/gs.h"
 #include "vu1.h"
@@ -155,7 +156,8 @@ int main(int argc, char** argv) {
                     rd32(hw, 0x9030), rd32(hw, 0x9040), rd32(hw, 0xA000), rd32(hw, 0xA030));
     if (with == "both") {
         Log a, b;
-        gs::Gs g(threads);
+        Threads own(threads);
+        gs::Gs g(&own);
         g.restore(gsb);
         Logged<Vu1Interp> one(g);
         one.load(code, vmem, in.data() + 0x3CA0), one.log = &a;
@@ -167,7 +169,8 @@ int main(int argc, char** argv) {
     }
     double ms = 0;
     for (int k = 0; k < reps; k++) {
-        gs::Gs g(threads);
+        Threads own(threads);
+        gs::Gs g(&own);
         if (!blank && !g.restore(gsb)) {
             std::fprintf(stderr, "no GS state\n");
             return 1;

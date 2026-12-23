@@ -2,7 +2,7 @@
 
 The per-frame order of the fight: the sub-mode 13 handler and the four phases of the fight update, each a
 fixed sequence of subsystem calls. Facts read from the raw disassembly and verified by the whole-frame
-diff test `fight_frame_spine` (`tools/diffharness/diff_frame.cpp`). Ported: `src/fight/frame.cpp`, where
+diff test `fight_frame_spine` (`tools/diffharness/diff_frame.cpp`). Ported: `core/fight/frame.cpp`, where
 every callee is a hook (`FrameHooks`), so the spine runs with ports or originals underneath.
 
 Context: `main_loop.md` (mode 4, sub-mode table `0x30D320`, sub 13 = live fight). Fighters `P0 = u32@0x2A9420`
@@ -106,7 +106,7 @@ Whether the game reads those bytes back is unknown. The event log may feed the r
 ### 4.2 The phase-7 end-pose setup `fn @ 0x1AE4A0()` (verified)
 
 Runs in the movement phase when `u32 C+0 = 7` (game mode 7, meaning unknown), before `0x20DE20`.
-`(a, b) = (P0, P1)`, swapped when `u8 P0+0x19D ≠ 0` (the §4 convention). Ported: `src/fight/frame.cpp`,
+`(a, b) = (P0, P1)`, swapped when `u8 P0+0x19D ≠ 0` (the §4 convention). Ported: `core/fight/frame.cpp`,
 diff test `flow_phase7_end_pose`.
 
 1. When `flow_wall_gate_2ae618_2af140()` (`0x1AD788`) ≠ 0: `u32@0x2C7A24 = u16(b+0x3E) & 1` (the setter

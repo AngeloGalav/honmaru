@@ -1,9 +1,9 @@
 // Differential tests for ten small table ports that had no test of their own: the round helpers
 // round_move_done (0x1989C0), round_health_percent (0x1BB5A8), round_result_code (0x1BB5E8),
 // round_tie_break (0x1BBC08), round_state3 (0x1BC808), round_match_over (0x1BE540) and
-// round_time_totals (0x26ACA8) (src/fight/round.cpp, docs/specs/round_flow.md); record_block
-// (0x2000A0, src/fight/rig.cpp); rig_list_append (0x20E1E8, src/fight/frame.cpp); and
-// sdk::rand_pick (0x20E038, src/sdk/rand.cpp). Synthetic fighters and globals, no game data.
+// round_time_totals (0x26ACA8) (core/fight/round.cpp, docs/specs/round_flow.md); record_block
+// (0x2000A0, core/fight/rig.cpp); rig_list_append (0x20E1E8, core/fight/frame.cpp); and
+// sdk::rand_pick (0x20E038, core/sdk/rand.cpp). Synthetic fighters and globals, no game data.
 // Each test compares v0 (where the routine returns one) and the words of every region the
 // routine or its callees read or write. Facts only.
 

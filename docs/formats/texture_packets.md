@@ -153,7 +153,7 @@ colours). A PSMT4 page pairs with a 16-colour CLUT (TRXREG 8×2), a PSMT8 textur
 `tools/pcsx2_state/texpkt.py png <rec.bin> <prefix>` decodes every texture packet in a record whose
 adjacent CLUT matches its depth to a PNG (verified on recs 321/472: PSMT4 fire/effect pages, PSMT8
 256×256 stone-wall textures). It skips textures whose CLUT is not adjacent at the matching depth.
-The same decode is in the engine: `src/disc/texpkt.{h,cpp}` and `t4tool tex <iso> <rec> [image]`
+The same decode is in the engine: `core/disc/texpkt.{h,cpp}` and `t4tool tex <iso> <rec> [image]`
 pick the `+0x04 == 0x20` container block and write image *image* as PNG (verified byte-equivalent to
 the Python decode on recs 321/472; TIM2 records keep the old path).
 

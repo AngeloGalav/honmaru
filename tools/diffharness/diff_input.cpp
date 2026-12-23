@@ -1,4 +1,4 @@
-// Differential test: the input pipeline ports (src/fight/input.cpp) against the originals at
+// Differential test: the input pipeline ports (core/fight/input.cpp) against the originals at
 // 0x197590/0x197668/0x197770/0x197800 — docs/specs/input.md. Synthetic button tables, globals and
 // hold counters in emulated RAM — no game data — with random raw pad words; the whole RAM image
 // (the interpreter stack excluded) is compared after each call. The pad read 0x221540 is an HLE

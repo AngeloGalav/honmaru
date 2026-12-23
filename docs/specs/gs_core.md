@@ -1,12 +1,12 @@
 # The GS core: display lists drawn as the machine draws them (J8.6)
 
 Status (2026-12-22): **verified by picture** on six save states: the chain each one holds, replayed through
-`src/gs` and the developer VU1 interpreter, gives the original's frame (clothes, projected shadows, sparks,
+`core/gs` and the developer VU1 interpreter, gives the original's frame (clothes, projected shadows, sparks,
 smoke, bystanders, reflections and sky). Known difference: the beach's wet sand is darker (§5).
 
 ## 1. Why
 
-The game describes every 3D frame as one VIF1 DMA chain. The first renderer (`src/scene`, `src/render`) rebuilt
+The game describes every 3D frame as one VIF1 DMA chain. The first renderer (`core/scene`, `ports/linux/render`) rebuilt
 the picture from the disc's meshes, and lost what only the chain holds: draw order, GS state per batch, exact
 integer depth, streamed textures, destination alpha, the shadow texture, the effects. The engine now draws the
 chain itself.
@@ -15,10 +15,10 @@ chain itself.
 
 | File | What it does |
 | --- | --- |
-| `src/gs/vram.*` | 4 MB local memory; page, block and pixel order of every format |
-| `src/gs/gs.*` | GIF packets, registers, transfers, CLUT buffer, vertex kick, rasteriser |
-| `src/gs/vif.*` | DMA chain walk (CNT, NEXT, REF, REFS, CALL, RET, END, TTE), VIF1 codes, UNPACK, double buffering |
-| `src/gs/geometry.*` | the engine's versions of the VU1 programs ([vu1_programs.md](vu1_programs.md)) |
+| `core/gs/vram.*` | 4 MB local memory; page, block and pixel order of every format |
+| `core/gs/gs.*` | GIF packets, registers, transfers, CLUT buffer, vertex kick, rasteriser |
+| `core/gs/vif.*` | DMA chain walk (CNT, NEXT, REF, REFS, CALL, RET, END, TTE), VIF1 codes, UNPACK, double buffering |
+| `core/gs/geometry.*` | the engine's versions of the VU1 programs ([vu1_programs.md](vu1_programs.md)) |
 | `tools/gsreplay/vu1.*` | VU1 interpreter: the reference for the engine's own versions of the programs; tools only |
 
 - Colour and depth buffers are kept in raster order and written back to local memory when something else reads

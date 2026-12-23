@@ -1,4 +1,4 @@
-// Consistency of the port table (src/fight/dispatch_table.cpp): sorted, unique, inside the program's
+// Consistency of the port table (core/fight/dispatch_table.cpp): sorted, unique, inside the program's
 // text, frames a multiple of 8, and every entry found by find_port. The entries themselves are
 // verified in place by the whole-frame test fight_frame_spine (diff_frame.cpp installs the table).
 

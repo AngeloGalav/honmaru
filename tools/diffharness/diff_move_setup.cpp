@@ -1,4 +1,4 @@
-// Differential tests for the move-setup step (src/fight/move_setup.cpp) against the original at
+// Differential tests for the move-setup step (core/fight/move_setup.cpp) against the original at
 // 0x1A25A8. Synthetic fighters, records and reaction blocks — no game data. Facts only
 // (docs/specs/move_setup_step.md).
 //

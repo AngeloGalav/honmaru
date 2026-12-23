@@ -1,4 +1,4 @@
-// Differential tests for the once-per-type static-setup apply (src/fight/frame.cpp) against the
+// Differential tests for the once-per-type static-setup apply (core/fight/frame.cpp) against the
 // original at 0x202208, including its callees buffer_table_get (0x205CE8), flow_set_1b3d6c0_4
 // (0x213F40), flow_copy_1b3d6c0_0_8 (0x213E08), rec48_1cdb1b0_clear9 (0x23A4C0),
 // flow_clear_357338_pair (0x23F660) and flow_clear_node_pool (0x2332E8). Synthetic record,

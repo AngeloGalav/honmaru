@@ -1,4 +1,4 @@
-// Differential tests for the 0x1B33B20 record setup (src/fight/frame.cpp) against the original
+// Differential tests for the 0x1B33B20 record setup (core/fight/frame.cpp) against the original
 // at 0x20CBE8, including its callees flow_get_1b33b08 (0x20CAB8), arr20_alloc_clear_20cb60
 // (0x20CB60) with heap_alloc (0x213E70) and arr20_clear_10 (0x20CBB0). Synthetic block, entries,
 // node list and heap — no game data. Facts only.

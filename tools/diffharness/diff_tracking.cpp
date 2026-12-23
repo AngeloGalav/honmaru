@@ -1,5 +1,5 @@
 // Differential tests for the turning and tracking leaves of the per-frame movement routine
-// (src/fight/tracking.cpp) against the original. Synthetic states, no game data. Facts only
+// (core/fight/tracking.cpp) against the original. Synthetic states, no game data. Facts only
 // (docs/specs/juggle_walls.md §6.1).
 
 #include "harness.h"

@@ -5,7 +5,7 @@ with time `f32 f+0xEDC`, index `u16 f+0xEE0` and phase counter `u16 f+0xEE2` (th
 render-side sampler reads: `skeleton.md` §5.8 / `skeleton_steps.md` — `anim = (u16 f+0xEE0 & 0x4000)
 ? u32 f+0xED8 : u32 f+0xED4`, sampled at `f32 f+0xEDC` with weight `u16 f+0xEE2`).
 Called once per fighter per frame from `fighter_movement` `0x1AF168` (at `0x1B0A78`, right after
-`0x1B0EC0`); the caller does not read `v0`. Ported as `secondary_anim_step` (`src/fight/frame.cpp`).
+`0x1B0EC0`); the caller does not read `v0`. Ported as `secondary_anim_step` (`core/fight/frame.cpp`).
 All facts read from the raw disassembly of `build/re/disasm.s` (2026-12-17); Ghidra used as a
 reading aid only.
 

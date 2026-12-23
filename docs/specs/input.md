@@ -1,7 +1,7 @@
 # Input pipeline — pad read → per-port state (J4)
 
 All facts **verified** from the disassembly (`fn @` addresses) unless marked *inferred*. Ported in
-`src/fight/input.cpp`; diff tests `input_remap`, `input_buttons`, `input_frame` (which covers
+`core/fight/input.cpp`; diff tests `input_remap`, `input_buttons`, `input_frame` (which covers
 `merge`).
 
 ## Per-frame pump — `fn @ 0x00197800`
@@ -85,7 +85,7 @@ The checks: the title's PRESS START is `edge & 0x800` (`fn @ 0x001ABBD8`, 0x1ABE
 second check `& 0x100` = Select; the countdown mask `& 0xFFFFF70F` clears exactly the four face
 bits + Select + Start; the remap cancel pairs (12&14, 13&15) are up+down and right+left; the
 command tables at `0x30A090` flip only the 13/15 pair across the two side entries (a side flip
-swaps left↔right and keeps up/down). Engine conversion: `pad_game_raw()` (`src/input/pad.cpp`);
+swaps left↔right and keeps up/down). Engine conversion: `pad_game_raw()` (`ports/linux/input/pad.cpp`);
 the left stick folds into the direction bits (port choice, dead zone 8000).
 
 ## Consumers — verified 2026-12-09
@@ -111,7 +111,7 @@ word** `0x356040 + 4p` through their per-frame tick, in the frame spine's hit ph
   `fn @ 0x00199D08` (the two main fighters; ported: `fighters_set_6d0`, diff test
 `fighters_set_6d0`), `fn @ 0x00199D28` (the `u32@0x3560E0` extra fighters, stride `0xF20`;
   ported: `fighter_extra_set_6d0`, diff test `fighter_extra_set_6d0`). The ported round flow sets 1 then
-  2 on the way into the live phase (`src/fight/round.cpp`, the `0x199D08(1)` comment).
+  2 on the way into the live phase (`core/fight/round.cpp`, the `0x199D08(1)` comment).
 - `fn @ 0x0019B0D8` (round reset only, from `fn @ 0x00199E08`): for a CPU fighter it writes the AI
   word from the array at `*(0x3577C0)` (stride 8, `+0x20`/`+0x24`/`+0x30`) into `kMapped[port]`;
   for a human it stashes the current pad word there instead.

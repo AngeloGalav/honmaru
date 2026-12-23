@@ -1,6 +1,6 @@
 # The sparks of a hit (J8.5)
 
-Facts from Ghidra and the listing. **Verified** by `mode4_frames` (0 mismatches). Port: `src/fight/hit_sparks.{h,cpp}`.
+Facts from Ghidra and the listing. **Verified** by `mode4_frames` (0 mismatches). Port: `core/fight/hit_sparks.{h,cpp}`.
 
 - `0x23C178(kind, at)`, kinds 0 to 0x42; `0x23BFF8(kind, at)`, kinds 0 and 1, three sheets from `3 * kind + 0x21`. `at`: three integers of place, a direction in
   halfwords (+0x10), a turn (+0x18) used by records with bit 0x40. Kinds 5 and 6 point backwards. The sound (`0x226D98`, table `0x31CB4C`) is skipped in the replay's slow steps.
@@ -19,7 +19,7 @@ Facts from Ghidra and the listing. **Verified** by `mode4_frames` (0 mismatches)
 ## 6. What a piece does each frame
 
 The node list (`main_loop.md`, `0x233768`) calls the routine at +8 of each node. **Verified** by `effect_nodes` (0 mismatches over 21 captures, every branch
-fed with random nodes). Port: `src/fight/effect_nodes.{h,cpp}`. The node: +0x18 flags (0x10000 finished), +0x1C 0 on the first call, +0x20 the place, +0x30 the turn,
+fed with random nodes). Port: `core/fight/effect_nodes.{h,cpp}`. The node: +0x18 flags (0x10000 finished), +0x1C 0 on the first call, +0x20 the place, +0x30 the turn,
 +0x40 the size, +0x50 where it is now, +0x60 its scale, +0x64 how clear, +0x68 sheet, +0x6C joint, +0x70 light, +0x7C colour, +0x80 motion, +0x84 the frame, +0x86 the
 last one, +0x88 the picture, +0x8A the last one, +0x90 its own. Everything but the drawing stops while the film stands still.
 

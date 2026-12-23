@@ -1,4 +1,4 @@
-// Differential test: the applied-damage port (src/fight/damage.cpp) against the original routine
+// Differential test: the applied-damage port (core/fight/damage.cpp) against the original routine
 // at 0x1A4858 (docs/specs/frame_data.md "Damage"). Synthetic defender/attacker/hit-slot/record
 // layouts and mode globals in emulated RAM — no game data — with random flag combinations; the
 // whole RAM image (layout + globals, the interpreter stack excluded) is compared after each call.

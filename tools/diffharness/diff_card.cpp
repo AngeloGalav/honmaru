@@ -1,5 +1,5 @@
 // The memory card (docs/specs/saves.md §4, §7): whole jobs, a frame at a time, by the original's own driver and job
-// runner against the port's, each with a card of its own on the PC (src/save/memory_card.h) in the place of the
+// runner against the port's, each with a card of its own on the PC (core/save/memory_card.h) in the place of the
 // console's library; then each state from made-up statuses, and the driver on made-up answers of the library.
 
 #include <algorithm>
@@ -11,6 +11,7 @@
 
 #include "fight/card.h"
 #include "fight/dispatch.h"
+#include "common/files.h"
 #include "save/memory_card.h"
 #include "state_run.h"
 
@@ -117,7 +118,8 @@ DIFF_TEST(card_sessions, "fn_002315F8 and fn_0022E040: saves, loads, replays lis
     if (!load_fight_state(ctx, state))
         return;
     Folder theirs("a"), ours("b");
-    MemoryCard one(theirs.at, 1'000'000'000), two(ours.at, 1'000'000'000);
+    FolderSaves their_files(theirs.at), our_files(ours.at);
+    MemoryCard one(their_files, 1'000'000'000), two(our_files, 1'000'000'000);
     const Library a = of(one), b = of(two);
     std::string story;
     const Bytes lists(state.begin() + 0x1D40E80, state.begin() + 0x1D40E8C); // the display lists, begun again each frame

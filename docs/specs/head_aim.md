@@ -1,6 +1,6 @@
 # Head aim, eye look-at and arm IK — `0x18B5E8`
 
-**Status: ported 2026-12-07, bit-exact.** `src/fight/headaim.cpp` reproduces the routine; the frame
+**Status: ported 2026-12-07, bit-exact.** `core/fight/headaim.cpp` reproduces the routine; the frame
 spine (`tools/diffharness/diff_frame.cpp`, `--test fight_frame_spine` over `build/mid_fight_mem.bin`)
 passes 30 frames with zero whole-RAM mismatches, and the per-call probe (`T4R_HEADAIM_DIFF=1`) shows
 no RAM diff. §11 holds the corrections found at port time; where §2–§9 and §11 disagree, §11 wins.
@@ -184,7 +184,7 @@ Each block ends by calling the rig setter for its pair: `0x18B260(bone, slot, ya
 
 ## 12. Port
 
-- `src/fight/headaim.cpp` (`t4r::fight::head_aim`), hooks struct `HeadAimHooks` (one `call` hook;
+- `core/fight/headaim.cpp` (`t4r::fight::head_aim`), hooks struct `HeadAimHooks` (one `call` hook;
   nested callees: `0x182A28`, `0x1D6918`, `0x18DE08`, `0x251940`, `0x297DA8`, `0x297EA8`; the rest
   are reimplemented from `vec4.h` helpers). The scratch is the original's frame (`caller sp −
   0x270`) because `sp+0x178` carries the track flag between frames through the stack.

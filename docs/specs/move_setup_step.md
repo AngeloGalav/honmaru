@@ -7,7 +7,7 @@ setup `fn @ 0x1A16F8` (`transitions.md` §6, §8). `O` is the other fighter of t
 Read from the raw disassembly (`0x1A25A8..0x1A4278`, with the 60-entry jump table at `0x30A0C0`),
 every branch target and delay slot checked. This spec replaces the summary in `transitions.md` §6/§7
 where they differ, and closes its open item §11.1. Port: `t4r::fight::move_setup`
-(`src/fight/move_setup.cpp`).
+(`core/fight/move_setup.cpp`).
 
 **Verified** (2026-12-05) by two diff tests in `tools/diffharness/diff_move_setup.cpp`:
 

@@ -1,6 +1,6 @@
 # GS blending and tests in the fight renderer
 
-How `src/render/fight_renderer.cpp` reproduces the GS pixel pipeline for the stage batches, and what each
+How `ports/linux/render/fight_renderer.cpp` reproduces the GS pixel pipeline for the stage batches, and what each
 part rests on. The register layouts are the GS's (public hardware documentation). The values are the
 ones the stage batch headers carry (`StageStrip::alpha1` / `test1`, stage_geometry.md §1.5).
 
@@ -89,7 +89,7 @@ is often much smaller than the declared wrap: 1024 declared, repeating every 256
 
 Sampling these as a repeat over the declared wrap read neighbouring VRAM. That produced the white
 blocks in the airport sky and the light grid on its floor. The atlas now treats a mask of this form as
-a repeating window `[FIX, FIX + 2^k)` (src/scene/tex_atlas.cpp). Any other mask keeps the old
+a repeating window `[FIX, FIX + 2^k)` (core/scene/tex_atlas.cpp). Any other mask keeps the old
 whole-texture repeat, the documented fallback.
 
 Effect: practice_mode 14.31 → 12.33, survival 22.59 → 21.45, mid_fight 24.69 → 23.62. The decoded

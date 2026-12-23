@@ -1,4 +1,4 @@
-// Differential tests for the fight HUD's fill (src/fight/hud_fill.cpp, docs/specs/hud.md §3), on the
+// Differential tests for the fight HUD's fill (core/fight/hud_fill.cpp, docs/specs/hud.md §3), on the
 // user's save states (T4R_FIGHT_STATE).
 
 #include <algorithm>

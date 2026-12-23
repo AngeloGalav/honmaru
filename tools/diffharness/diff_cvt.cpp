@@ -1,4 +1,4 @@
-// Differential tests: the SDK float-to-integer conversion port (src/sdk/cvt.cpp) against
+// Differential tests: the SDK float-to-integer conversion port (core/sdk/cvt.cpp) against
 // the original 0x29F110 (facts in docs/specs/ai.md). The function only touches its stack
 // frame, so the return value is the whole contract.
 

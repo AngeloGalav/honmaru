@@ -1,4 +1,4 @@
-// Differential test: the hurtbox builder port (src/fight/hurtbox.cpp) against the original at
+// Differential test: the hurtbox builder port (core/fight/hurtbox.cpp) against the original at
 // 0x1B4538 — docs/specs/frame_data.md "Hit and hurt boxes". Synthetic fighters, box lists,
 // skeletons (including the +0x700 matrix), node arrays and the static tables in emulated RAM —
 // no game data; the RAM image (the interpreter stack excluded) is compared after each call.

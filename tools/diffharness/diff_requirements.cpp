@@ -1,5 +1,5 @@
 // Differential tests for the command matcher, the requirement-list helpers and the transition
-// list walk (src/fight/requirements.cpp, src/fight/transitions.cpp) against the originals at
+// list walk (core/fight/requirements.cpp, core/fight/transitions.cpp) against the originals at
 // 0x19DD08, 0x1B4FC8, 0x1B4F38, 0x1B5058, 0x1A4460, 0x1A0448 and 0x1A04C0. Synthetic fighters,
 // input histories and lists — no game data. Facts only (docs/specs/requirements.md).
 

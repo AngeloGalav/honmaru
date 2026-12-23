@@ -1,4 +1,4 @@
-// Differential tests for the broad phase 0x1952B0 (t4r::fight::scene_circle_query, src/fight/body.cpp):
+// Differential tests for the broad phase 0x1952B0 (t4r::fight::scene_circle_query, core/fight/body.cpp):
 // synthetic scenes (grids, groups, nested grids, loose objects; no game data), and the real stage of
 // the user's own mid-fight save state when T4R_FIGHT_STATE names one. Facts only
 // (docs/specs/juggle_walls.md §5.6).

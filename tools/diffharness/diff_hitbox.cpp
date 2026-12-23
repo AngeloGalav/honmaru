@@ -1,4 +1,4 @@
-// Differential test: the hitbox builder port (src/fight/hitbox.cpp) against the original at
+// Differential test: the hitbox builder port (core/fight/hitbox.cpp) against the original at
 // 0x1B4340 — docs/specs/frame_data.md "Hit and hurt boxes". Synthetic fighters, box lists,
 // skeletons, node arrays and the two static tables in emulated RAM — no game data; the RAM image
 // (the interpreter stack excluded) is compared after each call. The image spans up to the offset

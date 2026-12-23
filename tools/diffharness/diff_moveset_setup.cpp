@@ -1,5 +1,5 @@
 // Differential test for the moveset setup 0x19FA08 (t4r::fight::moveset_setup,
-// src/fight/moveset_setup.cpp). It starts from the user's own fight save state (T4R_FIGHT_STATE; game
+// core/fight/moveset_setup.cpp). It starts from the user's own fight save state (T4R_FIGHT_STATE; game
 // data, never committed; skipped without it). The moveset there is already set up, so the test first
 // runs the original's own decompressor 0x205FD0(side, h) to restore the raw record from the staging
 // buffer that is still resident, then runs both from that RAM. Facts: docs/specs/fighter_setup.md §2.3.

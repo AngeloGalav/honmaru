@@ -2,7 +2,7 @@
 
 Status: **verified** 2026-12-17 from listings (`docker/ghidra.sh decompile`, `build/re/disasm.s`) and the
 main_menu, options_menu and title_press_start captures, unless a line says otherwise. Facts only; the port is
-`src/fight/layout2d.{h,cpp}`, the raster `src/scene/layout_raster.{h,cpp}`.
+`core/fight/layout2d.{h,cpp}`, the raster `core/scene/layout_raster.{h,cpp}`.
 
 The main menu, the options menu and the other `0x27xxxx` screens draw "layouts": lists of objects, each a 4x4
 matrix and groups of textured primitives, drawn through one routine, `0x236018`, which sends GS packets
@@ -367,7 +367,7 @@ written. They are reset by every `0x2320E0` call (**inferred**: unread elsewhere
 
 ## 7. The menus' load hooks
 
-Ports: `src/fight/front_hooks.{h,cpp}`. **Verified** 2026-12-22: listings; diff test `front_load_hooks`.
+Ports: `core/fight/front_hooks.{h,cpp}`. **Verified** 2026-12-22: listings; diff test `front_load_hooks`.
 
 **The help texts `0x2484D8(k, record)`** (resource kind 0x27). The record is a table of strings. String j goes to
 help text first + j, with first = 0, 0x13, 0x95, 0xA1, 0xDF, 0xE3, 0xE5 for k = 0..6. The length runs to a byte 0 or 5; a lead

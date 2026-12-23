@@ -58,12 +58,12 @@ piece, `count` times. `0x2336E8` first asks the old nodes to end when too few ar
 - `0x23A118`, one that stays: only light and size.
 - Both write the piece's matrix, +0x50 its middle in the world, +0x74 its light, and put it in front of the list `0x1CDF63C` (`0x23E9E8`), linked by +0x8C.
 
-Port: `src/fight/replay.{h,cpp}`.
+Port: `core/fight/replay.{h,cpp}`.
 
 ## 5. The film's modes
 
 The film `0x2DFBB8` ({tape, mode}) is in one of five modes: stop `0x2DFBC0`, pause `0x2DFBEC`, record `0x2DFC18`, play `0x2DFC44`, restore `0x2DFC84`. **Verified** by
-`film_modes` (every routine of the five tables, 0 mismatches over 26 captures). Port: `src/fight/film_modes.{h,cpp}`. A mode: +0 tape, +4 slot, +0xC frame, +0x10 the last
+`film_modes` (every routine of the five tables, 0 mismatches over 26 captures). Port: `core/fight/film_modes.{h,cpp}`. A mode: +0 tape, +4 slot, +0xC frame, +0x10 the last
 one, +0x14 the moment (float), +0x18 its fraction, +0x1C speed, +0x20 the frame changed, +0x24 at an end, +0x28 table. The tape: +0 slots, +4 frames held, +8 slots of
 0x50 bytes, +0xC, +0x10, +0x14 the present, first and last slot. A slot is 0 empty, 1 filled, 2 being filled, 3 the first of a take.
 

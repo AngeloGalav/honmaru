@@ -43,7 +43,7 @@ through the dispatcher hook: `0x1E8878`, `0x1DE450`, `0x1E4F68`, `0x1E4EE8`, `0x
 
 ## Port and verification
 
-`t4r::fight::round_loss_pause(ram, call)` in `src/fight/round_loss_pause.{h,cpp}`, dispatch
+`t4r::fight::round_loss_pause(ram, call)` in `core/fight/round_loss_pause.{h,cpp}`, dispatch
 entry `P(0x1BC090, 0x70, none, …)`. Diff test `round_loss_pause`
 (`tools/diffharness/diff_round_loss_pause.cpp`): `0x357828`, `0x35606C`, the flow state,
 `u8@0x2A8BFE`, the `0x2A8C0D/0E` bytes, the countdown `0x3578B4`, the pad words

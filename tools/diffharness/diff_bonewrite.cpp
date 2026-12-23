@@ -1,4 +1,4 @@
-// Differential tests for the bone halfquat writer (src/fight/frame.cpp) against the original at
+// Differential tests for the bone halfquat writer (core/fight/frame.cpp) against the original at
 // 0x26A018, including its callees quat_from_matrix (0x252FE0) and half_float_encode4 (0x269EB8).
 // Synthetic bone matrix table and records — no game data. Facts only.
 

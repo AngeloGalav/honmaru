@@ -15,9 +15,10 @@
 #include <string>
 #include <vector>
 
-#include "app/png.h"
+#include "common/png.h"
 #include "disc/chrtk4.h"
 #include "disc/chrmesh.h"
+#include "common/files.h"
 #include "disc/disc.h"
 #include "disc/lz.h"
 #include "disc/gs_vram.h"
@@ -571,7 +572,7 @@ int main(int argc, char** argv) {
     std::string cmd = argv[1], iso_path = argv[2];
     Disc disc;
     std::string err;
-    if (!disc.open(iso_path, err)) {
+    if (!open_disc(disc, iso_path, err)) {
         std::fprintf(stderr, "%s: %s\n", iso_path.c_str(), err.c_str());
         return 1;
     }

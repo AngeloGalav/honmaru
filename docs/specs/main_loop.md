@@ -172,7 +172,7 @@ In loop order (abridged to the recurring calls; each is a subsystem tick):
 
 ## The steps a port needs (J8.5)
 
-`main_loop_frame` (`src/fight/main_loop.cpp`) is one pass without the hardware and the drawing. **Verified** by `main_loop_frames`: the original's own loop from
+`main_loop_frame` (`core/fight/main_loop.cpp`) is one pass without the hardware and the drawing. **Verified** by `main_loop_frames`: the original's own loop from
 `0x1969F8`, those steps left out on both sides (`kLeftOut`), 60 passes from each of the 26 captures with 0 mismatches. Excluded: libkernl's timer words
 (`0x3011A8`, `0x1E3B280` on), set up in the first pass, and the menus' backdrop video reader (`0x1CCAA80` to `0x1CCAA94`), which waits for the decoder.
 

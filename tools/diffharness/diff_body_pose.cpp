@@ -1,4 +1,4 @@
-// Differential test for the body pose writer 0x182D28 (t4r::fight::body_write, src/fight/body_pose.cpp)
+// Differential test for the body pose writer 0x182D28 (t4r::fight::body_write, core/fight/body_pose.cpp)
 // and its euler helper 0x18D9E0. It starts from the user's own mid-fight save state (T4R_FIGHT_STATE;
 // game data, never committed; skipped without it) and randomizes what the routine reads: the decoded
 // motion records (unit quaternions, channel 6's x), the rest rotations of nodes 2, 17 and 21, the

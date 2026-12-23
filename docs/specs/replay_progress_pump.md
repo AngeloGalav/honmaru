@@ -31,7 +31,7 @@ calls it through the dispatcher hook, where it runs as original code in both dif
 
 ## Port and verification
 
-`t4r::fight::replay_progress_pump(ram, call)` in `src/fight/replay_progress_pump.{h,cpp}`,
+`t4r::fight::replay_progress_pump(ram, call)` in `core/fight/replay_progress_pump.{h,cpp}`,
 dispatch entry `P(0x1A9ED0, 0x10, none, …)`. Diff test `replay_progress_pump`
 (`tools/diffharness/diff_replay_progress_pump.cpp`): the two gate words, the kind word, the
 `0x270518` inputs (`f32@0x1E346F8`, `u32@0x1E346FC`), the slot-107 state word and

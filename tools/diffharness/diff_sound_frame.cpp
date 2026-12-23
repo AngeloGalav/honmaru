@@ -1,4 +1,4 @@
-// Differential tests for the game's side of the sound driver (docs/specs/sound.md §6.4, src/fight/sound_frame.cpp): from a
+// Differential tests for the game's side of the sound driver (docs/specs/sound.md §6.4, core/fight/sound_frame.cpp): from a
 // fight's RAM with random voice lists, a random command buffer and a random reply. The call to the I/O processor is the
 // only stub, the same on both sides: it answers from the command bytes it is given, so the bytes themselves are compared.
 

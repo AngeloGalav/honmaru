@@ -1,4 +1,4 @@
-// Differential tests for the round flow (src/fight/round.cpp) against the original's round state
+// Differential tests for the round flow (core/fight/round.cpp) against the original's round state
 // machine 0x1BE1D0 and its round-end routines. Synthetic fighters and globals, no game data except
 // the program's own tables read from RAM. Facts only (docs/specs/round_flow.md).
 //

@@ -2,7 +2,7 @@
 
 Which stage instances the game draws in a frame, and how transparent. Read from the disassembly of
 `fn @ 0x181108` (`0x181108..0x181E04`), its callers `0x181E08` and `0x182128`, and the helper `0x1D4988`,
-with every branch and delay slot checked. Port: `src/fight/stage_fade.cpp`; diff test `stage_fade`
+with every branch and delay slot checked. Port: `core/fight/stage_fade.cpp`; diff test `stage_fade`
 (`tools/diffharness/diff_stage_fade.cpp`). Found because the airport's railing (rec 994 instance 694)
 is in the stage data but not in the frame the game drew (§6).
 
@@ -145,7 +145,7 @@ reloads `+0x78`.) This is the scroll water.md §4.2 describes.
 
 ## 7. Port and differential test (verified)
 
-`src/fight/stage_fade.cpp` (`stage_object_update`) implements §1–§5. The pass-1 test (0x257C20) is a hook.
+`core/fight/stage_fade.cpp` (`stage_object_update`) implements §1–§5. The pass-1 test (0x257C20) is a hook.
 The dispatch table routes 0x181108 to the port.
 
 `diff_stage_fade` builds a synthetic camera, view block, fighter table and object, runs the original at

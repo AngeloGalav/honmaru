@@ -1,4 +1,4 @@
-// Differential tests: the SDK libm sinf/cosf/tanf family port (src/sdk/trig.cpp) against the
+// Differential tests: the SDK libm sinf/cosf/tanf family port (core/sdk/trig.cpp) against the
 // originals — cosf 0x297988, sinf 0x297B30, tanf 0x297C20, the range reducer 0x298F30 and the
 // kernels 0x299448 / 0x299EF0 / 0x299FF8 (docs/specs/sdk_libm.md). Random bit patterns aimed at
 // every band the

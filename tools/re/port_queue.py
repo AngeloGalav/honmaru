@@ -12,7 +12,7 @@ Usage (in Docker, repo at /work; needs build/re from tools/re/analyze.py):
     menus and drawing the fight never runs).
 
 Statuses, per routine reachable from the roots through the static call graph (direct jal only):
-    dispatched  in the port table (src/fight/dispatch_table.cpp)
+    dispatched  in the port table (core/fight/dispatch_table.cpp)
     ported      a port exists (a header says "fn @ 0x..." or "original's 0x...", or the notes file says so)
                 but it is not in the table. Callers that are not ported reach it by address, so it needs a
                 table entry: the queue lists it as task "table".
@@ -41,8 +41,8 @@ sys.dont_write_bytecode = True
 
 ROOTS = [0x1DFE80, 0x202D78]  # sub-mode 13 (the live fight) and the resource-slot handler (fighter setup)
 NOTES = "docs/dev/port_queue_notes.tsv"
-TABLE = "src/fight/dispatch_table.cpp"
-HEADER_DIRS = ["src/fight", "src/sdk"]
+TABLE = "core/fight/dispatch_table.cpp"
+HEADER_DIRS = ["core/fight", "core/sdk"]
 HEADER_RE = re.compile(r"(?:fn @ |original's |\boriginal )0x([0-9A-Fa-f]{5,8})\b")
 
 

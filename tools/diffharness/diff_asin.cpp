@@ -1,4 +1,4 @@
-// Differential tests: the SDK libm asinf port (src/sdk/asin.cpp) against the originals —
+// Differential tests: the SDK libm asinf port (core/sdk/asin.cpp) against the originals —
 // the wrapper 0x297DA8 and the kernel 0x298658 (docs/specs/sdk_libm.md). Finite inputs in
 // [-1, 1] (everything the head aim can hand over after its clamp) plus the exact band edges
 // (1, 0.5, 0.975, the 2^-28 tiny cutoff). The wrapper's NaN/domain-error handler paths are

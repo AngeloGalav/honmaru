@@ -1,6 +1,6 @@
 # TIM2 texture container (J3)
 
-Status: **verified** by decoding (`src/disc/tim2.cpp`, tests in `t4r_disc_tests`, rendered previews).
+Status: **verified** by decoding (`core/disc/tim2.cpp`, tests in `t4r_disc_tests`, rendered previews).
 The game's readers: section walk `fn @ 0x001EE2D0`, GS texture registers `fn @ 0x001DD110`
 (TEX6 fields: log2 of +0x14/+0x16, PSM looked up from +0x13/+0x12 through a table at `gp−0x62f8`).
 
@@ -58,7 +58,7 @@ Out-of-range indices decode as transparent black.
 
 - **FF `'TIM2'` records** (243–275, ids `0xF4`–`0x114`): the whole record is one LZ77 stream from byte 0;
   the first flag `0xFF` emits the 7 bytes `TIM2 04 00 01` as literals, so decompressing from 0 yields a
-  complete 1-image container (see `docs/formats/data_bin.md`, `src/disc/lz.cpp`).
+  complete 1-image container (see `docs/formats/data_bin.md`, `core/disc/lz.cpp`).
 - **Block-directory records** (386): individual blocks are TIM2 containers (e.g. rec 1 block 0 = 360×671
   4bpp font atlas, block 1 = 96×187 4bpp). `t4tool tex <iso> <rec>` checks block 0.
 - The kind-0x19 character path (`fn @ 0x00202D78` case 25) stages two records and walks blocks with

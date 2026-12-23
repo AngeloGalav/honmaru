@@ -1,4 +1,4 @@
-// Differential test: the SDK libm sqrtf port (src/sdk/sqrt.cpp) against the original
+// Differential test: the SDK libm sqrtf port (core/sdk/sqrt.cpp) against the original
 // __ieee754_sqrtf at 0x299310 (docs/specs/sdk_libm.md). Random bit patterns aimed at every
 // band: exact squares, subnormals, negatives, inf/NaN, and the exponent-parity split.
 

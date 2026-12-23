@@ -1,5 +1,5 @@
 // Differential tests for the reaction-application leaves: the fighter roster accessors
-// (src/fight/fighters.cpp), the alt record lookup (moveset_record_alt), the 0x8019 queue
+// (core/fight/fighters.cpp), the alt record lookup (moveset_record_alt), the 0x8019 queue
 // (reaction_whiff) and the demo throw link (demo_throw_link) against the originals at
 // 0x1B9DF8/0x1B9E08, 0x1A0308, 0x1A18C8 and 0x1B2B40/0x25C0F0. Facts only.
 

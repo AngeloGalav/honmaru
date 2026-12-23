@@ -1,4 +1,4 @@
-// Differential tests for the rig floor frame (src/fight/rig_frame.cpp, docs/specs/rig_frame.md):
+// Differential tests for the rig floor frame (core/fight/rig_frame.cpp, docs/specs/rig_frame.md):
 // 0x193800 on the user's save states (T4R_FIGHT_STATE). Like state_run.h's runner the original runs
 // whole and the port runs through fight::dispatch with the unported builder 0x18FD30 as the
 // original nested at the port's sp — but here the frame the routine leaves on its stack is compared

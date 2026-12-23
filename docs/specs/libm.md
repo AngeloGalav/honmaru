@@ -2,7 +2,7 @@
 
 Facts read from the disassembly (`build/re/disasm.s`), every branch target computed. The routines
 work on raw IEEE-754 single bits. Their few float operations use the PS2 FPU model
-(`src/base/ee_float.h`). Ported in `src/sdk/fmod.cpp` (diff tests `sdk_fmodf_raw`, `sdk_fmodf`,
+(`core/base/ee_float.h`). Ported in `core/sdk/fmod.cpp` (diff tests `sdk_fmodf_raw`, `sdk_fmodf`,
 `angle_wrap_pi`).
 
 ## `fmodf` core: `fn @ 0x298CE0(f12 = x, f13 = y)` (verified 2026-12-16)

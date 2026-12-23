@@ -6596,3 +6596,35 @@ stand-ins for sound in `text_screen.cpp` are gone. Pieces: `src/audio/spu2`, `sr
   frames looked at: the notice, film skipped, menu, story's prologue; first fights of Arcade, Story, Training; Team's select; Tekken Force's first wave; Theater (unlocked by a poke). `main` is fast-forwarded to
   `integrate/qwen`. Stand-in left: the question about progressive scan (`0x1EDB78`). Open: a second pad for VS BATTLE; other graphics cards; Angelo's own play-through.
 - The full suite v20 (1,583 jobs, at `1a0910a`, the build's commit): 1,581 pass; only the two known failures, `record_scan` and `mode4_challenger` on `practice_mode`.
+
+### 2026-12-23, Angelo's order after `20261223b`
+
+Angelo agreed to split the code in this repository: `core/` (the ported game, the PS2's formats and hardware models, the game loop; no SDL, Vulkan, FFmpeg, threads or direct
+files), `ports/linux/` (window, renderer, sound output, pads, files, packaging), `tools/`. Then, for the Linux port at least:
+
+1. No wavy text (INSERT COIN at the top, ROUND 1, the select's timer); Angelo thinks it comes from the original's interlacing (to be checked).
+2. The memory card's pages become plain saves; a real display menu (resolution, filtering, what else there is).
+3. A cheat menu with the unlocks.
+4. An extras menu that plays the sound files and the like.
+5. Widescreen.
+
+Faults to fix in the core: 6. no way back from the character select to the menu (it was select + start); 7. wrong colours in the ROUND 1 / FIGHT text; 8. a prologue's first page has no
+voice, the later ones do; 9. after leaving a story fight and starting another, the first page's picture is corrupted, the later ones are right.
+
+After that a PS Vita port based on the Linux one, after Angelo's two other ports (read them, change nothing there): `~/projects/sh2-vita` (finished; `port/source/vita/` alone talks to the
+console: vitaGL with Cg programs built through vitashark, 24 voices mixed in software into one port, `build.sh` with a pinned VitaSDK image and vitaGL commit; GPL-3; its notes say Vita3K
+freezes at any vitaGL program's first frame, so the picture is checked on a console) and `/mnt/DATA2_LINUX/big_projects/Jet2` (`vita/`, in progress; its `HANDOFF.md` has the emulator fork's log and hang dumps).
+
+Angelo (2026-12-23): use PCSX2's patches for widescreen and interlacing. Read for their facts only (github.com/PCSX2/pcsx2_patches has no licence): `SLUS-20328_833FE0A4` (nemesis2000) sets
+the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a width of the HUD) from 1 to 0.75, at `0x18D408` a 320 to 426, and multiplies by 0.75 at `0x200D84`
+(both cull). The European `SCES-50878_F48F994A` (ElHecht; felixthecat1970) ends the interlacing by starting the game in its own progressive scan.
+
+### 2026-12-23, the core and the Linux port are apart
+
+- `core/` is the game, `ports/linux/` the PC (docs/ARCHITECTURE.md, rewritten). A port implements `core/platform/platform.h` and calls `Game::frame`. Paths in older entries here and in the plans
+  still say `src/`: it is `core/` now, and `ports/linux/` for what was `src/app`, `src/render`, `src/input`.
+- Taken out: the asset browser, the first fight, select, mode and title screens and their renderer (D22's stand-ins), `t4r_fightshot`, `t4r_chars`, `--screen`, `--shot`, `--mod`.
+  `--import-sys` now puts the file among the saves, where the game loads it, and keeps the old one as `.before-import`.
+- **Verified**, the build before against the build after, every 50th frame and the whole sound: the start with the film, Practice, Training, Tekken Force and Options by the processor, byte for byte;
+  the start and a story fight by the Radeon at 1280 x 896, byte for byte (7 frames each); the sound of all seven runs. Arcade and Story by the processor differ in a few pixels by up to 6 of 255, as the old build
+  did between two runs of itself: `geometry.cpp` rounds towards zero and the jobs its thread drew inherited it. Each job sets the usual rounding now: the same picture with one thread and with four.

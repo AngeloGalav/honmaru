@@ -1,5 +1,5 @@
 // Differential tests for the AI wall scan 0x1B9898 (t4r::fight::ai_wall_scan) and its entry
-// test 0x1B96E8 (t4r::fight::wall_entry_test), src/fight/body.cpp. Synthetic scenes only: a
+// test 0x1B96E8 (t4r::fight::wall_entry_test), core/fight/body.cpp. Synthetic scenes only: a
 // loose-object holder whose objects are wall records (types 3 and 9) with structured quads
 // facing the fighter plus noise entries, so the plane gate, the line/plane intersection and
 // the quad test all run. Noise normals are kept non-degenerate: the atan2 wrapper's errno

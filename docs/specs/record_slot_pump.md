@@ -46,7 +46,7 @@ the eight indirect `jalr` targets (`rec+0x38`: `0x2225F8`, `0x2225B0`, `0x221A08
 
 ## Port and verification
 
-`t4r::fight::record_slot_pump(ram, a0, a1, call)` in `src/fight/record_slot_pump.{h,cpp}`,
+`t4r::fight::record_slot_pump(ram, a0, a1, call)` in `core/fight/record_slot_pump.{h,cpp}`,
 dispatch entry `P(0x222420, 0x30, none, …)` (frame 0x30 so the hook runs callees below the
 right frame base). Diff test `record_slot_pump`
 (`tools/diffharness/diff_record_slot_pump.cpp`): the collision word `0x356C08`, the eight

@@ -1,4 +1,4 @@
-// Differential tests for the speed-mode scheduler (src/fight/speed.cpp) against the original
+// Differential tests for the speed-mode scheduler (core/fight/speed.cpp) against the original
 // at 0x1B1048, including its LCG (0x2A2538) — the state block is placed inside the compared
 // span, the pointer global at 0x304B94 is set up per sample. Synthetic fighters and move
 // records — no game data. Facts only.

@@ -2,7 +2,7 @@
 
 The three routines of the hit-phase tail (`frame_spine.md` §5.3 steps 7–9 and the render side), decoded from
 the disassembly of `SLUS_203.28`. Facts only; **verified** = read from the disassembly/static data (the
-commands given), **inferred** where said. Ports: `src/fight/frame.cpp`, diff tests `anim_cmd_step`,
+commands given), **inferred** where said. Ports: `core/fight/frame.cpp`, diff tests `anim_cmd_step`,
 `reaction_step`, `end_pose_apply`.
 
 ## 1. Static data (verified from the ISO, identical in every capture)

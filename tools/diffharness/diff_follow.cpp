@@ -1,4 +1,4 @@
-// Differential test for the reaction position follow (src/fight/follow.cpp) against the
+// Differential test for the reaction position follow (core/fight/follow.cpp) against the
 // original at 0x1A0DE0. Synthetic fighters and keyframe tables — no game data. Facts only.
 
 #include "harness.h"

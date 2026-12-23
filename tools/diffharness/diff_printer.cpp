@@ -1,4 +1,4 @@
-// Differential tests for the formatted printer (src/fight/printer.cpp, docs/specs/text.md §3), on the
+// Differential tests for the formatted printer (core/fight/printer.cpp, docs/specs/text.md §3), on the
 // user's save states (T4R_FIGHT_STATE).
 
 #include "harness.h"

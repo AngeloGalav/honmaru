@@ -1,6 +1,6 @@
 # The practice mode (mode kind 7)
 
-Facts for the port `src/fight/practice_menu.{h,cpp}`. The block of settings is `0x2AEF78` (`0x1AC2C8`).
+Facts for the port `core/fight/practice_menu.{h,cpp}`. The block of settings is `0x2AEF78` (`0x1AC2C8`).
 
 ## 1. The page of settings, `0x1BE5D0(opened)`
 
@@ -63,7 +63,7 @@ turns them off again (`0x2359E8`).
 
 ## 5. Practice in each frame, `0x1AD968`
 
-Status: **verified** (`practice_frame`, `practice_hits`, `dummy_buttons`, `practice_card`, `practice_leaves`; port `src/fight/practice_frame.{h,cpp}`). `0x1AC5B0` resets
+Status: **verified** (`practice_frame`, `practice_hits`, `dummy_buttons`, `practice_card`, `practice_leaves`; port `core/fight/practice_frame.{h,cpp}`). `0x1AC5B0` resets
 it all. In this order:
 
 1. `0x1AD7E0`'s notice; if it is open, only `0x18CAF8(1)`.
@@ -108,7 +108,7 @@ frames +0x26, the buttons from +0x2C. Read (`0x232018`, card work 0x49) and writ
 ## 6. Training, `0x1D3F90`
 
 Status: **verified** (`training_frame`, `training_leaves`, `training_name`, `training_draw`, `command_window`, on a RAM dump of the port's own training with the C
-library's print state from an original capture; ports `src/fight/training.{h,cpp}`, `move_list.cpp`). Not compared with the console.
+library's print state from an original capture; ports `core/fight/training.{h,cpp}`, `move_list.cpp`). Not compared with the console.
 
 - `0x2B61E0`: the course, +4 the step, +8 the final frames, +0xC the clock (it starts at 150, stops at 359,993), +0x14 a restart, +0x18 the code. A character's file has
   its courses at +0x16C (4 bytes each: the first step, …), +0x170 how many; the steps are move numbers in +0x13C, 0 at the end.

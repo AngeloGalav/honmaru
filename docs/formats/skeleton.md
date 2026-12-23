@@ -234,7 +234,7 @@ the hit/damage sub-tables). The fighter's **current record** sits at fighter+0xb
 `fn @ 0x001A16F8` init and `fn @ 0x001A25A8` move setup) and the per-frame animation update
 `fn @ 0x001833D0` samples its motion at the fighter's time float (+0xa8) through the §5.7 decoder.
 
-**Port.** `src/fight/moveset.cpp` (`t4r::fight::moveset_record` / `moveset_indirect` /
+**Port.** `core/fight/moveset.cpp` (`t4r::fight::moveset_record` / `moveset_indirect` /
 `move_attr_entry` / `move_hit_condition`) reproduces `fn @ 0x001A0250`/`0x1A0360`/`0x1A13A8`/
 `0x1A4298` operation for operation; the diff tests build synthetic fighter/header/record layouts
 in emulated RAM (no game data) and map random in-range, out-of-range and indirect ids, random
@@ -452,7 +452,7 @@ word-aligned, and bits are read **LSB first** across consecutive little-endian w
   (the four coefficients are one quad at 0x2B6330). The terms are added from C3 upward, each product
   formed as ((C·y)·y²)·y²…; then sin a = ±√(1 − cos²a) via `vsqrt`, with the sign of a. Near 0 this
   loses precision: sin(±3 units) is exactly 0.
-- **The SDK libm** (all reproduced bit-exact in `src/disc/motiondec.cpp`, swept by diff test):
+- **The SDK libm** (all reproduced bit-exact in `core/disc/motiondec.cpp`, swept by diff test):
   sinf 0x297B30, cosf 0x297988, acosf 0x298228, sqrt 0x299310 (bit-by-bit, rounds up when inexact),
   the sin polynomial 0x299EF0 (flag 1 = sin(hi+lo) with the lo·cos correction), the cos kernel
   0x299448 (Kahan hi+lo), and the π/2 argument reduction 0x298F30.
@@ -465,7 +465,7 @@ frame f alone is used. Otherwise frames f and f + 1 are both decoded and blended
   [−1, 1]; θ = acosf(|dot|) via the acosf wrapper 0x297CA8; b's coefficient negated when dot ≤ 0;
   |θ| < 1e-5 copies a; else out = (a·sin(θ(1−φ)) + b·sin(θφ)) · (1/sin θ).
 
-**Verification (bit-exact):** `src/disc/motiondec.cpp` reproduces the original 0x1856B8 **byte for
+**Verification (bit-exact):** `core/disc/motiondec.cpp` reproduces the original 0x1856B8 **byte for
 byte**. The diff test `motion_codec` (rec 320 body bank, integer and fractional times) reports
 max_abs 0 over 27600 samples; a full-bank sweep (all 192 motions, 1 377 884 floats) is 100%
 bit-identical; `motion_libm` and `motion_axis` sweep the SDK and VU0 trig bit-exact.
@@ -616,7 +616,7 @@ Scratch: `build/sg/mc28.py`–`mc39.py` and `memdiff.py`; harness dumps `build/s
 `after_1833D0.bin`.
 
 **Correction to the sin/cos paragraph (same day, engine port verification).** The engine port
-(`src/disc/motiondec.cpp`) reproduced the harness output for **all 192 motions of rec 320** (1,377,884
+(`core/disc/motiondec.cpp`) reproduced the harness output for **all 192 motions of rec 320** (1,377,884
 floats, worst difference 2.4e-7 ≈ 4 ulp, translations bit-identical) and all of rec 18 once the stale
 dumps are excluded — and that needed **two sin paths, not one**:
 
@@ -630,7 +630,7 @@ dumps are excluded — and that needed **two sin paths, not one**:
   recovered -0.24149223 = sqrt model exactly; range-reduced P is off by 10 ulp).
 
 So the original evaluates the axis sincos and the half-angle sincos through different code paths.
-`ee_sincos_axis` / `ee_sin_poly` / `ee_cos` in `src/disc/motiondec.h` implement the three functions.
+`ee_sincos_axis` / `ee_sin_poly` / `ee_cos` in `core/disc/motiondec.h` implement the three functions.
 
 Also verified while porting: the all18 harness dumps contain stale frames for entries 0, 1 and 741
 (failed decall.sh runs left the dest buffer's previous content); live harness runs match the port.

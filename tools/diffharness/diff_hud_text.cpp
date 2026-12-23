@@ -1,4 +1,4 @@
-// Differential tests for the fight HUD's driver and text side (src/fight/hud_text.cpp,
+// Differential tests for the fight HUD's driver and text side (core/fight/hud_text.cpp,
 // docs/specs/hud.md §5), on the user's save states (T4R_FIGHT_STATE). The printer and its draw pass
 // run inside (the port's text goes through the ported printer, the original's through its own), so
 // the compared RAM includes the text queue and the GS packets the draw pass builds.

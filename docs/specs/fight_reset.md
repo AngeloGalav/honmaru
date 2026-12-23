@@ -1,6 +1,6 @@
 # A round's record and the soft reset (J8.5)
 
-Facts from Ghidra and the listing. Port: `src/fight/fight_reset.{h,cpp}`. **Verified** by `mode4_frames`: `0x19B2E0`, `0x19B490`, `0x1A72E8`, `0x1A72B8`, `0x20D420`,
+Facts from Ghidra and the listing. Port: `core/fight/fight_reset.{h,cpp}`. **Verified** by `mode4_frames`: `0x19B2E0`, `0x19B490`, `0x1A72E8`, `0x1A72B8`, `0x20D420`,
 `0x1BB7B0`, `0x2A2A00`, and `0x1DE0E8` when it isn't asked for. **Not tested**: the reset itself, the volumes, the screen's offset, `0x24E338`, `0x26D3B0`.
 
 - `0x1DE0E8`: nothing unless `0x231730` is 0, both pads ask (`0x215E78(1)`), word `0x35786C` allows it, and `0x201BA0` and `0x2695A8` agree. Then `0x1DE050` stops

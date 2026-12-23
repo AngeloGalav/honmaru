@@ -1,6 +1,6 @@
 # The Theater (main mode 13)
 
-Handler `0x213518`, draw `0x213930` (with 1 the layouts, from `0x27FDE8`; with 0 the replays' texts, from the loop's tail). Port: `src/fight/theater.*`.
+Handler `0x213518`, draw `0x213930` (with 1 the layouts, from `0x27FDE8`; with 0 the replays' texts, from the loop's tail). Port: `core/fight/theater.*`.
 **Verified** by `theater_parts` and `theater_draw` (`t4r_diffharness`, on a RAM of our own app in mode 13): the parts named there; the loading states and the
 card's calls are only run in the app.
 

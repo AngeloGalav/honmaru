@@ -7,6 +7,7 @@
 #include "state_run.h"
 
 #include "base/ee_float.h"
+#include "common/files.h"
 #include "disc/disc.h"
 #include "fight/dispatch.h"
 #include "fight/loader.h"
@@ -26,7 +27,7 @@ const Disc* disc_of(DiffContext& ctx) {
         std::string err;
         const std::string& src = ctx.program->source;
         const size_t colon = src.rfind(':');
-        if (colon != std::string::npos && disc.open(src.substr(0, colon), err))
+        if (colon != std::string::npos && open_disc(disc, src.substr(0, colon), err))
             state = 1;
     }
     return state == 1 ? &disc : nullptr;

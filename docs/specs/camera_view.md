@@ -2,7 +2,7 @@
 
 Status: **decoded from the disc** (`build/dis_216BB8.txt`, 250 instructions, bounds
 `build/re/functions.tsv` 0x216BB8–0x216F9C). Facts marked **verified** come from the interpreter or the
-captures `build/ref/mid_fight/ee.bin` and `build/ref/practice_mode/ee.bin`. Port: `src/fight/camera_view.cpp`
+captures `build/ref/mid_fight/ee.bin` and `build/ref/practice_mode/ee.bin`. Port: `core/fight/camera_view.cpp`
 (dispatch entry `0x216BB8`, frame 0xF0, integer result). This is the routine the fight runs 2401 times per
 capture pair (census `build/outside/aggregate.txt`); its caller is 0x199AA0 (`jal func_21E890` then
 `jal func_216BB8`, both with the fighter pointers in s2/s3 — the builder itself takes **no arguments**).

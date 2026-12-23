@@ -1,7 +1,7 @@
 #pragma once
 
 // PS2 single-precision arithmetic (EE COP1 and VU0) on raw bit patterns: the engine's
-// src/base/ee_float.h, which the interpreter and the bit-exact ports share.
+// core/base/ee_float.h, which the interpreter and the bit-exact ports share.
 
 #include "base/ee_float.h"
 

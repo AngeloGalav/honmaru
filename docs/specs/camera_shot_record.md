@@ -80,5 +80,5 @@ The nested callees are not self-contained: some read state the original inherite
 
 ## Port
 
-`camera_shot_record(ram, tbl, A, B, call)` in `src/fight/camera_shot_record.{h,cpp}`, dispatch
+`camera_shot_record(ram, tbl, A, B, call)` in `core/fight/camera_shot_record.{h,cpp}`, dispatch
 entry `P(0x21E678, 0x90, none, …)` with the `hook_call` lambda.

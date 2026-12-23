@@ -112,7 +112,7 @@ loop tail's `0x1978D0` and `0x214CB8` (loader.md §7). OPTIONS is entered by tha
 
 ### 2.2 The menu's setup and its preloader (verified 2026-12-19: listings; diff tests `menu_preload`, `menu_setup`)
 
-Port: `src/fight/menu_setup.{h,cpp}`.
+Port: `core/fight/menu_setup.{h,cpp}`.
 
 **The preloader.** u32 `0x3564C0` points into a list of {check, request} routine pairs ended by 0.
 `0x1E0688(list)` starts it, `0x1E0690()` = [`0x3564C0`] = `0x1E0630([0x3564C0])`. `0x1E0630(p)`: while the check
@@ -357,7 +357,7 @@ All of them then put s16 +0x52 = 0 on every object of their layout (u32 K+4).
 - `0x1E2B30`: for p = 0, 1: the row (u8 +5) of page `0x1E2950(p, 0x197558())` = 0 and u32 `0x357680 + 4p` = 0
   (`0x26FF80`).
 
-**The port** (src/fight/options_menu.cpp, verified 2026-12-18). The diff tests use
+**The port** (core/fight/options_menu.cpp, verified 2026-12-18). The diff tests use
 `T4R_FIGHT_STATE=build/ref/options_menu/ee.bin` and all pass with 0 mismatches:
 
 | Test | Routine | Samples |
@@ -709,7 +709,7 @@ Not ported, called as they are:
 - the unlock checks `0x1EC428`, `0x1EC3D8`;
 - the sub 0/1/4 resource calls.
 
-**The port** (src/fight/select_input.cpp, verified 2026-12-18). The diff tests (tools/diffharness/diff_select_input.cpp,
+**The port** (core/fight/select_input.cpp, verified 2026-12-18). The diff tests (tools/diffharness/diff_select_input.cpp,
 `T4R_FIGHT_STATE=build/ref/character_select/ee.bin`) all pass, with 0 mismatches:
 
 | Test | Routine | Samples |
@@ -802,7 +802,7 @@ x = u16 `+0x10 + 0x10k`, y = u16 `+0x14 + 0x10k`, z = u32 `+0x18 + 0x10k`, and w
 (`+0x70 + 8k`), then sends RGBAQ = (`+0x90`, `+0x91`, `+0x92`, vertex alpha, Q = 1/w) and ST = the divided pair:
 perspective-correct texturing. Flags bit 5 switches the TEX1 filter to bilinear.
 
-**The pushes** (verified 2026-12-16: listings; ports in `src/fight/front_push.cpp`, diff tests
+**The pushes** (verified 2026-12-16: listings; ports in `core/fight/front_push.cpp`, diff tests
 `front_grid_quad_push`, `front_quad_push`, `front_sprite_push` on character_select, main_menu and survival):
 
 - `0x1F2B60(tex, flags, corners, grey; f12 u, f13 v, f14 alpha)` → list 0x86 (count ≥ 0x30 or tex ≥ 0x1B:
@@ -825,7 +825,7 @@ the misty background and the countdown digits. **Inferred**: the countdown is dr
 ### 9.2 The select driver's helpers (verified 2026-12-16: listings)
 
 The draw driver `0x1F7288` and its children (§9) lean on these small routines. Ports in
-`src/fight/select_draw.cpp`; each has a save-state diff test on character_select.
+`core/fight/select_draw.cpp`; each has a save-state diff test on character_select.
 
 | Routine | Behaviour |
 |---|---|

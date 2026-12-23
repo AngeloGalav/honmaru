@@ -1,4 +1,4 @@
-// Differential test for the requirement effects (src/fight/effects.cpp) against the original at
+// Differential test for the requirement effects (core/fight/effects.cpp) against the original at
 // 0x1C1240. Synthetic fighters, records and globals — no game data. Facts only
 // (docs/specs/requirements.md §5.1).
 //

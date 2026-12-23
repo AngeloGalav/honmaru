@@ -97,7 +97,7 @@ were mutation-checked).
 
 One bone's floor and ceiling handling inside the body collision. P, A and B are 16-byte vectors (B may
 be 0; the callers pass bone points), `side` 0/1, `bone` 0..6, r a height offset. Port
-`t4r::fight::body_bone_step` (`src/fight/body.cpp`); diff test `fight_body_bone_step` (6000 synthetic
+`t4r::fight::body_bone_step` (`core/fight/body.cpp`); diff test `fight_body_bone_step` (6000 synthetic
 stages and states, return value, P, A, B and the whole state area `0x1CE6600..0x1CE6F00` compared,
 0 mismatches, 2026-12-05; seven mutations caught).
 
@@ -507,7 +507,7 @@ gates; return and the fighter, hook, reaction struct, record and log regions com
 five planted mutants caught (the fifth, `s1 >= 0` → `s1 > 0`, is equivalent: both give `f12 = 0` at
 `s1 == 0`). `0x19AFA8` and `0x226BE8` stay outside calls through `WallHooks`.
 
-## 6. The per-frame movement `fn @ 0x1AF168(f)` (verified, ported: `src/fight/movement.cpp`)
+## 6. The per-frame movement `fn @ 0x1AF168(f)` (verified, ported: `core/fight/movement.cpp`)
 
 `0x1AF168` runs for each fighter from `0x1B0C00` in the movement phase `0x19A460`, and from
 `0x1B0C90`. It holds the juggle air step; traced with `build/air_mem.bin`, it is the only writer of
@@ -694,7 +694,7 @@ In order:
 - In the whole frame (`frame_spine.md` §6.1) the port runs as a leaf, with its outside calls nested
   into the originals at the original's depth: 0 differences over 5000 frames on each image.
 
-### 6.1 The turning and tracking leaves (verified, ported: `src/fight/tracking.cpp`)
+### 6.1 The turning and tracking leaves (verified, ported: `core/fight/tracking.cpp`)
 
 Angles are 16-bit (65536 units to the turn). The callers sign-extend the limits (`lh`/`sra`); the
 leaves compare whole 64-bit registers, so a diff test passes the limits sign-extended. "s16(x)" means the
@@ -732,7 +732,7 @@ divisor gives `n < 0 ? 1 : −1`.
 
 Diff tests: `fight_turn_leaves` and `fight_track_leaves` (`tools/diffharness/diff_tracking.cpp`).
 
-## 7. The body against the stage `fn @ 0x187808(f)` (verified, ported: `src/fight/skeleton.cpp`)
+## 7. The body against the stage `fn @ 0x187808(f)` (verified, ported: `core/fight/skeleton.cpp`)
 
 Read from the raw disassembly (`0x187808..0x1896DC`, every branch target from its address). The
 fighter's skeleton is `s = u32@(u32@(f+0xF08)+0x18C)`: bones of 0x90 bytes, bone `i` at `s+0x90i`

@@ -8,7 +8,7 @@ floor query: the result is a plane height (y) at the point's x–z position.
 Read from the raw disassembly (`build/re/disasm.s`, `0x189D18..0x18A224`) with every branch target
 computed. **Verified** by the diff test `fight_stage_floor_height` (`tools/diffharness/diff_stage.cpp`):
 3000 synthetic scenes, 0 mismatches, 2026-12-04. Port: `t4r::fight::stage_floor_height`
-(`src/fight/stage.cpp`).
+(`core/fight/stage.cpp`).
 
 ## Inputs and globals
 

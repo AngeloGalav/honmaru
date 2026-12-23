@@ -1,4 +1,4 @@
-// Differential tests for the body push (src/fight/push.cpp, docs/specs/body_push.md): the solver
+// Differential tests for the body push (core/fight/push.cpp, docs/specs/body_push.md): the solver
 // 0x1BF318 and its driver 0x1A57E0, on the user's save state with the fields they read randomised.
 
 #include "harness.h"

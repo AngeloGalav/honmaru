@@ -1,4 +1,4 @@
-// Differential tests: the SDK libm acosf port (src/sdk/acos.cpp) against the originals —
+// Differential tests: the SDK libm acosf port (core/sdk/acos.cpp) against the originals —
 // the wrapper 0x297CA8 and the kernel 0x298228 (docs/specs/sdk_libm.md). Finite inputs in
 // [-1, 1] (everything the quaternion slerp can hand over after its clamp) plus the exact
 // band edges. The wrapper's NaN/domain-error handler paths are not ported and not generated.

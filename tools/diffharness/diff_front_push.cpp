@@ -1,4 +1,4 @@
-// Differential tests for the front end's list pushes (src/fight/front_push.cpp, docs/specs/menus.md §9),
+// Differential tests for the front end's list pushes (core/fight/front_push.cpp, docs/specs/menus.md §9),
 // on the user's save states (T4R_FIGHT_STATE; the character_select capture has the menu's lists).
 
 #include "harness.h"

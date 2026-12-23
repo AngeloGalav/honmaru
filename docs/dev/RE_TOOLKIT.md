@@ -95,8 +95,8 @@ version (PAL, NTSC-J) is supported.
 
 The queue lists what the live fight still needs, in porting order (J8.1.3). It reads:
 - `build/re` (functions and call graph);
-- the port table `src/fight/dispatch_table.cpp`;
-- the `fn @ 0x…` / "original's 0x…" lines in `src/fight` and `src/sdk` headers;
+- the port table `core/fight/dispatch_table.cpp`;
+- the `fn @ 0x…` / "original's 0x…" lines in `core/fight` and `core/sdk` headers;
 - `docs/dev/port_queue_notes.tsv`;
 - the coverage in `build/coverage` (routines the original entered in whole fight frames, written by
   `fight_frame_spine` with `T4R_FRAME_COVERAGE`).

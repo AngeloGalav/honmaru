@@ -1,4 +1,4 @@
-// Differential tests for the 0x39AE40 fade-record tick (src/fight/frame.cpp) against the
+// Differential tests for the 0x39AE40 fade-record tick (core/fight/frame.cpp) against the
 // original at 0x1FA858, including its callees flow_paused (0x1A8F70), sdk::cosf (0x297988) and
 // flow_push_record_3568fc (0x1FA710). Synthetic records, table, queue and buffer — no game data.
 // The float constants at 0x35539C (π) and 0x3553A0 (π/45) are the loaded disc values and are

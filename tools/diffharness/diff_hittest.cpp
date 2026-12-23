@@ -1,4 +1,4 @@
-// Differential test: the hit-detection pair (src/fight/hittest.cpp) against the originals at
+// Differential test: the hit-detection pair (core/fight/hittest.cpp) against the originals at
 // 0x1C0C38 (box segment vs hurtbox sphere) and 0x1C0FB0 (the hit loop) — docs/specs/frame_data.md
 // "Hit and hurt boxes". Synthetic boxes, spheres and slots in emulated RAM; the loop test also
 // exercises the authored 's' box table (real .data, read by both sides). Facts only.

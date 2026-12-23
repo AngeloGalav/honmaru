@@ -111,7 +111,7 @@ loop keeps passing an empty list while decrementing `s0` — port literally).
 ## 6. Callees
 
 - `0x1C1240(record, f, flag)` — 5540 bytes, 31 calls: the record executor. Ported as
-  `req_effect` (`src/fight/effects.cpp`); the port calls it through the dispatcher, so in the
+  `req_effect` (`core/fight/effects.cpp`); the port calls it through the dispatcher, so in the
   diff test it runs as the port while everything it nests stays original.
 - `0x23C178(kind, params)` — 408 bytes: kind `< 0x43` looks up a table via `0x269180(kind, 0)`,
   converts the three s32 params at `params+0/4/8` to floats, appends `1.0`, and calls `0x23F580`;
@@ -123,7 +123,7 @@ loop keeps passing an empty list while decrementing `s0` — port literally).
 ## 7. Port
 
 `fight::record_scan_worker(ram, f, flag, sp, call)` and `fight::record_scan_pump(ram, which,
-call)` (`src/fight/record_scan.cpp`), dispatch entries `P(0x1C27E8, 0x90, …)` and
+call)` (`core/fight/record_scan.cpp`), dispatch entries `P(0x1C27E8, 0x90, …)` and
 `P(0x1C2B08, 0x60, …)`. The pump calls the worker **through the dispatcher** (as the original's
 `jal` does), so the worker's `0x90` frame is claimed by the dispatcher and the effect pair's
 parameter block lands at the original's absolute stack addresses; the worker's `0x23C178`

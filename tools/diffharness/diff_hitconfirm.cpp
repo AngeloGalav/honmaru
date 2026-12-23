@@ -1,4 +1,4 @@
-// Differential test: the hit consumer (src/fight/hitconfirm.cpp + demo.cpp) against the
+// Differential test: the hit consumer (core/fight/hitconfirm.cpp + demo.cpp) against the
 // original at 0x1A5A48 and its callees 0x1A4C48/0x1A4C90/0x1B4040/0x215E60/0x25C028/0x25CAA0/
 // 0x263D20 — docs/specs/frame_data.md "Hit and hurt boxes". Synthetic fighters, move records,
 // demo globals and recorder buffer in emulated RAM. Facts only.

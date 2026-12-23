@@ -1,4 +1,4 @@
-// Differential test: the moveset record map port (src/fight/moveset.cpp) against the original
+// Differential test: the moveset record map port (core/fight/moveset.cpp) against the original
 // routine at 0x1A0250 (docs/formats/skeleton.md §5.3). A synthetic fighter/header/record layout
 // is built in emulated RAM just below the program load address — no game data — and random move
 // ids (in range, out of range, and indirect with bit 0x8000) are mapped by both sides. The port

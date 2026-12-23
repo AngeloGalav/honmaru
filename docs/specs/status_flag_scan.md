@@ -37,7 +37,7 @@ Decoded from the raw words in `build/re/disasm.s`.
 
 Pure, inlined by the port: `0x1B9DF8` (getter `u32@0x3560E0`), `0x1B9E08(i)` (getter
 `u32@(0x2A9420 + (i+2)·4)`), the `0x2A23C4` memset (locals only). The three side-effecting
-callees are **already ported** in `src/fight/frame.cpp` — `0x220BA0`
+callees are **already ported** in `core/fight/frame.cpp` — `0x220BA0`
 (`flow_record_fighter_flag_kinds`, builds the mask from the fighter record
 `+0x255/256/25A/25B`, `+0x29A`…, raising events itself), `0x220600` (`flow_port_is_player`,
 reads `0x2A8BF8`, `0x2AC868`, `0x1B34D64`, the pad actives, `0x2AF248`) and `0x2206C8`
@@ -55,10 +55,10 @@ so the port calls them directly as C++ and no machine code runs below the frame.
 
 ## Port and verification
 
-`t4r::fight::status_flag_scan(ram)` in `src/fight/status_flag_scan.{h,cpp}`, dispatch entry
+`t4r::fight::status_flag_scan(ram)` in `core/fight/status_flag_scan.{h,cpp}`, dispatch entry
 `P(0x220D00, 0, none, …)` (frame 0: every callee is already ported — `flow_record_fighter_flag_kinds`
 (0x220BA0), `flow_port_is_player` (0x220600), `flow_record_kind_for_players` (0x2206C8),
-`record_kind_slot_set` (0x220560), all in `src/fight/frame.cpp` — so the ported run is pure
+`record_kind_slot_set` (0x220560), all in `core/fight/frame.cpp` — so the ported run is pure
 C++ and no machine code runs below the frame). Diff test `status_flag_scan`
 (`tools/diffharness/diff_status_flag_scan.cpp`): the game mode `0x2A8BF8`, the extra count
 `0x3560E0` (incl. `0xFFFFFFFF` for the signed `slt`), the extra-slot pointers `0x2A9428/2C`,

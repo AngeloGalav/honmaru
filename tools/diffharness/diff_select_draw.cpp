@@ -1,4 +1,4 @@
-// Differential tests for the select screen's draw helpers (src/fight/select_draw.cpp, docs/specs/menus.md
+// Differential tests for the select screen's draw helpers (core/fight/select_draw.cpp, docs/specs/menus.md
 // §9.2), on the user's save states (T4R_FIGHT_STATE; character_select has the screen's tables loaded).
 
 #include "harness.h"

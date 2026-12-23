@@ -1,5 +1,5 @@
 // Differential tests for the sound request path (docs/specs/sound.md §6.3): sound_request_queue
-// (0x224140), sound_request (0x224758) and sound_play (0x2248A0), src/fight/frame.cpp. Synthetic
+// (0x224140), sound_request (0x224758) and sound_play (0x2248A0), core/fight/frame.cpp. Synthetic
 // driver state, no game data: the five bank records at 0x1CCA86C, the bank descriptors at 0x31B190
 // (overwritten in the interpreter's copy of .data), their sample entries below .text, the 36 channel
 // records, the stride-16 address table at 0x1CCA6B8 + 0x1B4 and the command list. Each test compares

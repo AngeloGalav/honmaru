@@ -1,4 +1,4 @@
-// Differential tests for the move-setup leaves (src/fight/setup.cpp) — the helpers called only
+// Differential tests for the move-setup leaves (core/fight/setup.cpp) — the helpers called only
 // by the move-setup step fn @ 0x1A25A8 — against the originals at 0x1A09B0, 0x1A0AD0, 0x1A0C28,
 // 0x1A0C88, 0x1A1350 and 0x1A13D0. Synthetic fighters, reaction records and reaction blocks in
 // emulated RAM — no game data; the compared span covers only the synthetic window (these six

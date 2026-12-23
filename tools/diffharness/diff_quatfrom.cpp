@@ -1,4 +1,4 @@
-// Differential tests for the matrix-to-quaternion conversion (src/fight/yaw.cpp) against the
+// Differential tests for the matrix-to-quaternion conversion (core/fight/yaw.cpp) against the
 // original at 0x252FE0. Synthetic matrices (random bit patterns, so NaN/Inf/denormals ride the
 // sqrt and the compares too) — no game data. Facts only.
 

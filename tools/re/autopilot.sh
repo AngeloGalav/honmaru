@@ -6,7 +6,7 @@
 #       where the table entry sorts).
 #   tools/re/autopilot.sh done [--test NAME] --subject "..." [--body "..."]...
 #       Runs every §4 check in Docker; when all pass, commits the changed files under
-#       src/ tools/ docs/ (subject + bodies + the Qwen trailer) and pushes.
+#       core/ tools/ docs/ (subject + bodies + the Qwen trailer) and pushes.
 #       --test defaults to the DIFF_TEST name the working tree adds.
 set -u
 cd "$(dirname "$0")/../.." || exit 1

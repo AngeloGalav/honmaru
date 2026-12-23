@@ -1,4 +1,4 @@
-// Differential tests for the secondary chains (src/fight/chains.cpp, docs/specs/chains.md): the
+// Differential tests for the secondary chains (core/fight/chains.cpp, docs/specs/chains.md): the
 // angle limits 0x18DE68 and the chain step 0x18E1E0, on the user's save states (T4R_FIGHT_STATE).
 
 #include "harness.h"

@@ -27,7 +27,7 @@ Parts of this repository are copied or adapted from
 | `tools/diffharness/ee*.{h,cpp}`, `asm.h`, `ps2float.h`, `selftest_*.cpp`, `float_check.cpp` | `tools/diffharness/` (same names) | Namespace `t4r`; libc HLE addresses are parameters |
 | `tools/diffharness/harness.{h,cpp}`, `main.cpp` | same names | GT3's program versions, disc and course helpers removed |
 | `tools/diffharness/program.{h,cpp}`, `devtool.cmake` | new / `devtool.cmake` | ISO9660 + ELF loader written here |
-| `src/base/bytes.h`, `src/base/ee_float.{h,cpp}` | `src/base/` (same names) | Namespace `t4r` |
+| `core/base/bytes.h`, `core/base/ee_float.{h,cpp}` | `core/base/` (same names) | Namespace `t4r` |
 | Documentation structure and rules (`docs/REVERSE_ENGINEERING.md`, `docs/dev/RE_TOOLKIT.md`, `docs/dev/DIFF_HARNESS.md`) | the files of the same names | Rewritten for Tekken 4 |
 
 ```

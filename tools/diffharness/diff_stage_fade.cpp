@@ -1,4 +1,4 @@
-// Differential test for the stage-object cull and fade (src/fight/stage_fade.cpp) against the original at
+// Differential test for the stage-object cull and fade (core/fight/stage_fade.cpp) against the original at
 // 0x181108. Synthetic view, projection, camera, fighter entries and objects; no game data. Facts only
 // (docs/specs/stage_fade.md).
 

@@ -5,7 +5,7 @@ This is the procedure for working through the port queue. Follow it step by step
 
 The pieces:
 
-- **The port table** `src/fight/dispatch_table.cpp` (API in `src/fight/dispatch.h`):
+- **The port table** `core/fight/dispatch_table.cpp` (API in `core/fight/dispatch.h`):
   - Every ported routine that original code calls by address, with an adapter from the original's
     registers to the port.
   - The engine (`FightState`, with `T4R_LIVE_DISPATCH=1`) runs ports through it.
@@ -36,9 +36,9 @@ The pieces:
 The queue says `next task: table ADDR`. A port of ADDR exists: its header says `fn @ 0xADDR` or
 "the original's 0xADDR". Some routines that are not ported yet call it by address.
 
-1. Find the port: `grep -rn -i "0xADDR" src/fight src/sdk`. Read its header comment (arguments, result,
+1. Find the port: `grep -rn -i "0xADDR" core/fight core/sdk`. Read its header comment (arguments, result,
    hooks).
-2. Add one entry to `kTable` in `src/fight/dispatch_table.cpp`, **in address order**.
+2. Add one entry to `kTable` in `core/fight/dispatch_table.cpp`, **in address order**.
 
    ```cpp
    P(0xADDR, FRAME, RESULT, "port_name", <call the port with c.arg(i) / c.farg(i)>; return ...;),
@@ -48,7 +48,7 @@ The queue says `next task: table ADDR`. A port of ADDR exists: its header says `
      - `none`: the original returns nothing; end with `return kVoid;`.
      - `integer`: v0; `return I(value);`.
      - `real`: f0 bits; `return F(bits);`. Then also add ADDR to `kFloatResults` in
-       `src/fight/dispatch.cpp`.
+       `core/fight/dispatch.cpp`.
      - `wide`: a full 64-bit v0 (the caller stores it with `sd`, e.g. a packed word) —
        `return W(u64value);`. The port must produce the exact 64 bits; nothing sign-extends.
    - **Arguments:**
@@ -108,7 +108,7 @@ The queue says `next task: port ADDR`.
    - it is over about 1500 bytes and you cannot split it into ported callees;
    - you tried 3 times and the test still differs (§2.5).
 
-   Exception: VU0 helpers that are already ported in `src/fight/vec4.h` and `src/sdk/vu0.*` are fine to
+   Exception: VU0 helpers that are already ported in `core/fight/vec4.h` and `core/sdk/vu0.*` are fine to
    use.
 
 ### 2.2 Write the facts (the spec)
@@ -129,7 +129,7 @@ The queue says `next task: port ADDR`.
 
 ### 2.3 Implement from the facts
 
-1. Put the code in the area's file, `src/fight/<area>.{h,cpp}`, or a new pair added to `t4r_fight` in
+1. Put the code in the area's file, `core/fight/<area>.{h,cpp}`, or a new pair added to `t4r_fight` in
    `CMakeLists.txt`.
 2. The header comment must say `fn @ 0xADDR` (the queue finds ports by that). Describe what it does.
    Name things by meaning, never `fn_xxx`, `param_1` or `uVar3`: `tools/check_tree.py` rejects those.
@@ -197,7 +197,7 @@ The queue says `next task: port ADDR`.
     can use `$f0` after the `jal` without reloading it (0x1B1AC0's `(x′+40)/80` is stored into the
     caller's history array). Before calling a trailing float op dead, read the callers' first use of
     `$f0`. Such an entry is `real` + `return F(bits)` **and** the address in `kFloatResults`
-    (`src/fight/dispatch.cpp`) — the table check enforces they agree — and the frame spine catches a
+    (`core/fight/dispatch.cpp`) — the table check enforces they agree — and the frame spine catches a
     missing f0 even when the unit test passes, because the leaf replaces the whole call.
 14. In VU0, **`vf0` reads (0, 0, 0, 1.0)** — its w lane is one, not zero. A `vmaddw.xyz fd, ft, vf0w`
     is `ACC + ft·1.0`, a full add of `ft` (0x20E950's last op adds the matrix's fourth row, making

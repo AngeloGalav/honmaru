@@ -30,7 +30,7 @@ original code in both diff runs.
 
 ## Port and verification
 
-`t4r::fight::fighter_sweep(ram, call)` in `src/fight/fighter_sweep.{h,cpp}`, dispatch entry
+`t4r::fight::fighter_sweep(ram, call)` in `core/fight/fighter_sweep.{h,cpp}`, dispatch entry
 `P(0x1AEC50, 0x50, none, …)`. Diff test `fighter_sweep`
 (`tools/diffharness/diff_fighter_sweep.cpp`): the count `u32@0x3560E0` ∈ {0,1,2} and the base
 `u32@0x2A9428` ∈ {P0, P1} are fuzzed so the extra-fighter loop runs on real fighter structs

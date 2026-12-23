@@ -65,7 +65,7 @@ the same hook.
 
 ## 5. Port and verification
 
-`t4r::fight::camera_director(ram, a, b, sp, call)` (`src/fight/camera_director.cpp`), dispatch
+`t4r::fight::camera_director(ram, a, b, sp, call)` (`core/fight/camera_director.cpp`), dispatch
 entry `P(0x216928, 0x90, none, …)`. The ported callees are called
 directly (`flow_cam_floor_by_side` gets `sp − 0x40`, its original frame below the director's);
 the unported ones go through the `call` hook. Diff test `camera_director`

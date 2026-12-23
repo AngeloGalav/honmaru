@@ -1,4 +1,4 @@
-// Differential tests for the root-motion step's routines (src/fight/motion.cpp,
+// Differential tests for the root-motion step's routines (core/fight/motion.cpp,
 // docs/specs/root_motion.md). Each port runs as its table entry through fight::dispatch, at the
 // interpreter's own stack depth, so the callees it reaches by address run as their ports.
 // Synthetic objects, no game data.

@@ -5,7 +5,7 @@ transition-queue result (fn @ 0x1A1A90, transitions.md); when an entry queued it
 setup, the record worker and the fighter movement, and then — for both the queued and the
 "0x2400-class fired" outcomes — steps the root motion when the demo bit says so. No arguments,
 no return value. The spine calls it after the contact phase when `0x1A8F70() == 0`
-(`src/fight/motion.cpp`). 2401 live fallback hits. Facts from the raw disassembly (read
+(`core/fight/motion.cpp`). 2401 live fallback hits. Facts from the raw disassembly (read
 2026-12-18).
 
 ## 1. The original's order of operations
@@ -41,7 +41,7 @@ task chain depend on the absolute stack addresses (record_scan.md).
 
 ## 3. Port
 
-`t4r::fight::transition_pump_76(std::span<u8>, TransitionCall)` in `src/fight/transitions.cpp`
+`t4r::fight::transition_pump_76(std::span<u8>, TransitionCall)` in `core/fight/transitions.cpp`
 (next to `transition_phase_positional`, fn @ 0x1A61F8, its positional sibling), dispatch entries
 `P(0x1A6270, 0x70, none, …)`, `P(0x1B0C90, 0x10, none, …)`, `P(0x1C2C18, 0x10, none, …)`. All
 callees are ported: `0x1A1A90` transition_queue_76, `0x1A25A8` move_setup, `0x1C27E8`

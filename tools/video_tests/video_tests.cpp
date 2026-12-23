@@ -6,8 +6,9 @@
 #include <cstdlib>
 #include <fstream>
 
+#include "common/files.h"
 #include "disc/disc.h"
-#include "video/fmv.h"
+#include "linux/video/film_ffmpeg.h"
 
 using namespace t4r;
 
@@ -19,7 +20,7 @@ int main(int argc, char** argv) {
     }
     Disc disc;
     std::string err;
-    if (!disc.open(path, err)) {
+    if (!open_disc(disc, path, err)) {
         std::printf("FAIL open: %s\n", err.c_str());
         return 1;
     }
@@ -28,14 +29,14 @@ int main(int argc, char** argv) {
     for (int m = 0; m < video::kMovieCount; m++) {
         if (only >= 0 && m != only)
             continue;
-        video::FmvPlayer p;
+        video::FfmpegFilm p;
         if (!p.open(disc, m, err)) {
             const bool ok = m == 12; // the disc has no movie 12
             std::printf("%s movie %d: %s\n", ok ? "PASS" : "FAIL", m, err.c_str());
             fails += !ok;
             continue;
         }
-        video::FmvFrame f;
+        FilmDecoder::Picture f;
         std::vector<u32> last;
         std::vector<s16> pcm;
         int n = 0, changed = 0;

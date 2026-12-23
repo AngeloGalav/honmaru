@@ -3,7 +3,7 @@
 The per-frame camera focus assignment (2401 live hits): each fighter carries a view state object
 at `u32 f+0xF0C` (view_probe.md); this routine decides which of them the camera *focuses* —
 `slot+0x0C = 1` — up to per-round limits, and refreshes the view flag `slot+0x08` from a view
-probe. Called from the contact list (`0x19A7B0`, frame_spine.md §5) — `src/fight/frame.cpp`
+probe. Called from the contact list (`0x19A7B0`, frame_spine.md §5) — `core/fight/frame.cpp`
 routes it through the dispatcher. Facts from the raw disassembly (read 2026-12-19; Ghidra's
 dataflow agreed except where noted).
 
@@ -86,7 +86,7 @@ No `view_point_test`, no limit counter.
 
 ## 4. Port
 
-`t4r::fight::camera_focus_update(std::span<u8>)` (`src/fight/camera_focus.cpp`) covering both
+`t4r::fight::camera_focus_update(std::span<u8>)` (`core/fight/camera_focus.cpp`) covering both
 functions (0x1BA670 is internal: only 0x1BA7A0 calls it), dispatch entry
 `P(0x1BA7A0, 0xC0, none, "camera_focus_update", …)`. The callees are all ported
 (`camera_slot_ptr`, `camera_slot_80_ptr`, `view_point_test`, `flow_get_357d5c`, `demo_active`,

@@ -1,7 +1,7 @@
 # The resource loader (DATA.BIN records into RAM)
 
 Status: **verified** 2026-12-18 from listings (`build/re/disasm.s`, `docker/ghidra.sh decompile`) and the
-main_menu capture, unless a line says otherwise. Facts only; the port is `src/fight/loader.{h,cpp}`, the diff
+main_menu capture, unless a line says otherwise. Facts only; the port is `core/fight/loader.{h,cpp}`, the diff
 tests `tools/diffharness/diff_loader.cpp`.
 
 Every screen and the fight get their DATA.BIN records through **resource slots**. A screen requests a slot
@@ -328,7 +328,7 @@ parent indices are all −1; the test gives some objects parents.
 ## 7. The mode switch (loop tail `0x1978D0`)
 
 Status: **verified** 2026-12-19 (listings; diff tests `mode_release`, `mode_areas`, `mode_film`,
-`mode_switch` on the title, main menu, options and select captures). Port: `src/fight/mode_switch.{h,cpp}`.
+`mode_switch` on the title, main menu, options and select captures). Port: `core/fight/mode_switch.{h,cpp}`.
 
 ### 7.1 `0x1978D0`, once per frame after the mode's handler
 
@@ -440,7 +440,7 @@ ran. Both are fixed.
 
 ### 7.7 The modes that fight, the movies, the ranking and the Theater
 
-Status: **verified** 2026-12-22 (`mode_switch`, every mode and game kind). Port: `src/fight/mode_switch.cpp`.
+Status: **verified** 2026-12-22 (`mode_switch`, every mode and game kind). Port: `core/fight/mode_switch.cpp`.
 
 - `0x205540(old)`: `0x1F0340`, `0x1FE5B8`, list `0x3569C0` flagged. From 4 or 7 nothing more. From 6 or 8 `0x204930`, else
   `0x2048E0`; then `0x205320(old != 8)`.
@@ -468,7 +468,7 @@ the first record + 0x48 + 16*i.
 ## 8. A fighter's files (kinds 9, 0x12-0x19, 0x1E, 0x20)
 
 Status: **verified** 2026-12-22 (`hooks_rig`: RAM images taken just before each hook of an Arcade match, both fighters, replayed
-through the original and the port). Port: `src/fight/rig_load.{h,cpp}`.
+through the original and the port). Port: `core/fight/rig_load.{h,cpp}`.
 
 Whose file: s16 slot +6 is the fighter, 99 the intro's figure. The hook keeps {demo?, fighter, rig pointer, 13*fighter, bones,
 costume} at `0x39B368`; the rig is u32 [fighter + `0xF08`].
@@ -488,7 +488,7 @@ costume} at `0x39B368`; the rig is u32 [fighter + `0xF08`].
 ## 9. A stage's files (kinds 0-3, 6, 8, 0xE-0x11, 0x1B, 0x44)
 
 Status: **verified** 2026-12-22 (`hooks_stage`: images of every stage number 0-23 replayed; `0x213890`: `hooks_other`). Port:
-`src/fight/stage_load.{h,cpp}`. "Room" is the heap `0x213E70(2, bytes, tag, align)`. Offsets in files become addresses, 0 stays 0.
+`core/fight/stage_load.{h,cpp}`. "Room" is the heap `0x213E70(2, bytes, tag, align)`. Offsets in files become addresses, 0 stays 0.
 
 ### 9.1 Models, kind 0: `0x20F6B8(file)`
 

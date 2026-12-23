@@ -4,7 +4,7 @@ The three records of `0x2CA540` (+0xB0, +0x190, +0x270; 0xE0 bytes each) that ta
 close-ups, the end of a round. Who calls them: camera_shot_record.md. Facts from Ghidra and the listing. **Verified** by
 `mode4_frames` for the types seen to run in the captures (`T4R_MODE4_PROBE`, 200 frames): 4 (mid_fight), 7 (ko_match1,
 round1_transition_match1) and 8 (ko_match1). Types 2, 3, 5, 6 and 9 to 12 are ported, but no run is known to reach them: **not yet tested**.
-Port: `src/fight/camera_shots.{h,cpp}`.
+Port: `core/fight/camera_shots.{h,cpp}`.
 
 ## 1. A record
 

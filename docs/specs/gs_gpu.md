@@ -1,8 +1,8 @@
 # The GS on a GPU
 
-How the engine draws the console's pictures with a graphics card: `src/gs/draw.h` (what is drawn), `src/render/gpu_painter.*` (SDL_GPU,
-Vulkan) and `tools/shaders/gs.*.glsl`. The parser of GIF and VIF packets, the registers, the local memory and the textures' decoding are those of the software
-version (`src/gs/`); only the pixels move. The 2D layers (texts, HUD, menus) go through the same painter, by `src/scene/canvas.*`.
+How the engine draws the console's pictures with a graphics card: `core/gs/draw.h` (what is drawn), `ports/linux/render/gpu_painter.*` (SDL_GPU,
+Vulkan) and `ports/linux/shaders/gs.*.glsl`. The parser of GIF and VIF packets, the registers, the local memory and the textures' decoding are those of the software
+version (`core/gs/`); only the pixels move. The 2D layers (texts, HUD, menus) go through the same painter, by `core/scene/canvas.*`.
 The software version stays, as the reference at the console's own size (`--software`), and takes over when there is no usable GPU.
 
 ## 1. What the game asks of the GS

@@ -22,7 +22,7 @@ constexpr u32 kFrom = 0x1000D000, kList = 0x1000A0;
 
 // VU0's programs, uploaded by the chain at 0x3094F0 (0x18D4E8 sends it at the start of the pass).
 struct Vu0 {
-    gs::Gs none{1};
+    gs::Gs none;
     Vu1Interp vu{none};
     explicit Vu0(ByteSpan ram) {
         vu.exact = true;

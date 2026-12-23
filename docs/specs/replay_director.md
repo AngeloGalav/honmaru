@@ -145,7 +145,7 @@ code in the interpreter.
 
 ## Port and verification
 
-`t4r::fight::replay_director(ram, call)` in `src/fight/replay_director.{h,cpp}`, dispatch entry
+`t4r::fight::replay_director(ram, call)` in `core/fight/replay_director.{h,cpp}`, dispatch entry
 `P(0x19C1B0, 0xA0, none, …)`. All callees are unported and go through the hook. Diff test
 `replay_director` (`tools/diffharness/diff_replay_director.cpp`): the mode word, record
 pointer, playback state/countdown, exhausted flag, gate words (`0x356054`, `0x3564B8`,

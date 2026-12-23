@@ -368,7 +368,7 @@ Notes (verified, raw code `0x1A16F8..0x1A181C`, diff test `fight_fighter_setup`)
 the first word of the own header's indirection table (`F+0x54` + 0x14); step 4's record comes from
 `fn @ 0x1A0250`; step 7's `O` for `0x1A1BF8` is `F+0x60` read after the pickup, not the argument.
 
-## 9. Pose evaluator call sites (verified; `pose_eval` = `t4r::fight::pose_eval`, `src/fight/pose.cpp`)
+## 9. Pose evaluator call sites (verified; `pose_eval` = `t4r::fight::pose_eval`, `core/fight/pose.cpp`)
 
 | Site | Caller | Arguments | When |
 |---|---|---|---|

@@ -1,4 +1,4 @@
-// Differential tests for the pose evaluator (src/fight/pose.cpp): the per-frame blend-pose walk
+// Differential tests for the pose evaluator (core/fight/pose.cpp): the per-frame blend-pose walk
 // (fn_001B2438) and the pose slot registration (fn_001AAA60) with their gates fn_001B7308 /
 // fn_001B7390 / fn_001B23B0 / fn_0019BE58 / fn_001AC2D8 / fn_001AC448 / fn_001E2F80.
 // Synthetic animation records, pose lists and globals in emulated RAM. Facts only.

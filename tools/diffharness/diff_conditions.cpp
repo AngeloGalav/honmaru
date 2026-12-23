@@ -1,4 +1,4 @@
-// Differential test for the requirement condition ids (src/fight/conditions.cpp) against the
+// Differential test for the requirement condition ids (core/fight/conditions.cpp) against the
 // original at 0x1B5088. Synthetic fighters, records and globals — no game data. Facts only
 // (docs/specs/requirements.md §3).
 //

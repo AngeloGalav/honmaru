@@ -223,7 +223,7 @@ at `0x1CC96B0`), used as a 4×4 matrix. The 16-byte stack point is
 
 ## Shared callees — classification (one line each; verified at the ranges given)
 
-Small leaves of `0x1A25A8`, ported in `src/fight/setup.cpp` (diff test `setup_clears`, 2026-12-04):
+Small leaves of `0x1A25A8`, ported in `core/fight/setup.cpp` (diff test `setup_clears`, 2026-12-04):
 
 - `fn @ 0x1A4C18(F)`: zero the three words at `F+0x104`.
 - `fn @ 0x1B94B0(F)`: zero the first word of each of the four 12-byte rows at `F+0x118`.

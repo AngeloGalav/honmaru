@@ -318,7 +318,7 @@ sp+0 / sp+4):
    `{ch, u16 s+4, L', R', mute != 0, addr}`, with `L' = R' = 0` when `t1` (a3) is non-zero; then
    `u32@(B + 0x234) = 1`, `B + 0x228 += 0x18`, `B + 0x21C += 1`. Return 1 either way.
 
-### 6.4 The frame's exchange (ported 2026-12-22, `src/fight/sound_frame.cpp`, test `sound_frame_steps`)
+### 6.4 The frame's exchange (ported 2026-12-22, `core/fight/sound_frame.cpp`, test `sound_frame_steps`)
 
 - `0x222958`, after `0x280620` and `0x228D90` and before `0x223EB8` in the main loop: writes the lists (`0x223820`), drops the whole buffer when
   it holds more than 0x7C bytes, sends 0x80 bytes, takes the 0x20-byte reply (§6.2), empties the buffer.
@@ -356,7 +356,7 @@ The decode path produces real audio (WAVs in `build/snd/`, never committed):
 running across blocks (each channel is one continuous encode split into blocks, inferred from §5.2's
 contiguous ring matches; the smooth result supports it).
 
-## 8. The chip as the game uses it (`src/audio/spu2`)
+## 8. The chip as the game uses it (`core/audio/spu2`)
 
 Two cores of 24 voices at 48 kHz, core 0's output into core 1's external input at full level. The driver sets both master volumes to
 0x3F00 (of 0x3FFF) and every voice dry.
@@ -379,7 +379,7 @@ The PlayStation reverb at 24 kHz with a half-band filter each way. The presets a
 vWALL = feedback·0x102. **Verified**: `sound_reverb_set`, the library's own routine against ours, every register.
 **Not verified**: the chip's own arithmetic (filter taps and rounding are from public documentation).
 
-## 9. The I/O processor's sound driver (`src/audio/sound_driver`)
+## 9. The I/O processor's sound driver (`core/audio/sound_driver`)
 
 ### 9.1 Where it is
 
@@ -418,7 +418,7 @@ the app plays the films itself) and the disc's delays (reads are answered at onc
 
 ### 9.6 In the app
 
-`src/audio/sound_system`: the device's thread pulls PCM, a small thread reads the disc, the game's thread sends the commands and serves the reads from
+`core/game/sound`: the device's thread pulls PCM, a small thread reads the disc, the game's thread sends the commands and serves the reads from
 RAM. `--frames` runs render one field a frame; `T4R_SOUND_WAV=<file>` keeps the sound, `T4R_SOUND_DEBUG=1` prints each frame's bytes.
 
 ## 10. Reproduce

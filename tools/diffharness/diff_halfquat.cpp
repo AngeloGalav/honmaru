@@ -1,4 +1,4 @@
-// Differential tests for the halfquat record writer (src/fight/frame.cpp) against the original
+// Differential tests for the halfquat record writer (core/fight/frame.cpp) against the original
 // at 0x26A0B0, including its callees quat_from_matrix (0x252FE0) and half_float_encode4
 // (0x269EB8). Synthetic matrices (random bit patterns, so NaN/Inf ride the quaternion math and
 // the half-float encode) — no game data. Facts only.

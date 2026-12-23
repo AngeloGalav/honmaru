@@ -1,4 +1,4 @@
-// Differential tests for the fighter view probe (src/fight/view.cpp) against the originals at
+// Differential tests for the fighter view probe (core/fight/view.cpp) against the originals at
 // 0x200F40, 0x201130 and 0x1B9E50. Synthetic view volumes, matrices and fighters — no game data.
 // Facts only (docs/specs/view_probe.md).
 

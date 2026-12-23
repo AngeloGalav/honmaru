@@ -191,7 +191,7 @@ character's name and its costume-0 file.
 
 ## 7. The driver and the jobs, whole (verified: `card_driver`, `card_states`, `card_sessions`)
 
-Port: `src/fight/card.*`, `src/fight/card_jobs.cpp`; the PC's side `src/save/memory_card.*`.
+Port: `core/fight/card.*`, `core/fight/card_jobs.cpp`; the PC's side `core/save/memory_card.*`.
 
 ### 7.1 The driver, `0x22E040`, once a frame late in the main loop
 

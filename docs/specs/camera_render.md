@@ -47,7 +47,7 @@ overwrites v0 right after).
 
 ## 3. Port
 
-`t4r::fight::camera_render_setup(ram, call)` (`src/fight/camera_render.cpp`), dispatch entry
+`t4r::fight::camera_render_setup(ram, call)` (`core/fight/camera_render.cpp`), dispatch entry
 `P(0x18D3A0, 0x30, none, …)`. The three small callees are ported (`camera_result_float`,
 `flow_addr_1cc969c/1cc96a0` — pure reads/constants, called directly); `0x258DB0` (224 insns,
 the render-config consumer) goes through the dispatcher hook and is the new census entry.
@@ -100,6 +100,6 @@ The `−2.0f` is `lui 0xC000` (`f24` — `0xC0000000`, not `−1.0`), `1.0f` is 
 block reuses `f22/f23/f0/f1` after the `n·g` overwrite at `0x259070`, so `n'` (not `n`) scales
 the second matrix.
 
-Ported as `t4r::fight::camera_projection(ram, sp, f12..f18)` (`src/fight/camera_render.cpp`),
+Ported as `t4r::fight::camera_projection(ram, sp, f12..f18)` (`core/fight/camera_render.cpp`),
 dispatch entry `P(0x258DB0, 0xA0, none, …)`; both callees are ported, so no hook is needed.
 Diff test `camera_projection` fuzzes the focal, near, far and the two gp floats.

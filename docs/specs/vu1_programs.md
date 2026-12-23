@@ -1,6 +1,6 @@
 # The geometry programs (J8.6)
 
-Status (2026-12-22): **verified**. `src/gs/geometry.*` sends the same packets as the developer VU1 interpreter on the
+Status (2026-12-22): **verified**. `core/gs/geometry.*` sends the same packets as the developer VU1 interpreter on the
 display lists of eight save states (18,966 packets, 0 differ), and the pictures are byte-identical:
 
 ```sh

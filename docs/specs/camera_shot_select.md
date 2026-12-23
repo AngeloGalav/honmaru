@@ -246,7 +246,7 @@ stale zero and poisons the camera record (NaN at 0x2CA818/0x2CA848/0x1CC9668):
   `f20..f24` at `[base+0x70..0x90]` (f23 at +0x88, f24 at +0x90) and `s0..s4`/`ra` at
   `[base+0x10..0x60]`. Its two `jal fn_0021CA58` (0x21DAE8/0x21DAFC, frame 0x20) leave the
   squared-difference quad at `[base−0x20..−0x14]` and the saved-ra pair 0x21DAF0/0x21DB04 at
-  `[base−0x10]` — reproduced in `camera_shot_blend` (`src/fight/camera_shot_helpers.cpp`).
+  `[base−0x10]` — reproduced in `camera_shot_blend` (`core/fight/camera_shot_helpers.cpp`).
 - Consumers in `fn_0021B4B8`: `[sp+0x10..0x18]` (0x1FFFC00–0x1FFFC08, the `fn_0021CA58`
   frame), `[sp+0xB0]` = 0x1FFFCA0 = the blend's **f24** save → `f13` (the `lwc1` 0x21B824),
   `[sp+0xB8]` = 0x1FFFCA8 = `fn_002185D0`'s **f21** save → `f15` (the `lwc1` 0x21B82C).
@@ -295,7 +295,7 @@ stale zero and poisons the camera record (NaN at 0x2CA818/0x2CA848/0x1CC9668):
 ## Port
 
 `t4r::fight::camera_shot_select(ram, a, b, flag, sp, call)` in
-`src/fight/camera_shot_select.{h,cpp}`, dispatch entry `P(0x2172E0, 0x1C0, none, …)`;
+`core/fight/camera_shot_select.{h,cpp}`, dispatch entry `P(0x2172E0, 0x1C0, none, …)`;
 `call` feeds the `flow_lerp_pair_by_dist`/`camera_shot_blend` NaN paths (0x298110). All
 callees are ported. The port also reproduces the §7.1 guest-frame side effects at the floor
 and blend call sites (the slots `fn_0021B4B8` consumes). Diff test `camera_shot_select`;

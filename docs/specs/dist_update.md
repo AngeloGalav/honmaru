@@ -74,6 +74,6 @@ two `sub.s`, two `mul.s`, one `add.s`, one `sqrt.s` (`ee::sqrt`).
 - Callees, all ported: `0x1B9DF8` fighter_count, `0x1B9E08` fighter_at, `0x1BB590` flow_state,
   `0x25C028` demo_active, `0x25C0F0` demo_fighter, `0x297EA8` atan2f, `0x1D6918`
   rot_y_transpose_write, `0x1D5000` 12-byte copy, `0x1D5750` vec_mat, `0x1D4D38` sub4.
-- Port: `t4r::fight::dist_update(std::span<u8>)` (`src/fight/dist_update.cpp`), dispatch entry
+- Port: `t4r::fight::dist_update(std::span<u8>)` (`core/fight/dist_update.cpp`), dispatch entry
   `P(0x1A4DE0, 0, none, "dist_update", …)`. It returns false — the entry declines — when a
   fighter/opponent pointer resolves outside main RAM (the original would trap there too).

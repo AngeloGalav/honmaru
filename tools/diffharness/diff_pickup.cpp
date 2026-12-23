@@ -1,4 +1,4 @@
-// Differential tests for the pickup driver and the fighter setup (src/fight/pickup.cpp) against the
+// Differential tests for the pickup driver and the fighter setup (core/fight/pickup.cpp) against the
 // original at 0x1A1820, 0x1A6990 and 0x1A16F8. Synthetic fighters, move headers, records and
 // hit-condition tables — no game data. Facts only (docs/specs/transitions.md §6, §8).
 //
