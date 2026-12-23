@@ -11,6 +11,7 @@
 #include "fight/layout2d.h"
 #include "fight/main_loop.h"
 #include "game/outside.h"
+#include "game/save_words.h"
 #include "game/texts.h"
 #include "scene/gs_sprites.h"
 
@@ -128,6 +129,7 @@ void Game::step(u32 pad) {
     if (now != shown_mode_) {
         shown_mode_ = now;
         forget_pictures();
+        menu_.leave();
         if (now != 6)
             backdrop_ = BackdropVideo{};
     }
@@ -137,6 +139,7 @@ void Game::step(u32 pad) {
     fight::dispatch_set_sp(kStack);
     fight::dispatch_set_outside(main_menu_outside);
     fight::main_loop_head(ram_, fight::hook_call_f, pad, 0);
+    reword_saves(ram_);
     if (before_handler)
         before_handler(*this);
     if (now != 6)
@@ -150,7 +153,10 @@ void Game::step(u32 pad) {
         fight::main_loop_mode(ram_, fight::hook_call_f);
         fight::dispatch_set_outside(main_menu_outside);
         break;
-    case 3: fight::dispatch(ram_, 0x1E1A20, nullptr, 0); break; // the options
+    case 3: // the options
+        if (!menu_.frame(ram_, kStack))
+            fight::dispatch(ram_, 0x1E1A20, nullptr, 0);
+        break;
     case 4: {
         const u32 state = rd32(ram_, kState);
         // A story's scene waits for its files (state 27), on the console longer than the announcer takes for the fighter's name.
@@ -283,6 +289,7 @@ void Game::draw_scene(const Canvas& cv) {
 
 void Game::draw(const Canvas& cv) {
     std::vector<fight::LayoutGsCmd> gs;
+    bool saves = false; // the options' page of the saves
     const u32 now = mode(), state = rd32(ram_, kState), kind = rd32(ram_, kKind);
     const auto texts = [&] {
         if (have_text_)
@@ -301,12 +308,24 @@ void Game::draw(const Canvas& cv) {
         collect(gs, {0x27D8B0, 0x27D310, 0x27D000, 0x2723C8});
     } else if (now == 3) {
         static constexpr u32 kPages[7] = {0x273C98, 0x274A68, 0x275518, 0x2772C0, 0x278C20, 0x275D28, 0x277B80};
-        if (const u32 page = rd32(ram_, 0x3576AC); page >= 2 && page <= 8)
+        if (menu_.up()) {
+            fight::dispatch_set_outside(menu_outside);
+            fight::dispatch_set_sp(kStack);
+            fight::layout_set_sink(&gs);
+            menu_.draw_objects(ram_);
+            fight::layout_set_sink(nullptr);
+        } else if (const u32 page = rd32(ram_, 0x3576AC); page >= 2 && page <= 8) {
+            fight::dispatch_set_outside(menu_outside);
+            saves = page == 8 && menu_.rename_saves(ram_);
             collect(gs, {kPages[page - 2]});
+        }
     }
     ++picture_frame;
     layout_.begin_frame(kWidth, kHeight);
     layout_.draw(ram_, gs, cv);
+    menu_.draw(ram_, cv);
+    if (saves)
+        menu_.draw_saves(cv);
     // 0x250988 by mode: the video, then what is over it.
     backdrop_.draw(ram_, cv);
     switch (now) {

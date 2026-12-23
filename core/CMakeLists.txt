@@ -60,6 +60,6 @@ target_link_libraries(t4r_audio PUBLIC t4r_base t4r_disc)
 
 # The game as a port sees it: its frames, its picture, its films, its sound.
 add_library(t4r_game STATIC
-  game/game.cpp game/outside.cpp game/picture.cpp game/texts.cpp game/film.cpp game/sound.cpp
-  scene/text.cpp scene/hud_lists.cpp scene/gs_sprites.cpp scene/canvas.cpp scene/backdrop.cpp scene/layout_raster.cpp)
+  game/game.cpp game/outside.cpp game/picture.cpp game/texts.cpp game/film.cpp game/sound.cpp game/port_menu.cpp game/save_words.cpp
+  scene/text.cpp scene/menu_letters.cpp scene/hud_lists.cpp scene/gs_sprites.cpp scene/canvas.cpp scene/backdrop.cpp scene/layout_raster.cpp)
 target_link_libraries(t4r_game PUBLIC t4r_gs t4r_disc t4r_fight t4r_audio t4r_video t4r_save)

@@ -20,7 +20,7 @@ struct State {
     ivec4 texa;   // TA0, TA1, AEM; the depth buffer's bits
 };
 layout(std430, set = 2, binding = 2) readonly buffer States { State states[]; };
-layout(set = 3, binding = 0) uniform Pass { ivec4 pass; }; // x: 0 every pixel, 1 those that pass the alpha test, 2 those that fail; y: the GS's own size; z: the alpha is the blend's factor, not what is kept
+layout(set = 3, binding = 0) uniform Pass { ivec4 pass; vec4 per; }; // x: 0 every pixel, 1 those that pass the alpha test, 2 those that fail; y: the GS's own size; z: the alpha is the blend's factor, not what is kept; per: pixels per GS pixel
 
 State st;
 
@@ -48,7 +48,7 @@ vec4 texel(ivec2 p) {
 vec4 sampled(vec2 at) { // in texels
     bool own = pass.y != 0;
     if ((st.flags & 16u) != 0u) // the buffer has more pixels than texels; pixel n of the GS is at n * scale + 0.5
-        at = (at - 0.5) * st.scale.z + 0.5;
+        at = (at - 0.5) * per.xy + 0.5;
     if ((st.flags & 2u) == 0u && ((st.flags & 128u) == 0u || own))
         return texel(ivec2(floor(at)));
     if ((st.flags & 2u) == 0u)

@@ -3,6 +3,7 @@
 // The game on a PC (Linux first): SDL's window and events, the picture on the graphics card or by the processor, the sound, the
 // saves' folder. It implements what the core asks of a machine (core/platform/platform.h) and runs its frames at the console's rate.
 
+#include <filesystem>
 #include <memory>
 #include <string>
 
@@ -18,14 +19,25 @@ namespace t4r {
 
 struct Options {
     std::string iso;
-    int width = 1280, height = 720;
+    int width = 0, height = 0; // 0: the display settings'
     bool fullscreen = false;
     bool software = false; // draw with the processor, at the console's own size
-    int over = 0;          // GPU: pixels drawn for each one shown, each way; 0: two up to 1440 lines, then one
+    int over = 0;          // GPU: pixels drawn for each one shown, each way; 0: the display settings'
     std::string import_sys, export_sys; // the game's system data: a file or a card's image, into the saves and out of them
     // Developer aids.
     int frames = 0;         // > 0: that many, as fast as they come
     std::string pad_script; // "frame:button" or "from-to:button", comma-separated
+};
+
+// What the display page sets, kept in a file of names and numbers.
+struct DisplaySettings {
+    int fullscreen = 0, width = 1280, height = 720;
+    int shape = 1;   // 4:3, 16:9, 16:10
+    int detail = 2;  // the console's, the window's, twice the window's, three times
+    int filter = 0;  // GpuPainter::Look::Filter
+    int vsync = 1;
+    void load(const std::filesystem::path& from);
+    void save(const std::filesystem::path& to) const;
 };
 
 class App final : public Platform {
@@ -41,6 +53,12 @@ public:
     void film_sound(const s16* pcm, size_t frames, int rate) override { film_sound_.queue(pcm, frames, rate); }
     void film_sound_stop() override { film_sound_.clear(); }
 
+    std::vector<Setting> display() override;
+    void set_display(size_t line, int value) override;
+    float shape() const override;
+    bool can_quit() override { return true; }
+    void quit() override { quit_ = true; }
+
     // The picture last shown, for the aids.
     bool shown_picture(std::vector<u32>& px, int& w, int& h);
 
@@ -51,7 +69,12 @@ private:
     bool import_system(const std::string& path);
     bool export_system(const std::string& path);
 
+    void apply_look();
+    std::vector<std::pair<int, int>> sizes() const; // for the window, up to the screen's
+
     Options options_;
+    DisplaySettings settings_;
+    std::filesystem::path settings_file_;
     SDL_Window* window_ = nullptr;
     Disc disc_;
     Threads threads_;

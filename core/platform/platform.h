@@ -77,9 +77,25 @@ public:
     virtual void read_audio(size_t frames, std::vector<s16>& out) = 0; // up to so many stereo frames, added to `out`
 };
 
+// One line of the display page: what the port lets the player choose about the picture.
+struct Setting {
+    std::string name;                // capitals, digits and . : - ' ( ) are the letters there are
+    std::string help;                // one or two lines
+    std::vector<std::string> values; // in the same letters
+    int value = 0;
+};
+
 class Platform {
 public:
     virtual ~Platform() = default;
+    // The display page's lines, and a choice made on it, which holds at once and next time. None: there is no such page.
+    virtual std::vector<Setting> display() { return {}; }
+    virtual void set_display(size_t line, int value) { (void)line, (void)value; }
+    // The picture's width over its height as the player sees it: 4:3 on the console. Wider: the stages show more at the sides.
+    virtual float shape() const { return 4.0f / 3; }
+    // A row to leave the program with, where programs are left that way.
+    virtual bool can_quit() { return false; }
+    virtual void quit() {}
     // Draws in the place of the core's own rasteriser and keeps the picture; none: the core gives pixels.
     virtual gs::Painter* painter() { return nullptr; }
     virtual Workers& workers() = 0;

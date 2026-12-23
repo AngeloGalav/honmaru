@@ -26,8 +26,16 @@ class GpuPainter : public gs::Painter {
 
     void paint(const gs::DrawState& state, std::span<const gs::Prim> prims) override;
 
-    // A frame: begin with the room there is for the picture, paint, end. `over` more pixels each way are drawn than shown.
-    void begin(int room_w, int room_h, int over);
+    // How the picture is made and shown; from the next begin() on.
+    struct Look {
+        float shape = 4.0f / 3; // its width over its height
+        int over = 1;           // more pixels each way are drawn than shown; 0: the console's own 640 by 448
+        enum Filter { kSmooth, kConsole, kSharp } filter = kSmooth; // textures: all smoothed, as the game asks, none
+    };
+    Look look;
+    bool vsync(bool on);
+    // A frame: begin with the room there is for the picture, paint, end.
+    void begin(int room_w, int room_h);
     struct Fade {
         float rgb[3] = {0, 0, 0}, amount = 0;
     };
@@ -87,8 +95,9 @@ class GpuPainter : public gs::Painter {
     void flush(); // what is recorded goes to the GPU
     void drop_targets();
     void shown_texture(int w, int h);
-    void show(SDL_GPUTexture* from, const Fade& fade);
-    int across(double x) const { return int(x * scale_ + 0.5); }
+    void show(SDL_GPUTexture* from, const Fade& fade, float shape = 0); // shape: its own, or the picture's
+    int across(double x) const { return int(x * scale_x_ + 0.5); }
+    int down(double y) const { return int(y * scale_y_ + 0.5); }
 
     SDL_GPUDevice* dev_ = nullptr;
     SDL_Window* window_ = nullptr;
@@ -101,7 +110,7 @@ class GpuPainter : public gs::Painter {
     std::unordered_map<u32, Target> targets_;
 
     int frames_ = 0;
-    float scale_ = 1; // pixels a GS pixel
+    float scale_x_ = 1, scale_y_ = 1; // pixels a GS pixel
     int turn_ = 0;    // which of the two screens is drawn
     SDL_GPUTexture* shown_ = nullptr;
     int shown_w_ = 0, shown_h_ = 0;

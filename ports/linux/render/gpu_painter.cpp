@@ -173,9 +173,9 @@ GpuPainter::Target& GpuPainter::target(u32 key, int w, int h, bool depth) {
     }
     t.w = std::max(t.w, w), t.h = std::max(t.h, h), t.fresh = true;
     t.tex = texture(dev_, depth ? kDepth : kColour, depth ? SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET : SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER,
-                    std::max(1, across(t.w)), std::max(1, across(t.h)));
+                    std::max(1, across(t.w)), std::max(1, down(t.h)));
     if (!t.tex)
-        std::fprintf(stderr, "gpu: no buffer of %dx%d: %s\n", across(t.w), across(t.h), SDL_GetError());
+        std::fprintf(stderr, "gpu: no buffer of %dx%d: %s\n", across(t.w), down(t.h), SDL_GetError());
     return t;
 }
 
@@ -286,7 +286,7 @@ void GpuPainter::paint(const gs::DrawState& d, std::span<const gs::Prim> prims) 
         return;
     if (d.tme) {
         const gs::Texture& t = *d.tex;
-        st.flags = 1 | (d.linear ? 2 : 0) | (d.tcc ? 4 : 0) | (d.smooth ? 128 : 0);
+        st.flags = 1 | (d.linear && (look.filter != Look::kSharp || t.drawn) ? 2 : 0) | (d.tcc ? 4 : 0) | (d.smooth && look.filter == Look::kSmooth ? 128 : 0);
         st.tfx = d.tfx;
         if (t.drawn) {
             source = t.page;
@@ -319,7 +319,7 @@ void GpuPainter::paint(const gs::DrawState& d, std::span<const gs::Prim> prims) 
         st.flags |= 8, st.fog = d.fog[0] | d.fog[1] << 8 | d.fog[2] << 16;
     // Cs * Ad + Cd: the buffer's alpha is over 255 where the GS has it over 128, so the picture gets it twice.
     const bool twice = d.abe && b.src == SDL_GPU_BLENDFACTOR_DST_ALPHA && b.dst == SDL_GPU_BLENDFACTOR_ONE;
-    st.scale[0] = d.tw * 16, st.scale[1] = d.th * 16, st.scale[2] = scale_, st.scale[3] = float(d.fix) / 128;
+    st.scale[0] = d.tw * 16, st.scale[1] = d.th * 16, st.scale[2] = scale_x_, st.scale[3] = float(d.fix) / 128;
     st.blend[0] = b.constant, st.blend[1] = b.times, st.blend[2] = (d.bc == 2 ? 1 : 0) | (b.over ? 2 : 0) | (twice ? 4 : 0) | (d.abe && !twice && b.dst == SDL_GPU_BLENDFACTOR_ONE ? 8 : 0) | (d.abe && (b.dst == SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA || b.dst == SDL_GPU_BLENDFACTOR_ONE_MINUS_CONSTANT_COLOR) ? 16 : 0), st.blend[3] = d.fb16;
     st.limit[0] = st.limit[1] = -1e9f, st.limit[2] = st.limit[3] = 1e9f;
 
@@ -359,12 +359,12 @@ void GpuPainter::paint(const gs::DrawState& d, std::span<const gs::Prim> prims) 
         o.state = u32(states_.size()) - 1;
         verts_.push_back(o);
     };
-    const bool own = scale_ == 1.0f;
+    const bool own = scale_x_ == 1.0f && scale_y_ == 1.0f;
     for (const gs::Prim& p : prims) {
         if (p.kind == 0) {
             for (int k = 0; k < 3; k++) {
                 const gs::Vertex& v = p.v[k];
-                corner(v, p.flat ? p.v[2].rgba : v.rgba, float(v.x) / 16 * scale_ + 0.5f, float(v.y) / 16 * scale_ + 0.5f, v.s, v.t, v.q);
+                corner(v, p.flat ? p.v[2].rgba : v.rgba, float(v.x) / 16 * scale_x_ + 0.5f, float(v.y) / 16 * scale_y_ + 0.5f, v.s, v.t, v.q);
             }
             continue;
         }
@@ -373,7 +373,7 @@ void GpuPainter::paint(const gs::DrawState& d, std::span<const gs::Prim> prims) 
             const double dx = c.x - a.x, dy = c.y - a.y, len = std::max(1.0, std::hypot(dx, dy)), nx = -dy / len * 8, ny = dx / len * 8;
             const double ex = p.kind == 3 ? 8 : 0;
             const auto put = [&](const gs::Vertex& v, double ox, double oy) {
-                corner(v, p.flat ? c.rgba : v.rgba, float((v.x + ox) / 16 * scale_ + 0.5), float((v.y + oy) / 16 * scale_ + 0.5), v.s, v.t, v.q);
+                corner(v, p.flat ? c.rgba : v.rgba, float((v.x + ox) / 16 * scale_x_ + 0.5), float((v.y + oy) / 16 * scale_y_ + 0.5), v.s, v.t, v.q);
             };
             if (p.kind == 3) {
                 for (const auto& [x, y] : {std::pair{-ex, -ex}, {ex, -ex}, {-ex, ex}, {-ex, ex}, {ex, -ex}, {ex, ex}})
@@ -387,18 +387,18 @@ void GpuPainter::paint(const gs::DrawState& d, std::span<const gs::Prim> prims) 
             continue;
         // A sprite covers whole GS pixels, and its texture's coordinates stay within those the GS would reach.
         const float qa = a.q == 0 ? 1 : a.q, qb = c.q == 0 ? 1 : c.q;
-        const auto side = [&](int from, int to_, float sa, float sb, float times, float& p0, float& p1, float& t0, float& t1, float& lo, float& hi) {
+        const auto side = [&](float scale, int from, int to_, float sa, float sb, float times, float& p0, float& p1, float& t0, float& t1, float& lo, float& hi) {
             const int n0 = (std::min(from, to_) + 15) >> 4, n1 = (std::max(from, to_) + 15) >> 4;
             const auto at = [&](double n) { return float(sa + (sb - sa) * (n * 16 - from) / (to_ - from)); };
-            p0 = own ? float(n0) : float(across(n0)), p1 = own ? float(n1) : float(across(n1));
-            t0 = at(p0 / scale_ - 0.5), t1 = at(p1 / scale_ - 0.5);
+            p0 = float(int(n0 * double(scale) + 0.5)), p1 = float(int(n1 * double(scale) + 0.5));
+            t0 = at(p0 / scale - 0.5), t1 = at(p1 / scale - 0.5);
             lo = std::min(at(n0), at(n1 - 1)) * times, hi = std::max(at(n0), at(n1 - 1)) * times;
             return n1 > n0;
         };
         float x0, x1, y0, y1, s0, s1, t0, t1;
         State own_state = st;
-        if (!side(a.x, c.x, a.s / qa, c.s / qb, st.scale[0], x0, x1, s0, s1, own_state.limit[0], own_state.limit[2]) ||
-            !side(a.y, c.y, a.t / qa, c.t / qb, st.scale[1], y0, y1, t0, t1, own_state.limit[1], own_state.limit[3]))
+        if (!side(scale_x_, a.x, c.x, a.s / qa, c.s / qb, st.scale[0], x0, x1, s0, s1, own_state.limit[0], own_state.limit[2]) ||
+            !side(scale_y_, a.y, c.y, a.t / qa, c.t / qb, st.scale[1], y0, y1, t0, t1, own_state.limit[1], own_state.limit[3]))
             continue;
         if (d.tme && !d.copy && !(states_.back() == own_state))
             states_.push_back(own_state);
@@ -409,7 +409,7 @@ void GpuPainter::paint(const gs::DrawState& d, std::span<const gs::Prim> prims) 
     const u32 count = u32(verts_.size()) - first;
     if (count == 0)
         return;
-    const int sx0 = across(d.x0), sy0 = across(d.y0), sx1 = std::min(across(d.x1 + 1), across(to->w)), sy1 = std::min(across(d.y1 + 1), across(to->h));
+    const int sx0 = across(d.x0), sy0 = down(d.y0), sx1 = std::min(across(d.x1 + 1), across(to->w)), sy1 = std::min(down(d.y1 + 1), down(to->h));
     if (sx1 <= sx0 || sy1 <= sy0)
         return;
     // One paint is up to four draws over the same corners; a run of paints alike keeps them together when their order
@@ -512,7 +512,7 @@ void GpuPainter::flush() {
             SDL_GPUCopyPass* const again = SDL_BeginGPUCopyPass(cmd_);
             const Target &from = targets_[d.source & ~kCopy], &to = targets_[d.source];
             const SDL_GPUTextureLocation a = {.texture = from.tex}, b = {.texture = to.tex};
-            SDL_CopyGPUTextureToTexture(again, &a, &b, Uint32(across(to.w)), Uint32(across(to.h)), 1, false);
+            SDL_CopyGPUTextureToTexture(again, &a, &b, Uint32(across(to.w)), Uint32(down(to.h)), 1, false);
             SDL_EndGPUCopyPass(again);
         }
         if (!pass || d.colour != before->colour || d.depth != before->depth) {
@@ -532,7 +532,7 @@ void GpuPainter::flush() {
             pass = SDL_BeginGPURenderPass(cmd_, &ct, 1, z ? &zt : nullptr);
             if (!pass)
                 break;
-            const float size[4] = {2.0f / float(across(c.w)), 2.0f / float(across(c.h)), 0, 0};
+            const float size[4] = {2.0f / float(across(c.w)), 2.0f / float(down(c.h)), 0, 0};
             SDL_PushGPUVertexUniformData(cmd_, 0, size, sizeof size);
             const SDL_GPUBufferBinding vb = {vbuf_.on, 0};
             SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
@@ -550,8 +550,11 @@ void GpuPainter::flush() {
             SDL_BindGPUFragmentSamplers(pass, 0, b, 2);
         }
         if (!before || before->pass != d.pass) {
-            const s32 u[4] = {d.pass & 3, scale_ == 1.0f, d.pass >> 2, 0};
-            SDL_PushGPUFragmentUniformData(cmd_, 0, u, sizeof u);
+            const struct {
+                s32 pass[4];
+                float scale[4];
+            } u = {{d.pass & 3, scale_x_ == 1.0f && scale_y_ == 1.0f, d.pass >> 2, 0}, {scale_x_, scale_y_, 0, 0}};
+            SDL_PushGPUFragmentUniformData(cmd_, 0, &u, sizeof u);
         }
         if (!before || before->fix != d.fix) {
             const float f = std::min(1.0f, float(d.fix) / 128);
@@ -566,14 +569,18 @@ void GpuPainter::flush() {
     draws_.clear(), verts_.clear(), states_.clear(), texels_.clear(), uploads_.clear();
 }
 
-void GpuPainter::begin(int room_w, int room_h, int over) {
-    const float fit = std::max(0.25f, std::min(float(room_w) / 640, float(room_h) / 448));
-    const int w = std::max(1, int(640 * fit + 0.5f)), h = std::max(1, int(448 * fit + 0.5f));
-    const float scale = fit * float(std::max(1, over));
-    if (scale != scale_) {
+bool GpuPainter::vsync(bool on) {
+    return !window_ || SDL_SetGPUSwapchainParameters(dev_, window_, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, on ? SDL_GPU_PRESENTMODE_VSYNC : SDL_WindowSupportsGPUPresentMode(dev_, window_, SDL_GPU_PRESENTMODE_MAILBOX) ? SDL_GPU_PRESENTMODE_MAILBOX : SDL_GPU_PRESENTMODE_IMMEDIATE);
+}
+
+void GpuPainter::begin(int room_w, int room_h) {
+    const float high = std::max(112.0f, std::min(float(room_w) / look.shape, float(room_h)));
+    const int w = std::max(1, int(high * look.shape + 0.5f)), h = std::max(1, int(high + 0.5f));
+    const float x = look.over == 0 ? 1 : float(w * look.over) / 640, y = look.over == 0 ? 1 : float(h * look.over) / 448;
+    if (x != scale_x_ || y != scale_y_) {
         SDL_WaitForGPUIdle(dev_);
         drop_targets();
-        scale_ = scale;
+        scale_x_ = x, scale_y_ = y;
     }
     shown_texture(w, h);
     if (sums_.size() > 20000)
@@ -595,7 +602,7 @@ void GpuPainter::shown_texture(int w, int h) {
     shown_w_ = w, shown_h_ = h;
 }
 
-void GpuPainter::show(SDL_GPUTexture* from, const Fade& fade) {
+void GpuPainter::show(SDL_GPUTexture* from, const Fade& fade, float shape) {
     SDL_GPUColorTargetInfo ct = {};
     ct.texture = shown_, ct.load_op = SDL_GPU_LOADOP_CLEAR, ct.store_op = SDL_GPU_STOREOP_STORE, ct.clear_color = {0, 0, 0, 1};
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd_, &ct, 1, nullptr);
@@ -606,6 +613,10 @@ void GpuPainter::show(SDL_GPUTexture* from, const Fade& fade) {
         const SDL_GPUTextureSamplerBinding b = {from, linear_};
         SDL_BindGPUFragmentSamplers(pass, 0, &b, 1);
         SDL_PushGPUFragmentUniformData(cmd_, 0, &fade, sizeof fade);
+        if (const float wide = float(shown_h_) * shape; shape > 0 && wide < float(shown_w_)) { // black at its sides
+            const SDL_GPUViewport place = {(float(shown_w_) - wide) / 2, 0, wide, float(shown_h_), 0, 1};
+            SDL_SetGPUViewport(pass, &place);
+        }
         SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
     }
     SDL_EndGPURenderPass(pass);
@@ -653,7 +664,7 @@ void GpuPainter::end_pixels(const u32* px, int w, int h) {
     }
     if (t)
         SDL_ReleaseGPUTransferBuffer(dev_, t);
-    show(plain_, {});
+    show(plain_, {}, 4.0f / 3);
 }
 
 void GpuPainter::present() {

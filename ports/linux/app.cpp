@@ -18,7 +18,92 @@ namespace t4r {
 namespace {
 constexpr const char* kSystemFolder = "BASLUS-20328Tekken-4"; // on the memory card (saves.md §1)
 const std::string kSystemFile = std::string(kSystemFolder) + "/" + kSystemFolder;
+constexpr float kShapes[] = {4.0f / 3, 16.0f / 9, 16.0f / 10};
+
+// The settings by name: where each is, and its most.
+struct Kept {
+    const char* name;
+    int DisplaySettings::* at;
+    int least, most;
+};
+constexpr Kept kKept[] = {{"fullscreen", &DisplaySettings::fullscreen, 0, 1}, {"width", &DisplaySettings::width, 320, 16384}, {"height", &DisplaySettings::height, 240, 16384},
+                          {"shape", &DisplaySettings::shape, 0, 2}, {"detail", &DisplaySettings::detail, 0, 3}, {"filter", &DisplaySettings::filter, 0, 2}, {"vsync", &DisplaySettings::vsync, 0, 1}};
 } // namespace
+
+void DisplaySettings::load(const std::filesystem::path& from) {
+    std::ifstream in(from);
+    std::string name;
+    for (int value; in >> name >> value;)
+        for (const Kept& k : kKept)
+            if (name == k.name)
+                this->*k.at = std::clamp(value, k.least, k.most);
+}
+
+void DisplaySettings::save(const std::filesystem::path& to) const {
+    std::ofstream out(to);
+    for (const Kept& k : kKept)
+        out << k.name << ' ' << this->*k.at << '\n';
+    if (!out)
+        std::fprintf(stderr, "settings: cannot write %s\n", to.string().c_str());
+}
+
+std::vector<std::pair<int, int>> App::sizes() const {
+    std::vector<std::pair<int, int>> all = {{960, 720}, {1280, 720}, {1280, 800}, {1280, 960}, {1600, 900}, {1920, 1080}, {1920, 1200}, {2560, 1440}, {2560, 1600}, {3840, 2160}};
+    if (SDL_Rect most; window_ && SDL_GetDisplayBounds(SDL_GetDisplayForWindow(window_), &most))
+        std::erase_if(all, [&](const auto& s) { return s.first > most.w || s.second > most.h; });
+    if (std::find(all.begin(), all.end(), std::pair{settings_.width, settings_.height}) == all.end())
+        all.push_back({settings_.width, settings_.height});
+    std::sort(all.begin(), all.end());
+    return all;
+}
+
+// The display page. By the processor there is only the window.
+std::vector<Setting> App::display() {
+    Setting size{"WINDOW", "The window's size. In full screen the picture\nhas the screen's own.", {}, 0};
+    for (const auto& s : sizes()) {
+        if (s == std::pair{settings_.width, settings_.height})
+            size.value = int(size.values.size());
+        size.values.push_back(std::to_string(s.first) + "X" + std::to_string(s.second));
+    }
+    std::vector<Setting> all = {{"SCREEN", "A window or the full screen.\nF11 changes it too.", {"WINDOW", "FULL SCREEN"}, settings_.fullscreen}, size};
+    if (gpu_) {
+        all.push_back({"ASPECT RATIO", "4:3 is the console's. The wider ones show more\nof the stage at the sides.", {"4:3", "16:9", "16:10"}, settings_.shape});
+        all.push_back({"RESOLUTION", "How finely the picture is drawn. Above the screen's\nown, its edges get smoother.", {"CONSOLE", "SCREEN", "SCREEN X2", "SCREEN X3"}, settings_.detail});
+        all.push_back({"TEXTURE FILTER", "Smooth filters everything, Console what the game\nfiltered, Sharp nothing.", {"SMOOTH", "CONSOLE", "SHARP"}, settings_.filter});
+        all.push_back({"VSYNC", "Waits for the screen, so that the picture\ndoes not tear.", {"OFF", "ON"}, settings_.vsync});
+    }
+    return all;
+}
+
+void App::set_display(size_t line, int value) {
+    switch (line) {
+    case 0: SDL_SetWindowFullscreen(window_, (settings_.fullscreen = value) != 0); break;
+    case 1:
+        if (const auto all = sizes(); value >= 0 && size_t(value) < all.size()) {
+            settings_.width = all[size_t(value)].first, settings_.height = all[size_t(value)].second;
+            SDL_SetWindowSize(window_, settings_.width, settings_.height);
+        }
+        break;
+    case 2: settings_.shape = value; break;
+    case 3: settings_.detail = value, options_.over = 0; break;
+    case 4: settings_.filter = value; break;
+    case 5:
+        settings_.vsync = value;
+        if (gpu_ && !gpu_->vsync(value != 0))
+            std::fprintf(stderr, "vsync: %s\n", SDL_GetError());
+        break;
+    default: return;
+    }
+    apply_look();
+    settings_.save(settings_file_);
+}
+
+float App::shape() const { return gpu_ ? kShapes[settings_.shape] : 4.0f / 3; }
+
+void App::apply_look() {
+    if (gpu_)
+        gpu_->look = {shape(), options_.over > 0 ? options_.over : settings_.detail, GpuPainter::Look::Filter(settings_.filter)};
+}
 
 bool App::open(const Options& options, std::string& err) {
     options_ = options;
@@ -36,8 +121,10 @@ bool App::open(const Options& options, std::string& err) {
     std::filesystem::path root;
     if (const char* at = std::getenv("T4R_SAVES"); at && *at) {
         root = at;
+        settings_file_ = root.string() + "-settings.txt";
     } else if (char* user = SDL_GetPrefPath(nullptr, "t4r")) {
         root = std::filesystem::path(reinterpret_cast<const char8_t*>(user)) / "memcard";
+        settings_file_ = root.parent_path() / "settings.txt";
         SDL_free(user);
     }
     std::fprintf(stderr, "saves: %s\n", root.string().c_str());
@@ -45,22 +132,27 @@ bool App::open(const Options& options, std::string& err) {
     if (!options.import_sys.empty() && !import_system(options.import_sys))
         return err = "nothing imported", false;
 
-    window_ = SDL_CreateWindow("Tekken 4", options.width, options.height, SDL_WINDOW_RESIZABLE);
+    settings_.load(settings_file_);
+    const int width = options.width > 0 ? options.width : settings_.width, height = options.height > 0 ? options.height : settings_.height;
+    window_ = SDL_CreateWindow("Tekken 4", width, height, SDL_WINDOW_RESIZABLE);
     if (!window_) {
         err = std::string("SDL window: ") + SDL_GetError();
         return false;
     }
-    if (options.fullscreen)
+    if (options.fullscreen || settings_.fullscreen)
         SDL_SetWindowFullscreen(window_, true);
     if (!options.software) {
         gpu_ = std::make_unique<GpuPainter>();
         if (std::string why; gpu_->open(window_, why)) {
             std::fprintf(stderr, "picture: on the GPU (%s)\n", gpu_->driver());
+            if (!settings_.vsync)
+                gpu_->vsync(false);
         } else {
             std::fprintf(stderr, "picture: %s; drawn by the processor instead\n", why.c_str());
             gpu_.reset();
         }
     }
+    apply_look();
     pad_.open();
     std::string silent;
     if (!film_sound_.open(silent))
@@ -92,7 +184,7 @@ void App::events() {
             quit_ = true;
         if (ev.type == SDL_EVENT_KEY_DOWN && (ev.key.key == SDLK_F11 || (ev.key.key == SDLK_RETURN && ev.key.mod & SDL_KMOD_ALT))) {
             if (!ev.key.repeat)
-                SDL_SetWindowFullscreen(window_, !(SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN));
+                set_display(0, !(SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN));
             continue; // not the pad's Start
         }
         if (ev.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN)
@@ -152,9 +244,9 @@ int App::run() {
         events();
         const PadState& p = pad_.state();
         if (gpu_) {
-            int w = options_.width, h = options_.height;
+            int w = 0, h = 0;
             SDL_GetWindowSizeInPixels(window_, &w, &h);
-            gpu_->begin(w, h, options_.over > 0 ? options_.over : h <= 1440 ? 2 : 1);
+            gpu_->begin(w, h);
         }
         show(game_->frame(pad_game_raw(p.buttons | scripted_buttons(options_.pad_script, frame), p.lx, p.ly)));
         sound_out_.frame();
