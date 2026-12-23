@@ -155,18 +155,26 @@ bool Geometry::block(u32 at, ByteSpan data) {
     if (!gs_.takes(nullptr))
         return false;
     T4R_PROBE(kMesh);
-    const u32 words = u32(data.size() / 4);
-    const auto word_at = [&](u32 k) {
-        u32 v;
-        std::memcpy(&v, data.data() + 4 * size_t(k), 4);
-        return v;
-    };
-    u32 sum = words;
-    for (u32 k = 0; k < 6; k++) // far apart, each likely a wait for the memory
-        sum = (sum ^ word_at(u32(u64(words - 1) * k / 5))) * 0x9E3779B1u, sum ^= sum >> 15;
-    Known& e = known_[at];
-    if (e.size != data.size() || e.sum != sum)
-        e = {u32(data.size()), sum, bake(data, buffer_base(), buffer_offset())};
+    Known* found;
+    {
+        T4R_PROBE(kFind);
+        const u32 words = u32(data.size() / 4);
+        const auto word_at = [&](u32 k) {
+            u32 v;
+            std::memcpy(&v, data.data() + 4 * size_t(k), 4);
+            return v;
+        };
+        u32 sum = words;
+        for (u32 k = 0; k < 6; k++) // far apart, each likely a wait for the memory
+            sum = (sum ^ word_at(u32(u64(words - 1) * k / 5))) * 0x9E3779B1u, sum ^= sum >> 15;
+        Known& e = known_[at];
+        found = &e;
+        if (e.size != data.size() || e.sum != sum) {
+            T4R_PROBE(kBake);
+            e = {u32(data.size()), sum, bake(data, buffer_base(), buffer_offset())};
+        }
+    }
+    const Known& e = *found;
     if (!e.mesh || !gs_.takes(e.mesh))
         return false;
     MeshPlace p;

@@ -265,6 +265,7 @@ u64 Gs::around() {
 // The part's place in what is remembered, null when it can't be: only headers of the usual registers, an indexed texture and a
 // palette loaded whole by them. `good`: what is there is what the part would be drawn with now.
 Gs::Remembered* Gs::remember(const Mesh& m, const MeshPart& part, bool& good) {
+    T4R_PROBE(kRemember);
     good = false;
     const u32(*const h)[4] = part.head;
     const u64 tex0 = h[3][0] | u64(h[3][1]) << 32;

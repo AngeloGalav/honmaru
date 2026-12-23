@@ -7,14 +7,19 @@
 
 namespace t4r {
 struct Probe {
-    enum Of { kStep, kLists, kChain, kUnpack, kProgram, kKick, kDirect, kMesh, kRegisters, kPalette, kState, kTexture, kPaint, kImage, kFront, kCount };
-    static constexpr const char* kNames[kCount] = {"game's routines", "display lists", "chain", "unpack", "programs", "their packets", "direct", "meshes", "their registers", "palettes", "states", "textures", "painter", "transfers", "2D"};
+    enum Of { kStep, kLists, kChain, kUnpack, kProgram, kKick, kDirect, kMesh, kRegisters, kPalette, kState, kTexture, kPaint, kImage, kFront, kFind, kRemember, kBake, kCount };
+    static constexpr const char* kNames[kCount] = {"game's routines", "display lists", "chain", "unpack", "programs", "their packets", "direct", "meshes", "their registers", "palettes", "states", "textures", "painter", "transfers", "2D", "finding them", "their states kept", "meshes made"};
     static inline unsigned spent[kCount], times[kCount];
-    explicit Probe(Of of) : of_(of), from_(probe_now()) {}
-    ~Probe() { spent[of_] += probe_now() - from_, times[of_]++; }
+    static inline bool on = true; // a port may time a frame now and then only: asking the time so often is dear on some
+    explicit Probe(Of of) : of_(of), on_(on), from_(on ? probe_now() : 0) {}
+    ~Probe() {
+        if (on_)
+            spent[of_] += probe_now() - from_, times[of_]++;
+    }
 
 private:
     Of of_;
+    bool on_;
     unsigned from_;
 };
 } // namespace t4r
