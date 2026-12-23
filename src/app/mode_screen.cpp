@@ -356,10 +356,10 @@ void ModeScreen::draw(Engine& eng, Framebuffer& fb) {
         }
         char buf[48];
         std::snprintf(buf, sizeof buf, "CONTINUE? %d", (cont_timer_ + 59) / 60);
-        text_.draw(fb.pixels(), fb.width(), fb.height(), 220, 160, 1, 4, 128, buf);
-        text_.draw(fb.pixels(), fb.width(), fb.height(), 260, 220, 1, cont_yes_ ? 7 : 6, 128,
+        text_.draw({fb.pixels(), fb.width(), fb.height()}, 220, 160, 1, 4, 128, buf);
+        text_.draw({fb.pixels(), fb.width(), fb.height()}, 260, 220, 1, cont_yes_ ? 7 : 6, 128,
                    "YES");
-        text_.draw(fb.pixels(), fb.width(), fb.height(), 260, 250, 1, cont_yes_ ? 6 : 7, 128,
+        text_.draw({fb.pixels(), fb.width(), fb.height()}, 260, 250, 1, cont_yes_ ? 6 : 7, 128,
                    "NO");
         break;
     case ENDING: {

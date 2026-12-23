@@ -10,14 +10,15 @@
 #include "base/bytes.h"
 #include "gs/geometry.h"
 #include "gs/gs.h"
+#include "scene/canvas.h"
 
 namespace t4r {
 
 class GamePicture {
 public:
-    GamePicture() : geometry_(gs_) {}
+    explicit GamePicture(gs::Painter* painter) : gs_(0, painter), geometry_(gs_) {}
     // One frame, 640 by 448, from the RAM the ported code runs on. The caller has set the dispatcher's outside.
-    void draw(std::span<u8> ram, u32* px);
+    void draw(std::span<u8> ram, const Canvas& cv);
     void restore(const std::string& gs_bin); // developer aid: the GS of the capture the RAM comes from
 
 private:

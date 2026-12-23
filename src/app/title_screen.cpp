@@ -88,8 +88,8 @@ void TitleScreen::draw(Engine&, Framebuffer& fb) {
     // The two PRESS START sprites (menus.md §1: items at (0x1480, 0x16E0) and (0x1400, 0x1980) =
     // (328, 366) and (320, 408); the sprite bank record 103 is undecoded, so text stands in).
     if ((frames_ / 32) % 2 == 0) {
-        text_.draw(fb.pixels(), fb.width(), fb.height(), 328, 366, 1, 7, 128, "PRESS START");
-        text_.draw(fb.pixels(), fb.width(), fb.height(), 320, 408, 1, 7, 128, "PRESS START");
+        text_.draw({fb.pixels(), fb.width(), fb.height()}, 328, 366, 1, 7, 128, "PRESS START");
+        text_.draw({fb.pixels(), fb.width(), fb.height()}, 320, 408, 1, 7, 128, "PRESS START");
     }
     // fn 0x1E1208 state 3: after 0xB4 frames the title leaves; Start goes to the menu, no input
     // would go to the attract loop (not wired: the title loops instead).

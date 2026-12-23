@@ -66,6 +66,15 @@ bool Engine::init(const Options& opt, std::string& err) {
     }
     if (opt.fullscreen)
         SDL_SetWindowFullscreen((SDL_Window*)window_, true);
+    if (!opt.software) {
+        gpu_ = std::make_unique<GpuPainter>();
+        if (std::string gerr; gpu_->open((SDL_Window*)window_, gerr)) {
+            std::fprintf(stderr, "picture: on the GPU (%s)\n", gpu_->driver());
+        } else {
+            std::fprintf(stderr, "picture: %s; drawn by the processor instead\n", gerr.c_str());
+            gpu_.reset();
+        }
+    }
     // The game always renders at the GS resolution (640x448); render_and_present scales that to the
     // window, letterboxed. Screens therefore draw in the game's own coordinates at any window size.
     fb_.resize(kGameWidth, kGameHeight);
@@ -173,6 +182,7 @@ MemoryCard& Engine::card() {
 
 Engine::~Engine() {
     stack_.clear();
+    gpu_.reset(); // before its window
     sound_.close();
     audio_.close(); // before SDL_Quit: the stream belongs to the audio subsystem
     if (window_)
@@ -192,9 +202,25 @@ void Engine::pump_events() {
     }
 }
 
+void Engine::gpu_begin() {
+    if (!gpu_)
+        return;
+    int w = opt_.width, h = opt_.height;
+    SDL_GetWindowSizeInPixels((SDL_Window*)window_, &w, &h);
+    gpu_drew_ = false;
+    gpu_->begin(w, h, opt_.over > 0 ? opt_.over : h <= 1440 ? 2 : 1);
+}
+
 void Engine::render_and_present() {
+    gpu_begin();
     if (!stack_.empty())
         stack_.back()->draw(*this, fb_);
+    if (gpu_) {
+        if (!gpu_drew_)
+            gpu_->end_pixels(fb_.pixels(), fb_.width(), fb_.height());
+        gpu_->present();
+        return;
+    }
     SDL_Surface* win = SDL_GetWindowSurface((SDL_Window*)window_);
     if (!win)
         return;
@@ -292,16 +318,24 @@ int Engine::run_shot() {
                 stack_.pop_back();
             if (stack_.empty())
                 break;
+            gpu_begin();
             stack_.back()->draw(*this, fb_);
+            if (gpu_)
+                gpu_->present();
         }
     }
+    gpu_begin();
     if (!stack_.empty())
         stack_.back()->draw(*this, fb_);
-    if (!write_png(opt_.shot_path, fb_.width(), fb_.height(), fb_.pixels())) {
+    int w = fb_.width(), h = fb_.height();
+    std::vector<u32> shown(fb_.pixels(), fb_.pixels() + size_t(w) * size_t(h));
+    if (gpu_ && gpu_drew_)
+        gpu_->read(shown, w, h);
+    if (!write_png(opt_.shot_path, w, h, shown.data())) {
         std::fprintf(stderr, "cannot write %s\n", opt_.shot_path.c_str());
         return 1;
     }
-    std::printf("wrote %s (%dx%d)\n", opt_.shot_path.c_str(), fb_.width(), fb_.height());
+    std::printf("wrote %s (%dx%d)\n", opt_.shot_path.c_str(), w, h);
     export_sys();
     return 0;
 }

@@ -13,6 +13,7 @@
 #include "audio/audio.h"
 #include "audio/sound_system.h"
 #include "input/pad.h"
+#include "render/gpu_painter.h"
 #include "save/memory_card.h"
 #include "vfs/vfs.h"
 
@@ -31,6 +32,8 @@ public:
         std::string iso, mod_dir, shot_path;
         std::string screen = "front"; // the game's own flow: the notice, the opening film, the menus
         int width = 1280, height = 720;
+        bool software = false; // draw with the processor, at the console's own size
+        int over = 0;          // GPU: pixels drawn for each one shown, each way; 0: two up to 1440 lines, then one
         bool fullscreen = false; // SDL fullscreen desktop, letterboxed from 640x448
         int frames = 0; // >0: quit after this many frames (headless smoke test)
         int movie = 1;  // movie screen: which FMV to play (0..27; modes.md §3)
@@ -63,6 +66,8 @@ public:
     Vfs& vfs() { return *vfs_; }
     AudioDevice& audio() { return audio_; }    // the films'
     SoundSystem& sound() { return sound_; } // the game's own
+    GpuPainter* gpu() { return gpu_.get(); } // null: the software way
+    void gpu_drew() { gpu_drew_ = true; }    // the screen has ended its frame there, and fb is not to be shown
     MemoryCard& card();                      // the saves' folder: T4R_SAVES, or the user's own data folder
     // The pad bits held this frame (virtual pad + the --pad script) and the full pad state:
     // the fight screen feeds these through the ported pad pipeline every frame (input.md).
@@ -100,6 +105,9 @@ public:
     AudioDevice audio_;
     SoundSystem sound_;
     std::unique_ptr<MemoryCard> card_;
+    std::unique_ptr<GpuPainter> gpu_;
+    bool gpu_drew_ = false;
+    void gpu_begin();
     Framebuffer fb_;
     std::vector<std::unique_ptr<Screen>> stack_;
     bool quit_ = false;

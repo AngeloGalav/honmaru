@@ -25,11 +25,11 @@ What the build does differently from the PS2 original, as of 2026-12-22 (tried o
 
 ## The picture
 
-The fight is drawn from the display list the ported code builds, by a software version of the console's graphics chip at the console's
-resolution (640 by 448), scaled to the window. What is known to differ: the wet sand of the beach.
+The fight is drawn from the display list the ported code builds, on the graphics card (Vulkan) at the window's size, with smoothed edges (`docs/specs/gs_gpu.md`).
+`--software` draws it with the processor at the console's size (640 by 448), as does a PC without Vulkan. What is known to differ: the wet sand of the beach.
 
 ## Platform
 
-- The game renders at the original's 640×448 and is scaled, letterboxed, to the window
-  (`--width/--height`, `--fullscreen`). True widescreen rendering is later J7 work.
+- The picture keeps the original's 640:448 in any window, with black around it (`--width/--height`, `--fullscreen`). `--supersample N` sets how many
+  pixels are drawn for each one shown, each way (two up to 1440 lines, else one). Films and the texts' letters keep the original's resolution. True widescreen rendering is later J7 work.
 - One PS2 pad is emulated (port 0): keyboard or any SDL-standard gamepad.

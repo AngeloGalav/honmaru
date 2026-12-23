@@ -3,6 +3,7 @@
 //         [--movie N] [--select rec[:tex]] [--pose 0..3] [--motion N] [--stage rec]
 // Headless: set SDL_VIDEODRIVER=dummy (the --shot and --frames paths need no display).
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -72,6 +73,10 @@ int main(int argc, char** argv) {
             opt.height = std::stoi(next("a number"));
         else if (a == "--fullscreen")
             opt.fullscreen = true;
+        else if (a == "--software")
+            opt.software = true;
+        else if (a == "--supersample")
+            opt.over = std::clamp(std::stoi(next("a number")), 1, 4);
         else if (!a.empty() && a[0] == '-') {
             std::fprintf(stderr, "unknown option %s\n", a.c_str());
             return 2;
@@ -84,7 +89,7 @@ int main(int argc, char** argv) {
     }
     if (opt.iso.empty()) {
         std::fprintf(stderr, "usage: t4r <iso> [--screen browser] [--shot out.png] [--mod dir]"
-                             " [--width N] [--height N] [--fullscreen] [--frames N]"
+                             " [--width N] [--height N] [--fullscreen] [--software] [--supersample N] [--frames N]"
                              " [--select rec[:tex]]\n");
         return 2;
     }

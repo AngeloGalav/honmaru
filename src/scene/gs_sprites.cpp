@@ -53,7 +53,18 @@ void sample(const Fetch& fetch, const Clamp& cl, bool bilinear, int us, int vt, 
 // alpha_reg: the ALPHA register, or ~0 for no blend (PRIM.ABE clear: the fragment is written as it is).
 template <class Fetch>
 void draw_sprite(const Fetch& fetch, const Clamp& cl, bool bilinear, Vertex a, Vertex b, u64 rgbaq, u64 alpha_reg,
-                 u32* px, int w, int h) {
+                 const Canvas& cv, const std::shared_ptr<const gs::Texture>& tex) {
+    if (cv.painter()) {
+        Canvas::Rule rule{.blend = alpha_reg != ~0ull, .alpha = alpha_reg, .linear = bilinear};
+        gs::DrawState d = cv.state(tex, rule);
+        d.u = {2, tex->w, cl.minu, std::min(cl.maxu, tex->w - 1)}, d.v = {2, tex->h, cl.minv, std::min(cl.maxv, tex->h - 1)};
+        Canvas::Corner to{.x = b.x - kOffX, .y = b.y - kOffY, .u = double(b.u), .v = double(b.v)};
+        for (int k = 0; k < 4; k++)
+            to.rgba[k] = int(rgbaq >> (8 * k) & 0xFF);
+        return cv.sprite(d, {.x = a.x - kOffX, .y = a.y - kOffY, .u = double(a.u), .v = double(a.v)}, to);
+    }
+    u32* const px = cv.px;
+    const int w = cv.w, h = cv.h;
     // Colour comes from the second vertex (the one that kicks the sprite); UV interpolates from the first.
     const int vr = int(rgbaq & 0xFF), vg = int(rgbaq >> 8 & 0xFF), vb = int(rgbaq >> 16 & 0xFF),
               va = int(rgbaq >> 24 & 0xFF);
@@ -97,8 +108,7 @@ void draw_sprite(const Fetch& fetch, const Clamp& cl, bool bilinear, Vertex a, V
 
 } // namespace
 
-int draw_glyph_packets(std::span<const u8> ram, u32 begin, u32 end, const TextPrinter& text, u32* px, int w,
-                       int h) {
+int draw_glyph_packets(std::span<const u8> ram, u32 begin, u32 end, const TextPrinter& text, const Canvas& cv) {
     begin &= 0x01FFFFFF;
     end &= 0x01FFFFFF;
     if (end > ram.size() || begin >= end)
@@ -154,7 +164,7 @@ int draw_glyph_packets(std::span<const u8> ram, u32 begin, u32 end, const TextPr
                         break;
                     auto fetch = [&](int u, int v) { return text.atlas25_texel(clut, u, v); };
                     draw_sprite(fetch, clamp, true /* TEX1 0x61 */, pend[0], pend[1], (prim >> 6 & 1) ? rgbaq : (rgbaq | 0xFF000000ull),
-                                (prim >> 6 & 1) ? alpha_reg : ~0ull, px, w, h);
+                                (prim >> 6 & 1) ? alpha_reg : ~0ull, cv, cv.painter() ? text.atlas25_texture(clut) : nullptr);
                     ++drawn;
                 }
                 break;
@@ -166,11 +176,13 @@ int draw_glyph_packets(std::span<const u8> ram, u32 begin, u32 end, const TextPr
     return drawn;
 }
 
-void gs_draw_rgba_sprite(const u32* tex, int tw, int th, const GsSprite& sp, u32* px, int w, int h) {
+void gs_draw_rgba_sprite(const u32* tex, int tw, int th, std::shared_ptr<const gs::Texture>& kept, const GsSprite& sp, const Canvas& cv) {
+    if (cv.painter() && !kept)
+        kept = rgba_texture(tex, tw, th);
     auto fetch = [&](int u, int v) { return reinterpret_cast<const u8*>(tex + size_t(v) * tw + u); };
     const Clamp cl{0, tw - 1, 0, th - 1};
     draw_sprite(fetch, cl, sp.bilinear, Vertex{sp.x0, sp.y0, sp.u0, sp.v0}, Vertex{sp.x1, sp.y1, sp.u1, sp.v1}, sp.rgbaq,
-                sp.blend ? sp.alpha_reg : ~0ull, px, w, h);
+                sp.blend ? sp.alpha_reg : ~0ull, cv, kept);
 }
 
 } // namespace t4r

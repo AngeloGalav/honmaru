@@ -669,10 +669,10 @@ void FightScreen::draw(Engine& eng, Framebuffer& fb) {
     const bool live_hud = fight_ok_ && !from_state_ && fight_.live();
     if (live_hud) {
         u32* px = reinterpret_cast<u32*>(rgba_.data());
-        hud_lists_.draw_and_reset(fight_.ram_mut(), px, rw_, rh_);
+        hud_lists_.draw_and_reset(fight_.ram_mut(), {px, rw_, rh_});
         if (text_ok_)
             for (const FightState::TextRun& t : fight_.text_runs())
-                text_.draw(px, rw_, rh_, t.x, t.y, t.font, t.colour, t.alpha, t.text);
+                text_.draw({px, rw_, rh_}, t.x, t.y, t.font, t.colour, t.alpha, t.text);
     } else if (hud_ok_) {
         draw_fight_hud(hud_, hud_state_, reinterpret_cast<u32*>(rgba_.data()), rw_, rh_);
     }
@@ -684,7 +684,7 @@ void FightScreen::draw(Engine& eng, Framebuffer& fb) {
         char top[64];
         std::snprintf(top, sizeof(top), "STAGE %2d  %02d:%02d:%02d", stage_no_, cap ? 99 : n / 60 / 60,
                       cap ? 59 : (n / 60) % 60, cap ? 99 : (n % 60) * 100 / 60);
-        text_.draw(reinterpret_cast<u32*>(rgba_.data()), rw_, rh_, 0x8C - 0x77, 4, 1, 4, 128, top);
+        text_.draw({reinterpret_cast<u32*>(rgba_.data()), rw_, rh_}, 0x8C - 0x77, 4, 1, 4, 128, top);
     }
     if (text_ok_) {
         // Announcement slots: the caller queued a left/top corner; draw_centred wants the centre.

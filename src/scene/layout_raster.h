@@ -24,8 +24,8 @@ namespace t4r {
 class LayoutRaster {
 public:
     void begin_frame(int w, int h);
-    // Draws the commands over px (w × h, 0xAABBGGRR); returns the number of sprites drawn.
-    int draw(std::span<const u8> ram, const std::vector<fight::LayoutGsCmd>& cmds, u32* px, int w, int h);
+    // Draws the commands over px (0xAABBGGRR); returns the number of sprites drawn.
+    int draw(std::span<const u8> ram, const std::vector<fight::LayoutGsCmd>& cmds, const Canvas& cv);
 
 private:
     std::vector<u32> z_;

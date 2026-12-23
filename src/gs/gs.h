@@ -4,13 +4,14 @@
 // (docs/specs/gs_core.md). Written from the public GS documentation. Drawing is deferred: primitives
 // queue up with an immutable copy of their state and textures, and flush() rasterises them in
 // horizontal bands on several threads, each band in the primitives' order, so the result does not
-// depend on the number of threads.
+// depend on the number of threads. A Painter (gs/draw.h) can draw in the threads' place.
 
 #include <array>
 #include <memory>
 #include <vector>
 
 #include "base/bytes.h"
+#include "gs/draw.h"
 #include "gs/vram.h"
 
 namespace t4r::gs {
@@ -26,22 +27,13 @@ struct Regs {
     Context ctx[2];
 };
 
-struct Vertex {
-    s32 x = 0, y = 0; // window position in 1/16 pixel (XYOFFSET taken off)
-    u32 z = 0;
-    u8 rgba[4]{};
-    u8 fog = 0;
-    float s = 0, t = 0, q = 1; // ST and Q, or U and V in texels with q = 1
-};
-
-struct Texture; // decoded texels (gs.cpp)
-struct Surface; // a colour or depth buffer in raster order (gs.cpp)
-struct DrawState;
 class Workers;
 
 class Gs {
   public:
-    explicit Gs(int threads = 0); // 0: as many as the machine has, up to 12
+    // threads 0: as many as the machine has, up to 12. With a painter it draws and keeps the buffers, which never reach
+    // the local memory: reading them back is for the threads' rasteriser only.
+    explicit Gs(int threads = 0, Painter* painter = nullptr);
     ~Gs();
     Gs(const Gs&) = delete;
 
@@ -67,12 +59,6 @@ class Gs {
         u64 regs = 0;
         u32 nloop = 0, nreg = 0, flg = 0, reg = 0;
         bool eop = false;
-    };
-    struct Prim {
-        u32 state;
-        u8 kind; // 0 triangle, 1 sprite, 2 line, 3 point
-        bool flat;
-        Vertex v[3];
     };
     void packed(u32 reg, const u8* q, Path& p);
     void kick(s32 x, s32 y, u32 z, u32 f, bool draw);
@@ -130,6 +116,7 @@ class Gs {
         u32 carry = 0, bits = 0;
     } xfer_;
     std::unique_ptr<Workers> workers_;
+    Painter* painter_ = nullptr;
     static void raster_band(const Batch& b, int band);
     void submit();
 };

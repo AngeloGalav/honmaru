@@ -214,4 +214,4 @@ State at `0x1CD53A0`: +8 the library's command in flight, +0xC state, +0x10 next
 ### 7.3 The folder on the PC
 
 Folders and files as on the card. A character that a file system may refuse is written `%XX`. A file is written beside its name (`.part`) and
-renamed when it is closed. The files' contents are the console's own; loading one here from a real card is checked only for system data (§5).
+renamed when it is closed. The files' contents are laid out as the console's own; a real card's files have not been tried in the folder.

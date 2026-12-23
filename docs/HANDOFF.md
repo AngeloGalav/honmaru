@@ -6581,3 +6581,8 @@ stand-ins for sound in `text_screen.cpp` are gone. Pieces: `src/audio/spu2`, `sr
   across a restart, the first start's question of difficulty, a replay saved after an Arcade fight, listed, played to the same K.O. at 06, back in the list, and deleted.
   Theater's unlock and the short round were poked in. Not checked in the app: AUTO SAVE, personal combos kept, overwriting, a real card's files.
   **All menus are done. Next: the GPU renderer** (plan D8, SDL_GPU).
+- **The game is drawn on the GPU** (J8.8, plan D8; `docs/specs/gs_gpu.md`, `src/render/gpu_painter.*`, `src/scene/canvas.*`, `src/gs/draw.h`): fights, scenes, menus and texts through
+  SDL_GPU (Vulkan) at the window's size, two pixels each way for each one shown up to 1440 lines (`--supersample`). `--software` and a PC without Vulkan use the threads' rasteriser.
+  Compared pixel by pixel with it at 640x448 on the menus, twelve maps of Arcade, a story fight and six other modes: gs_gpu.md §4 has the figures and what is not checked.
+  Correction: the depth buffer is PSMZ16S, 16 bits. `layout_small` and `layout_draw` crashed on `character_select` because the test picked an object from an empty list: fixed, 0 mismatches.
+  The dev image has `xvfb`, `xdotool` and `gdb`.

@@ -39,54 +39,15 @@ bool is24(u32 psm) { return psm == kCT24 || psm == kZ24; }
 bool indexed(u32 psm) { return psm == kT8 || psm == kT4 || psm == kT8H || psm == kT4HL || psm == kT4HH; }
 } // namespace
 
-// A texture level decoded into raster order: 8-bit indices (with a palette per draw state) or colours.
-struct Texture {
-    int x0 = 0, y0 = 0, w = 0, h = 0; // the decoded rectangle
-    std::vector<u8> idx;
-    std::vector<u32> rgba;
-};
+u64 Texture::next_id() {
+    static std::atomic<u64> n{1};
+    return n++;
+}
 
-struct Surface {
-    u32 page = 0, width = 0, psm = 0; // base in 8 KB pages, width in 64-pixel units
-    int stride = 0, rows = 0;
-    std::vector<u32> px;
-    bool dirty = false;
-    u32 first_page() const { return page; }
-    u32 end_page() const {
-        const PsmInfo& i = psm_info(psm);
-        return page + ((u32(rows) + (1u << i.page_h) - 1) >> i.page_h) * (width >> (i.page_w - 6));
-    }
-};
-
-struct Axis { // one coordinate's wrap rule
-    u32 mode = 0;
-    int size = 1, lo = 0, hi = 0;
-    int operator()(int u) const {
-        switch (mode) {
-        case 0: return u & (size - 1);
-        case 1: return u < 0 ? 0 : u >= size ? size - 1 : u;
-        case 2: return u < lo ? lo : u > hi ? hi : u;
-        default: return (u & lo) | hi;
-        }
-    }
-};
-
-struct DrawState {
-    Surface *fb = nullptr, *zb = nullptr;
-    int x0, y0, x1, y1; // scissor, inclusive
-    bool tme = false, fge = false, abe = false, fst = false, linear = false, tcc = false, zwrite = false;
-    u32 tfx = 0;
-    std::shared_ptr<const Texture> tex;
-    std::shared_ptr<const std::array<u32, 256>> pal;
-    Axis u, v;
-    float tw = 1, th = 1;
-    bool ate = false, date = false, datm = false, colclamp = true, pabe = false, fba = false;
-    u32 atst = 1, aref = 0, afail = 0, ztst = 1;
-    u32 ba = 0, bb = 0, bc = 0, bd = 0, fix = 0;
-    u32 fog[3]{};
-    u32 fbmsk = 0, zmax = 0xFFFFFFFF;
-    bool fb16 = false, fb24 = false;
-};
+u32 Surface::end_page() const {
+    const PsmInfo& i = psm_info(psm);
+    return page + ((u32(rows) + (1u << i.page_h) - 1) >> i.page_h) * (width >> (i.page_w - 6));
+}
 
 // ---- Threads --------------------------------------------------------------------------------------
 
@@ -169,9 +130,11 @@ class Workers {
     bool quit_ = false, running_ = false; // running_: the caller's alone
 };
 
-Gs::Gs(int threads) : cache_(256) {
+Gs::Gs(int threads, Painter* painter) : cache_(256), painter_(painter) {
     for (Batch& b : batch_)
         b.bands.resize(size_t(kBands));
+    if (painter_)
+        threads = 1;
     if (threads <= 0)
         threads = std::clamp(int(std::thread::hardware_concurrency()), 1, 12);
     workers_ = std::make_unique<Workers>(threads);
@@ -503,7 +466,7 @@ void Gs::release_overlaps(u32 page0, u32 page1, const Surface* keep, bool drop) 
             i++;
             continue;
         }
-        if (s->dirty) {
+        if (s->dirty && !painter_) {
             flush();
             const Clock clock(stats.surface_ms);
             store_surface(*s, vram_, *workers_);
@@ -511,6 +474,13 @@ void Gs::release_overlaps(u32 page0, u32 page1, const Surface* keep, bool drop) 
             stamp_++;
             for (u32 p = s->first_page(); p < s->end_page(); p++)
                 page_stamp_[p & 511] = stamp_;
+        }
+        if (const u32 across = std::max(1u, s->width >> (psm_info(s->psm).page_w - 6)); drop && painter_ && page0 >= s->first_page() + across) {
+            flush(); // the painter still has the rows above
+            s->rows = int((page0 - s->first_page()) / across) << psm_info(s->psm).page_h;
+            state_dirty_ = true;
+            i++;
+            continue;
         }
         if (drop) {
             flush();
@@ -537,6 +507,11 @@ Surface* Gs::surface(u32 page, u32 width, u32 psm, int rows) {
     if (s->rows < rows) {
         flush(); // the pixels move
         const int old = s->rows;
+        if (painter_) {
+            s->rows = rows;
+            release_overlaps(s->first_page(), s->end_page(), s, true);
+            return s;
+        }
         s->px.resize(size_t(rows) * size_t(s->stride));
         s->rows = rows;
         release_overlaps(s->first_page(), s->end_page(), s, true);
@@ -587,10 +562,19 @@ std::shared_ptr<const Texture> Gs::texture(const Context& c) {
         std::sort(hit->pages.begin(), hit->pages.end());
         hit->pages.erase(std::unique(hit->pages.begin(), hit->pages.end()), hit->pages.end());
     }
+    if (painter_) // the painter's own?
+        for (const auto& s : surfaces_)
+            if (s->dirty && s->page * 32 == tbp && s->width == tbw && is16(s->psm) == is16(psm) && !idx) {
+                auto t = std::make_shared<Texture>();
+                t->x0 = x0, t->y0 = y0, t->w = x1 - x0 + 1, t->h = y1 - y0 + 1;
+                t->drawn = true, t->page = s->page, t->psm = psm;
+                t->ta0 = bits(regs.texa, 0, 8), t->ta1 = bits(regs.texa, 32, 8), t->aem = bits(regs.texa, 15, 1);
+                return t;
+            }
     // Something drawn there and not yet in memory?
     for (size_t i = 0; i < surfaces_.size(); i++) {
         const Surface& s = *surfaces_[i];
-        if (!s.dirty)
+        if (!s.dirty || painter_)
             continue;
         auto lo = std::lower_bound(hit->pages.begin(), hit->pages.end(), s.first_page());
         if (lo != hit->pages.end() && *lo < s.end_page())
@@ -710,7 +694,7 @@ void Gs::emit(const Vertex* v, int n) {
     d.fb->dirty = true;
     if (d.zb && d.zwrite)
         d.zb->dirty = true;
-    for (int b = y0 / kBand; b <= y1 / kBand; b++)
+    for (int b = y0 / kBand; b <= y1 / kBand && !painter_; b++)
         fill_->bands[size_t(b)].push_back(id);
     if (fill_->prims.size() >= kBatch)
         submit();
@@ -780,6 +764,19 @@ u32 Gs::draw_state() {
 void Gs::submit() {
     if (fill_->prims.empty())
         return;
+    if (painter_) {
+        const Clock clock(stats.draw_ms);
+        const std::span<const Prim> all(fill_->prims);
+        for (size_t from = 0, to; from < all.size(); from = to) {
+            for (to = from + 1; to < all.size() && all[to].state == all[from].state;)
+                to++;
+            painter_->paint(*fill_->states[all[from].state], all.subspan(from, to - from));
+        }
+        fill_->prims.clear();
+        fill_->states.erase(fill_->states.begin(), state_dirty_ ? fill_->states.end() : fill_->states.end() - 1);
+        stats.batches++;
+        return;
+    }
     {
         const Clock clock(stats.draw_ms);
         workers_->wait();
@@ -808,6 +805,8 @@ void Gs::flush() {
 
 void Gs::sync() {
     flush();
+    if (painter_)
+        return;
     for (auto& s : surfaces_)
         if (s->dirty) {
             store_surface(*s, vram_, *workers_);

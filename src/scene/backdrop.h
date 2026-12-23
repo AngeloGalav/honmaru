@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "base/bytes.h"
+#include "scene/canvas.h"
 
 namespace t4r {
 
@@ -26,9 +27,9 @@ public:
     // One game frame of 0x2272A0(0x80): position += (step·0x80) >> 8, back to 0 at frames << 8.
     void tick();
 
-    // Draws the current frame over px (640x448, 0xAABBGGRR) as 0x1FEA70 does for the loaded mode, with the
+    // Draws the current frame over the canvas (640x448) as 0x1FEA70 does for the loaded mode, with the
     // scales s32 0x39B118 / 0x39B11C and the level s32 0x39B120 read from ram.
-    void draw(std::span<const u8> ram, u32* px, int w, int h);
+    void draw(std::span<const u8> ram, const Canvas& cv);
 
 private:
     const std::vector<u32>& frame(u32 k); // decoded, row-major w x h RGBA (cached)
@@ -37,6 +38,7 @@ private:
     u32 mode_ = 0, mbw_ = 0, mbh_ = 0, frames_ = 0, step_ = 0, pos_ = 0, limit_ = 0;
     std::vector<std::pair<u32, u32>> index_; // per frame: (offset in stream_, size)
     std::map<u32, std::vector<u32>> cache_;
+    std::map<u32, std::shared_ptr<const gs::Texture>> kept_; // the same for a painter
 };
 
 } // namespace t4r

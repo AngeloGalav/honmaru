@@ -215,9 +215,9 @@ void SelectScreen::draw(Engine&, Framebuffer& fb) {
         blit_pic(px, fw, fh, portraits_[size_t(id)], 60, 60);
     if (id >= 0 && id < int(plates_.size()))
         blit_pic(px, fw, fh, plates_[size_t(id)], 60 + (248 - plates_[size_t(id)].w) / 2, 380);
-    text_.draw(px, fw, fh, 368, 24, 1, 4, 128, "SELECT YOUR FIGHTER");
+    text_.draw({px, fw, fh}, 368, 24, 1, 4, 128, "SELECT YOUR FIGHTER");
     if (slot == kRandomSlot)
-        text_.draw(px, fw, fh, 60, 412, 2, 10, 128, "RANDOM");
+        text_.draw({px, fw, fh}, 60, 412, 2, 10, 128, "RANDOM");
 }
 
 void SelectScreen::on_pad(Engine&, uint32_t pressed) {

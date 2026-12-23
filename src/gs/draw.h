@@ -1,0 +1,90 @@
+#pragma once
+
+// What the GS draws, as its two painters get it: the threads' rasteriser (gs.cpp) and a GPU (src/render/gpu_painter.h).
+
+#include <array>
+#include <memory>
+#include <span>
+#include <vector>
+
+#include "base/bytes.h"
+
+namespace t4r::gs {
+
+struct Vertex {
+    s32 x = 0, y = 0; // window position in 1/16 pixel (XYOFFSET taken off)
+    u32 z = 0;
+    u8 rgba[4]{};
+    u8 fog = 0;
+    float s = 0, t = 0, q = 1; // ST and Q, or U and V in texels with q = 1
+};
+
+struct Surface { // a colour or depth buffer in raster order
+    u32 page = 0, width = 0, psm = 0; // base in 8 KB pages, width in 64-pixel units
+    int stride = 0, rows = 0;
+    std::vector<u32> px; // empty when a painter keeps the pixels
+    bool dirty = false;
+    u32 first_page() const { return page; }
+    u32 end_page() const;
+};
+
+// A texture level decoded into raster order: 8-bit indices (with a palette per draw state) or colours.
+struct Texture {
+    int x0 = 0, y0 = 0, w = 0, h = 0; // the decoded rectangle
+    std::vector<u8> idx;
+    std::vector<u32> rgba;
+    u64 id = next_id(); // never used twice
+    // What a painter keeps, in place of texels: the buffer at `page`.
+    bool drawn = false;
+    u32 page = 0, psm = 0, ta0 = 0, ta1 = 0;
+    bool aem = false;
+    static u64 next_id();
+};
+
+struct Axis { // one coordinate's wrap rule
+    u32 mode = 0;
+    int size = 1, lo = 0, hi = 0;
+    int operator()(int u) const {
+        switch (mode) {
+        case 0: return u & (size - 1);
+        case 1: return u < 0 ? 0 : u >= size ? size - 1 : u;
+        case 2: return u < lo ? lo : u > hi ? hi : u;
+        default: return (u & lo) | hi;
+        }
+    }
+};
+
+struct DrawState {
+    Surface *fb = nullptr, *zb = nullptr;
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0; // scissor, inclusive
+    bool tme = false, fge = false, abe = false, fst = false, linear = false, tcc = false, zwrite = false;
+    u32 tfx = 0;
+    std::shared_ptr<const Texture> tex;
+    std::shared_ptr<const std::array<u32, 256>> pal;
+    Axis u, v;
+    float tw = 1, th = 1;
+    bool ate = false, date = false, datm = false, colclamp = true, pabe = false, fba = false;
+    u32 atst = 1, aref = 0, afail = 0, ztst = 1;
+    u32 ba = 0, bb = 0, bc = 0, bd = 0, fix = 0;
+    u32 fog[3]{};
+    u32 fbmsk = 0, zmax = 0xFFFFFFFF;
+    bool fb16 = false, fb24 = false;
+    bool smooth = false; // the 2D layers: filtered where the picture is larger than the GS's
+    bool copy = false;   // the texture is a buffer of the same size: pixel for pixel
+};
+
+struct Prim {
+    u32 state = 0;
+    u8 kind = 0; // 0 triangle, 1 sprite, 2 line, 3 point
+    bool flat = false;
+    Vertex v[3];
+};
+
+// Draws in the threads' place, in the calls' order, and keeps the buffers.
+class Painter {
+  public:
+    virtual ~Painter() = default;
+    virtual void paint(const DrawState& state, std::span<const Prim> prims) = 0;
+};
+
+} // namespace t4r::gs

@@ -41,8 +41,10 @@ void LayoutRaster::begin_frame(int w, int h) {
     z_.assign(size_t(w) * size_t(h), 0);
 }
 
-int LayoutRaster::draw(std::span<const u8> ram, const std::vector<LayoutGsCmd>& cmds, u32* px, int w, int h) {
-    if (z_.size() != size_t(w) * size_t(h))
+int LayoutRaster::draw(std::span<const u8> ram, const std::vector<LayoutGsCmd>& cmds, const Canvas& cv) {
+    u32* const px = cv.px;
+    const int w = cv.w, h = cv.h;
+    if (z_.size() != size_t(w) * size_t(h) && !cv.painter())
         begin_frame(w, h);
     State st;
     int drawn = 0;
@@ -76,6 +78,34 @@ int LayoutRaster::draw(std::span<const u8> ram, const std::vector<LayoutGsCmd>& 
         const int afail = int(st.test >> 12 & 3), ztst = int(st.test >> 17 & 3);
         const int sa = int(st.alpha & 3), sb = int(st.alpha >> 2 & 3), sc = int(st.alpha >> 4 & 3),
                   sd = int(st.alpha >> 6 & 3), fix = int(st.alpha >> 32 & 0xFF);
+        if (cv.painter()) { // the same state and shape for the GS's painter
+            Canvas::Rule rule{.blend = true, .alpha = st.alpha, .linear = bilinear};
+            const auto end = [&](int shift) { return int(st.scissor >> shift & 0x7FF); };
+            rule.x0 = end(0), rule.x1 = end(16), rule.y0 = end(32), rule.y1 = end(48);
+            gs::DrawState d = cv.state(flat ? nullptr : pic.texture(), rule);
+            d.u = {0, tw, 0, 0}, d.v = {0, th, 0, 0};
+            d.tcc = rgba, d.tfx = u32(tfx);
+            d.ate = ate, d.atst = u32(st.test >> 1 & 7), d.aref = u32(st.test >> 4 & 0xFF), d.afail = u32(afail);
+            d.ztst = zte ? u32(ztst) : 1, d.zwrite = zte, d.zmax = 0xFFFFFF;
+            if (shape) {
+                Canvas::Corner p[4];
+                bool off[4];
+                for (int k = 0; k < c.corners; k++) {
+                    const auto& s = c.shape[size_t(k)];
+                    const auto real = [&](size_t j) { return double(std::bit_cast<float>(s[j])); };
+                    p[k] = {s[8] - kOffX, s[9] - kOffY, real(4) * tw * 16, real(5) * th * 16, real(6) == 0 ? 1 : real(6), {s[0], s[1], s[2], s[3]}, u32(s[10]) >> 4 & 0xFFFFFF};
+                    off[k] = u32(s[8]) > 0xFFFF || u32(s[9]) > 0xFFFF || u32(s[10]) > 0xFFFF0;
+                }
+                for (int k = 2; k < c.corners; k++)
+                    if (!off[k - 2] && !off[k - 1] && !off[k])
+                        cv.triangle(d, p[k - 2], p[k - 1], p[k], false);
+            } else {
+                const s32* q = c.q;
+                cv.sprite(d, {.x = q[8] - kOffX, .y = q[9] - kOffY, .u = double(q[4]), .v = double(q[5])},
+                          {.x = q[16] - kOffX, .y = q[17] - kOffY, .u = double(q[12]), .v = double(q[13]), .rgba = {q[0], q[1], q[2], q[3]}, .z = u32(q[18]) >> 4 & 0xFFFFFF});
+            }
+            continue;
+        }
         const auto side = [&](int shift) { return int(st.scissor >> shift & 0x7FF); }; // both ends drawn
         const int left = std::max(side(0), 0), right = std::min(w, side(16) + 1), top = std::max(side(32), 0), bottom = std::min(h, side(48) + 1);
         // REPEAT at TW x TH; texels past the picture inside that square are not in RAM: the nearest edge

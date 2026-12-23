@@ -86,11 +86,12 @@ const std::vector<u32>& BackdropVideo::frame(u32 k) {
     return out;
 }
 
-void BackdropVideo::draw(std::span<const u8> ram, u32* px, int w, int h) {
+void BackdropVideo::draw(std::span<const u8> ram, const Canvas& cv) {
     if (!loaded())
         return;
     const DrawArgs a = draw_args(mode_);
-    const std::vector<u32>& tex = frame(std::min(pos_ >> 8, frames_ - 1));
+    const u32 now = std::min(pos_ >> 8, frames_ - 1);
+    const std::vector<u32>& tex = frame(now);
     const s32 gx = s32(rd32(ram, 0x39B118)), gy = s32(rd32(ram, 0x39B11C)), lv = s32(rd32(ram, 0x39B120));
     const s32 hw = s32(u32(a.w * 16 * gx) >> 9), hh = s32(u32(a.h * 16 * gy) >> 9); // srl: unsigned
     const s32 cx = s32(a.cx << 4), cy = s32(a.cy << 4), tu = s32(a.w * 16 - 8), tv = s32(a.h * 16 - 8);
@@ -107,7 +108,7 @@ void BackdropVideo::draw(std::span<const u8> ram, u32* px, int w, int h) {
     sp.rgbaq = l | l << 8 | l << 16 | 0x80ull << 24;
     sp.bilinear = a.flags & 0x20;
     sp.blend = false; // flags & 3 = 0 for both modes: PRIM 0x316
-    gs_draw_rgba_sprite(tex.data(), int(mbw_ * 16), int(mbh_ * 16), sp, px, w, h);
+    gs_draw_rgba_sprite(tex.data(), int(mbw_ * 16), int(mbh_ * 16), kept_[now], sp, cv);
 }
 
 } // namespace t4r

@@ -69,9 +69,9 @@ if(T4R_BUILD_ENGINE)
   find_package(SDL3 CONFIG REQUIRED)
   add_library(t4r_engine STATIC
     src/vfs/vfs.cpp src/input/pad.cpp src/audio/audio.cpp src/audio/sound_system.cpp
-    src/scene/fight_scene.cpp src/scene/tex_atlas.cpp src/scene/fight_char.cpp src/scene/text.cpp src/scene/hud.cpp src/scene/hud_lists.cpp src/scene/gs_sprites.cpp src/scene/backdrop.cpp src/scene/layout_raster.cpp src/scene/fight_state.cpp
+    src/scene/fight_scene.cpp src/scene/tex_atlas.cpp src/scene/fight_char.cpp src/scene/text.cpp src/scene/hud.cpp src/scene/hud_lists.cpp src/scene/gs_sprites.cpp src/scene/canvas.cpp src/scene/backdrop.cpp src/scene/layout_raster.cpp src/scene/fight_state.cpp
     src/save/sysdata.cpp src/save/rankings.cpp src/save/cardfile.cpp
-    src/app/framebuffer.cpp src/app/browser.cpp src/app/fight_screen.cpp src/app/text_screen.cpp src/app/game_picture.cpp src/app/select_screen.cpp src/app/mode_screen.cpp src/app/title_screen.cpp src/app/movie_screen.cpp src/app/engine.cpp)
+    src/app/framebuffer.cpp src/app/browser.cpp src/app/fight_screen.cpp src/app/text_screen.cpp src/app/game_picture.cpp src/app/select_screen.cpp src/app/mode_screen.cpp src/app/title_screen.cpp src/app/movie_screen.cpp src/render/gpu_painter.cpp src/app/engine.cpp)
   target_link_libraries(t4r_engine PUBLIC t4r_gs t4r_disc t4r_fight t4r_audio t4r_video t4r_save t4r_png t4r_render SDL3::SDL3)
   add_executable(t4r src/app/main.cpp)
   target_link_libraries(t4r PRIVATE t4r_engine)

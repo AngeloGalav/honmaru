@@ -10,6 +10,10 @@ add_custom_command(
   COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/shaders/gen.sh ${T4R_FIGHT_SPV_H}
   DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/shaders/fight.vert.glsl
           ${CMAKE_CURRENT_SOURCE_DIR}/tools/shaders/fight.frag.glsl
+          ${CMAKE_CURRENT_SOURCE_DIR}/tools/shaders/gs.vert.glsl
+          ${CMAKE_CURRENT_SOURCE_DIR}/tools/shaders/gs.frag.glsl
+          ${CMAKE_CURRENT_SOURCE_DIR}/tools/shaders/show.vert.glsl
+          ${CMAKE_CURRENT_SOURCE_DIR}/tools/shaders/show.frag.glsl
           ${CMAKE_CURRENT_SOURCE_DIR}/tools/shaders/gen.sh
   COMMENT "Generating fight_spv.h")
 add_custom_target(t4r_fight_spv DEPENDS ${T4R_FIGHT_SPV_H})

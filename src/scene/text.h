@@ -8,9 +8,11 @@
 
 #include <functional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "base/bytes.h"
+#include "scene/canvas.h"
 
 namespace t4r {
 
@@ -35,17 +37,18 @@ public:
     // The fonts 2-5 atlas as a GS texture: the texel at (u, v), clamped to the atlas, through CLUT `clut`
     // (0-24), as the raw CLUT entry (R, G, B, A with the GS alpha scale, 0x80 = 1.0). Null without the atlas.
     const u8* atlas25_texel(int clut, int u, int v) const;
+    std::shared_ptr<const gs::Texture> atlas25_texture(int clut) const; // the whole of it, for a painter
 
     // Width of the longest line of `text` in pixels (advances per text.md §4).
     int measure(const std::string& text, int font) const;
 
-    // Draw at (x, y) = top-left of the first line onto px (w x h RGBA8, memory order R,G,B,A),
+    // Draw at (x, y) = top-left of the first line onto the canvas (its rows from top on),
     // alpha-blended; alpha 0x80 = opaque (text.md §3). '\n' starts a new line at the line-start x,
     // y += the font's line height. Bytes >= 0x80 pair into Shift-JIS codes via the lead table;
     // icon codes 0xF0xx go to `icon` (their art is in the running game's pictures, text.md §6), which
     // draws one and returns its advance; without it they draw nothing.
     using IconDraw = std::function<int(int x, int y, int code, int alpha)>;
-    void draw(u32* px, int w, int h, int x, int y, int font, int colour, int alpha,
+    void draw(const Canvas& cv, int x, int y, int font, int colour, int alpha,
               const std::string& text, const IconDraw& icon = {}) const;
 
     // Announcement draw (hud.md §6): `text` centred at (cx, cy), every glyph nearest-neighbour
@@ -73,10 +76,14 @@ private:
     struct Glyph { // RGBA8 pixels (alpha 0 or 255), already tinted by the colour table
         int w = 0, h = 0, adv = 0, dy = 0;
         Bytes px;
+        std::shared_ptr<const gs::Texture> texture; // the same for a painter
     };
 
     // Decode the code unit starting at s (n bytes left) for `font`; `used` returns its byte count.
     Glyph glyph(int font, const u8* s, size_t n, int colour, int& used) const;
+    const Glyph& kept_glyph(int font, const u8* s, size_t n, int colour, int& used) const; // with its texture
+    mutable std::unordered_map<u32, std::pair<Glyph, int>> glyphs_;
+    mutable std::shared_ptr<const gs::Texture> atlas_textures_[25];
 
     bool have_prog_ = false, have_atlas_ = false;
     FontDesc desc_[9]{};

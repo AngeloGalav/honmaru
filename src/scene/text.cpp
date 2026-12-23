@@ -249,10 +249,37 @@ TextPrinter::Glyph TextPrinter::glyph(int font, const u8* s, size_t n, int colou
     return g;
 }
 
-void TextPrinter::draw(u32* px, int w, int h, int x, int y, int font, int colour, int alpha,
+std::shared_ptr<const gs::Texture> TextPrinter::atlas25_texture(int clut) const {
+    auto& t = atlas_textures_[clut];
+    if (!t && have_atlas_) {
+        std::vector<u32> px(size_t(aw25_) * size_t(ah25_));
+        for (int y = 0; y < ah25_; y++)
+            for (int x = 0; x < aw25_; x++)
+                std::memcpy(&px[size_t(y) * size_t(aw25_) + size_t(x)], atlas25_texel(clut, x, y), 4);
+        t = rgba_texture(px.data(), aw25_, ah25_);
+    }
+    return t;
+}
+
+const TextPrinter::Glyph& TextPrinter::kept_glyph(int font, const u8* s, size_t n, int colour, int& used) const {
+    const u32 key = u32(s[0]) | u32(n > 1 ? s[1] : 0) << 8 | u32(colour & 0xFF) << 16 | u32(font) << 24;
+    const auto [it, fresh] = glyphs_.try_emplace(key);
+    auto& [g, bytes] = it->second;
+    if (fresh) {
+        g = glyph(font, s, n, colour, bytes);
+        if (g.w > 0 && g.h > 0)
+            g.texture = rgba_texture(g.px.data(), g.w, g.h);
+    }
+    used = bytes;
+    return g;
+}
+
+void TextPrinter::draw(const Canvas& cv, int x, int y, int font, int colour, int alpha,
                        const std::string& text, const IconDraw& icon) const {
     if (!have_prog_ || font < 0 || font > 8)
         return;
+    u32* const px = cv.px;
+    const int w = cv.w, h = cv.h;
     const int line_x = x, line_h = desc_[font].line ? desc_[font].line : 16;
     const u8* s = reinterpret_cast<const u8*>(text.data());
     for (size_t i = 0; i < text.size();) {
@@ -273,11 +300,22 @@ void TextPrinter::draw(u32* px, int w, int h, int x, int y, int font, int colour
             continue;
         }
         int used = 1;
+        if (cv.painter()) {
+            const Glyph& g = kept_glyph(font, s + i, text.size() - i, colour, used);
+            i += used;
+            if (g.texture) { // the blends below
+                const int a = font >= 6 ? std::max(alpha, 0) : std::max(alpha, 0) * 64 / 128, x0 = x * 16, y0 = (y + g.dy) * 16;
+                cv.sprite(cv.state(g.texture, Canvas::Rule::blended(font >= 6 ? 0x44 : 0x48)), {.x = x0, .y = y0},
+                          {.x = x0 + g.w * 16, .y = y0 + g.h * 16, .u = g.w * 16.0, .v = g.h * 16.0, .rgba = {0x80, 0x80, 0x80, a}});
+            }
+            x += g.adv;
+            continue;
+        }
         Glyph g = glyph(font, s + i, text.size() - i, colour, used);
         i += used;
         for (int gy = 0; gy < g.h; gy++) {
             int py = y + g.dy + gy;
-            if (py < 0 || py >= h)
+            if (py < cv.top || py >= h)
                 continue;
             for (int gx = 0; gx < g.w; gx++) {
                 int pxx = x + gx;

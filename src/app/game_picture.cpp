@@ -18,7 +18,7 @@ void GamePicture::restore(const std::string& gs_bin) {
         std::fprintf(stderr, "picture: no GS state at %s: the stage has no textures\n", gs_bin.c_str());
 }
 
-void GamePicture::draw(std::span<u8> ram, u32* px) {
+void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     static const bool timed = std::getenv("T4R_PICTURE_TIME") != nullptr; // developer aid: where the time goes
     const auto now = [] { return std::chrono::steady_clock::now(); };
     const auto t0 = now();
@@ -34,9 +34,14 @@ void GamePicture::draw(std::span<u8> ram, u32* px) {
     const auto t2 = now();
     if (timed)
         std::fprintf(stderr, "picture: FRAME %llX %llX\n", (unsigned long long)gs_.regs.ctx[0].frame, (unsigned long long)gs_.regs.ctx[1].frame);
-    gs_.read_frame(0, 10, 0, 640, 448, px);
-    for (int i = 0; i < 640 * 448; i++)
-        px[i] |= 0xFF000000u;
+    if (cv.painter()) {
+        gs_.sync();
+        cv.scene();
+    } else {
+        gs_.read_frame(0, 10, 0, 640, 448, cv.px);
+        for (int i = 0; i < 640 * 448; i++)
+            cv.px[i] |= 0xFF000000u;
+    }
     if (timed) {
         const auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
         const gs::Gs::Stats& n = gs_.stats;

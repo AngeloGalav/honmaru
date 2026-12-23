@@ -175,10 +175,14 @@ void run_gs(DiffContext& ctx, u32 addr, int iters, const Setup& setup, bool menu
 // An object of one of the captures' lists.
 u32 random_object(std::span<u8> ram, Rng& r) {
     static const u32 kLists[3] = {0, fight::kFrameList, fight::kPanelList};
-    u32 list = kLists[r.range(0, 2)];
-    if (list == 0)
-        list = rd32(ram, fight::kMenuBlock + 0x14);
-    const s32 n = s32(rd32(ram, list + 0x28));
+    u32 list = 0;
+    s32 n = 0;
+    for (s32 k = r.range(0, 2), tries = 0; n <= 0 && tries < 3; k = (k + 1) % 3, tries++) { // a capture may have an empty list
+        list = kLists[k] ? kLists[k] : rd32(ram, fight::kMenuBlock + 0x14);
+        n = list ? s32(rd32(ram, list + 0x28)) : 0;
+    }
+    if (n <= 0)
+        throw std::runtime_error("no layout object in this capture");
     return rd32(ram, list + 0x30 + 4 * u32(r.range(0, n - 1)));
 }
 

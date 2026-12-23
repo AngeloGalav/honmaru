@@ -204,7 +204,9 @@ void reset_select_entrance(std::span<u8> ram) {
 }
 
 // The message boxes' panels, in packet list 2 (saves.md §7.2): plain rectangles, under the texts.
-void draw_panels(std::span<const u8> ram, u32* px, int w, int h) {
+void draw_panels(std::span<const u8> ram, const Canvas& cv) {
+    u32* const px = cv.px;
+    const int w = cv.w, h = cv.h;
     constexpr u32 kStart = 0x1D00E80, kPointer = 0x1D40E88;
     const u32 end = rd32(ram, kPointer) & 0x1FFFFFF;
     for (u32 p = kStart; p + 0x60 <= end; p += 0x10) {
@@ -213,6 +215,10 @@ void draw_panels(std::span<const u8> ram, u32* px, int w, int h) {
         const auto at = [&](u32 k, int origin) { return int(rd16(ram, p + k)) / 16 - origin; };
         const u32 colour = rd32(ram, p + 0x30);
         const int a = int(colour >> 24);
+        if (cv.painter()) {
+            cv.rect(at(0x40, 0x6C0), at(0x42, 0x720), at(0x50, 0x6C0), at(0x52, 0x720), colour, Canvas::Rule::blended(0x44));
+            continue;
+        }
         for (int y = std::max(at(0x42, 0x720), 0); y < std::min(at(0x52, 0x720), h); y++)
             for (int x = std::max(at(0x40, 0x6C0), 0); x < std::min(at(0x50, 0x6C0), w); x++) {
                 u32& d = px[y * w + x];
@@ -232,22 +238,33 @@ void draw_panels(std::span<const u8> ram, u32* px, int w, int h) {
 // capture's drained queue still holds).
 // One pad-button icon (0x1DC7E8, text.md §6): cells of the five pictures the kind-0x26 file brings. Returns its
 // advance.
-int draw_icon(std::span<const u8> ram, u32* px, int w, int h, int x, int y, u32 code, int alpha) {
+int draw_icon(std::span<const u8> ram, const Canvas& cv, int x, int y, u32 code, int alpha) {
+    u32* const px = cv.px;
+    const int w = cv.w, h = cv.h;
     const u32 group = code - 0x54 < 16 ? 0 : code - 0x40 < 16 || code - 0x74 < 2 ? 1 : code - 0x64 < 4 ? 2
                     : code == 0x76 ? 3 : code == 0x77 ? 4 : 5;
     const auto size = [&](u32 k) { return int(s16(rd16(ram, 0x30CEB0 + 16 * group + 2 * k))); };
     const int adv = size(0), cw = size(2), ch = size(3);
     const int x0 = x + 1 - ((cw - adv) >> 1), y0 = y - 2 + ((ch - size(1)) >> 1);
     const auto cell = [&](u32 set, u32 i, u32 tint) {
-        RamPicture p;
         const u32 pic = rd32(ram, 0x36B75C + 0x230 * set), style = rd32(ram, 0x356260) + 0x10 * tint;
-        if (pic == 0 || pic >= ram.size() || style >= ram.size() - 16 || !decode_ram_picture(ram, pic, p))
+        if (pic == 0 || pic >= ram.size() || style >= ram.size() - 16)
+            return;
+        static PictureCache pictures;
+        const RamPicture& p = pictures.get(ram, pic);
+        if (p.w == 0)
             return;
         const int u0 = size(4) ? size(4) >> 4 : int(i & 3) * cw, v0 = size(5) ? size(5) >> 4 : int(i >> 2 & 3) * ch;
+        if (cv.painter()) {
+            const auto tone = [&](u32 k) { return int(std::min(rd32(ram, style + 4 * k), 255u)); };
+            cv.sprite(cv.state(p.texture(), Canvas::Rule::blended(0x44)), {.x = x0 * 16, .y = y0 * 16, .u = u0 * 16.0, .v = v0 * 16.0},
+                      {.x = (x0 + cw) * 16, .y = (y0 + ch) * 16, .u = (u0 + cw) * 16.0, .v = (v0 + ch) * 16.0, .rgba = {tone(0), tone(1), tone(2), alpha}});
+            return;
+        }
         for (int r = 0; r < ch; r++)
             for (int c = 0; c < cw; c++) {
                 const int dx = x0 + c, dy = y0 + r, u = u0 + c, v = v0 + r;
-                if (dx < 0 || dy < 0 || dx >= w || dy >= h || u >= p.w || v >= p.h)
+                if (dx < 0 || dy < cv.top || dx >= w || dy >= h || u >= p.w || v >= p.h)
                     continue;
                 const u8* t = p.rgba.data() + 4 * (size_t(v) * p.w + u);
                 const int as = t[3] * alpha >> 7;
@@ -274,7 +291,7 @@ int draw_icon(std::span<const u8> ram, u32* px, int w, int h, int x, int y, u32 
     return adv;
 }
 
-void draw_text_queue(std::span<const u8> ram, const TextPrinter& text, u32* px, int w, int h, u32 end = 0) {
+void draw_text_queue(std::span<const u8> ram, const TextPrinter& text, const Canvas& cv, u32 end = 0) {
     for (u32 r = 0x1CD07A8; r + 12 <= ram.size() && (end == 0 || r < end);) {
         const u32 size = rd16(ram, r);
         if (size == 0)
@@ -283,14 +300,12 @@ void draw_text_queue(std::span<const u8> ram, const TextPrinter& text, u32* px, 
         for (u32 i = r + 11; i < r + 2 * size && ram[i]; i++)
             s += char(ram[i]);
         // The list of moves scrolls inside a window: a clip holds for what was queued after it.
-        int top = 0, bottom = h;
+        Canvas inside = cv;
         for (const fight::TextClip& c : fight::text_clips)
             if (end != 0 && c.from <= r)
-                top = std::clamp(c.y0, 0, h), bottom = std::clamp(c.y1, top, h);
-        const std::vector<u32> above(px, px + size_t(top) * w);
-        text.draw(px, w, bottom, s16(rd16(ram, r + 2)), s16(rd16(ram, r + 4)), ram[r + 8], ram[r + 9], ram[r + 10], s,
-                  [&](int x, int y, int code, int alpha) { return draw_icon(ram, px, w, bottom, x, y, u32(code), alpha); });
-        std::copy(above.begin(), above.end(), px);
+                inside.top = std::clamp(c.y0, 0, cv.h), inside.h = std::clamp(c.y1, inside.top, cv.h);
+        text.draw(inside, s16(rd16(ram, r + 2)), s16(rd16(ram, r + 4)), ram[r + 8], ram[r + 9], ram[r + 10], s,
+                  [&](int x, int y, int code, int alpha) { return draw_icon(ram, inside, x, y, u32(code), alpha); });
         r += 2 * size;
     }
     if (end != 0)
@@ -325,21 +340,21 @@ void TextScreen::draw(Engine&, Framebuffer& fb) {
     if (!ready_)
         return;
     // The three capture records of text.md §3.1, at their queued positions.
-    text_.draw(fb.pixels(), fb.width(), fb.height(), 225, 44, 2, 6, 128, "STAGE 2");
-    text_.draw(fb.pixels(), fb.width(), fb.height(), 133, 4, 1, 4, 128, "  00:27:38");
-    text_.draw(fb.pixels(), fb.width(), fb.height(), 198, 209, 2, 16, 64, "GAME OVER");
+    text_.draw({fb.pixels(), fb.width(), fb.height()}, 225, 44, 2, 6, 128, "STAGE 2");
+    text_.draw({fb.pixels(), fb.width(), fb.height()}, 133, 4, 1, 4, 128, "  00:27:38");
+    text_.draw({fb.pixels(), fb.width(), fb.height()}, 198, 209, 2, 16, 64, "GAME OVER");
     // One line per font family, plus the announcement style of hud.md §6.
-    text_.draw(fb.pixels(), fb.width(), fb.height(), 8, 90, 1, 7, 128, "font1 abc XYZ 0123456789 %&!?");
-    text_.draw(fb.pixels(), fb.width(), fb.height(), 8, 112, 3, 7, 128, "font3");
-    text_.draw(fb.pixels(), fb.width(), fb.height(), 8, 160, 4, 7, 128, "font4");
-    text_.draw(fb.pixels(), fb.width(), fb.height(), 8, 210, 5, 7, 128, "font5");
-    text_.draw(fb.pixels(), fb.width(), fb.height(), 8, 240, 6, 7, 128, "font6 abc 0123456789");
-    text_.draw(fb.pixels(), fb.width(), fb.height(), 8, 264, 7, 7, 128, "font7 abc 0123456789");
-    text_.draw(fb.pixels(), fb.width(), fb.height(), 8, 292, 8, 7, 128, "font8 abc 0123456789");
+    text_.draw({fb.pixels(), fb.width(), fb.height()}, 8, 90, 1, 7, 128, "font1 abc XYZ 0123456789 %&!?");
+    text_.draw({fb.pixels(), fb.width(), fb.height()}, 8, 112, 3, 7, 128, "font3");
+    text_.draw({fb.pixels(), fb.width(), fb.height()}, 8, 160, 4, 7, 128, "font4");
+    text_.draw({fb.pixels(), fb.width(), fb.height()}, 8, 210, 5, 7, 128, "font5");
+    text_.draw({fb.pixels(), fb.width(), fb.height()}, 8, 240, 6, 7, 128, "font6 abc 0123456789");
+    text_.draw({fb.pixels(), fb.width(), fb.height()}, 8, 264, 7, 7, 128, "font7 abc 0123456789");
+    text_.draw({fb.pixels(), fb.width(), fb.height()}, 8, 292, 8, 7, 128, "font8 abc 0123456789");
     text_.draw_centred(fb.pixels(), fb.width(), fb.height(), 320, 344, 2, 10, 128, "ROUND 1", 1.0f);
     text_.draw_centred(fb.pixels(), fb.width(), fb.height(), 320, 392, 3, 7, 128, "FIGHT!", 1.5f);
     if (names_.size() == 25)
-        text_.draw(fb.pixels(), fb.width(), fb.height(), 8, 424, 1, 7, 128,
+        text_.draw({fb.pixels(), fb.width(), fb.height()}, 8, 424, 1, 7, 128,
                    names_[8] + " vs " + names_[9]);
 }
 
@@ -481,14 +496,14 @@ ModeScreen::Picks fight_picks(std::span<u8> ram) {
 }
 
 // The 3D picture, and in a story scene its slides.
-void FrontScreen::draw_scene(std::span<u8> ram, u32* px) {
+void FrontScreen::draw_scene(Engine&, std::span<u8> ram, const Canvas& cv) {
     if (!picture_) {
-        picture_ = std::make_unique<GamePicture>();
+        picture_ = std::make_unique<GamePicture>(cv.painter());
         if (const char* seed = std::getenv("T4R_MENU_SEED")) // a capture's textures were sent long ago
             picture_->restore(std::string(seed).substr(0, std::string(seed).rfind('/') + 1) + "GS.bin");
     }
     fight::dispatch_set_outside(fight_outside);
-    picture_->draw(ram, px);
+    picture_->draw(ram, cv);
 }
 
 void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
@@ -715,26 +730,29 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
         ++frame_;
         return;
     }
-    std::vector<u32> px(640 * 448, rgba(0, 0, 0));
+    // On the GPU the engine has begun a frame; else the pixels are ours.
+    GpuPainter* const gpu = eng.gpu();
+    std::vector<u32> px(gpu ? 0 : 640 * 448, rgba(0, 0, 0));
+    const Canvas cv = gpu ? Canvas(*gpu) : Canvas(px.data(), 640, 448);
     ++picture_frame;
     layout_.begin_frame(640, 448);
-    layout_.draw(ram, gs, px.data(), 640, 448);
+    layout_.draw(ram, gs, cv);
     // 0x250988 by mode: the title (1) draws the video then its overlay 0x1F03B8; the select screen (6)
     // the video then the lists.
-    backdrop_.draw(ram, px.data(), 640, 448);
+    backdrop_.draw(ram, cv);
     const u32 state = rd32(ram, 0x357D44);
     if (rd32(ram, 0x357D38) == 4) {
         if (scene) {
-            draw_scene(ram, px.data());
+            draw_scene(eng, ram, cv);
             if (have_text_)
-                draw_panels(ram, px.data(), 640, 448), draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
+                draw_panels(ram, cv), draw_text_queue(ram, text_, cv, rd32(ram, 0x1CD07A0));
         } else if ((state >= 6 && state <= 8) || state == 0x17) {
             if (have_text_) // its heading, which 0x22B6A0 draws before the lists: the backdrop darkens it
-                draw_panels(ram, px.data(), 640, 448), draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
-            lists_.draw_vs_and_reset(ram, px.data(), 640, 448);
+                draw_panels(ram, cv), draw_text_queue(ram, text_, cv, rd32(ram, 0x1CD07A0));
+            lists_.draw_vs_and_reset(ram, cv);
         } else if (live_menu_ && state >= 10) {
-            draw_scene(ram, px.data());
-            hud_.draw_and_reset(ram, px.data(), 640, 448);
+            draw_scene(eng, ram, cv);
+            hud_.draw_and_reset(ram, cv);
             gs.clear(); // the pause menu and the questions (0x27FDE8's draw for this mode)
             fight::dispatch_set_outside(menu_outside);
             fight::dispatch_set_sp(0x01FFFF00);
@@ -750,37 +768,45 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
             if (rd32(ram, 0x2A8BF8) == 8) // the table of times
                 fight::dispatch(ram, 0x24EF20, nullptr, 0);
             fight::layout_set_sink(nullptr);
-            layout_.draw(ram, gs, px.data(), 640, 448);
+            layout_.draw(ram, gs, cv);
             // Under the names after Tekken Force's last stage: black that clears slowly (0x2515D8, tekken_force.md §6.4).
             const u32 names = rd32(ram, 0x1D83E28);
             if (const int light = names >= 1 && names <= 5 ? 0 : rd32(ram, 0x2D8790) == 1 ? 0x80 - ee::to_int(rd32(ram, 0x2D8794)) : 0x80;
-                rd32(ram, 0x2A8BF8) == 9 && light < 0x80)
+                rd32(ram, 0x2A8BF8) == 9 && light < 0x80) {
+                if (gpu)
+                    cv.rect(0, 0, 640, 448, u32(std::max(light, 0)) << 24, Canvas::Rule::blended(0x89)); // the picture times the light
                 for (u32& p : px)
                     p = 0xFF000000 | u32(int(p & 0xFF) * light >> 7) | u32(int(p >> 8 & 0xFF) * light >> 7) << 8 | u32(int(p >> 16 & 0xFF) * light >> 7) << 16;
+            }
             if (have_text_)
-                draw_panels(ram, px.data(), 640, 448), draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
+                draw_panels(ram, cv), draw_text_queue(ram, text_, cv, rd32(ram, 0x1CD07A0));
         }
     } else if (mode_now == 11) { // the records over their stage
         if (state >= 2 && state < 5 && live_menu_)
-            draw_scene(ram, px.data());
+            draw_scene(eng, ram, cv);
         if (have_text_)
-            draw_panels(ram, px.data(), 640, 448), draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
-        lists_.draw_records_and_reset(ram, px.data(), 640, 448);
+            draw_panels(ram, cv), draw_text_queue(ram, text_, cv, rd32(ram, 0x1CD07A0));
+        lists_.draw_records_and_reset(ram, cv);
     } else if (mode_now == 1 || mode_now == 5)
-        lists_.draw_title_and_reset(ram, px.data(), 640, 448);
+        lists_.draw_title_and_reset(ram, cv);
     else if (mode_now == 9)
-        lists_.draw_ending_and_reset(ram, px.data(), 640, 448);
+        lists_.draw_ending_and_reset(ram, cv);
     else
-        lists_.draw_and_reset(ram, px.data(), 640, 448);
+        lists_.draw_and_reset(ram, cv);
     // The direct glyph packets (the timer digits) go over the lists. The static view draws the
     // capture's own buffer; the run, what the ported code wrote this frame.
     if (have_text_ && (menu || (live_menu_ && (mode_now == 0 || mode_now == 1 || mode_now == 5 || mode_now == 7 || mode_now == 9 || mode_now == 12 || mode_now == 13)))) // what the menu printed this frame
-        draw_panels(ram, px.data(), 640, 448), draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
+        draw_panels(ram, cv), draw_text_queue(ram, text_, cv, rd32(ram, 0x1CD07A0));
     else if (have_text_ && !run_ && !live_menu_) // the static view: the capture's queued text (the printer's draw, 0x22B6A0)
-        draw_text_queue(ram, text_, px.data(), 640, 448);
+        draw_text_queue(ram, text_, cv);
     if (have_text_)
-        draw_glyph_packets(ram, kPacketStart1, rd32(ram, kPacketPtr1), text_, px.data(), 640, 448);
-    if (live_menu_) { // the fade, over everything
+        draw_glyph_packets(ram, kPacketStart1, rd32(ram, kPacketPtr1), text_, cv);
+    if (gpu) {
+        const int a = live_menu_ && rd32(ram_, 0x1CE6610) == 1 ? std::clamp(ee::to_int(rd32(ram_, 0x1CE6614)), 0, 0x80) : 0;
+        const auto tone = [&](size_t k) { return float(ram_[0x1CE6624 + k]) / 255; };
+        gpu->end(a > 0 ? GpuPainter::Fade{{tone(0), tone(1), tone(2)}, float(a) / 128} : GpuPainter::Fade{}, live_menu_ && mode_now != shown_mode_);
+        eng.gpu_drew();
+    } else if (live_menu_) { // the fade, over everything
         // The tail has switched the mode already: this frame is still the old one's.
         if (mode_now != shown_mode_ && last_.size() == px.size())
             px = last_;
@@ -799,10 +825,10 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
     }
     if (live_menu_) // the story scene's draw 0x249A68 clears its flag every frame, in the frames drawn without it too
         wr32(ram_, 0x2D6C40, 0);
-    std::vector<int> column(size_t(fb.width()));
-    for (int x = 0; x < fb.width(); x++)
+    std::vector<int> column(size_t(gpu ? 0 : fb.width()));
+    for (int x = 0; x < int(column.size()); x++)
         column[size_t(x)] = x * 640 / fb.width();
-    for (int y = 0; y < fb.height(); y++) {
+    for (int y = 0; y < fb.height() && !gpu; y++) {
         const u32* from = px.data() + size_t(y * 448 / fb.height()) * 640;
         u32* to = fb.pixels() + size_t(y) * size_t(fb.width());
         for (size_t x = 0; x < column.size(); x++)
@@ -812,7 +838,11 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
     if (const char* dir = std::getenv("T4R_FRAME_DIR"); dir && frame_ % step == 0) {
         char name[32];
         std::snprintf(name, sizeof name, "/f%04d.png", frame_);
-        write_png(std::string(dir) + name, fb.width(), fb.height(), fb.pixels());
+        int w = fb.width(), h = fb.height();
+        std::vector<u32> shown(fb.pixels(), fb.pixels() + size_t(w) * size_t(h));
+        if (gpu)
+            gpu->read(shown, w, h);
+        write_png(std::string(dir) + name, w, h, shown.data());
     }
     ++frame_;
     if (const char* path = std::getenv("T4R_FRONT_DUMP"); path && live_menu_ && frame_ % step == 0) // the RAM, for comparisons

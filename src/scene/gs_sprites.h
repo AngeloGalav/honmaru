@@ -11,6 +11,7 @@
 #include <span>
 
 #include "base/bytes.h"
+#include "scene/canvas.h"
 
 namespace t4r {
 
@@ -19,10 +20,9 @@ class TextPrinter;
 // Buffer 1 of the packet buffers: its write pointer, its start and its end (uncached-mirror addresses).
 constexpr u32 kPacketPtr1 = 0x1D40E84, kPacketStart1 = 0x21CF6E80, kPacketEnd1 = 0x21D00E80;
 
-// Draws the packets in [begin, end) (mirror or plain addresses) over px (w x h, 0xAABBGGRR, 640x448
+// Draws the packets in [begin, end) (mirror or plain addresses) over the canvas (0xAABBGGRR, 640x448
 // screen space). Returns the number of sprites drawn.
-int draw_glyph_packets(std::span<const u8> ram, u32 begin, u32 end, const TextPrinter& text, u32* px, int w,
-                       int h);
+int draw_glyph_packets(std::span<const u8> ram, u32 begin, u32 end, const TextPrinter& text, const Canvas& cv);
 
 // One textured GS sprite from an RGBA texture (R in the low byte, alpha on the GS scale) with the same rules:
 // corners in the GS's window coordinates (12.4, the 0x6C00 / 0x7200 offset included), UV in 10.4 texels,
@@ -34,6 +34,7 @@ struct GsSprite {
     bool bilinear = false, blend = false;
     u64 alpha_reg = 0x44;
 };
-void gs_draw_rgba_sprite(const u32* tex, int tw, int th, const GsSprite& sprite, u32* px, int w, int h);
+// `kept` is the texture for a painter: made from tex when there is none, and kept there.
+void gs_draw_rgba_sprite(const u32* tex, int tw, int th, std::shared_ptr<const gs::Texture>& kept, const GsSprite& sprite, const Canvas& cv);
 
 } // namespace t4r
