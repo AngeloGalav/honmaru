@@ -34,3 +34,9 @@ last one, +0x88 the picture, +0x8A the last one, +0x90 its own. Everything but t
   `0x357A58` (room left in `0x357A5C`).
 - `0x1861B0(to, motion, part, frame)`: u16 parts +2, tracks +4, tracks needed +6; offsets +8, then a kind per track: 5 to 8 a turn (three halfwords of
   1/32768 of a half turn, made a quaternion), else a place. Between two frames: a straight line, or the quaternions' arc. `0x357BAC` how far the frames start.
+
+## The skid of map 8
+
+`0x241938`, armed for map 8 only (juggle_wall_tick.md): the last part of the trail (`0x241640`) alone. The limb's bit comes from the table `0x2D35A0`; a new spark comes
+when the task starts or when the limb touches the floor and has moved by more than `0x355988` (squared, x and z) since the last one. The spark is kind 0x30, at the limb's x and z and the
+floor's height + 30, without speed, turned by a random number times `0x35598C`. **Verified**: test `skid_effect`, 0 mismatches.

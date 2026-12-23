@@ -3,6 +3,7 @@
 #include "fight/dispatch.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstdio>
 #include <utility>
 #include <vector>
@@ -35,6 +36,15 @@ constexpr u32 kFloatResults[] = {
 
 const Port* find_port(u32 addr) {
     const auto t = port_table();
+    static const bool sorted = [&] { // the search needs it: an entry out of place would hide others
+        for (size_t i = 1; i < t.size(); i++)
+            if (t[i].addr <= t[i - 1].addr) {
+                std::fprintf(stderr, "dispatch table: 0x%X is out of order\n", t[i].addr);
+                std::abort();
+            }
+        return true;
+    }();
+    (void)sorted;
     const auto it = std::lower_bound(t.begin(), t.end(), addr, [](const Port& p, u32 a) { return p.addr < a; });
     return it != t.end() && it->addr == addr ? &*it : nullptr;
 }

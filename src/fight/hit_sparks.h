@@ -20,6 +20,7 @@ u32 spark_list_put(std::span<u8> ram, StepCall call, u32 list, u32 kind, u32 at,
 void floor_splashes(std::span<u8> ram, StepCall call, u32 place, u32 sp);
 // The limb effects, run each frame by the object list until they clear their +0x20: 0x241640 what a moving limb
 // raises from the ground, 0x241448 and 0x241278 what flies off a blow, 0x240F30 the ring under a landing.
+void effect_skid(std::span<u8> ram, StepCall call, u32 o, u32 sp);
 void effect_trail(std::span<u8> ram, StepCall call, u32 o, u32 sp);
 void effect_scrape(std::span<u8> ram, StepCall call, u32 o, u32 sp);
 void effect_flick(std::span<u8> ram, StepCall call, u32 o, u32 sp);

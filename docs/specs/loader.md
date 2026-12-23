@@ -557,3 +557,15 @@ lists 1-6 at `0x1B3D770 + 8*k` {count, list}.
 Its pictures are packed (`0x1DCC00`), its layout relocated (`0x235850`), and `0x2125A8` keeps each known object by its number +0x54 in a word
 of its own between `0x1B34ADC` and `0x1B34D9C`. Most of the messages also move down 448 or 896 lines, out of the picture, until they are
 wanted. The port's table `kHud` has the numbers.
+
+## 9.9 The same stage again
+
+When a fight reuses the files already in place (§3, `0x203978`), its objects go back to where the files put them (**verified**, test `stage_again`):
+
+- `0x20F7F0`: for each of the three rigs at `0x1B348D0` and each of its models (`+0x230` of them at `+0x234`, `0xC0` bytes): byte `+0xA6` = the inverse of bit 11 of the record's
+  `+0x50` (record at `+0x84`); the matrix at `+0x9C`, if any, copied over the model's; `0x20E950(model, record, first)`; `0x20E9E8(record, model)`.
+- `0x20AB20(which)`: bit 0 of byte `+0x5C` of every box (`+0x34` of them at `+0x38`, `0x60` bytes), `0x209EE0` on every thing (`+0x3C` at `+0x40`, `0x80` bytes);
+  for 0, `0x20AAC0` on the scene's own block.
+- `0x20CAD0(which)`: the links' values, kept in a list at `0x1B33B0C + 8 * which`, are put back in the order of the chains (`+0x58` at `+0x5C`), their nodes and the nodes' pairs.
+- `0x20CD78`: the two lists of actors emptied and filled again from set 2 (`+0x50` of them at `+0x54`, `0x70` bytes): script at `+0x68`; an actor whose script's first word is
+  100,000 to 199,999 gets kind 100,000.

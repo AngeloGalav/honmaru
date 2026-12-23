@@ -199,8 +199,11 @@ void stage_thing_place(std::span<u8> ram, StepCall call, u32 thing) {
     }
     const Mat m = load_m(ram, thing);
     V4 centre = load(ram, rd32(ram, thing + 0x70) + 0x50);
+    const u32 radius = centre.v[3];
     centre.v[3] = kOne;
-    store(ram, thing + 0x60, vec_mat(m, centre));
+    centre = vec_mat(m, centre);
+    centre.v[3] = radius;
+    store(ram, thing + 0x60, centre);
     if (kind != 3 && kind != 9)
         return;
     const u32 from = rd32(ram, thing + 0x70) + (kind == 3 ? 0xB0 : 0xA0), to = shape + (kind == 3 ? 0x10 : 0);

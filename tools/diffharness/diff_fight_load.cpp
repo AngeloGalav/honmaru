@@ -109,6 +109,106 @@ DIFF_TEST(load_stage, "0x202948, 0x240168, 0x233338: the stage's files, asked fo
         });
 }
 
+DIFF_TEST(specks_build, "0x23F980: the packet of the specks of maps 6 and 11 vs t4r::fight") {
+    run_state(ctx, 0x23F980, 200, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        wr32(ram, 0x357A9C, u32(r.range(0, 40))), wr32(ram, 0x357AA0, u32(r.range(0, 3)));
+        u32 shape = r.chance(0.5) ? 0x2D31E8 : 0x2D32C8;
+        if (r.chance(0.7)) { // a shape of our own
+            for (u32 kind = 0; kind < 2; kind++) {
+                const u32 s = shape + 0x70 * kind;
+                const auto w = [&](u32 k, s32 v) { wr32(ram, s + 4 * k, u32(v)); };
+                w(0, r.range(0, 12)), w(1, 1 << r.range(1, 12));
+                for (u32 k = 2; k < 28; k++)
+                    w(k, r.range(-3000, 3000));
+                w(6, r.range(1, 400)), w(7, r.range(1, 400));
+                for (u32 k : {0x10u, 0x12u, 0x14u})
+                    w(k + 1, s32(rd32(ram, s + 4 * k)) + r.range(1, 4000));
+                w(0x19, r.range(1, 64)), w(0x1B, r.range(1, 500));
+            }
+        }
+        return {0x1000000u + 16 * u32(r.range(0, 1000)), shape, 0};
+    });
+}
+
+DIFF_TEST(stage_again, "0x20F7F0, 0x20AB20, 0x20CAD0, 0x20CD78: a kept stage's objects back at the start vs t4r::fight") {
+    // The capture's own stage, with what a fight leaves behind.
+    const auto used = [](std::span<u8> ram, Rng& r) {
+        for (u32 i = 0; i < 3; i++)
+            if (const u32 rig = rd32(ram, 0x1B348D0 + 4 * i))
+                for (u32 k = 0, m = rd32(ram, rig + 0x234); k < rd32(ram, rig + 0x230) && k < 400; k++, m += 0xC0)
+                    if (r.chance(0.3)) {
+                        ram[m + 0xA6] = u8(r.range(0, 1));
+                        wr32(ram, m + 4 * u32(r.range(0, 15)), r.u32_() & 0x44FFFFFF);
+                        if (const u32 record = rd32(ram, m + 0x84))
+                            wr32(ram, record + 0x50, rd32(ram, record + 0x50) ^ (r.chance(0.3) ? 0x800u : 0u));
+                    }
+        for (u32 a = 0x1B34710; a < 0x1B34730; a += 4)
+            if (r.chance(0.3))
+                wr32(ram, a, r.u32_());
+        for (u32 a = 0x1B348A4; a < 0x1B348CC; a += 4)
+            if (r.chance(0.3))
+                wr32(ram, a, r.u32_());
+    };
+    run_state(ctx, 0x20F7F0, 40, [&](std::span<u8> ram, Rng& r) -> std::vector<u32> { used(ram, r); return {}; });
+    for (u32 addr : {0x20AB20u, 0x20CAD0u})
+        run_state(ctx, addr, 60, [&](std::span<u8> ram, Rng& r) -> std::vector<u32> { used(ram, r); return {u32(r.range(0, addr == 0x20AB20 ? 1 : 2))}; });
+    run_state(ctx, 0x20CD78, 40, [&](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        used(ram, r);
+        if (const u32 set = rd32(ram, 0x1B33B08 + 16); set && r.chance(0.7)) { // actors of our own
+            const u32 n = u32(r.range(0, 5)), from = 0x1000000, scripts = 0x1001000;
+            wr32(ram, set + 0x50, n), wr32(ram, set + 0x54, from);
+            for (u32 i = 0; i < n; i++) {
+                wr32(ram, from + 0x70 * i + 0x68, scripts + 0x40 * i);
+                wr32(ram, scripts + 0x40 * i, r.chance(0.5) ? u32(r.range(99990, 100010)) : u32(r.range(0, 1) ? r.range(199990, 200010) : r.range(-5, 5)));
+            }
+        }
+        return {};
+    });
+}
+
+DIFF_TEST(skid_effect, "0x241938: map 8's trail under a body vs t4r::fight") {
+    run_state(ctx, 0x241938, 300, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        const u32 o = 0x1000000, v = 0x1000200, limb = u32(r.range(0, 3)), who = u32(r.range(0, 1));
+        for (u32 k = 0; k < 0x80; k += 4)
+            wr32(ram, o + k, r.u32_());
+        wr16(ram, o + 0x22, u16(who)), wr16(ram, o + 0x2C, u16(limb)), wr32(ram, o + 0x24, r.chance(0.3) ? 1 : u32(r.range(0, 9))), wr32(ram, o + 0x34, v);
+        for (u32 k = 0; k < 16; k += 4) {
+            wr32(ram, v + k, ee::from_host(float(r.uniform(-4000, 4000))));
+            const u32 at = 0x1CE6630 + 0x380 * who; // near the limb or anywhere
+            wr32(ram, o + 0x40 + k, r.chance(0.5) ? ee::from_host(float(r.uniform(-4000, 4000))) : rd32(ram, at + 16 * limb + k));
+        }
+        for (u32 a : {0x1CE6D60u, 0x1CE6D70u, 0x1CE6D80u, 0x1CE6D90u})
+            if (r.chance(0.7))
+                wr32(ram, a, r.chance(a < 0x1CE6D80 ? 0.2 : 0.7) ? 0 : r.u32_());
+        return {o};
+    });
+}
+
+DIFF_TEST(mark_place, "0x1A8110, 0x220EB0: a fighter put on one of the stage's marks vs t4r::fight") {
+    run_state(ctx, 0x1A8110, 300, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        const u32 f = rd32(ram, 0x2A9420 + 4 * u32(r.range(0, 1))), list = u32(r.range(-1, 4)), sets = 0x1000000, marks = 0x1001000;
+        for (u32 i = 0; i < 2; i++) { // lists of our own; now and then no set at all
+            const u32 set = sets + 0x100 * i;
+            wr32(ram, 0x1B33B08 + 8 * i, r.chance(0.1) ? 0 : set);
+            for (u32 k = 0; k < 2; k++)
+                wr32(ram, set + 0x38 + 8 * k, u32(r.range(0, 6))), wr32(ram, set + 0x3C + 8 * k, marks + 0x400 * (2 * i + k));
+        }
+        for (u32 at = marks; at < marks + 0x1000; at += 4)
+            wr32(ram, at, ee::from_host(float(r.uniform(-9, 9))));
+        for (u32 i = 0; i < 4; i++)
+            for (u32 k = 0; k < 6; k++)
+                wr32(ram, marks + 0x400 * i + 0x70 * k + 0x60, u32(r.range(0, 5)));
+        for (u32 k = 0; k < 16; k += 4)
+            wr32(ram, f + 0xE00 + k, ee::from_host(float(r.uniform(-9000, 9000))));
+        return {f, u32(r.range(0, 5)), list};
+    });
+    run_state(ctx, 0x220EB0, 60, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
+        if (r.chance(0.7))
+            wr32(ram, 0x357D5C, 8);
+        return {rd32(ram, 0x2A9420 + 4 * u32(r.range(0, 1)))};
+    });
+}
+
 DIFF_TEST(load_challenger, "0x1BC198, 0x1E8878: a second player joins, the join countdown vs t4r::fight") {
     run_state(ctx, 0x1BC198, 60, [](std::span<u8> ram, Rng& r) -> std::vector<u32> {
         prep(ram, r);

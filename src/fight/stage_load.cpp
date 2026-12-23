@@ -34,6 +34,8 @@ ee::F real(std::span<const u8> ram, u32 a) { return ee::F::raw(rd32(ram, a)); }
 void put(std::span<u8> ram, u32 a, ee::F v) { wr32(ram, a, v.bits); }
 void copy(std::span<u8> ram, u32 to, u32 from, u32 n) { std::memmove(ram.data() + to, ram.data() + from, n); }
 
+void clear(std::span<u8> ram, u32 a, u32 n) { std::memset(ram.data() + a, 0, n); }
+
 // An offset in a file becomes an address; 0 stays "none".
 void relocate(std::span<u8> ram, u32 at, u32 base) {
     if (const u32 v = rd32(ram, at))
@@ -1072,6 +1074,95 @@ void hud_layout_index(std::span<u8> ram, StepCall call, u32 layout) {
         }
     }
     out(0x2106F8, {0x1B34B50});
+}
+
+// ---- the same stage again: its files stay, their objects go back to the start (loader.md §9.9) -----------
+
+void stage_model_again(std::span<u8> ram, StepCall call, u32 model, u32 first) {
+    const Out out{ram, call};
+    const u32 record = rd32(ram, model + 0x84), matrix = rd32(ram, model + 0x9C);
+    ram[model + 0xA6] = u8(~(rd32(ram, record + 0x50) >> 11) & 1);
+    if (matrix != 0)
+        out(0x1D5990, {model, matrix});
+    out(0x20E950, {model, rd32(ram, model + 0x84), first});
+}
+
+void stage_models_again(std::span<u8> ram, StepCall call) {
+    const Out out{ram, call};
+    const u32 rigs = out(0x20E4E8);
+    for (u32 i = 0; i < 3; i++) {
+        const u32 rig = rd32(ram, rigs + 4 * i);
+        if (rig == 0)
+            continue;
+        const u32 first = rd32(ram, rig + 0x234);
+        u32 model = first;
+        for (s32 left = s32(rd32(ram, rig + 0x230)); left > 0; left--, model += kModel) {
+            out(0x20F788, {model, first});
+            out(0x20E9E8, {rd32(ram, model + 0x84), model});
+        }
+    }
+}
+
+void stage_things_again(std::span<u8> ram, StepCall call, u32 which) {
+    const Out out{ram, call};
+    const u32 set = out(0x209E58, {which});
+    if (set == 0)
+        return;
+    const u32 boxes = rd32(ram, set + 0x38), boxes_end = boxes + rd32(ram, set + 0x34) * 0x60;
+    for (u32 b = boxes; b != boxes_end; b += 0x60)
+        ram[b + 0x5C] |= 1;
+    const u32 things = rd32(ram, set + 0x40), things_end = things + rd32(ram, set + 0x3C) * 0x80;
+    for (u32 t = things; t != things_end; t += 0x80)
+        out(0x209EE0, {t});
+    if (which == 0)
+        out(0x20AAC0, {out(0x2062E0)});
+}
+
+void stage_links_restore(std::span<u8> ram, u32 set, u32 values) {
+    u32 chain = rd32(ram, set + 0x5C);
+    for (s32 chains = s32(rd32(ram, set + 0x58)); chains > 0; chains--) {
+        u32 node = chain + 0xC;
+        for (s32 nodes = s32(rd32(ram, chain + 4)); nodes > 0; nodes--) {
+            u32 to = node + 0xC;
+            for (s32 left = s32(rd32(ram, node)); left > 0; left--, to += 8, values += 4)
+                wr32(ram, to, rd32(ram, values));
+            node = rd32(ram, node + 4);
+        }
+        chain = rd32(ram, chain + 8);
+    }
+}
+
+void stage_links_again(std::span<u8> ram, StepCall call, u32 which) {
+    const Out out{ram, call};
+    if (const u32 set = out(0x20CAB8, {which}))
+        out(0x20C9D0, {set, rd32(ram, 0x1B33B0C + 8 * which)});
+}
+
+void stage_actors_again(std::span<u8> ram, StepCall call) {
+    const Out out{ram, call};
+    constexpr u32 kSet = 0x1B33B20, kFirst = 0x1B34710, kTwo = 0x1B348A4; // the actors, and two lists' heads
+    wr32(ram, kFirst + 0x14, rd32(ram, kFirst + 0x10));
+    wr32(ram, kTwo + 0x14, rd32(ram, kTwo + 0x10));
+    clear(ram, 0x1B348C0, 12);
+    const u32 set = out(0x20CAB8, {2});
+    if (set == 0 || rd32(ram, set + 0x50) == 0)
+        return;
+    u32 from = rd32(ram, set + 0x54);
+    const s32 count = s32(rd32(ram, set + 0x50));
+    wr32(ram, kFirst + 0xC, kFirst), wr32(ram, kTwo + 0xC, kTwo);
+    wr32(ram, 0x1B348C0, 1);
+    for (u32 at : {0x14u, 0x10u})
+        wr32(ram, kFirst + at, kSet + 8), wr32(ram, kTwo + at, 0x1B34730);
+    out(0x20CBB0, {kSet});
+    u32 to = rd32(ram, kSet);
+    for (s32 i = 0; i < count; i++, from += 0x70, to += 0x20) {
+        const u32 script = rd32(ram, from + 0x68);
+        ram[to + 0x1C] = 0;
+        wr32(ram, to + 0x18, 0);
+        wr32(ram, to + 0x14, script + 0xC);
+        if (const s32 kind = s32(rd32(ram, script)); kind >= 100000 && kind < 200000)
+            wr32(ram, to + 0x10, 100000);
+    }
 }
 
 } // namespace t4r::fight

@@ -23,6 +23,12 @@ s32 model_id_difference(std::span<const u8> ram, u32 a, u32 b);                 
 void repeat_grid(std::span<u8> ram, u32 set);                                               // 0x23D458
 void repeat_ring(std::span<u8> ram, StepCall call, u32 set);                                // 0x23E0C0
 void stage_textures_load(std::span<u8> ram, StepCall call, u32 file, u32 sp);               // 0x2341A8
+void stage_models_again(std::span<u8> ram, StepCall call);                                  // 0x20F7F0
+void stage_model_again(std::span<u8> ram, StepCall call, u32 model, u32 first);             // 0x20F788
+void stage_things_again(std::span<u8> ram, StepCall call, u32 which);                       // 0x20AB20
+void stage_links_again(std::span<u8> ram, StepCall call, u32 which);                        // 0x20CAD0
+void stage_links_restore(std::span<u8> ram, u32 set, u32 values);                           // 0x20C9D0
+void stage_actors_again(std::span<u8> ram, StepCall call);                                  // 0x20CD78
 void stage_textures_start(std::span<u8> ram, StepCall call, u32 to, u32 tables, s32 count, u32 lists); // 0x233E38
 void fighter_textures_load(std::span<u8> ram, StepCall call, u32 fighter, u32 file);        // 0x23A500
 void stage_places_load(std::span<u8> ram, StepCall call, u32 file);                         // 0x214240

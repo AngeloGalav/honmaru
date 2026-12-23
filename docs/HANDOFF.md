@@ -6586,3 +6586,9 @@ stand-ins for sound in `text_screen.cpp` are gone. Pieces: `src/audio/spu2`, `sr
   Compared pixel by pixel with it at 640x448 on the menus, twelve maps of Arcade, a story fight and six other modes: gs_gpu.md §4 has the figures and what is not checked.
   Correction: the depth buffer is PSMZ16S, 16 bits. `layout_small` and `layout_draw` crashed on `character_select` because the test picked an object from an empty list: fixed, 0 mismatches.
   The dev image has `xvfb`, `xdotool` and `gdb`.
+- **What the long runs still missed** (J8.8): the fog of map 6 and the mist of map 11 (`specks.md`; test `specks_build`), the same stage put back at its start for the next fight
+  (loader.md §9.9; `stage_again`), map 8's skid (hit_sparks.md; `skid_effect`), a fighter put on a stage's mark and map 8's pad shake (fight_moments.md; `mark_place`). All 0 mismatches
+  on both captures. `stage_again` also found a mistake in an older port, `0x209EE0`: the centre's fourth word, a radius, is kept. The GPU's blends over the picture are cut like the GS's
+  (gs_gpu.md §2). The dispatch table checks its own order at the first call.
+- The full suite v19 (1,579 jobs, at `e39c005`, before this item): 1,576 pass. `record_scan` and `mode4_challenger` on `practice_mode` are the known two; `flow_call_1ac228_pair` compared a
+  leftover register that the only caller (`0x199BE4`) doesn't read: the test now compares the RAM alone, and passes.

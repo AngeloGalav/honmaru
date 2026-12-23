@@ -16,7 +16,7 @@ struct State {
     ivec4 u, v;   // mode, size, low, high
     vec4 limit;   // the texture's coordinates kept within (1/16 texels)
     vec4 scale;   // of s and t to 1/16 texels; pixels per GS pixel; FIX / 128
-    ivec4 blend;  // the source's factor: constant, times k; 1 k is FIX, 2 the destination times k, 4 the source times 255 / 256, 8 whole products; what 16 bits keep
+    ivec4 blend;  // the source's factor: constant, times k; 1 k is FIX, 2 the destination times k, 4 the source times 255 / 256, 8 whole products, 16 whole sums; what 16 bits keep
     ivec4 texa;   // TA0, TA1, AEM; the depth buffer's bits
 };
 layout(std430, set = 2, binding = 2) readonly buffer States { State states[]; };
@@ -105,6 +105,8 @@ void main() {
     vec3 src = c.rgb / 255.0 * abs(float(st.blend.x) + float(st.blend.y) * k);
     if ((st.blend.z & 8) != 0) // added to the picture or taken from it: the GS cuts the product to a whole number
         src = floor(src * 255.0 + 1.0 / 256.0) / 255.0;
+    if ((st.blend.z & 16) != 0) // drawn over the picture: the GS cuts the sum, the pipeline rounds it
+        src = max(src - (0.5 - 1.0 / 64.0) / 255.0, 0.0);
     if ((st.blend.z & 2) != 0) // the destination times k, of which the pipeline does what is up to one
         src = vec3(max(k - 1.0, 0.0));
     if ((st.blend.z & 4) != 0) // times the buffer's alpha, where one is 128 of 255: drawn twice

@@ -26,7 +26,7 @@ blends and tests the depth. The points where a GPU isn't a GS:
   except in Cd · C alone, where the part over one is drawn as a source times the destination.
 - **The alpha has two uses.** As a factor it is a / 128, kept in the buffer it is a / 255. A draw whose destination's factor is As writes its colours, then its alpha in a second draw.
 - **Cs · Ad + Cd** is drawn twice with the kept alpha (a / 255), each time with 255 / 256 of the source: the sum is a / 128. The additions saturate, so the order is free.
-- **Products are cut, not rounded**, when they are added or taken away: the shader does it. In Cs · As + Cd · (1 - As) the GPU rounds; the difference is one or two
+- **Products are cut, not rounded**, when they are added or taken away: the shader does it. In Cs · As + Cd · (1 - As) the GPU rounds, so the shader takes just under half a step from the source: without it, map 6's fog, many layers deep, came out lighter. What is left is one or two
   steps of 255 a layer.
 - **The depth is a whole number.** Surfaces in the same plane (a poster on its wall) count on the later one winning a tie. The shader cuts the depth to the buffer's unit.
 - **The alpha test keeps some of what fails** (FB_ONLY). Two draws: what passes, with depth; what fails, without. One when the alphas of the texture and corners leave no doubt.

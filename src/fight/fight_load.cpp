@@ -505,6 +505,113 @@ void stage_water_build(std::span<u8> ram, StepCall call) {
     out(0x23F980, {to, shape, size});
 }
 
+// The specks' packet (docs/specs/specks.md): two kinds, each a header for the VU and groups of eight records.
+void stage_specks_build(std::span<u8> ram, StepCall call, u32 to, u32 shape) {
+    using ee::F;
+    const Out out{ram, call};
+    const auto put = [&](u32 at, u32 word, u32 v) { wr32(ram, at + 4 * word, v); };
+    const F one{1.0f}, half_one{0.5f};
+    const auto constant = [&](u32 addr) { return F::raw(rd32(ram, addr)); };
+    const auto random = [&] { return F::raw(out(0x1D4520)); };
+    // An UNPACK over the words between its place and the end: of whole words, or of signed halves.
+    const auto unpack = [&](u32 at, u32 end, bool halves, u32 vu) {
+        const u32 words = (end - at) / 4 - 1;
+        wr32(ram, at, halves ? (words >> 1 & 0xFF) << 16 | vu | 0x6D008000 : (words >> 2 & 0xFF) << 16 | vu | 0x6C000000);
+    };
+    // Eight records and the call that draws them; the end is returned.
+    const auto group = [&](u32 at, u32 s, u32 kick) {
+        const auto w = [&](u32 k) { return s32(rd32(ram, s + 4 * k)); };
+        const auto num = [&](s32 v) { return F::raw(ee::from_int(v)); };
+        const auto store = [&](u32 where, F v) { wr16(ram, where, u16(ee::to_int(v.bits))); };
+        wr32(ram, 0x357AA8, at);
+        for (u32 r = at + 4; r < at + 0x104; r += 0x20) {
+            store(r + 8, num(w(0x11) - w(0x10)) * (random() - half_one));
+            store(r + 10, num(w(0x13) - w(0x12)) * random() + num(w(0x12)));
+            store(r + 12, num(w(0x15) - w(0x14)) * (random() - half_one));
+            wr16(ram, r + 14, 0);
+            for (u32 k = 0; k < 3; k++)
+                store(r + 16 + 2 * k, num(w(10 + k)) + (random() - half_one) * num(w(13 + k) * 2));
+            wr16(ram, r + 22, u16(w(5) * 16 / w(6)));
+            wr16(ram, r + 24, u16(w(8))), wr16(ram, r + 26, u16(w(9)));
+            wr16(ram, r + 28, 0), wr16(ram, r + 30, 800);
+            wr16(ram, r + 4, u16(out(0x2A2538) & u32(w(1) - 1)));
+            wr16(ram, r + 6, u16(w(6))), wr16(ram, r + 2, u16(w(7)));
+            wr16(ram, r, u16(w(1) - w(6) - w(7)));
+        }
+        unpack(at, at + 0x104, true, 0);
+        wr32(ram, at + 0x104, kick);
+        return at + 0x108;
+    };
+    const auto groups = [&](u32 at, u32 s) {
+        at = group(at, s, 0x140004D5);
+        for (s32 i = 1; i < s32(rd32(ram, s)); i++)
+            at = group(at, s, 0x17000000);
+        return at;
+    };
+    const auto real = [&](u32 s, u32 k) { return F::raw(ee::from_int(s32(rd32(ram, s + 4 * k)))); };
+    const auto range = [&](u32 s, u32 k) { return F::raw(ee::from_int(s32(rd32(ram, s + 4 * k + 4) - rd32(ram, s + 4 * k)))); };
+    // The parts both kinds have, each with its own place.
+    const auto look = [&](u32 at, u32 s) { // the colour, then the far edges and the size
+        for (u32 k = 0; k < 3; k++)
+            put(at, k, rd32(ram, s + 8 + 4 * k));
+        put(at, 3, 0x80);
+        put(at, 4, real(s, 0x11).bits), put(at, 6, real(s, 0x15).bits);
+        put(at, 5, (real(s, 5) * real(s, 0x1A)).bits), put(at, 7, (real(s, 5) / real(s, 0x1B)).bits);
+    };
+    const auto times = [&](u32 at, u32 s, u32 scale) { // the box's sides, the period, the steps, the slope
+        const F x = range(s, 0x10), z = range(s, 0x14);
+        put(at, 0, x.bits), put(at, 1, (one / x).bits), put(at, 2, z.bits), put(at, 3, (one / z).bits);
+        put(at, 5, rd32(ram, s + 4) - 1);
+        const u32 steps = rd32(ram, s + 0x64) - 1;
+        put(at, 8, (constant(scale) / real(s, 0x19)).bits), put(at, 9, steps), put(at, 10, steps >> 1), put(at, 11, steps >> 2);
+        for (u32 k = 0; k < 3; k++)
+            put(at, 12 + k, real(s, 0x16 + k).bits);
+        put(at, 15, 0);
+    };
+    const auto corners = [&](u32 at, u32 s, u32 scale) {
+        for (u32 k = 0; k < 16; k++)
+            put(at, k, 0);
+        const F by = constant(scale), x = range(s, 0x10) * by, y = range(s, 0x12) * by, z = range(s, 0x14) * by;
+        put(at, 0, x.bits), put(at, 8, (-x).bits), put(at, 1, y.bits), put(at, 13, (-y).bits), put(at, 6, z.bits), put(at, 14, (-z).bits);
+        for (u32 k = 16; k < 40; k++) // colours: from white to nothing, twice, and white
+            put(at, k, k < 19 || (k >= 24 && k < 27) || (k >= 32 && k < 36) ? kOne : 0);
+        put(at, 31, (-real(s, 5) / real(s, 7)).bits);
+    };
+
+    put(to, 0, 0x10000000), put(to, 1, 0x01000404), put(to, 2, 0);
+    wr32(ram, 0x357A80, to), wr32(ram, 0x357A84, to + 0x10);
+    // The picture's TEX0, and the registers after it.
+    const u32 picture = 0x1CDAFA4 + 16 * rd32(ram, 0x357A9C);
+    const u32 page = rd32(ram, picture + 8) == 1 ? rd32(ram, picture) + 0x40 * rd32(ram, 0x357AA0) + 0x30 : 0;
+    put(to, 4, page ? rd32(ram, page) : 0), put(to, 5, page ? rd32(ram, page + 4) : 0);
+    static constexpr u32 kSetup[] = {6, 0, 5, 0, 8, 0, 0x53005, 0, 0x47, 0, 0x44, 0, 0x42, 0};
+    for (u32 k = 0; k < 14; k++)
+        put(to, 6 + k, kSetup[k]);
+    wr32(ram, 0x357A88, to + 0x60);
+    look(to + 0x50, shape);
+    static constexpr u32 kTags[] = {4, 0x10000000, 0xE, 0, 0x8020, 0x502B4000, 0x42412, 0};
+    for (u32 k = 0; k < 8; k++)
+        put(to, 0x1C + k, kTags[k]);
+    wr32(ram, 0x357A90, to + 0xA0), wr32(ram, 0x357A98, to + 0xD0);
+    times(to + 0x90, shape, 0x355934);
+    corners(to + 0x110, shape, 0x355938);
+    unpack(to + 0xC, to + 0x1B0, false, 0);
+    put(to, 0x6C, 0x03000040), put(to, 0x6D, 0x02000220);
+    u32 at = groups(to + 0x1B8, shape);
+
+    const u32 other = shape + 0x70;
+    put(at, 0, 0x10000000);
+    look(at + 8, other);
+    wr32(ram, 0x357A8C, at + 0x18), wr32(ram, 0x357A94, at + 0x3C);
+    times(at + 0x2C, other, 0x35593C);
+    corners(at + 0x70, other, 0x355940);
+    unpack(at + 4, at + 0x28, false, 4), unpack(at + 0x28, at + 0x6C, false, 8), unpack(at + 0x6C, at + 0x110, false, 0x10);
+    at = groups(at + 0x110, other);
+    for (; at & 0xC; at += 4)
+        wr32(ram, at, 0);
+    wr32(ram, 0x35733C, 1), wr32(ram, 0x357A7C, u32(s32(at - to) >> 4)), wr32(ram, 0x357A78, 0);
+}
+
 void stage_effect_flags(std::span<u8> ram, StepCall call) {
     const Out out{ram, call};
     for (u32 i = 0; i < 17; i++) {

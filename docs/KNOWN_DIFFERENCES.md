@@ -26,7 +26,7 @@ What the build does differently from the PS2 original, as of 2026-12-22 (tried o
 ## The picture
 
 The fight is drawn from the display list the ported code builds, on the graphics card (Vulkan) at the window's size, with smoothed edges (`docs/specs/gs_gpu.md`).
-`--software` draws it with the processor at the console's size (640 by 448), as does a PC without Vulkan. What is known to differ: the wet sand of the beach.
+`--software` draws it with the processor at the console's size (640 by 448), as does a PC without Vulkan. Next to that, a few edges and blends differ slightly (`gs_gpu.md` §4).
 
 ## Platform
 

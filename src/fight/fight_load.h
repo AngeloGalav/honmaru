@@ -32,6 +32,7 @@ void voice_files_request(std::span<u8> ram, StepCall call, u32 p0, u32 p1);  // 
 
 void stage_files_pump(std::span<u8> ram, StepCall call);                   // 0x202948, every frame
 void stage_water_build(std::span<u8> ram, StepCall call);                  // 0x240168
+void stage_specks_build(std::span<u8> ram, StepCall call, u32 to, u32 shape); // 0x23F980
 void stage_effects_build(std::span<u8> ram, StepCall call, u32 sp);        // 0x233338
 void stage_effect_flags(std::span<u8> ram, StepCall call);                 // 0x23F5A8
 

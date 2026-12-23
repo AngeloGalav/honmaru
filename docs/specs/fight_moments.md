@@ -21,3 +21,12 @@ Read from the program 2026-12-22. **Verified** by the differential test `fight_m
   the camera's history of 26.
 - **`0x1E0220`**, state 18: the continue scene starts: countdown `u16@0x3578B4` = 0x3DE (`0x1E8860`), voice 0x11A, music 0x10,
   round action 8 (0x15 in a demo), then state 19.
+
+## A fighter on one of the stage's marks
+
+`0x1A8110(fighter, mark, list)`, reached by the requirements' effects 0x96 to 0x9D. The marks are records of `0x70` bytes in the stage's sets (`0x20CAB8`): list 1 = set 0's `+0x38`
+(count) and `+0x3C`, list 2 = set 0's `+0x40`/`+0x44`, list 3 = set 1's `+0x40`/`+0x44`; any other list has none. The first record whose `+0x60` is the mark gives x (`+0x30`) and z (`+0x38`), written
+to the fighter's `+0`, `+0x14` and `+0xE00`, and the turn (`+0x44`, radians, as in the knock-out's place), written to `+0xE` and `+0x7E`. Mark or not, the six points from
+`+0x5B0` then move by the change of `+0xE00`, and the feet start again (`0x186810`).
+
+`0x220EB0(fighter)`: on map 8 only, the pad's shake of kind 5 for the fighter's player (`0x2206C8`). **Verified**: test `mark_place`.

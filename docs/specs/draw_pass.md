@@ -77,7 +77,7 @@ The chain at `0x3094F0` (`0x18D4E8`) uploads the clipper's two programs; `0x18D5
 
 ## 6. The main pass, `0x196940`
 
-**Verified** by `draw_builders` on the eight captures; not reached there: `0x209EE0`, `0x209E88` and `0x23E400` (**inferred** from the
+**Verified** by `draw_builders` on the eight captures; not reached there: `0x209EE0` (since verified by `stage_again`; the centre's fourth word, a radius, is kept), `0x209E88` and `0x23E400` (**inferred** from the
 code). Order, when parts bit 8 is on: fog `0x2529E0`, stage scripts `0x20CEA8`, things `0x2064D8`, props `0x20E218` (parts bit
 0x800), ground light `0x1FF030`, stage pass 0, shadows `0x182040`, the list at `0x1CDF5B0` (emptied after), the sorted pieces
 `0x1823E0`, blur `0x240350(1)`.

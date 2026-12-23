@@ -9,6 +9,7 @@
 namespace t4r::fight {
 
 void ko_place(std::span<u8> ram, StepCall call, u32 a, u32 b, u32 action); // 0x1A8A78
+void mark_place(std::span<u8> ram, StepCall call, u32 fighter, u32 mark, u32 list, u32 sp); // 0x1A8110
 void crowd_stand(std::span<u8> ram, StepCall call);                       // 0x1A8710
 void crowd_hide(std::span<u8> ram, StepCall call);                         // 0x1BAEB0
 void crowd_clear_near(std::span<u8> ram, StepCall call);                   // 0x1BAF18

@@ -320,7 +320,7 @@ void GpuPainter::paint(const gs::DrawState& d, std::span<const gs::Prim> prims) 
     // Cs * Ad + Cd: the buffer's alpha is over 255 where the GS has it over 128, so the picture gets it twice.
     const bool twice = d.abe && b.src == SDL_GPU_BLENDFACTOR_DST_ALPHA && b.dst == SDL_GPU_BLENDFACTOR_ONE;
     st.scale[0] = d.tw * 16, st.scale[1] = d.th * 16, st.scale[2] = scale_, st.scale[3] = float(d.fix) / 128;
-    st.blend[0] = b.constant, st.blend[1] = b.times, st.blend[2] = (d.bc == 2 ? 1 : 0) | (b.over ? 2 : 0) | (twice ? 4 : 0) | (d.abe && !twice && b.dst == SDL_GPU_BLENDFACTOR_ONE ? 8 : 0), st.blend[3] = d.fb16;
+    st.blend[0] = b.constant, st.blend[1] = b.times, st.blend[2] = (d.bc == 2 ? 1 : 0) | (b.over ? 2 : 0) | (twice ? 4 : 0) | (d.abe && !twice && b.dst == SDL_GPU_BLENDFACTOR_ONE ? 8 : 0) | (d.abe && (b.dst == SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA || b.dst == SDL_GPU_BLENDFACTOR_ONE_MINUS_CONSTANT_COLOR) ? 16 : 0), st.blend[3] = d.fb16;
     st.limit[0] = st.limit[1] = -1e9f, st.limit[2] = st.limit[3] = 1e9f;
 
     // The alpha test: what passes and what fails are written differently, in two passes when there can be both.

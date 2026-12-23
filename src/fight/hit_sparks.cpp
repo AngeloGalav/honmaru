@@ -332,6 +332,34 @@ void effect_trail(std::span<u8> ram, StepCall call, u32 o, u32 sp) {
     out(0x23C178, {0x2E, sp});
 }
 
+// Map 8's: the trail's second half alone, with its own limbs, distance and spark.
+void effect_skid(std::span<u8> ram, StepCall call, u32 o, u32 sp) {
+    const Out out{ram, call};
+    if (word(ram, o + 0x24) == 1)
+        wr32(ram, o + 0x28, 0);
+    const u32 who = u32(half(ram, o + 0x22)), limb = u32(half(ram, o + 0x2C));
+    const u32 ground = out(0x186C68, {who}) + 12 * limb;
+    const u32 touching = out(0x186BE8, {who}), bit = rd32(ram, 0x2D35A0 + 4 * limb);
+    if ((out(0x186C28, {who}) & bit) != 0) {
+        wr16(ram, o + 0x20, 0);
+        return;
+    }
+    const u32 at = sp + 0x20, way = sp + 0x40;
+    copy(ram, at, out(0x186C88, {who, limb}), 16);
+    minus(ram, sp + 0x30, rd32(ram, o + 0x34), out(0x186C88, {who, limb}));
+    minus(ram, way, o + 0x40, at);
+    if (word(ram, o + 0x24) != 1 && !((touching & bit) != 0 && real(ram, 0x355988) < square2(ram, way)))
+        return;
+    copy(ram, o + 0x40, at, 16);
+    wr32(ram, sp, u32(ee::to_int(real(ram, at))));
+    wr32(ram, sp + 4, u32(ee::to_int(real(ram, ground + 4) + F::raw(0x41F00000))));
+    wr32(ram, sp + 8, u32(ee::to_int(real(ram, at + 8))));
+    for (u32 k = 0; k < 3; k++)
+        wr16(ram, sp + 0x10 + 2 * k, 0);
+    put(ram, sp + 0x18, F::raw(out(0x1D4520)) * real(ram, 0x35598C));
+    out(0x23C178, {0x30, sp});
+}
+
 void effect_scrape(std::span<u8> ram, StepCall call, u32 o, u32 sp) {
     const Out out{ram, call};
     const u32 who = u32(half(ram, fighter_of(ram, o) + 0x3C)), limb = u32(half(ram, o + 0x2C)), v = sp + 0x20;

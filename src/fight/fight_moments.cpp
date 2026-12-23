@@ -100,6 +100,34 @@ void ko_place(std::span<u8> ram, StepCall call, u32 a, u32 b, u32 action) {
         }
 }
 
+void mark_place(std::span<u8> ram, StepCall call, u32 f, u32 mark, u32 list, u32 sp) {
+    const Out out{ram, call};
+    const u32 was = sp, moved = sp + 0x10;
+    for (u32 k = 0; k < 16; k += 4)
+        wr32(ram, was + k, rd32(ram, f + 0xE00 + k));
+    u32 count = 0, at = 0;
+    if (list >= 1 && list <= 3)
+        if (const u32 set = out(0x20CAB8, {list == 3 ? 1u : 0u})) {
+            count = rd32(ram, set + (list == 1 ? 0x38 : 0x40));
+            at = rd32(ram, set + (list == 1 ? 0x3C : 0x44));
+        }
+    for (u32 i = 0; i < count; i++, at += 0x70) {
+        if (rd32(ram, at + 0x60) != mark)
+            continue;
+        const u32 x = rd32(ram, at + 0x30), z = rd32(ram, at + 0x38);
+        for (u32 k : {0u, 0x14u, 0xE00u})
+            wr32(ram, f + k, x), wr32(ram, f + k + 8, z);
+        const u16 turn = turn_of(real(ram, at + 0x44));
+        wr16(ram, f + 0xE, turn);
+        wr16(ram, f + 0x7E, turn);
+        break;
+    }
+    out(0x1D4D38, {moved, f + 0xE00, was}); // the feet follow
+    for (u32 k = 0; k < 6; k++)
+        out(0x1D4CF8, {f + 0x5B0 + 16 * k, f + 0x5B0 + 16 * k, moved});
+    out(0x186810, {f});
+}
+
 void crowd_stand(std::span<u8> ram, StepCall call) {
     const Out out{ram, call};
     const s32 n = s32(out(0x1B9DF8));

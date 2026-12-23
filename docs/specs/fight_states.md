@@ -116,7 +116,7 @@ The word `0x3569A8` is the step; `0x202930` sets it to 1. Above 5, or 0: nothing
 
 `0x240168` runs once (`0x357338`). Stages 6 and 11 only: `0x357A9C` = 13, `0x357AA0` = 0, `0x357AA4` = the shape (`0x2D31E8` /
 `0x2D32C8`), a block of area 2 sized by `0x23F678` = ((word 0 + word `0x70`) * `0x108` + `0x2C8`) rounded up to 16, built by `0x23F980`
-(**not ported**). Others: `0x35733C` = 0.
+(the fog, `docs/specs/specks.md`). Others: `0x35733C` = 0.
 
 `0x233338` runs once (`0x357274`): flag `0x20` in byte 11 of the 17 pictures named at `0x2D3100`, then the effects' pool. Wanted: 4,096
 points of `0xC0` bytes and `0x400` rows of `0xC0`. Both counts are scaled by min(1, (room in area 2 - 16) / wanted), as unsigned
