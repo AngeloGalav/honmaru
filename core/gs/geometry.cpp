@@ -13,6 +13,7 @@
 #include <arm_neon.h>
 #endif
 
+#include "base/probe.h"
 #include "gs/gs.h"
 
 namespace t4r::gs {
@@ -149,7 +150,49 @@ void Geometry::run(u32 pc) {
     }
 }
 
+// The models' static blocks, for a painter that places meshes itself (gs/mesh.h).
+bool Geometry::block(u32 at, ByteSpan data) {
+    if (!gs_.takes(nullptr))
+        return false;
+    T4R_PROBE(kMesh);
+    const u32 words = u32(data.size() / 4);
+    const auto word_at = [&](u32 k) {
+        u32 v;
+        std::memcpy(&v, data.data() + 4 * size_t(k), 4);
+        return v;
+    };
+    u32 sum = words;
+    for (u32 k = 0; k < 6; k++) // far apart, each likely a wait for the memory
+        sum = (sum ^ word_at(u32(u64(words - 1) * k / 5))) * 0x9E3779B1u, sum ^= sum >> 15;
+    Known& e = known_[at];
+    if (e.size != data.size() || e.sum != sum)
+        e = {u32(data.size()), sum, bake(data, buffer_base(), buffer_offset())};
+    if (!e.mesh || !gs_.takes(e.mesh))
+        return false;
+    MeshPlace p;
+    p.id = instance_;
+    std::memcpy(p.clip, clip_from_model_, sizeof p.clip);
+    p.scroll[0] = f(0x0F)[0], p.scroll[1] = f(0x0F)[1], p.turned = u16(w(0x0F, 3)) != 0;
+    p.fog = colours_[1][3], p.fog_by_w = colours_[0][3], p.alpha = colours_[3][3];
+    MeshSkin skin;
+    if (e.mesh->bones) { // a fighter's: its constants and bones have been sent before
+        const auto rows = [&](float (*to)[4], u32 q, u32 n) {
+            for (u32 k = 0; k < n; k++)
+                std::memcpy(to[k], mem + 16 * (q + k), 16);
+        };
+        rows(p.clip, 2, 4), rows(skin.lights, 6, 3), rows(skin.colour, 10, 3), rows(&skin.ambient, 13, 1), rows(&skin.towards, 1, 1), rows(&skin.offset, 0, 1);
+        rows(skin.bone[0], 0x0E, 4 * e.mesh->bones);
+        light0_ = f(10);
+        p.fog = skin.colour[1][3], p.fog_by_w = skin.colour[0][3], p.alpha = 1, p.turned = false, p.skin = &skin;
+    }
+    for (const MeshPart& part : e.mesh->parts)
+        gs_.mesh(*e.mesh, part, p);
+    turns(e.mesh->calls);
+    return true;
+}
+
 void Geometry::load_instance() {
+    instance_++;
     for (u32 k = 0; k < 4; k++)
         clip_from_model_[k] = f(0x10 + k), colours_[k] = f(0x18 + k), view_[k] = f(0x1C + k);
     for (u32 k = 0; k < 3; k++)

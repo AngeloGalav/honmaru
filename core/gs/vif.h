@@ -27,6 +27,14 @@ class Vif1 {
   protected:
     virtual void run(u32 pc) = 0;             // MSCAL, in instruction pairs
     virtual void micro(u32, const u8*, u32) {} // MPG: address, code, instruction pairs
+    virtual bool block(u32 at, ByteSpan data) { return (void)at, (void)data, false; } // a block the list refers to, whole: true: done, `turns` has been told
+    void turns(u32 calls) { // as so many programs' calls leave the double buffer
+        if (calls & 1)
+            dbf_ = !dbf_;
+        tops_ = base_ + (dbf_ ? ofst_ : 0);
+    }
+    u32 buffer_base() const { return base_; }
+    u32 buffer_offset() const { return ofst_; }
     virtual void xgkick(u32 qword);           // PATH1 from VU1's memory
     Gs& gs_;
     u32 next_pc_ = 0; // where MSCNT continues

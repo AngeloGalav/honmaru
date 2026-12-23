@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "base/bytes.h"
+#include "gs/mesh.h"
 
 namespace t4r::gs {
 
@@ -72,6 +73,7 @@ struct DrawState {
     bool smooth = false; // the 2D layers: filtered where the picture is larger than the GS's
     float narrow = 1, aside = 0; // where it goes: x times the one plus the other, in the GS's pixels (docs/WIDESCREEN.md)
     bool copy = false;   // the texture is a buffer of the same size: pixel for pixel
+    mutable u64 noted = 0; // a painter's own: where it has what it made of this
 };
 
 struct Prim {
@@ -96,6 +98,9 @@ class Painter {
         std::span<const u16> last;
     };
     virtual bool strip(const DrawState& state, const Strip& s) { return (void)state, (void)s, false; }
+    // Whether it takes this mesh (gs/mesh.h; null: any at all), then draws of parts of it, by triangles that nobody has clipped or turned away.
+    virtual bool takes(const std::shared_ptr<const Mesh>& mesh) { return (void)mesh, false; }
+    virtual void mesh(const DrawState& state, const Mesh& mesh, const MeshPart& part, const MeshPlace& place) { (void)state, (void)mesh, (void)part, (void)place; }
 };
 
 } // namespace t4r::gs

@@ -1,5 +1,7 @@
 #include "gs/gs.h"
 
+#include "base/probe.h"
+
 #include <algorithm>
 #include <atomic>
 #include <cfenv>
@@ -208,6 +210,177 @@ size_t Gs::strip(const u8* d, size_t n) {
     return n;
 }
 
+namespace {
+constexpr size_t kPalettesKept = 768;
+inline u32 mix(u32 h, u32 v) {
+    h = (h ^ v) * 0x9E3779B1u;
+    return h ^ h >> 15;
+}
+// Four sums side by side, then one.
+u32 content(const u8* d, size_t n) {
+    typedef u32 U4 __attribute__((vector_size(16)));
+    U4 h{0x811C9DC5u, 0x01000193u, 0x9E3779B1u, 0x85EBCA77u}, v;
+    size_t i = 0;
+    for (; i + 16 <= n; i += 16) {
+        std::memcpy(&v, d + i, 16);
+        h = (h ^ v) * 0x9E3779B1u;
+        h ^= h >> 15;
+    }
+    u32 r = u32(n);
+    for (int k = 0; k < 4; k++)
+        r = mix(r, h[k]);
+    for (; i < n; i++)
+        r = mix(r, d[i]);
+    return r;
+}
+// The blocks of 256 bytes a rectangle of pixels has something in: f(block, whether it has all of it).
+template <class F> void each_block(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h, F f) {
+    const PsmInfo& i = psm_info(psm);
+    const u32 shift = 11 - i.unit; // of units to a block; 64 blocks' width and height make four pages each way but for the words'
+    const u32 wide = i.unit == 5 ? 3 : i.unit == 2 ? 5 : 4, high = i.unit >= 4 ? 3 : 4;
+    for (u32 by = y >> high; by <= (y + h - 1) >> high; by++) {
+        const Vram::Row row = Vram::row(psm, bp, bw, by << high);
+        const bool rows = (by << high) >= y && ((by + 1) << high) <= y + h;
+        for (u32 bx = x >> wide; bx <= (x + w - 1) >> wide; bx++)
+            f(row.at((bx << wide) & 4095) >> shift & 16383, rows && (bx << wide) >= x && ((bx + 1) << wide) <= x + w);
+    }
+}
+} // namespace
+
+// The sum of what a mesh's header doesn't set.
+u64 Gs::around() {
+    if (around_changed_) {
+        const Context& c = regs.ctx[0];
+        u64 a = 0;
+        for (const auto& b : surfaces_) // the same ones, where they were
+            for (const u64 v : {u64(reinterpret_cast<uintptr_t>(b.get())), u64(b->page) << 40 | u64(b->width) << 24 | u64(b->psm) << 16 | u64(b->rows)})
+                a = (a ^ v) * 0x9E3779B97F4A7C15ull, a ^= a >> 32;
+        for (const u64 v : {c.tex1, c.miptbp1, c.miptbp2, c.scissor, c.fba, c.frame, c.zbuf, regs.texa, regs.fogcol, regs.colclamp, regs.pabe, regs.scanmsk})
+            a = (a ^ v) * 0x9E3779B97F4A7C15ull, a ^= a >> 32;
+        around_ = a, around_changed_ = false;
+    }
+    return around_;
+}
+
+// The part's place in what is remembered, null when it can't be: only headers of the usual registers, an indexed texture and a
+// palette loaded whole by them. `good`: what is there is what the part would be drawn with now.
+Gs::Remembered* Gs::remember(const Mesh& m, const MeshPart& part, bool& good) {
+    good = false;
+    const u32(*const h)[4] = part.head;
+    const u64 tex0 = h[3][0] | u64(h[3][1]) << 32;
+    const u32 psm = bits(tex0, 20, 6), cbp = bits(tex0, 37, 14);
+    if ((h[0][2] & 0xFFFF) != 0xE68E || (h[1][2] & 0x7F) != 0x42 || (h[4][2] & 0x7F) != 0x47 || !(part.prim & 0x10) || part.prim >> 9 & 1 || !bits(regs.prmodecont, 0, 1) ||
+        !indexed(psm) || bits(tex0, 55, 1) || bits(tex0, 61, 3) != 1)
+        return nullptr;
+    around();
+    if (remembered_.size() > 6000)
+        remembered_.clear();
+    auto& all = remembered_[m.id];
+    if (all.empty())
+        all.resize(2 * m.parts.size());
+    Remembered* const two = &all[2 * size_t(&part - m.parts.data())];
+    const u32 blocks = is16(bits(tex0, 51, 4)) ? (psm == kT8 || psm == kT8H ? 2 : 1) : (psm == kT8 || psm == kT8H ? 4 : 1);
+    for (int k = 0; k < 2; k++) {
+        Remembered& r = two[k];
+        if (!r.state || r.around != around_)
+            continue;
+        bool same = true;
+        for (u32 b = 0; b < blocks; b++)
+            same &= r.palette[b] == block_[(cbp + b) & 16383];
+        if (!same)
+            continue;
+        bool stale = false;
+        for (const u16 page : r.pages)
+            stale |= page_stamp_[page] > r.stamp;
+        if (stale) {
+            u32 what = 0;
+            for (const u16 b : r.blocks)
+                what = mix(what, block_[b]);
+            if (what != r.what)
+                continue;
+            r.stamp = stamp_;
+        }
+        if (k)
+            std::swap(two[0], two[1]); // the one used last comes first
+        good = true;
+        return &two[0];
+    }
+    std::swap(two[0], two[1]);
+    for (u32 b = 0; b < 4; b++)
+        two[0].palette[b] = b < blocks ? block_[(cbp + b) & 16383] : 0;
+    return &two[0];
+}
+
+void Gs::load_late_cluts() {
+    if (late_cluts_.empty())
+        return;
+    std::vector<u64> now;
+    now.swap(late_cluts_);
+    for (const u64 v : now)
+        load_clut(v);
+}
+
+void Gs::mesh(const Mesh& m, const MeshPart& part, const MeshPlace& place) {
+    const auto draw = [&](const DrawState& s) {
+        s.fb->dirty = true;
+        if (s.zb && s.zwrite)
+            s.zb->dirty = true;
+        stats.prims += part.count / 3;
+        MeshPlace at = place; // the window's, in pixels
+        const Context& c = regs.ctx[bits(part.prim, 9, 1)];
+        const float ox = float(bits(c.xyoffset, 0, 16)) / 16, oy = float(bits(c.xyoffset, 32, 16)) / 16;
+        for (auto& row : at.clip)
+            row[0] -= ox * row[3], row[1] -= oy * row[3];
+        T4R_PROBE(kPaint);
+        painter_->mesh(s, m, part, at);
+    };
+    bool good = false;
+    submit(); // what came before
+    Remembered* const r = remember(m, part, good);
+    if (good) {
+        const u32(*const h)[4] = part.head;
+        const auto reg = [&](int k) { return h[k][0] | u64(h[k][1]) << 32; };
+        Context& c = regs.ctx[0];
+        regs.prim = part.prim, c.alpha = reg(1), c.clamp = reg(2), c.tex0 = reg(3), c.test = reg(4);
+        queued_ = 0, strip_ = 0, path_[1] = {}, state_dirty_ = true;
+        // The palette's buffer is filled when something else needs it.
+        const auto where = [](u64 v) { return bits(v, 56, 5) << 8 | bits(v, 20, 6); };
+        const bool all = bits(c.tex0, 20, 6) == kT8 || bits(c.tex0, 20, 6) == kT8H;
+        std::erase_if(late_cluts_, [&](u64 v) { return all || where(v) == where(c.tex0); });
+        late_cluts_.push_back(c.tex0);
+        stats.remembered++;
+        draw(*r->state);
+        return;
+    }
+    {
+        T4R_PROBE(kRegisters);
+        gif(reinterpret_cast<const u8*>(part.head), 5, 1);
+        path_[1] = {}; // the strip's tag would follow
+        write(0x00, part.prim);
+    }
+    const u32 st = draw_state();
+    if (st == ~0u)
+        return;
+    if (r) {
+        r->state = nullptr;
+        const DrawState& d = *fill_->states[st];
+        if (d.tex && !d.tex->drawn && d.fb) {
+            Remembered& e = *r;
+            e.state = fill_->states[st], e.around = around(), e.stamp = stamp_, e.what = 0;
+            e.pages.clear(), e.blocks.clear();
+            const u64 tex0 = regs.ctx[0].tex0;
+            const u32 tbp = bits(tex0, 0, 14), tbw = std::max(1u, bits(tex0, 14, 6)), psm = bits(tex0, 20, 6);
+            each_block(psm, tbp, tbw, u32(d.tex->x0), u32(d.tex->y0), u32(d.tex->w), u32(d.tex->h), [&](u32 b, bool) {
+                e.blocks.push_back(u16(b)), e.what = mix(e.what, block_[b]);
+                if (std::find(e.pages.begin(), e.pages.end(), u16(b >> 5)) == e.pages.end())
+                    e.pages.push_back(u16(b >> 5));
+            });
+        }
+    }
+    draw(*fill_->states[st]);
+    fill_->states.erase(fill_->states.begin(), fill_->states.end() - 1);
+}
+
 void Gs::packed(u32 reg, const u8* q, Path&) {
     switch (reg) {
     case 0x1:
@@ -228,7 +401,7 @@ void Gs::packed(u32 reg, const u8* q, Path&) {
 void Gs::write(u8 r, u64 v) {
     auto set = [&](u64& dst) {
         if (dst != v)
-            dst = v, state_dirty_ = true;
+            dst = v, state_dirty_ = around_changed_ = true;
     };
     const int c = r & 1; // most context registers come in pairs, context 1 first
     switch (r) {
@@ -298,6 +471,7 @@ void Gs::write(u8 r, u64 v) {
 void Gs::touch(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h) {
     if (!w || !h)
         return;
+    load_late_cluts(); // what they read is about to change
     const PsmInfo& i = psm_info(psm);
     const u32 span = bw >> (i.page_w - 6);
     stamp_++;
@@ -328,42 +502,6 @@ void Gs::start_transfer() {
         touch(xfer_.psm, xfer_.bp, xfer_.bw, xfer_.x, xfer_.y, xfer_.w, xfer_.h);
 }
 
-namespace {
-constexpr size_t kPalettesKept = 768;
-inline u32 mix(u32 h, u32 v) {
-    h = (h ^ v) * 0x9E3779B1u;
-    return h ^ h >> 15;
-}
-// Four sums side by side, then one.
-u32 content(const u8* d, size_t n) {
-    typedef u32 U4 __attribute__((vector_size(16)));
-    U4 h{0x811C9DC5u, 0x01000193u, 0x9E3779B1u, 0x85EBCA77u}, v;
-    size_t i = 0;
-    for (; i + 16 <= n; i += 16) {
-        std::memcpy(&v, d + i, 16);
-        h = (h ^ v) * 0x9E3779B1u;
-        h ^= h >> 15;
-    }
-    u32 r = u32(n);
-    for (int k = 0; k < 4; k++)
-        r = mix(r, h[k]);
-    for (; i < n; i++)
-        r = mix(r, d[i]);
-    return r;
-}
-// The blocks of 256 bytes a rectangle of pixels has something in: f(block, whether it has all of it).
-template <class F> void each_block(u32 psm, u32 bp, u32 bw, u32 x, u32 y, u32 w, u32 h, F f) {
-    const PsmInfo& i = psm_info(psm);
-    const u32 shift = 11 - i.unit; // of units to a block; 64 blocks' width and height make four pages each way but for the words'
-    const u32 wide = i.unit == 5 ? 3 : i.unit == 2 ? 5 : 4, high = i.unit >= 4 ? 3 : 4;
-    for (u32 by = y >> high; by <= (y + h - 1) >> high; by++) {
-        const Vram::Row row = Vram::row(psm, bp, bw, by << high);
-        const bool rows = (by << high) >= y && ((by + 1) << high) <= y + h;
-        for (u32 bx = x >> wide; bx <= (x + w - 1) >> wide; bx++)
-            f(row.at((bx << wide) & 4095) >> shift & 16383, rows && (bx << wide) >= x && ((bx + 1) << wide) <= x + w);
-    }
-}
-} // namespace
 
 // A block sent in parts: what it was, then each part in its order. A part sent again takes the place of the one before, so
 // the same parts sent every frame make the same number every frame.
@@ -433,6 +571,7 @@ void Gs::settle() {
 
 // Pages written in another way.
 void Gs::pages_changed(u32 page0, u32 page1) {
+    load_late_cluts();
     stamp_++;
     for (u32 p = page0; p < page1; p++) {
         page_stamp_[p & 511] = stamp_;
@@ -442,6 +581,7 @@ void Gs::pages_changed(u32 page0, u32 page1) {
 }
 
 void Gs::image(const u8* d, size_t n) {
+    T4R_PROBE(kImage);
     if (!xfer_.active || note_image(d, n))
         return;
     settle();
@@ -527,6 +667,8 @@ void Gs::local_copy() {
 // ---- CLUT -----------------------------------------------------------------------------------------
 
 void Gs::load_clut(u64 tex0) {
+    load_late_cluts();
+    T4R_PROBE(kPalette);
     const u32 psm = bits(tex0, 20, 6), cbp = bits(tex0, 37, 14), cpsm = bits(tex0, 51, 4), csm = bits(tex0, 55, 1),
               csa = bits(tex0, 56, 5), cld = bits(tex0, 61, 3);
     if (!indexed(psm))
@@ -599,6 +741,7 @@ void Gs::load_clut(u64 tex0) {
 
 // The buffer's colours from `csa` on, as a texture of so many has them.
 std::shared_ptr<const std::array<u32, 256>> Gs::palette(u32 csa, u32 entries) {
+    load_late_cluts();
     u32 a = mix(0x811C9DC5u, entries), b = 0;
     for (u32 k = 0; k < entries / 16; k++) {
         const u32 id = clut_id_[(csa + k) & 15];
@@ -673,14 +816,14 @@ void Gs::release_overlaps(u32 page0, u32 page1, const Surface* keep, bool drop) 
         if (const u32 across = std::max(1u, s->width >> (psm_info(s->psm).page_w - 6)); drop && painter_ && page0 >= s->first_page() + across) {
             flush(); // the painter still has the rows above
             s->rows = int((page0 - s->first_page()) / across) << psm_info(s->psm).page_h;
-            state_dirty_ = true;
+            state_dirty_ = around_changed_ = true;
             i++;
             continue;
         }
         if (drop) {
             flush();
             surfaces_.erase(surfaces_.begin() + long(i));
-            state_dirty_ = true;
+            state_dirty_ = around_changed_ = true;
         } else {
             i++;
         }
@@ -695,11 +838,13 @@ Surface* Gs::surface(u32 page, u32 width, u32 psm, int rows) {
         if (p->page == page && p->width == width && p->psm == psm)
             s = p.get();
     if (!s) {
+        around_changed_ = true;
         surfaces_.push_back(std::make_unique<Surface>());
         s = surfaces_.back().get();
         s->page = page, s->width = width, s->psm = psm, s->stride = int(width) * 64;
     }
     if (s->rows < rows) {
+        around_changed_ = true;
         flush(); // the pixels move
         const int old = s->rows;
         if (painter_) {
@@ -934,6 +1079,7 @@ void Gs::emit(const Vertex* v, int n) {
 u32 Gs::draw_state() {
     if (!state_dirty_ && !fill_->states.empty())
         return u32(fill_->states.size()) - 1;
+    T4R_PROBE(kState);
     const u64 pm = bits(regs.prmodecont, 0, 1) ? regs.prim : regs.prmode;
     const Context c = regs.ctx[bits(pm, 9, 1)];
     auto d = std::make_shared<DrawState>();
@@ -951,7 +1097,10 @@ u32 Gs::draw_state() {
     d->tme = bits(pm, 4, 1), d->fge = bits(pm, 5, 1), d->abe = bits(pm, 6, 1), d->fst = bits(pm, 8, 1);
     if (d->tme) {
         const u32 psm = bits(c.tex0, 20, 6);
-        d->tex = texture(c); // before the surfaces: it may write them back
+        {
+            T4R_PROBE(kTexture);
+            d->tex = texture(c);
+        } // before the surfaces: it may write them back
         if (indexed(psm)) {
             const bool many = psm == kT8 || psm == kT8H;
             d->pal = palette(many ? 0 : bits(c.tex0, 56, 5) & 15, many ? 256 : 16);
@@ -1053,6 +1202,7 @@ void Gs::sync() {
 void Gs::vram_changed() {
     flush();
     surfaces_.clear();
+    around_changed_ = true;
     settle();
     pages_changed(0, 512);
     state_dirty_ = true;
@@ -1466,6 +1616,7 @@ void Gs::raster_band(const Batch& batch, int band) {
 
 // A version word, the registers, local memory (tools/pcsx2_state/gsdump.py).
 bool Gs::restore(ByteSpan b) {
+    late_cluts_.clear(), around_changed_ = true;
     if (b.size() < 0x1A9 + (4u << 20))
         return false;
     sync();

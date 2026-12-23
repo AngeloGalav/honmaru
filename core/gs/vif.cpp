@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 
+#include "base/probe.h"
 #include "gs/gs.h"
 
 namespace t4r::gs {
@@ -33,12 +34,16 @@ size_t payload(u32 c) {
 
 void Vif1::call(u32 pc) {
     top = tops_, itop = itops_;
-    run(pc);
+    {
+        T4R_PROBE(kProgram);
+        run(pc);
+    }
     dbf_ = !dbf_;
     tops_ = base_ + (dbf_ ? ofst_ : 0);
 }
 
 void Vif1::xgkick(u32 q) {
+    T4R_PROBE(kKick);
     // The packet may wrap round the memory's end; it stops at the tag with EOP.
     q &= 1023;
     for (int guard = 0; guard < 1024; guard++) {
@@ -58,6 +63,7 @@ void Vif1::xgkick(u32 q) {
 }
 
 void Vif1::unpack(u32 c, const u8* d) {
+    T4R_PROBE(kUnpack);
     const u32 vn = c >> 26 & 3, vl = c >> 24 & 3, num = (c >> 16 & 255) ? c >> 16 & 255 : 256;
     const bool usn = c >> 14 & 1, masked = c >> 28 & 1;
     u32 a = (c & 0x3FF) + ((c >> 15 & 1) ? tops_ : 0);
@@ -196,7 +202,11 @@ void Vif1::feed(const u8* data, size_t bytes) {
         case 0x30: std::memcpy(row_, d, 16); break;
         case 0x31: std::memcpy(col_, d, 16); break;
         case 0x4A: micro(imm, d, u32(len / 8)); break;
-        case 0x50: case 0x51: gs_.gif(d, len / 16, 2); break;
+        case 0x50: case 0x51: {
+            T4R_PROBE(kDirect);
+            gs_.gif(d, len / 16, 2);
+            break;
+        }
         default:
             if ((c >> 24 & 0x60) == 0x60)
                 unpack(c, d);
@@ -248,7 +258,8 @@ size_t Vif1::chain(std::span<const u8> ram, std::span<const u8> scratch, u32 tag
             const u8* d = at(from, size_t(qwc) * 16);
             if (!d)
                 return 0;
-            feed(d, size_t(qwc) * 16);
+            if ((id != 3 && id != 4 && id != 0) || !pending_.empty() || !block(from, {d, size_t(qwc) * 16}))
+                feed(d, size_t(qwc) * 16);
         }
         if (end)
             return count;

@@ -6714,3 +6714,18 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 - **The backdrop videos** keep the picture shown, not the whole loop (over 100 MB); the IPU's inverse transform leaves out zero coefficients.
 - **Verified**: the full suite, 1,591 of 1,593 (`record_scan` and `mode4_challenger` fail as before), before the change to the videos; after it, `ipu_idec` in two captures, 0 mismatches, 3,000,000
   random blocks through the old and the new transform, no difference, and 1,500 frames with the same RAM, picture and sound sums. **Not done**: the Linux package was not built or tried since.
+
+## 2026-12-23 — J9: models drawn as meshes, the GS's state remembered (for the Vita)
+
+- `core/gs/mesh.*`: a static display list block (programs 0x295, 0x456, and the fighters' 0x58D with 0x654) is turned once into corners and
+  triangles, for a `Painter` that places, skins and lights them itself. Other programs still go by strips. Software and Linux painters
+  don't take meshes: nothing changes for them.
+- `Gs::remember`: a mesh part's registers, palette and texture are read once, and again only when the other registers, the buffers or
+  the content of its texture's and palette's blocks differ. **Verified** on a PC in a story fight: about 1,530 to 1,840 parts a frame
+  remembered, states made a frame from some 630 to 120–160.
+- **Verified**: `play` gives the same RAM, picture and sound sums as before the change in 141 checkpoints (fight, other, demo). With
+  meshes, honmaru-vita's `view` differs from its strips' picture in under 0.04 % of the pixels (over 6 % off) in three frames of a fight.
+- The full original-against-port suite on a633e91: all pass but the known `record_scan` and `mode4_challenger`. Only `core/gs` and a line
+  of timing text have changed since.
+- `base/probe.h`: timers for a port that asks (`T4R_PROBES`), nothing otherwise.
+- Not done: baking in the packer (meshes are made at first use), programs 0x65, 0x3ED, 0x37D, 0x780 as meshes.

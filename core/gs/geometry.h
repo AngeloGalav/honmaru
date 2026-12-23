@@ -4,6 +4,10 @@
 // (docs/specs/vu1_programs.md). They read and write the same data memory as the original, so a packet sent by a later
 // call, or a word the original leaves from an earlier batch, comes out the same.
 
+#include <memory>
+#include <unordered_map>
+
+#include "gs/mesh.h"
 #include "gs/vif.h"
 
 namespace t4r::gs {
@@ -17,6 +21,7 @@ class Geometry : public Vif1 {
 
   protected:
     void run(u32 pc) override;
+    bool block(u32 at, ByteSpan data) override;
 
   private:
     enum class Stage { plain, scroll, lit };
@@ -41,6 +46,12 @@ class Geometry : public Vif1 {
     void judge(F4 v); // the guard band: one more judgement
     bool turned(F4 p); // the sign of the triangle's area over the last three places, and the next history
 
+    struct Known { // a static block of the lists, by its address
+        u32 size = 0, sum = 0; // the sum of some of its words: another model may have been loaded there
+        std::shared_ptr<const Mesh> mesh;
+    };
+    std::unordered_map<u32, Known> known_;
+    u32 instance_ = 0; // counts them
     F4 clip_from_model_[4]{}, lights_[3]{}, colours_[4]{}, view_[4]{}, light0_{};
     F4 last_[2]{};       // the previous two places (stage and two-bone strips)
     F4 last_char_[2]{};  // the same of the fighters' strips

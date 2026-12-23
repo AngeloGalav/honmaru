@@ -37,9 +37,9 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
         const auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
         const gs::Gs::Stats& n = gs_.stats;
         std::fprintf(stderr, "picture: list %.2f ms (%u bytes), geometry and transfers %.2f ms, drawing %.2f ms; draws %.2f textures %.2f surfaces %.2f "
-                             "transfers %.2f ms, %zu flushes %zu textures %zu texels %zu transfers %zu prims %zu states\n",
+                             "transfers %.2f ms, %zu flushes %zu textures %zu texels %zu transfers %zu prims %zu states, %zu parts remembered\n",
                      ms(t0, t1), fight::draw_list_at() - fight::kDrawList, ms(t1, t2), ms(t2, now()), n.draw_ms, n.texture_ms, n.surface_ms, n.transfer_ms,
-                     n.flushes, n.textures, n.texels, n.transfers, n.prims, n.states);
+                     n.flushes, n.textures, n.texels, n.transfers, n.prims, n.states, n.remembered);
         gs_.stats = {};
     }
 }

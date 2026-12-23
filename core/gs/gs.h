@@ -43,6 +43,8 @@ class Gs {
     void gif(const u8* data, size_t qwc, int path = 2); // GIF tags; a packet may continue in the next call
     bool data_stays = false; // the caller's data lies where it is until the next sync()
     void write(u8 reg, u64 value);                      // one A+D register
+    bool takes(const std::shared_ptr<const Mesh>& m) { return painter_ && painter_->takes(m); }
+    void mesh(const Mesh& m, const MeshPart& part, const MeshPlace& place); // for a painter that takes it
     void sync();                                        // draw what is queued and write the surfaces back
     bool restore(ByteSpan state); // developer aid: a PCSX2 save state's GS.bin
     void vram_changed(); // after writing through vram(): drop every decoded copy
@@ -51,7 +53,7 @@ class Gs {
     void read_frame(u32 fbp, u32 fbw, u32 psm, int w, int h, u32* out);
 
     struct Stats {
-        size_t prims = 0, states = 0, flushes = 0, batches = 0, textures = 0, texels = 0, transfers = 0;
+        size_t prims = 0, states = 0, flushes = 0, batches = 0, textures = 0, texels = 0, transfers = 0, remembered = 0;
         double draw_ms = 0, texture_ms = 0, surface_ms = 0, transfer_ms = 0; // where the time went
     } stats;
 
@@ -154,6 +156,21 @@ class Gs {
         u32 carry = 0, bits = 0;
     } xfer_;
     
+    // What a mesh's part was drawn with, while the registers and the memory it is made of are the same: its header isn't read again.
+    struct Remembered {
+        std::shared_ptr<DrawState> state;
+        u64 around = 0; // the other registers and the buffers
+        u32 stamp = 0, what = 0, palette[4]{};
+        std::vector<u16> pages, blocks;
+    };
+    std::unordered_map<u64, std::vector<Remembered>> remembered_; // by mesh: two for each part
+    u64 around_ = 0;
+    bool around_changed_ = true;
+    std::vector<u64> late_cluts_; // TEX0's loads that nothing has needed yet
+    u64 around();
+    Remembered* remember(const Mesh& m, const MeshPart& part, bool& good);
+    void load_late_cluts();
+
     Painter* painter_ = nullptr;
     static void raster_band(const Batch& b, int band);
     void submit();

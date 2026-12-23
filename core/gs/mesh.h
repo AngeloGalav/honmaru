@@ -1,0 +1,73 @@
+#pragma once
+
+// The models' blocks as meshes: what a static block of a display list (docs/specs/stage_vertex_pipeline.md) has for VU1, made once into
+// corners and triangles, so that a painter with a graphics chip can place and colour them itself. A block never changes while its
+// model is loaded.
+
+#include <memory>
+#include <vector>
+
+#include "base/bytes.h"
+
+namespace t4r::gs {
+
+struct MeshCorner {
+    float x, y, z;
+    u32 rgba;
+    float s, t, bias; // added to the depth after the divide
+    u32 spare;
+};
+static_assert(sizeof(MeshCorner) == 32);
+// After each corner of a fighter's mesh: how it hangs on the bones.
+struct MeshHold {
+    float normal[3];
+    u8 bone[4]; // of the batch's own
+    float weight[4]; // none: 0
+};
+static_assert(sizeof(MeshHold) == 32);
+
+// Triangles of one state, all with the same side to the front.
+struct MeshPart {
+    alignas(16) u32 head[5][4] = {}; // the header's tag and its four registers, as the GIF gets them
+    u32 prim = 0;
+    u32 first = 0, count = 0; // in Mesh::order
+    u8 low = 255, high = 0;   // the corners' alphas
+    bool both_sides = false, backdrop = false, scrolls = false;
+    // Of a fighter's (docs/specs/character_render.md §4).
+    u8 shine = 0, shine_doubled = 0; // 1 a shine is added, 2 there is nothing else; the doublings of its power
+    bool mirror = false;             // the texture's place is by the normal
+    float shine_by = 0;
+};
+
+struct Mesh {
+    u64 id = 0; // never used twice
+    std::vector<MeshCorner> corners;
+    u32 bones = 0; // of a fighter: a MeshHold follows each corner, and `order` counts the pairs
+    std::vector<u16> order; // three a triangle
+    std::vector<MeshPart> parts;
+    u32 calls = 0; // of programs: each turns VIF1's double buffer over
+    u32 last_pc = 0;
+};
+
+// A fighter's batch in a frame: rows as VU1 has them.
+struct MeshSkin {
+    static constexpr u32 kBones = 20;
+    float bone[kBones][4][4];
+    float lights[3][4], colour[3][4], ambient[4], towards[4], offset[4];
+};
+
+// Where a model is and how it is lit: an instance's constants.
+struct MeshPlace {
+    u32 id = 0; // another for every instance
+    float clip[4][4] = {}; // the GS's coordinates, times w; rows by the place's x, y, z and one
+    float scroll[2] = {};
+    float fog = 0, fog_by_w = 0; // 0 to 255
+    float alpha = 1;
+    bool turned = false; // the front is the back
+    const MeshSkin* skin = nullptr; // of a fighter
+};
+
+// The mesh of a block, or null: it has something that is not made into one.
+std::shared_ptr<const Mesh> bake(ByteSpan block, u32 base, u32 offset); // VIF1's double buffer as it is
+
+} // namespace t4r::gs

@@ -12,7 +12,7 @@ add_library(t4r_disc STATIC
 target_link_libraries(t4r_disc PUBLIC t4r_base)
 
 # The Graphics Synthesizer: GIF packets, local memory, the rasteriser (docs/specs/gs_core.md).
-add_library(t4r_gs STATIC gs/vram.cpp gs/gs.cpp gs/vif.cpp gs/geometry.cpp)
+add_library(t4r_gs STATIC gs/vram.cpp gs/gs.cpp gs/vif.cpp gs/geometry.cpp gs/mesh.cpp)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm")
   # A 32-bit ARM's vector unit only rounds to nearest and has no denormals: GCC uses it for floats when told that this is fine. It is
   # for what is only drawn.
