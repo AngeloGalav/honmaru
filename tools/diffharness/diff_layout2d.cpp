@@ -1020,4 +1020,15 @@ DIFF_TEST(theater_draw, "fn_00213930 (the Theater drawn) vs t4r::fight::theater_
     }, false);
 }
 
+DIFF_TEST(fonts_in_memory, "fn_001EF390, fn_001EF140, fn_001DCF38 and fn_001DCE98 (the fonts' places) vs t4r::fight::fonts_step") {
+    const auto shake = [](std::span<u8> ram, Rng& r) {
+        if (r.chance(0.7))
+            wr16(ram, 0x356888, 0);
+        for (u32 i = 0; i < 25; i++)
+            wr32(ram, 0x3926C8 + 4 * i, u32(r.next()));
+    };
+    run_gs(ctx, 0x1EF390, 60, [&](std::span<u8> ram, Rng& r) -> StateArgs { return shake(ram, r), StateArgs{}; }, false);
+    run_gs(ctx, 0x1EF140, 20, [&](std::span<u8> ram, Rng& r) -> StateArgs { return shake(ram, r), StateArgs{}; }, false);
+}
+
 } // namespace t4r::diff

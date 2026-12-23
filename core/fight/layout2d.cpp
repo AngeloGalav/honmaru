@@ -23,6 +23,7 @@ constexpr u32 kFade = 0x357A70, kDivide = 0x357A74;           // §2.3
 constexpr u32 kView = 0x1CD7D10, kScale = 0x1CD7D50, kProj = 0x1CD7D60, kProjRows = 0x1CD7DA0;
 constexpr u32 kViewProj = 0x1CD7DE0, kViewRows = 0x1CD7E20;
 constexpr u32 kM1 = 0x1CD7E60, kM0 = 0x1CD7EA0, kM2 = 0x1CD7EE0;
+constexpr u32 kFonts = 0x371000;                            // the fonts' file (text.md §5.2)
 constexpr u32 kPalette = 0x3573DC, kSlide = 0x3573D8;         // §3.2
 
 struct Out {
@@ -93,7 +94,7 @@ u32 next_group(ByteSpan ram, u32 g) {
 // §2.3: the RAM side of the upload 0x1DCDD0(pic, base). The packets themselves go to the scratchpad and the
 // GIF; the picture header gets its VRAM addresses: TBP0, the mip levels' bases in MIPTBP1/2, and the CLUT's
 // CBP with CSM cleared and CLD = 1 (0x1EEA78 per level, then 0x1EEC50 when there is a CLUT).
-u32 picture_packet(std::span<u8> ram, Packet& p, u32 pic, u32 base) { // returns the memory after it
+u32 levels_packet(std::span<u8> ram, Packet& p, u32 pic, u32 base) { // each returns the memory after it
     const u32 levels = ram[pic + 0x11];
     u32 data = pic + rd16(ram, pic + 0xC);
     for (u32 i = 0; i < levels; i++) {
@@ -113,6 +114,9 @@ u32 picture_packet(std::span<u8> ram, Packet& p, u32 pic, u32 base) { // returns
         data += bytes;
         base += obj_swizzle_tail_offset(psm, w, h);
     }
+    return base;
+}
+u32 palette_packet(std::span<u8> ram, Packet& p, u32 pic, u32 base) {
     if (const u32 size = rd32(ram, pic + 4); size != 0) {
         u64 tex0 = rd64(ram, pic + 0x18);
         tex0 = (tex0 & 0xFFF8001FFFFFFFFFull) | (u64(base & 0x3FFF) << 37);
@@ -131,6 +135,10 @@ u32 picture_packet(std::span<u8> ram, Packet& p, u32 pic, u32 base) { // returns
         }
         base += obj_swizzle_tail_offset(format, 16, rows);
     }
+    return base;
+}
+u32 picture_packet(std::span<u8> ram, Packet& p, u32 pic, u32 base) {
+    base = palette_packet(ram, p, pic, levels_packet(ram, p, pic, base));
     p.w(0x10000002, 0, 0x10000000, 0x50000002).w(0x8001, 0x10000000, 0xE, 0).d(0, 0x3F);
     return base;
 }
@@ -256,6 +264,51 @@ void layout_set_sink(std::vector<LayoutGsCmd>* sink) { g_sink = sink; }
 void layout_register(std::span<u8> ram, u8 r, u64 value) { reg(ram, r, value); }
 
 void draw_picture(std::span<u8> ram, u32 picture, u32 base) { upload_picture(ram, picture, base); }
+
+void picture_describe(std::span<u8> ram, u32 pic, u32 tcc, u32 a2, u32 a3) {
+    const u64 tex0 = obj_pack_descriptor(ByteSpan(ram), pic, 0, tcc, 0, 0, 0, 1), tex1 = obj_flag_pack_11(ByteSpan(ram), pic, 1, a2, a3, 0, 0, 0);
+    wr64(ram, pic + 0x18, tex0);
+    wr64(ram, pic + 0x20, tex1);
+    obj_pair_set_if_11_ge2(ram, pic, 0, 0, 3);
+}
+
+void picture_to_memory(std::span<u8> ram, u32 pic, u32 pixels, u32 palette, u32 what) {
+    Packet p; // not sent: the text printer has the fonts from the disc
+    if (what & 1)
+        levels_packet(ram, p, pic, pixels);
+    if (what & 2)
+        palette_packet(ram, p, pic, palette);
+}
+
+void fonts_to_memory(std::span<u8> ram, StepCall call) {
+    const Out out{ram, call};
+    const auto picture = [&](u32 block) {
+        const u32 pic = out(0x1EE2D0, {out(0x1EE2C8, {out(0x257D48, {block, kFonts})}), 0});
+        out(0x1DCE98, {pic, 1, 1, 1});
+        return pic;
+    };
+    const u32 small = picture(1), pixels = out(0x2142D0, {3}), palette = out(0x2142D0, {4});
+    if (pixels >= 0x4000 || palette >= 0x4000)
+        return;
+    out(0x1DCF38, {small, pixels, palette, 3});
+    wr64(ram, 0x3578E0, rd64(ram, small + 0x18));
+    wr16(ram, 0x356888, 1);
+    const u32 first = out(0x2142D0, {4}) + 1;
+    for (u32 i = 0; i < 25; i++) { // the large fonts' palettes, one after the other
+        out(0x1DCF38, {picture(i + 2), 0, first + i, 2});
+        wr32(ram, 0x3926C8 + 4 * i, first + i);
+    }
+}
+
+void fonts_step(std::span<u8> ram, StepCall call) {
+    const Out out{ram, call};
+    if (rd16(ram, 0x356888) == 0)
+        out(0x1EF140, {});
+    const u32 pic = out(0x1EE2D0, {out(0x1EE2C8, {out(0x257D48, {0, kFonts})}), 0});
+    out(0x1DCE98, {pic, 1, 1, 1});
+    if (const u32 pixels = out(0x2142D0, {10}); pixels < 0x4000)
+        out(0x1DCF38, {pic, pixels, 0, 1});
+}
 
 void pad_icons_packets(std::span<u8> ram, u32 base) {
     if (rd32(ram, 0x356264) == 0)

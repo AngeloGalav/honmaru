@@ -112,7 +112,7 @@ bool TextPrinter::load_record1(ByteSpan record1, std::string& err) {
     const u8* px = c0.data() + imgs0[0].offset + imgs0[0].hdr;
     for (size_t i = 0; i < idx25_.size(); i++) {
         u8 byte = px[i / 2];
-        idx25_[i] = (i & 1) ? (byte & 0x0F) : (byte >> 4); // high nibble first (tim2.h)
+        idx25_[i] = (i & 1) ? (byte >> 4) : (byte & 0x0F); // tim2.h
     }
     // Font 1 atlas: decoded with its own CLUT (text.md §5.1: its colour comes from the vertex).
     Bytes rgba;

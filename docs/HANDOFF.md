@@ -6628,3 +6628,9 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 - **Verified**, the build before against the build after, every 50th frame and the whole sound: the start with the film, Practice, Training, Tekken Force and Options by the processor, byte for byte;
   the start and a story fight by the Radeon at 1280 x 896, byte for byte (7 frames each); the sound of all seven runs. Arcade and Story by the processor differ in a few pixels by up to 6 of 255, as the old build
   did between two runs of itself: `geometry.cpp` rounds towards zero and the jobs its thread drew inherited it. Each job sets the usual rounding now: the same picture with one thread and with four.
+
+### 2026-12-23, the letters' edges and colours
+
+- `INSERT COIN`, `ROUND 1`, the select timer: not interlacing. `tim2` read 4-bit pictures' high nibble first, which swaps each pair of pixels. Low first now, as the GS has it.
+- `ROUND 1`, `READY?`, `FIGHT!` and the timer were all drawn with palette 0: the table of the palettes' places `0x3926C8` was empty, so the 25 descriptors at `0x392600` were equal. Its writer
+  `0x1EF140`, with `0x1EF390`, `0x1DCE98` and `0x1DCF38`, is ported (`fonts_in_memory`: 160 samples in each of three captures, 0 mismatches) and runs every frame as in the loop.

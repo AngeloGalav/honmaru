@@ -30,6 +30,12 @@ void layout_set_sink(std::vector<LayoutGsCmd>* sink);
 void layout_register(std::span<u8> ram, u8 reg, u64 value);
 // fn @ 0x1DCDD0(picture, base) and 0x1DCE38: the picture's levels and palette to the GS's memory from `base` on.
 void draw_picture(std::span<u8> ram, u32 picture, u32 base);
+// fn @ 0x1DCE98(picture, tcc, a2, a3): its GS descriptors, before it has a place.
+void picture_describe(std::span<u8> ram, u32 pic, u32 tcc, u32 a2, u32 a3);
+// fn @ 0x1DCF38(picture, pixels, palette, what: 1 pixels, 2 palette): the places it gets in the GS's memory; nothing is sent.
+void picture_to_memory(std::span<u8> ram, u32 pic, u32 pixels, u32 palette, u32 what);
+void fonts_to_memory(std::span<u8> ram, StepCall call); // 0x1EF140: font 1 and the large fonts' 25 palettes, once a file
+void fonts_step(std::span<u8> ram, StepCall call);      // 0x1EF390: every frame, the large fonts' pixels
 // fn @ 0x1DC508: the packets that send the pad buttons' five pictures, one after the other from `base` (text.md §6).
 void pad_icons_packets(std::span<u8> ram, u32 base);
 // fn @ 0x1D9568(a*, b*, colour*): a sprite of one colour; nothing when a corner is out of the GS's range.

@@ -19,7 +19,7 @@ struct Tim2Image {
     u32 data_size; // pixel bytes
     u16 hdr;       // section header length (u16 at +0x0C; 0x30 on every disc container)
     u16 width, height;
-    u8 psm;        // pixel format: 4 = 4bpp (high nibble first), 5 = 8bpp (verified by decoding)
+    u8 psm;        // pixel format: 4 = 4bpp (low nibble first), 5 = 8bpp (verified by decoding)
 };
 
 // True if the buffer starts with a TIM2 container header (version 4, sections at +0x10).

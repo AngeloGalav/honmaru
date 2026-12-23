@@ -51,7 +51,8 @@ bit): within every 32 entries, entries 8–15 and 16–23 are swapped, so index 
 the select-screen faces (rec 111) and the menu art (rec 118) come out speckled with wrong colours; with
 the swap they match the `character_select` capture's faces. 16-colour CLUTs are unaffected.
 
-4bpp pixels pack **high nibble first** (verified: the font atlas decodes correctly; low-first is garbage).
+4bpp pixels pack **low nibble first**, as everywhere on the GS. **Corrected 2026-12-23**: this said high first, which swaps each pair of pixels. The letters stay readable
+that way but their slanted edges zigzag and thin strokes come apart (`INSERT COIN`, `ROUND 1`, the select timer).
 Out-of-range indices decode as transparent black.
 
 ## Where containers live

@@ -337,6 +337,8 @@ void Game::draw(const Canvas& cv) {
         texts();
     if (have_text_) // the direct glyph packets (the timer's digits) go over the lists
         draw_glyph_packets(ram_, kPacketStart1, rd32(ram_, kPacketPtr1), text_, cv);
+    if (constexpr u32 kFontsSlot = 0x4B; fight::dispatch(ram_, 0x201A88, &kFontsSlot, 1).v0 != 0)
+        fight::dispatch(ram_, 0x1EF390, nullptr, 0); // where each palette is: the next mode's glyphs name theirs by it
 }
 
 } // namespace t4r

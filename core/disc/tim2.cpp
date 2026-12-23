@@ -65,7 +65,7 @@ bool tim2_decode(ByteSpan c, const Tim2Image& img, Bytes& rgba_out) {
             idx = px[i];
         } else {
             u8 byte = px[i / 2];
-            idx = (i & 1) ? (byte & 0x0F) : (byte >> 4); // high nibble first (verified on the font atlas)
+            idx = (i & 1) ? (byte >> 4) : (byte & 0x0F); // the even pixel in the low nibble
         }
         if (idx >= n_clut)
             continue; // out-of-range indices stay transparent black
