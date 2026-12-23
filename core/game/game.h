@@ -67,6 +67,7 @@ private:
     void collect(std::vector<fight::LayoutGsCmd>& gs, std::initializer_list<u32> draws); // the 2D of a mode, by its draw routines
     void draw(const Canvas& cv);
     void draw_scene(const Canvas& cv);
+    bool story_scene() const;
 
     Platform& on_;
     const Disc& disc_;

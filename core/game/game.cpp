@@ -324,11 +324,16 @@ void Game::collect(std::vector<fight::LayoutGsCmd>& gs, std::initializer_list<u3
     fight::layout_set_sink(nullptr);
 }
 
+// A story's painting is up: in the story, or in the Theater (states 0x17 to 0x1A), where 0x249A68 goes by its own flag alone.
+bool Game::story_scene() const {
+    return mode() == 4 ? rd32(ram_, kState) == 28 : mode() == 13 && rd32(ram_, 0x2D6C1C) != 0 && rd32(ram_, 0x2D6C40) != 0;
+}
+
 void Game::draw_scene(const Canvas& cv) {
     if (!picture_)
         picture_ = std::make_unique<GamePicture>(on_.workers(), cv.painter());
     picture_->timed = time_picture;
-    picture_->wide = on_.wide_stories() || !(mode() == 4 && rd32(ram_, kState) == 28);
+    picture_->wide = on_.wide_stories() || !story_scene();
     fight::dispatch_set_outside(main_menu_outside);
     picture_->draw(ram_, cv);
 }
@@ -336,10 +341,11 @@ void Game::draw_scene(const Canvas& cv) {
 void Game::draw(const Canvas& cv) {
     std::vector<fight::LayoutGsCmd> gs;
     bool saves = false; // the options' page of the saves
+    const bool story = story_scene(); // drawing it takes its flag away
     const u32 now = mode(), state = rd32(ram_, kState), kind = rd32(ram_, kKind);
     const auto texts = [&] {
         if (have_text_)
-            draw_panels(ram_, cv), draw_text_queue(ram_, text_, cv, rd32(ram_, kTextsEnd), now == 4 && state == 28 && on_.wide_stories());
+            draw_panels(ram_, cv), draw_text_queue(ram_, text_, cv, rd32(ram_, kTextsEnd), story && on_.wide_stories());
     };
     if (now == 7 || now == 12 || now == 13) {
         fight::dispatch_set_outside(menu_outside);
@@ -424,6 +430,11 @@ void Game::draw(const Canvas& cv) {
         break;
     }
     case 9: lists_.draw_ending_and_reset(ram_, cv); break;
+    case 13:
+        if (story)
+            draw_scene(cv);
+        lists_.draw_and_reset(ram_, cv);
+        break;
     default: lists_.draw_and_reset(ram_, cv); break;
     }
     if (now != 4 && now != 6 && now != 11)

@@ -27,6 +27,7 @@ replays, 0x12 wait for the card, 0x13 the list, 0x14 load or delete, 0x15 wait f
 
 - Film kinds: 0 and 1 a prologue or an ending, played when open (`0x1E2DA0`, `0x1EC520`); 2 a film; 3 a fight to look at (kind 10); 6 EXIT. Steps are four bytes, {what, –, s16 id}:
   0/1 a scene, 2 a film, 3 a fight, 7 the end.
+- A story's painting and its button prompts are not in `0x213930`: the main loop's list has them (`0x249A68`, called in every mode, draws when `0x2D6C1C` and the flag `0x2D6C40` are set and clears the flag).
 - In a list a held button stops at the ends; a new press goes round.
 - Replays' buttons repeat after 20 frames every fourth, after 110 every other.
 - Orders: date (newest first), first character, mark, second character, stage name; each then by date.

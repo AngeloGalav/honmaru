@@ -6696,4 +6696,7 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
   fights** likewise (`0x1FEE60`, `0x1FEED8`: the "no port for 0x1FEED8" in the log). **Verified**: `film_captions`, `film_caption_light`, `talk_lines` in `story_battle` and `practice_mode`,
   0 mismatches. Looked at: the opening, Nina's and Xiaoyu's films in the Theater, Kazuya's talk with Heihachi before the last fight (the stage was poked). Films of the others not looked at.
 - **CHEATS has LOCK EVERYTHING AGAIN** (docs/PORT_MENUS.md): asks first; looked at: the five lines, Mode Select without the Theater, the select of Story and Team Battle.
-- Build `20261223h`. Next: `ports/vita/`, when Angelo says so.
+  With AUTO SAVE on, the lock is still there after a restart.
+- **The Theater's stories had no paintings and no button prompts**: the port drew them in Story mode's state 28 only, while `0x249A68` goes by its own flag in any mode (theater.md). Looked at:
+  Kazuya's prologue and epilogue, Xiaoyu's and Steve's prologues, 4:3 and 16:9, a second story after the first.
+- Build `20261223i`. Next: `ports/vita/`, when Angelo says so.
