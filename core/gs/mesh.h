@@ -4,6 +4,7 @@
 // corners and triangles, so that a painter with a graphics chip can place and colour them itself. A block never changes while its
 // model is loaded.
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -69,5 +70,15 @@ struct MeshPlace {
 
 // The mesh of a block, or null: it has something that is not made into one.
 std::shared_ptr<const Mesh> bake(ByteSpan block, u32 base, u32 offset); // VIF1's double buffer as it is
+// A model of a stage's file (docs/formats/stage_geometry.md §1.4) at `at` of the RAM, or null: it is lit, mirrors or is not such a model.
+std::shared_ptr<const Mesh> stage_model(ByteSpan ram, u32 at);
+// Whether what lies at `at` is still what a mesh was made of: a sum of some of its words, 0 for no model.
+u32 stage_model_sum(ByteSpan ram, u32 at);
+
+// A part's triangles on the screen, for a painter that places nothing itself: what is in front of the eye, the hidden sides left out.
+struct Placed {
+    float x, y, z, rgba[4], fog, s, t, q; // x, y in the GS's pixels, s and t times q
+};
+void place_part(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, const std::function<void(const Placed (&)[3])>& to);
 
 } // namespace t4r::gs

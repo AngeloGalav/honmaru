@@ -45,7 +45,7 @@ class Gs {
     bool data_stays = false; // the caller's data lies where it is until the next sync()
     void write(u8 reg, u64 value);                      // one A+D register
     bool takes(const std::shared_ptr<const Mesh>& m) { return painter_ && painter_->takes(m); }
-    void mesh(const Mesh& m, const MeshPart& part, const MeshPlace& place); // for a painter that takes it
+    void mesh(const Mesh& m, const MeshPart& part, const MeshPlace& place, bool taken = true); // taken: the painter places it itself
     void sync();                                        // draw what is queued and write the surfaces back
     bool restore(ByteSpan state); // developer aid: a PCSX2 save state's GS.bin
     void vram_changed(); // after writing through vram(): drop every decoded copy

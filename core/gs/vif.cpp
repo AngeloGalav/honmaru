@@ -198,6 +198,7 @@ void Vif1::feed(const u8* data, size_t bytes) {
         case 0x03: base_ = imm & 1023; break;
         case 0x04: itops_ = imm & 1023; break;
         case 0x05: mode_ = imm & 3; break;
+        case 0x0A: marked(imm); break;
         case 0x14: case 0x15: call(imm); break;
         case 0x17: call(next_pc_); break;
         case 0x20: mask_ = w32(d); break;

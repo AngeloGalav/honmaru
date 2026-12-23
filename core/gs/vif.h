@@ -33,6 +33,7 @@ class Vif1 {
     virtual void run(u32 pc) = 0;             // MSCAL, in instruction pairs
     virtual void micro(u32, const u8*, u32) {} // MPG: address, code, instruction pairs
     virtual bool block(u32 at, ByteSpan data) { return (void)at, (void)data, false; } // a block the list refers to, whole: true: done, `turns` has been told
+    virtual void marked(u32 number) { (void)number; } // ours: a model of the scene (gs/scene.h) is drawn here
     void turns(u32 calls) { // as so many programs' calls leave the double buffer
         if (calls & 1)
             dbf_ = !dbf_;

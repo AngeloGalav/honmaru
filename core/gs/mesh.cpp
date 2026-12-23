@@ -13,6 +13,31 @@ namespace {
 constexpr u32 kPlain = 0x295, kScroll = 0x456, kSkin = 0x58D, kSegment = 0x654, kWait = 0;
 constexpr u32 kPlaces = 0x5E, kBonesAt = 0x0E;
 
+// The strip's triangles, their fronts all to one side; with the part before when nothing changes between them.
+void add(Mesh& mesh, MeshPart& p, u32 base, u32 n, u32 turn, u32 step) {
+    p.first = u32(mesh.order.size());
+    for (u32 k = 2; k < n; k++) {
+        const u32 a = base + k - 2, b = a + 1, c = a + 2;
+        const auto same = [&](u32 i, u32 j) { return std::memcmp(&mesh.corners[i * step], &mesh.corners[j * step], 12) == 0; };
+        if (same(a, b) || same(b, c) || same(a, c))
+            continue; // the strip turns here
+        const bool odd = (turn & 0x20) ^ (k & 1 ? 0 : 0x20); // the side test's bit, which changes before every place
+        for (const u32 i : {odd ? a : b, odd ? b : a, c})
+            mesh.order.push_back(u16(i));
+    }
+    p.count = u32(mesh.order.size()) - p.first;
+    if (!p.count)
+        return;
+    if (!mesh.parts.empty())
+        if (MeshPart& was = mesh.parts.back(); std::memcmp(was.head, p.head, sizeof p.head) == 0 && was.prim == p.prim && was.both_sides == p.both_sides &&
+                                               was.backdrop == p.backdrop && was.scrolls == p.scrolls && was.shine == p.shine && was.shine_doubled == p.shine_doubled &&
+                                               was.shine_by == p.shine_by && was.mirror == p.mirror) {
+            was.count += p.count, was.low = std::min(was.low, p.low), was.high = std::max(was.high, p.high);
+            return;
+        }
+    mesh.parts.push_back(p);
+}
+
 // The block's VIF codes, run into a memory of its own; a program's input is what a mesh is made of.
 class Baker final : public Vif1 {
   public:
@@ -132,7 +157,7 @@ class Baker final : public Vif1 {
                 mesh.corners.push_back(h.at), mesh.corners.emplace_back();
                 std::memcpy(&mesh.corners.back(), &h.hold, sizeof h.hold);
             }
-            add(p, base, n, turn, 2);
+            add(mesh, p, base, n, turn, 2);
             in += 1 + n;
             if (flags & 0x8000)
                 break;
@@ -161,46 +186,155 @@ class Baker final : public Vif1 {
             p.low = std::min(p.low, u8(c.rgba >> 24)), p.high = std::max(p.high, u8(c.rgba >> 24));
             mesh.corners.push_back(c);
         }
-        add(p, base, n, turn, 1);
-    }
-
-    // The strip's triangles, their fronts all to one side; with the part before when nothing changes between them.
-    void add(MeshPart& p, u32 base, u32 n, u32 turn, u32 step) {
-        p.first = u32(mesh.order.size());
-        for (u32 k = 2; k < n; k++) {
-            const u32 a = base + k - 2, b = a + 1, c = a + 2;
-            const auto same = [&](u32 i, u32 j) { return std::memcmp(&mesh.corners[i * step], &mesh.corners[j * step], 12) == 0; };
-            if (same(a, b) || same(b, c) || same(a, c))
-                continue; // the strip turns here
-            const bool odd = (turn & 0x20) ^ (k & 1 ? 0 : 0x20); // the side test's bit, which changes before every place
-            for (const u32 i : {odd ? a : b, odd ? b : a, c})
-                mesh.order.push_back(u16(i));
-        }
-        p.count = u32(mesh.order.size()) - p.first;
-        if (!p.count)
-            return;
-        if (!mesh.parts.empty())
-            if (MeshPart& was = mesh.parts.back(); std::memcmp(was.head, p.head, sizeof p.head) == 0 && was.prim == p.prim && was.both_sides == p.both_sides &&
-                                                   was.backdrop == p.backdrop && was.scrolls == p.scrolls && was.shine == p.shine && was.shine_doubled == p.shine_doubled &&
-                                                   was.shine_by == p.shine_by && was.mirror == p.mirror) {
-                was.count += p.count, was.low = std::min(was.low, p.low), was.high = std::max(was.high, p.high);
-                return;
-            }
-        mesh.parts.push_back(p);
+        add(mesh, p, base, n, turn, 1);
     }
 };
+std::atomic<u64> g_ids{0};
+constexpr bool kFrontIsNegative = true; // of add()'s triangles, y down
 } // namespace
+
+std::shared_ptr<const Mesh> stage_model(ByteSpan ram, u32 at) {
+    const auto word = [&](u32 a) { return a <= ram.size() - 4 ? rd32(ram, a) : 0; };
+    const auto real = [&](u32 a) { return a <= ram.size() - 4 ? rdf(ram, a) : 0.0f; };
+    const u32 pieces = word(at + 0x08), tags = word(at + 0x14);
+    if (pieces == 0 || pieces > 20000 || word(at + 0x10) != pieces + 1 || tags >= ram.size() || ram.size() - tags < 16 * size_t(pieces + 1))
+        return nullptr;
+    auto mesh = std::make_shared<Mesh>();
+    for (u32 piece = 1; piece <= pieces; piece++) { // a strip each: a header of six, then the colours, then the rest of each corner
+        const u32 from = word(tags + 16 * piece + 4), end = from + 16 * (word(tags + 16 * piece) & 0xFFFF);
+        if (end > ram.size() || end < from)
+            return nullptr;
+        u32 head = 0, colours = 0, corners = 0, n = 0, program = 0;
+        for (u32 p = from; p < end;) {
+            const u32 code = word(p), kind = code >> 24, many = code >> 16 & 0xFF, to = code & 0x3FF;
+            p += 4;
+            if ((kind & 0x6F) == 0x6C && to == 0 && many == 6)
+                head = p, p += 96;
+            else if ((kind & 0x6F) == 0x6E && to == 6)
+                colours = p, n = many, p += 4 * many;
+            else if ((kind & 0x6F) == 0x68 && to == 7)
+                corners = p, p += 12 * many, corners = many == 3 * n % 256 ? corners : 0; // 256 are written as none
+            else if (kind == 0x14)
+                program = code & 0xFFFF;
+            else if (kind != 0 && kind != 1 && kind != 0x10 && kind != 0x11)
+                return nullptr;
+        }
+        if (!head || !colours || !corners || n < 3 || 3 * n > 255 || (program != kPlain && program != kScroll) || (word(head + 80) & 0x7FFF) != n || mesh->corners.size() + n > 65535)
+            return nullptr;
+        MeshPart part;
+        for (u32 k = 0; k < 5; k++)
+            for (u32 j = 0; j < 3; j++)
+                part.head[k][j] = word(head + 16 * k + 4 * j);
+        if ((part.head[0][0] & 0x7FFF) != 1 || part.head[0][1] >> 28 != 4 || word(head + 84) >> 28 != 3)
+            return nullptr;
+        part.prim = word(head + 84) >> 15 & 0x7FF;
+        const u32 turn = u16(word(head + 28)), base = u32(mesh->corners.size());
+        const bool painted = u16(word(head + 60)) != 0;
+        part.backdrop = u16(word(head + 12)) != 0, part.both_sides = turn & ~0x20u, part.scrolls = program == kScroll;
+        for (u32 k = 0; k < n; k++) {
+            const u32 c = corners + 36 * k;
+            mesh->corners.push_back({real(c + 24), real(c + 28), real(c + 32), painted ? word(colours + 4 * k) : 0x80808080, real(c), real(c + 4), real(c + 8), 0});
+            const u8 alpha = u8(mesh->corners.back().rgba >> 24);
+            part.low = std::min(part.low, alpha), part.high = std::max(part.high, alpha);
+        }
+        add(*mesh, part, base, n, turn, 1);
+    }
+    if (mesh->parts.empty())
+        return nullptr;
+    mesh->id = ++g_ids, mesh->calls = pieces;
+    return mesh;
+}
+
+u32 stage_model_sum(ByteSpan ram, u32 at) {
+    if (at < 0x1000 || at > ram.size() - 0x40)
+        return 0;
+    const u32 end = rd32(ram, at + 0x14);
+    if (end <= at + 0x20 || end > ram.size() - 4)
+        return 0;
+    u32 sum = end ^ rd32(ram, at + 0x08);
+    for (u32 k = 0; k < 6; k++)
+        sum = (sum ^ rd32(ram, (at + 0x20 + u32(u64(end - at - 0x20) * k / 5)) & ~3u)) * 0x9E3779B1u, sum ^= sum >> 15;
+    return sum | 1;
+}
+
+void place_part(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, const std::function<void(const Placed (&)[3])>& to) {
+    struct Corner {
+        float v[11]; // the place times w, the colour, the texture's place and the depth's shift
+    };
+    const auto corner = [&](u32 i) {
+        const MeshCorner& c = mesh.corners[i];
+        Corner r;
+        for (u32 k = 0; k < 4; k++)
+            r.v[k] = at.clip[0][k] * c.x + at.clip[1][k] * c.y + at.clip[2][k] * c.z + at.clip[3][k];
+        for (u32 k = 0; k < 4; k++)
+            r.v[4 + k] = float(c.rgba >> (8 * k) & 0xFF);
+        r.v[7] *= at.alpha;
+        r.v[8] = c.s + (part.scrolls ? at.scroll[0] : 0), r.v[9] = c.t + (part.scrolls ? at.scroll[1] : 0), r.v[10] = c.bias;
+        return r;
+    };
+    constexpr float kNear = 1.0f, kWide = 4095, kDeep = 16777215;
+    const auto inside = [&](const Corner& c, int side) { // how far within
+        switch (side) {
+        case 0: return c.v[3] - kNear;
+        case 1: return c.v[0];
+        case 2: return kWide * c.v[3] - c.v[0];
+        case 3: return c.v[1];
+        case 4: return kWide * c.v[3] - c.v[1];
+        case 5: return kDeep * c.v[3] - c.v[2];
+        default: return c.v[2];
+        }
+    };
+    const int sides = part.backdrop ? 5 : 7; // its depth is the farthest there is, whatever comes out
+    for (u32 k = part.first; k + 2 < part.first + part.count; k += 3) {
+        Corner poly[12], next[12];
+        u32 n = 3;
+        for (u32 j = 0; j < 3; j++)
+            poly[j] = corner(mesh.order[k + j]);
+        for (int side = 0; side < sides && n >= 3; side++) {
+            u32 m = 0;
+            for (u32 j = 0; j < n; j++) {
+                const Corner &a = poly[j], &b = poly[j + 1 == n ? 0 : j + 1];
+                const float da = inside(a, side), db = inside(b, side);
+                if (da >= 0)
+                    next[m++] = a;
+                if ((da >= 0) != (db >= 0)) {
+                    const float t = da / (da - db);
+                    for (u32 i = 0; i < 11; i++)
+                        next[m].v[i] = a.v[i] + (b.v[i] - a.v[i]) * t;
+                    m++;
+                }
+            }
+            n = m;
+            std::copy(next, next + n, poly);
+        }
+        if (n < 3)
+            continue;
+        Placed p[12];
+        for (u32 j = 0; j < n; j++) {
+            const float* const v = poly[j].v;
+            const float q = 1 / v[3];
+            p[j] = {v[0] * q, v[1] * q, part.backdrop ? 0 : std::clamp(v[2] * q + v[10], 0.0f, kDeep), {v[4], v[5], v[6], v[7]},
+                    std::clamp(at.fog + at.fog_by_w * v[3], 0.0f, 255.0f), v[8] * q, v[9] * q, q};
+        }
+        float area = 0;
+        for (u32 j = 1; j + 1 < n; j++)
+            area += (p[j].x - p[0].x) * (p[j + 1].y - p[0].y) - (p[j + 1].x - p[0].x) * (p[j].y - p[0].y);
+        if (!part.both_sides && (at.turned ? area > 0 : area < 0) != kFrontIsNegative)
+            continue;
+        for (u32 j = 1; j + 1 < n; j++)
+            to({p[0], p[j], p[j + 1]});
+    }
+}
 
 std::shared_ptr<const Mesh> bake(ByteSpan block, u32 base, u32 offset) {
     static Gs nowhere;
-    static std::atomic<u64> ids{0};
     Baker b(nowhere);
     const u32 buffer[2] = {0x03000000 | base, 0x02000000 | offset};
     b.feed(reinterpret_cast<const u8*>(buffer), sizeof buffer);
     b.feed(block.data(), block.size());
     if (!b.good || b.mesh.parts.empty())
         return nullptr;
-    b.mesh.id = ++ids;
+    b.mesh.id = ++g_ids;
     return std::make_shared<Mesh>(std::move(b.mesh));
 }
 

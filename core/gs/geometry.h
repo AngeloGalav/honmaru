@@ -8,6 +8,7 @@
 
 #include "base/near_map.h"
 #include "gs/mesh.h"
+#include "gs/scene.h"
 #include "gs/vif.h"
 
 namespace t4r::gs {
@@ -18,10 +19,16 @@ typedef s32 I4 __attribute__((vector_size(16)));
 class Geometry : public Vif1 {
   public:
     using Vif1::Vif1;
+    struct Model { // of the scene's, in place of its packets
+        std::shared_ptr<const Mesh> mesh;
+        ModelAt at;
+    };
+    std::span<const Model> models; // the frame's
 
   protected:
     void run(u32 pc) override;
     bool block(u32 at, ByteSpan data) override;
+    void marked(u32 number) override;
 
   private:
     enum class Stage { plain, scroll, lit };

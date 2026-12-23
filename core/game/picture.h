@@ -7,11 +7,14 @@
 #include <atomic>
 #include <memory>
 #include <span>
+#include <unordered_map>
+#include <vector>
 
 #include "base/bytes.h"
 #include "gs/draw.h"
 #include "gs/geometry.h"
 #include "gs/gs.h"
+#include "gs/scene.h"
 #include "scene/canvas.h"
 
 namespace t4r {
@@ -27,6 +30,7 @@ public:
         u32 lists = 0, rest = 0;
         std::atomic<u32> geometry{0}; // maybe on another thread
     } spent; // microseconds, added up for whoever clears them
+    bool models = true; // the stage's models from its file; false: through the display list, to compare
     bool wide = true; // what is painted fills a wide screen (Canvas::scene)
 
 private:
@@ -35,8 +39,24 @@ private:
     struct Lists {
         std::unique_ptr<u8[]> bytes;
         u32 size = 0, room = 0;
+        std::vector<gs::Geometry::Model> models;
     } lists_[3];
     u32 turn_ = 0;
+    // The stage's models, by where the loader put them (gs/scene.h).
+    class Models final : public gs::ModelSink {
+      public:
+        bool has(ByteSpan ram, u32 model) override;
+        u32 add(const gs::ModelAt& at) override { return to->push_back({last_, at}), u32(to->size() - 1); }
+        std::vector<gs::Geometry::Model>* to = nullptr;
+
+      private:
+        struct Known {
+            u32 sum = 0;
+            std::shared_ptr<const gs::Mesh> mesh;
+        };
+        std::unordered_map<u32, Known> known_;
+        std::shared_ptr<const gs::Mesh> last_;
+    } stage_;
     gs::Gs gs_;
     gs::Geometry geometry_;
 };

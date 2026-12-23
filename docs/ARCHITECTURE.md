@@ -49,7 +49,9 @@ The first prototypes (the asset browser, the first fight, select and title scree
 
 - **No game data in the repo, none written to disk.** Everything is read from the user's image on demand. Only the developer tools extract, and only to `build/` when asked.
 - **The game sees a DualShock 2.** It reads the pad's word as the original does. Remapping lives in the port.
-- **Decode through hardware models where the data depends on them.** PS2 textures only make sense through GS memory; VU-generated geometry is modelled the same way.
+- **Draw from the files, not through a model of the hardware (decision D24, Angelo 2026-12-24).** What is drawn becomes plain corners, triangles and materials read from the
+  game's files, with no display list, VU1 or GS registers in between; stages first (docs/specs/native_scene.md). What has no such way yet still goes through the hardware
+  models, which stay as the reference each replacement is compared with.
 - **The fight core is exact.** The game's code reproduces the original's order of operations and PS2 single-precision rounding, checked with the differential harness. It is
   deterministic, so replays and the demos play out as on the PS2.
 

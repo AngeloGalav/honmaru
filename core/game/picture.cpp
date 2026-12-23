@@ -6,8 +6,21 @@
 
 #include "fight/dispatch.h"
 #include "fight/draw_frame.h"
+#include "fight/draw_nodes.h"
 
 namespace t4r {
+
+bool GamePicture::Models::has(ByteSpan ram, u32 model) {
+    model &= 0x1FFFFFFF;
+    const u32 sum = gs::stage_model_sum(ram, model);
+    if (sum == 0 || to->size() >= 0xFFFF)
+        return false;
+    Known& k = known_[model];
+    if (k.sum != sum)
+        k = {sum, gs::stage_model(ram, model)};
+    last_ = k.mesh;
+    return last_ != nullptr;
+}
 
 size_t GamePicture::send(ByteSpan ram) {
     size_t tags = 0;
@@ -25,12 +38,16 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     const auto t0 = now();
     fight::dispatch_set_sp(0x01FFFF00);
     fight::dispatch(ram, 0x1FFA70, nullptr, 0);
+    Lists& l = lists_[turn_];
+    l.models.clear();
+    stage_.to = &l.models;
+    fight::draw_models_to(models ? &stage_ : nullptr);
     fight::draw_list_open(true);
     fight::draw_frame(ram, fight::hook_call_f);
     fight::draw_list_open(false);
+    fight::draw_models_to(nullptr);
     const auto t1 = now();
     if (cv.painter()) {
-        Lists& l = lists_[turn_];
         l.size = fight::draw_list_most() + 16 - fight::kDrawList;
         if (l.size > l.room)
             l.room = l.size + 65536, l.bytes = std::make_unique_for_overwrite<u8[]>(l.room);
@@ -38,6 +55,7 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
         const auto work = [this, ram, &l] {
             const auto t = std::chrono::steady_clock::now();
             geometry_.copy_of = {fight::kDrawList, {l.bytes.get(), l.size}};
+            geometry_.models = l.models;
             send(ram);
             gs_.sync();
             spent.geometry += u32(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t).count());
@@ -49,6 +67,7 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
             return;
         }
     }
+    geometry_.models = l.models;
     send(ram);
     const auto t2 = now();
     if (timed)

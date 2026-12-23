@@ -276,6 +276,11 @@ class Clipper {
 
 } // namespace
 
+namespace {
+T4R_THREAD_LOCAL gs::ModelSink* s_models = nullptr;
+}
+void draw_models_to(gs::ModelSink* sink) { s_models = sink; }
+
 NodeMatrices node_matrices(std::span<u8> ram, StepCall call, u32 node, u32 fighter, u32 sp) {
     NodeMatrices m;
     m.world = load_m(ram, node);
@@ -317,6 +322,18 @@ V4 shadow_lamp(ByteSpan ram) {
 }
 
 void draw_node(std::span<u8> ram, StepCall call, u32 node, NodeMatrices& m) {
+    if (s_models && ram[node + 0xA5] != 1 && s_models->has(ram, rd32(ram, node + 0x98))) {
+        const auto f = [](u32 v) { return F::raw(v).host(); };
+        gs::ModelAt at;
+        for (u32 r = 0; r < 4; r++)
+            for (u32 k = 0; k < 4; k++)
+                at.clip[r][k] = f(m.screen[r].v[k]);
+        at.scroll[0] = f(rd32(ram, node + 0x78)), at.scroll[1] = f(rd32(ram, node + 0x7C)), at.alpha = f(rd32(ram, node + 0x74));
+        at.fog = f(m.lights[1].v[3]), at.fog_by_w = f(m.lights[0].v[3]);
+        at.turned = rd32(ram, rd32(ram, node + 0x84) + 0x50) & 0x1000;
+        Packet().w(0x10000000, 0, gs::kModelMark | s_models->add(at), 0).send(ram);
+        return;
+    }
     const Out out{ram, call};
     Mat back = rigid_inverse(m.world);
     back[3] = {};

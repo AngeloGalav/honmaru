@@ -4,8 +4,12 @@
 
 #include "fight/draw_list.h"
 #include "fight/skeleton_steps.h"
+#include "gs/scene.h"
 
 namespace t4r::fight {
+
+// Where the models that can be drawn without packets go, on this thread; null: all of them as the original does.
+void draw_models_to(gs::ModelSink* sink);
 
 struct NodeMatrices { // the original's 0x150-byte block
     vec::Mat world, screen, lamps, lights, view;

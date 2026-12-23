@@ -6788,3 +6788,12 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
   frames 1000 and 1100 are the same bytes in all four ways of drawing the models.
 - The full original-against-port suite on this code: 1,591 of 1,593 jobs pass; `record_scan` and
   `mode4_challenger` fail, as before.
+
+## 2026-12-24 — D24: the picture without the PS2's drawing; the first stage models are native
+
+- **Decision (Angelo):** the Vita waits. In the core, stages and then everything else become basic primitives, without simulated PS2 operations (plan D24, ARCHITECTURE.md).
+- **Done:** stage models of plain and shifting-texture strips are read from the stage's file into meshes and drawn without packets, VU1 or the EE's clipper. Way, state and checks:
+  `docs/specs/native_scene.md`. In a count over six fights, all but one model are native on the later stages and 281 of 345 on the first.
+- The recompilation (`external-tools/Tekken4NativeRecomp`) was looked at for this: it runs the VU1 programs compiled ahead of time and passes GS packets on, and has nothing on the stage format.
+
+**Next step:** the lit, mirroring and projected strips; then materials with decoded textures in place of registers and GS memory; then bystanders, fighters, shadows, effects, 2D.

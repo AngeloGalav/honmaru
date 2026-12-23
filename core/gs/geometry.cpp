@@ -199,6 +199,22 @@ bool Geometry::block(u32 at, ByteSpan data) {
     return true;
 }
 
+void Geometry::marked(u32 number) {
+    if (number >= models.size())
+        return;
+    static constexpr u32 kDouble[2] = {0x03000010, 0x020001F8}; // the double buffer as a model's packets leave it
+    feed(reinterpret_cast<const u8*>(kDouble), sizeof kDouble);
+    const Model& m = models[number];
+    MeshPlace p;
+    p.id = ++instance_;
+    std::memcpy(p.clip, m.at.clip, sizeof p.clip);
+    p.scroll[0] = m.at.scroll[0], p.scroll[1] = m.at.scroll[1], p.fog = m.at.fog, p.fog_by_w = m.at.fog_by_w, p.alpha = m.at.alpha, p.turned = m.at.turned;
+    const bool taken = gs_.takes(m.mesh);
+    for (const MeshPart& part : m.mesh->parts)
+        gs_.mesh(*m.mesh, part, p, taken);
+    turns(m.mesh->calls);
+}
+
 void Geometry::load_instance() {
     instance_++;
     for (u32 k = 0; k < 4; k++)
