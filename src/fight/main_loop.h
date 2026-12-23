@@ -12,6 +12,7 @@ namespace t4r::fight {
 // Its three parts: up to the mode's handler, the handler, and after it (0x1978D0 is where the mode changes).
 void main_loop_head(std::span<u8> ram, StepCall call, u32 pad1, u32 pad2);
 void main_loop_mode(std::span<u8> ram, StepCall call);
+void boot_frame(std::span<u8> ram, StepCall call); // 0x229C38
 void main_loop_tail(std::span<u8> ram, StepCall call);
 void main_loop_frame(std::span<u8> ram, StepCall call, u32 pad1, u32 pad2);
 

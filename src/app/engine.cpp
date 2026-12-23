@@ -156,6 +156,21 @@ bool Engine::init(const Options& opt, std::string& err) {
     return true;
 }
 
+MemoryCard& Engine::card() {
+    if (!card_) {
+        std::filesystem::path root;
+        if (const char* at = std::getenv("T4R_SAVES"); at && *at) {
+            root = at;
+        } else if (char* pref = SDL_GetPrefPath(nullptr, "t4r")) {
+            root = std::filesystem::path(reinterpret_cast<const char8_t*>(pref)) / "memcard";
+            SDL_free(pref);
+        }
+        std::fprintf(stderr, "saves: %s\n", root.string().c_str());
+        card_ = std::make_unique<MemoryCard>(root);
+    }
+    return *card_;
+}
+
 Engine::~Engine() {
     stack_.clear();
     sound_.close();

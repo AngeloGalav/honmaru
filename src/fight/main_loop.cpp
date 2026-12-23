@@ -513,14 +513,52 @@ void main_loop_mode(std::span<u8> ram, StepCall call) {
     }
 }
 
+// Main mode 0: the resident files, the memory card's system data, then the notice.
+void boot_frame(std::span<u8> ram, StepCall call) {
+    const Out out{ram, call};
+    const auto next = [&](u32 state) { out(0x197A18, {state}); };
+    switch (out(0x197A28)) {
+    case 0:
+        out(0x229B90);
+        next(1);
+        break;
+    case 1:
+        if (out(0x2291A8) == 0)
+            break;
+        out(0x231B70);
+        next(2);
+        break;
+    case 2:
+        if (out(0x231730) != 0)
+            break;
+        out(0x1E1F98);
+        out(0x229C10);
+        out(0x1EDC00);
+        next(3);
+        break;
+    case 3:
+        if (out(0x1EDC10) != 0)
+            break;
+        out(0x197CB8, {out(0x22A0D8)});
+        out(0x2210D8);
+        out(0x197CA8, {1});
+        out(0x197888, {5, 0});
+        break;
+    default: break;
+    }
+    out(0x1EDB78);
+}
+
 void main_loop_tail(std::span<u8> ram, StepCall call) {
     const Out out{ram, call};
     out(0x1DE5B8);
+    out(0x2315F8);
     out(0x1EFFA8);
     if (out(0x215E50, {8}) != 0)
         out(0x240228);
     for (u32 step : {0x22CAA0u, 0x233768u, 0x1978D0u, 0x215648u, 0x2157D8u, 0x20A1E0u, 0x228D90u, 0x222958u, 0x223EB8u, 0x214CB8u})
         out(step);
+    out(0x22E040); // the card's driver
 }
 
 void main_loop_frame(std::span<u8> ram, StepCall call, u32 pad1, u32 pad2) {

@@ -13,6 +13,7 @@
 #include "audio/audio.h"
 #include "audio/sound_system.h"
 #include "input/pad.h"
+#include "save/memory_card.h"
 #include "vfs/vfs.h"
 
 union SDL_Event;
@@ -62,6 +63,7 @@ public:
     Vfs& vfs() { return *vfs_; }
     AudioDevice& audio() { return audio_; }    // the films'
     SoundSystem& sound() { return sound_; } // the game's own
+    MemoryCard& card();                      // the saves' folder: T4R_SAVES, or the user's own data folder
     // The pad bits held this frame (virtual pad + the --pad script) and the full pad state:
     // the fight screen feeds these through the ported pad pipeline every frame (input.md).
     uint32_t pad_held() const { return held_; }
@@ -97,6 +99,7 @@ public:
     uint32_t held_ = 0; // pad + script bits held on the current frame
     AudioDevice audio_;
     SoundSystem sound_;
+    std::unique_ptr<MemoryCard> card_;
     Framebuffer fb_;
     std::vector<std::unique_ptr<Screen>> stack_;
     bool quit_ = false;

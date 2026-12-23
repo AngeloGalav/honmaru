@@ -6575,3 +6575,9 @@ stand-ins for sound in `text_screen.cpp` are gone. Pieces: `src/audio/spu2`, `sr
 - **Theater is in** (J8.8, `docs/specs/theater.md`, `src/fight/theater.*`): tests on a RAM of our own app in mode 13, 0 mismatches: `theater_parts` 3,020 samples, `theater_draw` 300
   (42,777 GS items). Seen in the app: the menu, the films' grid, the opening film, KAZUYA's prologue, a song played and stopped, EXIT. Its unlocked state was poked in
   (`T4R_FRONT_POKE`). Not checked: coming back from a film or a fight, the EMBU fights, the replays' list with replays (needs the card), anything against the console.
+- **The memory card is in** (J8.8, saves.md §7; `src/fight/card.*`, `card_jobs.cpp`, `src/save/memory_card.*`): a folder on the PC, `T4R_SAVES` or the user's data folder.
+  Tests, 0 mismatches: `card_driver` 600 samples, `card_states` 2,492, `card_sessions` 3,026 (whole saves, loads, listings and deletions; both sides' files are the same) on
+  `o_theater`; `card_playback` 2,600 and `card_boot` 200 on `practice_mode`; `main_loop_frames` 20 on each of two captures. Seen in the app: a load without data, a save, a load, MONO kept
+  across a restart, the first start's question of difficulty, a replay saved after an Arcade fight, listed, played to the same K.O. at 06, back in the list, and deleted.
+  Theater's unlock and the short round were poked in. Not checked in the app: AUTO SAVE, personal combos kept, overwriting, a real card's files.
+  **All menus are done. Next: the GPU renderer** (plan D8, SDL_GPU).

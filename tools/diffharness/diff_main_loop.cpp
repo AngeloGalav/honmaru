@@ -10,6 +10,7 @@
 #include <map>
 #include <string>
 
+#include "fight/card.h"
 #include "fight/dispatch.h"
 #include "fight/main_loop.h"
 #include "state_run.h"
@@ -25,7 +26,7 @@ constexpr u32 kLoopHead = 0x196A28, kBackEdge = 0x196EEC;
 constexpr u32 kLeftOut[] = {
     0x29A660, 0x229B60, 0x286E60, 0x22A0E8, 0x2323A0, 0x22A128, 0x286EA8, 0x22A140, 0x2324C8, 0x22A578, 0x2325F8, 0x256B40, 0x1FF888, 0x244648,
     0x196940, 0x20DB98, 0x23A778, 0x246DC8, 0x247F80, 0x248498, 0x249A68, 0x1FEFE0, 0x22B6A0, 0x250988, 0x27FDE8, 0x251290, 0x2512B8, 0x1DCA28,
-    0x2512E0, 0x2329E0, 0x1EF428, 0x2211C0, 0x220B00, 0x213930, 0x2315F8, 0x1EF4D0, 0x1FFA70, 0x280620, 0x228D90, 0x231730, 0x22E040,
+    0x2512E0, 0x2329E0, 0x1EF428, 0x2211C0, 0x220B00, 0x213930, 0x1EF4D0, 0x1FFA70, 0x280620, 0x228D90,
     0x232A60, 0x227BD8, 0x287C00, 0x22A850,
     0x227568, 0x227598}; // the last two wait for the backdrop's video
 Ee* s_ee = nullptr;
@@ -69,6 +70,8 @@ DIFF_TEST(main_loop_frames, "0x1969F8, whole passes of the main loop without the
     for (u32 a : kLeftOut)
         ee.hle(a, [](Ee& e) { e.set_v0(0); }, "loop_stub");
     ee.hle(fight::kRpcBusy, [](Ee& e) { e.set_v0(0); }, "rpc_busy"); // the sound driver, silent (diff_sound_frame.cpp has the frame's own test)
+    for (u32 a : {fight::kMcSync, fight::kMcGetInfo, fight::kMcGetDir}) // no card
+        ee.hle(a, [](Ee& e) { e.set_v0(0); }, "card_library");
     ee.hle(0x222788, [](Ee& e) { e.set_v0(0); }, "rpc_bind");
     ee.hle(fight::kRpcCall, [](Ee& e) { e.set_v0(0); }, "rpc_call");
     ee.hle(0x221540, [&pad](Ee& e) { e.set_v0(e.g32(4) == 0 ? pad : 0); }, "pad");

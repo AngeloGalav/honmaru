@@ -32,15 +32,25 @@ namespace t4r {
 
 namespace {
 
+MemoryCard* g_card = nullptr;
+
 // Routines the ported select draw reaches without a port: none are expected; count them if any.
-fight::Ret menu_outside(std::span<u8>, u32 addr, const u32*, u32, const u32*, u32, u32) {
+fight::Ret menu_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32*, u32, u32) {
     // 0x22B6A0 ends every printer call: it draws and rewinds the text queue. Here the queue keeps
     // growing over the frame and is drawn once at its end (hud.md §5.3).
     if (addr == 0x22B6A0)
         return fight::Ret{};
-    // The memory card's start-up.
-    if (addr == 0x231B00)
-        return fight::Ret{1};
+    // The console's question at the start about progressive scan (triangle and cross held): a PC has no use for it.
+    if (addr == 0x1EDB78) {
+        ram[0x36EFA0] = 0;
+        return fight::Ret{};
+    }
+    // The console's card library: the saves' folder on the PC (saves.md §7.3).
+    u32 args[6] = {};
+    std::copy_n(a, std::min(n, 6u), args);
+    if (g_card)
+        if (const auto r = g_card->call(ram, addr, args))
+            return fight::Ret{*r};
     static std::vector<u32> seen;
     if (std::find(seen.begin(), seen.end(), addr) == seen.end()) {
         seen.push_back(addr);
@@ -193,6 +203,29 @@ void reset_select_entrance(std::span<u8> ram) {
         wr32(ram, at, 0);
 }
 
+// The message boxes' panels, in packet list 2 (saves.md §7.2): plain rectangles, under the texts.
+void draw_panels(std::span<const u8> ram, u32* px, int w, int h) {
+    constexpr u32 kStart = 0x1D00E80, kPointer = 0x1D40E88;
+    const u32 end = rd32(ram, kPointer) & 0x1FFFFFF;
+    for (u32 p = kStart; p + 0x60 <= end; p += 0x10) {
+        if (rd64(ram, p) != 0x51A3400000008001 || rd64(ram, p + 8) != 0xEEEEE)
+            continue;
+        const auto at = [&](u32 k, int origin) { return int(rd16(ram, p + k)) / 16 - origin; };
+        const u32 colour = rd32(ram, p + 0x30);
+        const int a = int(colour >> 24);
+        for (int y = std::max(at(0x42, 0x720), 0); y < std::min(at(0x52, 0x720), h); y++)
+            for (int x = std::max(at(0x40, 0x6C0), 0); x < std::min(at(0x50, 0x6C0), w); x++) {
+                u32& d = px[y * w + x];
+                u32 v = 0xFF000000;
+                for (int k = 0; k < 24; k += 8) {
+                    const int to = int(d >> k & 0xFF);
+                    v |= u32(std::clamp(((int(colour >> k & 0xFF) - to) * a >> 7) + to, 0, 255)) << k;
+                }
+                d = v;
+            }
+    }
+}
+
 // The text queue (text.md §3.1): records from 0x1CD07A8 until a size of 0. The frame rewinds only the write
 // pointer, so a capture still holds the last frame's records.
 // The records from 0x1CD07A8 up to `end` (0x1CD07A0's pointer); with end = 0, up to a zero size (what a
@@ -326,10 +359,11 @@ bool FrontScreen::init(Engine& eng, std::string& err) {
             return false;
         live_menu_ = true;
         menu_seed_ = seed_;
-        // The console starts on the notice (main mode 5), then the opening film and the title.
-        if (const char* at = std::getenv("T4R_BOOT_MODE"); !boot(eng, err, at ? u32(std::atoi(at)) : 5))
+        // The console starts with the memory card (main mode 0), then the notice, the opening film and the title.
+        if (const char* at = std::getenv("T4R_BOOT_MODE"); !boot(eng, err, at ? u32(std::atoi(at)) : eng.progress_imported() ? 5 : 0)) // an imported card is loaded already
             return false;
-        if (rd32(seed_, 0x357D38) != 5 && rd32(seed_, 0x357D3C) != 5)
+        const auto starts = [&](u32 m) { return rd32(seed_, 0x357D38) == m || rd32(seed_, 0x357D3C) == m; };
+        if (!starts(0) && !starts(5))
             wr32(seed_, 0x357D94, 0); // the notice says the resident files are in: without it, here
         return enter(seed_);
     }
@@ -381,7 +415,8 @@ bool FrontScreen::boot(Engine& eng, std::string& err, u32 mode) {
         std::copy_n(eng.progress(), 0x88, seed_.begin() + 0x36C2B8);
         fight::dispatch(seed_, 0x1E1F98, nullptr, 0);
     }
-    seed_[0x36C2EE] = 1; // the first-run difficulty choice counts as made: its screen isn't drawn yet
+    if (mode != 0)
+        seed_[0x36C2EE] = 1; // straight to a mode: without the question of the first time
     loop_tail(seed_); // takes the pending mode
     return true;
 }
@@ -492,6 +527,8 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
         g_disc = &eng.vfs().disc();
         const u32 mode = rd32(ram_, 0x357D38);
         g_sound = &eng.sound();
+        g_card = &eng.card();
+        wr32(ram_, 0x1D40E88, 0x21D00E80); // packet list 2, the boxes' panels, starts empty each frame
         g_sound->ensure_started(ram_);
         if (std::getenv("T4R_FIGHT_DEBUG") && mode != shown_mode_)
             std::fprintf(stderr, "f%d mode %u kind %u\n", frame_, mode, rd32(ram_, 0x2A8BF8));
@@ -576,7 +613,7 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
                 wr32(ram_, rd32(ram_, 0x2A9424) + 0x6BC, 0x10000);
             }
             loop_tail(ram_);
-        } else if (mode == 1 || mode == 5 || mode == 9 || mode == 7 || mode == 11 || mode == 12 || mode == 13) { // the logo, the notice, the end of the game, the quick select, the records, the results, the Theater
+        } else if (mode == 0 || mode == 1 || mode == 5 || mode == 9 || mode == 7 || mode == 11 || mode == 12 || mode == 13) { // the start (with the memory card), the logo, the notice, the end of the game, the quick select, the records, the results, the Theater
             g_backdrop = &backdrop_;
             wr32(ram_, 0x1CD07A0, 0x1CD07A8); // the text queue
             wr32(ram_, kPacketPtr1, kPacketStart1);
@@ -690,10 +727,10 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
         if (scene) {
             draw_scene(ram, px.data());
             if (have_text_)
-                draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
+                draw_panels(ram, px.data(), 640, 448), draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
         } else if ((state >= 6 && state <= 8) || state == 0x17) {
             if (have_text_) // its heading, which 0x22B6A0 draws before the lists: the backdrop darkens it
-                draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
+                draw_panels(ram, px.data(), 640, 448), draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
             lists_.draw_vs_and_reset(ram, px.data(), 640, 448);
         } else if (live_menu_ && state >= 10) {
             draw_scene(ram, px.data());
@@ -721,13 +758,13 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
                 for (u32& p : px)
                     p = 0xFF000000 | u32(int(p & 0xFF) * light >> 7) | u32(int(p >> 8 & 0xFF) * light >> 7) << 8 | u32(int(p >> 16 & 0xFF) * light >> 7) << 16;
             if (have_text_)
-                draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
+                draw_panels(ram, px.data(), 640, 448), draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
         }
     } else if (mode_now == 11) { // the records over their stage
         if (state >= 2 && state < 5 && live_menu_)
             draw_scene(ram, px.data());
         if (have_text_)
-            draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
+            draw_panels(ram, px.data(), 640, 448), draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
         lists_.draw_records_and_reset(ram, px.data(), 640, 448);
     } else if (mode_now == 1 || mode_now == 5)
         lists_.draw_title_and_reset(ram, px.data(), 640, 448);
@@ -737,8 +774,8 @@ void FrontScreen::draw(Engine& eng, Framebuffer& fb) {
         lists_.draw_and_reset(ram, px.data(), 640, 448);
     // The direct glyph packets (the timer digits) go over the lists. The static view draws the
     // capture's own buffer; the run, what the ported code wrote this frame.
-    if (have_text_ && (menu || (live_menu_ && (mode_now == 1 || mode_now == 5 || mode_now == 7 || mode_now == 9 || mode_now == 12 || mode_now == 13)))) // what the menu printed this frame
-        draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
+    if (have_text_ && (menu || (live_menu_ && (mode_now == 0 || mode_now == 1 || mode_now == 5 || mode_now == 7 || mode_now == 9 || mode_now == 12 || mode_now == 13)))) // what the menu printed this frame
+        draw_panels(ram, px.data(), 640, 448), draw_text_queue(ram, text_, px.data(), 640, 448, rd32(ram, 0x1CD07A0));
     else if (have_text_ && !run_ && !live_menu_) // the static view: the capture's queued text (the printer's draw, 0x22B6A0)
         draw_text_queue(ram, text_, px.data(), 640, 448);
     if (have_text_)

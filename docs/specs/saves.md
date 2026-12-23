@@ -188,3 +188,30 @@ character's name and its costume-0 file.
   - the job runner's start states 0x16/0x1A. In the card driver (`fn 0x0022E040`, state word `0x01CD53AC`),
     driver state 0x16 scrambles and writes and 0x19→0x1A reads and unscrambles. Those are the driver's own
     states, not the job's, and which job states reach them is unknown.
+
+## 7. The driver and the jobs, whole (verified: `card_driver`, `card_states`, `card_sessions`)
+
+Port: `src/fight/card.*`, `src/fight/card_jobs.cpp`; the PC's side `src/save/memory_card.*`.
+
+### 7.1 The driver, `0x22E040`, once a frame late in the main loop
+
+State at `0x1CD53A0`: +8 the library's command in flight, +0xC state, +0x10 next state, +0x50 formatted, +0x54 result, +0x64 raw status,
++0x84 request, +0x88 busy, +0xB0 path. The request is at `0x1CD5850`. `0x22ED20` resets it. With a command in flight it asks the library
+(`0x294E80`) and goes on when the command has ended; else it takes the step of its state.
+
+### 7.2 The jobs, `0x2315F8`, once a frame early in the tail
+
+- `0x1CD58C0`: +0 state (0 none; 89 states, table `0x31F768`), +1 busy, +2 result (1 done, 2 refused), +3 auto save off, +4 status, +8 raw
+  status, +0xC next state, +0x10 delay, +0x18 icon type, +0x1C folder, +0x5C file, +0x9C title, +0xE0/+0xE4 buffer and size, +0xE8..+0xF0
+  the listing, +0x140 the replay's mark, +0x180 pads that may answer, +0x190 the box.
+- `0x231730` tells whether a job runs. The start's mode 0 (`0x229C38`) waits for the files, starts the load `0x231B70`, waits for it, then goes to the notice.
+- Messages are lines of resource 0x5F (0x60 and 0x61 in other languages). The box's panel is a plain rectangle in packet list 2 (`0x1D00E80`, pointer
+  `0x1D40E88`), its texts are in the text queue.
+- A replay can be saved once the Theater is unlocked (byte `0x36C32D`): SELECT at the end of the last round (`0x1BD3F0`), then `0x19C900`.
+- Playback: `0x19BCA8` rewinds the round's inputs and puts back the stage's breakables, `0x19BC88` the seed. `0x19C028` gives a fighter's input for the frame: entries
+  of 4 bytes, +0 buttons, +2 frames it lasts, +3 presses it adds. The end of the list sets `0x2AC860`.
+
+### 7.3 The folder on the PC
+
+Folders and files as on the card. A character that a file system may refuse is written `%XX`. A file is written beside its name (`.part`) and
+renamed when it is closed. The files' contents are the console's own; loading one here from a real card is checked only for system data (§5).

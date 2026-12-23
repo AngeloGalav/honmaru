@@ -10,11 +10,12 @@ What the build does differently from the PS2 original, as of 2026-12-22 (tried o
 | ARCADE, TIME ATTACK, SURVIVAL | From the select to the fights; whole runs not checked yet |
 | TEAM BATTLE | Its select works; a whole match from the menu isn't checked yet |
 | VS BATTLE | Needs a second pad, as in the original; not checked yet |
-| PRACTICE | The page of settings, the lines over the fight, the recorder, the dummy's behaviours and the list's demonstrations are the game's; moves can't be kept on a memory card yet |
+| PRACTICE | The page of settings, the lines over the fight, the recorder, the dummy's behaviours and the list's demonstrations are the game's |
 | TRAINING | The commands against the clock and the table of times, with the name's entry |
 | TEKKEN FORCE | The four stages, the page after each one, the way to the next, the names after the last. Run through by an automatic player, stage by stage; nobody has played it by hand yet |
-| OPTIONS | Every page is the game's. LOAD DATA and SAVE DATA do nothing: there is no memory card yet |
-| THEATER | The game's own (it shows once unlocked, as on the console). REPLAY finds none until the memory card is in |
+| OPTIONS | The game's own, with LOAD DATA, SAVE DATA and AUTO SAVE. The memory card in slot 1 is a folder on the PC (`T4R_SAVES`, or `t4r/memcard` in the user's data folder); it is always there, formatted and with room |
+| Start | The memory card's system data is loaded before the notice, as on the console. The question about progressive scan (triangle and cross held at the start) is left out |
+| THEATER | The game's own (it shows once unlocked, as on the console). Replays are saved, listed, played and deleted by the game's own code |
 
 ## In a fight
 
