@@ -297,7 +297,28 @@ Record 10: `{F065} Demo`, `{F065} Play   {F077} Re-record Combo   {F066} Instruc
   (+0xC, +0x10) and a font (+0x14). (verified, Ghidra) Inferred: a caption/list layout used by the menu screens.
 - Records 119 and 236 contain blocks whose first 8 bytes are `CAPT   ` (64 bytes each). Format: **unknown**.
 
-## 9. Unknown / next
+## 9. The films' captions and the talks before a fight (verified: `film_captions`, `film_caption_light`, `talk_lines`; port `core/fight/film_captions.cpp`)
+
+**Films.** While a film plays, `0x229710(n)` runs each frame, n = the pictures decoded so far, the skipped first ones counted. `0x2296B8` has
+set `0x1CCAF30` (1: the pictures of the table are scaled by 50/60), `0x1CCAF34` (the caption to come; from `0x31D878 + 8 * film`) and
+`0x1CCAF3C` (the first text of the film's file). The texts are those `0x1FECD0` lists at `0x39B128` (count `0x39B228`); `0x1FED98(i)`
+gives one, or the filler `u32@0x356984` past the end.
+
+- A caption is `{u16 flags, s16 from, s16 to, s16 text}`; a record whose text is negative ends the table. It shows for from <= n < to.
+- `flags & 0xF` is the place: 1 → 3; 2, 3 → 1; 4, 5, 6 → 2 with the text before it at 1; 7 → 4; 8 → 5 with the text before it at 4;
+  else 0. `flags & 0x400`: colour 0 and not 7, which the printer does not use.
+- Alpha (`0x229330`): 0x80; `& 0x100` comes in, `(n-from) * 0x80 / (to-from)`; `& 0x200` goes out, `0x80 - (n-from) * 0x80 / (to-from-3)`,
+  at least 0. The text before it, with place 4, stays at 0x80.
+- Height (`0x2293B0`), by the lines: one: 0x16E, at place 3 0xC4, 4 0x160, 5 0x17E; two: places 0 to 3 0x160, 100, 0xFA, 0xB6; three:
+  places 0 and 1 0x156, 0x5A. Other pairs read the stack in the original; the port uses the height of place 0. Font 7, colour 7, in a box
+  of 0x280 x 0x30 at x 0.
+- `0x22AAA8(on)` sends the text to a page of its own, cleared first; the display lays it over the film (the last part **inferred**). The
+  port draws the text over the picture.
+
+**Talks.** Before a story's last fights the record codes 0xA0 to 0xA3 print a line of the help texts for as long as it is said: `0x1FEE60(font, colour, y)`
+text 0xE5, `0x1FEED8(font, colour, y, id)` text id when below 0xF1; box 0x280 x 0x18 at (0, y), y = `u32@0x357854`.
+
+## 10. Unknown / next
 
 - Which routine draws the DATA.BIN text records, and the exact meaning of 0x03 and 0x10.
 - PAL language selection (`fn 0x00197C80`): NTSC-U returns 0 for the Japanese tables, and the English strings are

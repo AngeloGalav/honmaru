@@ -63,6 +63,7 @@ public:
     void set_display(size_t line, int value) override;
     float shape() const override;
     bool wide_bars() const override { return settings_.bars != 0; }
+    bool cut_films() const override { return gpu_ && settings_.films == 2; }
     bool wide_stories() const override { return settings_.stories != 0; }
     bool endless_select() const override { return settings_.endless != 0; }
     void set_endless_select(bool on) override;
@@ -95,6 +96,7 @@ private:
     std::unique_ptr<Game> game_;
     SoundOut sound_out_; // before the game goes
     const u32* pixels_ = nullptr;
+    bool film_up_ = false; // the picture has a film's shape
     bool quit_ = false;
 };
 

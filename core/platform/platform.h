@@ -95,6 +95,8 @@ public:
     virtual float shape() const { return 4.0f / 3; }
     // On a wider picture, the fight's life bars go from side to side of it instead of the console's.
     virtual bool wide_bars() const { return false; }
+    // The films, in a picture of shape(): without their top and bottom.
+    virtual bool cut_films() const { return false; }
     // On a wider picture, the story's paintings are drawn out to its sides instead of keeping the console's shape.
     virtual bool wide_stories() const { return false; }
     // The fighters' select without its 30 seconds: a row of the game's options that the console doesn't have, kept by the port.

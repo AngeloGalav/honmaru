@@ -110,7 +110,7 @@ void App::set_display(size_t line, int value) {
     settings_.save(settings_file_);
 }
 
-float App::shape() const { return gpu_ ? kShapes[settings_.shape] : 4.0f / 3; }
+float App::shape() const { return !gpu_ ? 4.0f / 3 : film_up_ ? (settings_.films == 0 ? 4.0f / 3 : 16.0f / 9) : kShapes[settings_.shape]; }
 
 void App::apply_look() {
     if (gpu_)
@@ -256,6 +256,8 @@ int App::run() {
     for (int frame = 0; !quit_ && (options_.frames <= 0 || frame < options_.frames); frame++) {
         events();
         if (gpu_) {
+            if (const bool film = game_->film() != nullptr; film != film_up_)
+                film_up_ = film, apply_look();
             int w = 0, h = 0;
             SDL_GetWindowSizeInPixels(window_, &w, &h);
             gpu_->begin(w, h);

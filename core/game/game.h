@@ -63,6 +63,7 @@ private:
     void forget_pictures();
     void step(u32 pad, std::optional<u32> second);
     void start_film();
+    Shown film_frame(); // a field of the film, and its captions
     void collect(std::vector<fight::LayoutGsCmd>& gs, std::initializer_list<u32> draws); // the 2D of a mode, by its draw routines
     void draw(const Canvas& cv);
     void draw_scene(const Canvas& cv);
@@ -87,6 +88,8 @@ private:
     BackdropVideo backdrop_;               // the looping video behind the lists (menus.md §9.15)
     std::unique_ptr<GamePicture> picture_; // the fights, their stages and the story's scenes
     std::unique_ptr<Film> film_;
+    s32 film_first_ = 0; // its first picture that is shown
+    std::shared_ptr<const gs::Texture> film_picture_; // for a painter
     u32 film_how_ = 0; // how the film ended (film_over)
     std::vector<u32> px_, last_px_;
     float narrow_ = 1; // Canvas::narrow

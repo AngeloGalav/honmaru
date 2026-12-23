@@ -207,11 +207,38 @@ void Game::start_film() {
     film_how_ = 0;
     sound_.film();
     const u32 which = rd32(ram_, 0x1CCABA8);
+    film_first_ = s16(rd16(ram_, 0x31D690 + 16 * which + 4));
     auto film = std::make_unique<Film>();
     if (std::string err; film->open(on_, disc_, int(which), err))
         film_ = std::move(film);
     else
         std::fprintf(stderr, "game: film %u: %s\n", which, err.c_str());
+}
+
+// The film's picture, then its captions (0x229710, text.md §9), which the console lays over it at the display.
+Game::Shown Game::film_frame() {
+    const bool fresh = film_->fields() % 2 == 0;
+    film_->draw(px_.data());
+    wr32(ram_, kPanelsEnd, kPanelsEmpty);
+    wr32(ram_, kTextsEnd, kTexts);
+    const u32 picture = u32(film_first_ + (film_->fields() - 1) / 2);
+    fight::dispatch_set_sp(kStack);
+    fight::dispatch_set_outside(main_menu_outside);
+    fight::dispatch(ram_, 0x229710, &picture, 1);
+    gs::Painter* const painter = on_.painter();
+    Canvas cv = painter ? Canvas(*painter) : Canvas(px_.data(), kWidth, kHeight);
+    if (painter) {
+        cv.narrow = std::min(4.0f / 3 / on_.shape(), 1.0f);
+        if (fresh || !film_picture_)
+            film_picture_ = rgba_texture(px_.data(), kWidth, kHeight);
+        const double cut = on_.cut_films() ? kHeight * 16 / 8.0 : 0;
+        Canvas whole = cv;
+        whole.whole = true;
+        whole.sprite(cv.state(film_picture_, {.linear = true}), {.x = 0, .y = 0, .u = 0, .v = cut}, {.x = kWidth * 16, .y = kHeight * 16, .u = kWidth * 16.0, .v = kHeight * 16 - cut});
+    }
+    if (have_text_)
+        draw_text_queue(ram_, text_, cv, rd32(ram_, kTextsEnd));
+    return painter ? Shown{.painted = true} : Shown{.pixels = px_.data()};
 }
 
 // The way out of a mode is Select pressed while Start is held (0x1DDF80, input.md §1). The other way round did nothing, and on the
@@ -235,9 +262,9 @@ Game::Shown Game::frame(u32 pad, std::optional<u32> second) {
         constexpr int kSkipDelay = 20; // mpeg2_fmv.md §4
         if (film_->over() || (film_->fields() >= kSkipDelay && (film_how_ = fight::film_skips(ram_, pressed, pressed2)) != 0)) {
             film_.reset();
+            film_picture_.reset();
         } else {
-            film_->draw(px_.data());
-            return {.pixels = px_.data()};
+            return film_frame();
         }
     }
     // The stages' camera takes in more at the sides of a wide picture; the story's pictures were painted for the console's.

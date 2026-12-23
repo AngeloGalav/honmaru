@@ -93,6 +93,7 @@
 #include "fight/stage_scene.h"
 #include "fight/fight_moments.h"
 #include "fight/fight_end.h"
+#include "fight/film_captions.h"
 #include "fight/ending.h"
 #include "fight/opening.h"
 #include "fight/records_screen.h"
@@ -2097,6 +2098,9 @@ const Port kTable[] = {
       for (u32 i = 0; i < 64; i++) wr32(c.ram, 0x39B128 + 4 * i, rd32(c.ram, 0x356984)); return kVoid;),
     P(0x1FECD0, 0, none, "flow_fill_39b128_records",
       flow_fill_39b128_records(c.ram, c.arg(0)); return kVoid;),
+    P(0x1FED98, 0, integer, "film_text", return I(s32(film_text(c.ram, s32(c.arg(0)))));),
+    P(0x1FEE60, 0x160, none, "talk_line_first", talk_line(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2), 0xE5, c.sp); return kVoid;),
+    P(0x1FEED8, 0x170, none, "talk_line", talk_line(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.sp); return kVoid;),
     P(0x1FEF68, 0, integer, "rig_1b348d0_addr", return I(s32(rig_1b348d0_addr(c.ram, c.arg(0))));),
     P(0x1FEFE0, 32, none, "draw_glow", draw_glow(c.ram, hook_call_f); return kVoid;),
     P(0x1FF030, 320, none, "draw_ground_light", draw_ground_light(c.ram, hook_call_f); return kVoid;),
@@ -3062,7 +3066,10 @@ const Port kTable[] = {
     P(0x2291A8, 0x10, integer, "boot_first_loaded", return I(s32(boot_first_loaded(c.ram, hook_call_f)));),
     P(0x229228, 0x10, none, "card_page_drop", hook_call(c.ram, 0x20E090, {}); return kVoid;),
     P(0x229248, 0x10, none, "boot_request_first", boot_request_first(c.ram, hook_call_f); return kVoid;),
+    P(0x229330, 0, integer, "caption_light", return I(s32(caption_light(c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.arg(4))));),
+    P(0x2293B0, 0x230, none, "film_caption", film_caption(c.ram, hook_call_f, s32(c.arg(0)), c.arg(1), c.arg(4), c.sp); return kVoid;),
     P(0x2296B8, 0, none, "film_entry", film_entry(c.ram, s32(c.arg(0))); return kVoid;),
+    P(0x229710, 0x70, none, "film_captions", film_captions(c.ram, hook_call_f, s32(c.arg(0))); return kVoid;),
     P(0x229A48, 0x10, none, "boot_globals", boot_globals(c.ram, hook_call_f); return kVoid;),
     P(0x229B90, 0x10, none, "boot_systems", boot_systems(c.ram, hook_call_f); return kVoid;),
     P(0x229C10, 0x10, none, "start_scores", hook_call(c.ram, 0x1E6F80, {}); hook_call(c.ram, 0x197A58, {1}); return kVoid;),
@@ -3076,6 +3083,7 @@ const Port kTable[] = {
     P(0x22A490, 48, none, "draw_environment", draw_environment(c.ram); return kVoid;),
     P(0x22A810, 0, none, "display_wait_set", wr32(c.ram, 0x1CCAFB8, s32(c.arg(0)) < 8 ? c.arg(0) : 1); wr32(c.ram, 0x1CCAFBC, 0); return kVoid;),
     P(0x22A980, 0, none, "set_1ccafb6", set_1ccafb6(c.ram, c.arg(0)); return kVoid;),
+    P(0x22AAA8, 0x20, none, "captions_page", captions_page(c.ram, hook_call_f, c.arg(0)); return kVoid;),
     P(0x22AFD0, 0, integer, "text_dec_bcd", return I(s32(text_dec_bcd(c.ram, c.arg(0))));),
     P(0x22B078, 0, integer, "text_append_sjis",
       return I(s32(text_append_sjis(c.ram, c.arg(0), c.arg(1))));),
@@ -3322,6 +3330,8 @@ const Port kTable[] = {
     P(0x2346E8, 0, integer, "text_box_init", return I(text_box_init(c.ram, c.arg(0), c.a + 1));),
     P(0x234710, 0x200, none, "text_box_print",
       text_box_print(c.ram, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.sp, hook_call_f); return kVoid;),
+    P(0x2347A8, 0xA00, none, "text_box_print_lit",
+      text_box_print_lit(c.ram, hook_call_f, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.arg(4), c.sp); return kVoid;),
     P(0x234928, 0, integer, "block20_array_resize_234928",
       return I(s32(block20_array_resize_234928(c.ram, c.arg(0), c.arg(1))));),
     P(0x2349D8, 0, integer, "byte_class_31faa0", return I(byte_class_31faa0(c.ram, c.arg(0)));),
