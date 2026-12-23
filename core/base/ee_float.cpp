@@ -116,38 +116,39 @@ u32 add(u32 a, u32 b, Round r, Flags* f) {
 u32 sub(u32 a, u32 b, Round r, Flags* f) { return add(a, neg(b), r, f); }
 
 namespace {
+inline void full_add(u32 a, u32 b, u32 c, u32& s, u32& k) {
+    const u32 t = a ^ b;
+    s = t ^ c, k = ((a & b) | (t & c)) << 1;
+}
+inline void compress42(u32 a, u32 b, u32 c, u32 d, u32& s, u32& k) {
+    u32 s1, c1;
+    full_add(b, c, d, s1, c1);
+    full_add(s1, a, c1, s, k);
+}
+} // namespace
+
 // The EE's multiplier as measured: radix-4 Booth rows of a's mantissa by b's (a digit of -0 is a zero row; a negative row is
 // the one's complement, its +1 placed in the next row at the row's own column), four 4:2 compressors and a 3:2 in three
 // levels (rows 0-3, 4-7, 8-11 and 12 alone), then a carry-propagate add of the two vectors above column 16 only: the carry
 // out of the low 16 columns is lost, so a product is now and then one below the chopped exact one.
-inline void full_add(u64 a, u64 b, u64 c, u64& s, u64& k) { s = a ^ b ^ c, k = ((a & b) | (a & c) | (b & c)) << 1; }
-inline void compress42(u64 a, u64 b, u64 c, u64 d, u64& s, u64& k) {
-    u64 s1, c1;
-    full_add(b, c, d, s1, c1);
-    full_add(s1, a, c1, s, k);
-}
-u64 booth_tree_product(u64 x, u64 y) {
-    u64 r[13];
-    u64 plus_one = 0;
-    for (int i = 0; i < 13; ++i) {
-        const int lo = i ? int((y >> (2 * i - 1)) & 1) : 0;
-        const int d = -2 * int((y >> (2 * i + 1)) & 1) + int((y >> (2 * i)) & 1) + lo;
-        const u64 m = x * u64(d < 0 ? -d : d);
-        r[i] = (d < 0 ? ~m : m) << (2 * i);
-        if (d < 0) plus_one |= u64(1) << (2 * i);
+// Only that carry is worked out, from the low 16 columns, where rows 8 to 12 have nothing but row 7's +1.
+bool lost_carry(u32 x, u32 y) {
+    const u32 digits = y << 1;
+    u32 r[9], plus = 0;
+    for (int i = 0; i < 8; ++i) {
+        const u32 d = digits >> (2 * i) & 7, neg = (d >> 2) & u32(d != 7); // -2, 1, 1 for its bits
+        const u32 m = d == 0 || d == 7 ? 0 : d == 3 || d == 4 ? x << 1 : x;
+        r[i] = ((neg ? ~m : m) << (2 * i)) | plus;
+        plus = neg << (2 * i);
     }
-    for (int i = 0; i < 12; ++i) r[i + 1] |= plus_one & (u64(1) << (2 * i));
-    u64 s0, c0, s1, c1, s2, c2, s3, c3, s4, c4, s, c;
+    r[8] = plus;
+    u32 s0, c0, s1, c1, s3, c3, s, c;
     compress42(r[0], r[1], r[2], r[3], s0, c0);
     compress42(r[4], r[5], r[6], r[7], s1, c1);
-    compress42(r[8], r[9], r[10], r[11], s2, c2);
     compress42(s0, c0, s1, c1, s3, c3);
-    full_add(s2, c2, r[12], s4, c4);
-    compress42(s3, c3, s4, c4, s, c);
-    constexpr u64 kMask = (u64(1) << 48) - 1;
-    return ((((s & kMask) >> 16) + ((c & kMask) >> 16)) << 16) & kMask;
+    compress42(s3, c3, r[8], 0, s, c);
+    return ((s & 0xFFFF) + (c & 0xFFFF)) >> 16;
 }
-} // namespace
 
 u32 mul(u32 a, u32 b, Flags* f) {
     const u32 sign = (a ^ b) & 0x80000000u;
@@ -157,8 +158,8 @@ u32 mul(u32 a, u32 b, Flags* f) {
     u64 p = x * y;
     const u32 hi = u32(p >> 47) & 1;
     // The lost carry is one unit of column 16: it can only move the result when the bits below the result's last place are
-    // under 2^16, so only then does the tree need working out.
-    if ((p & ((u64(1) << (23 + hi)) - 1)) < (u64(1) << 16)) p = booth_tree_product(x, y);
+    // under 2^16, so only then does it need working out.
+    if ((p & ((u64(1) << (23 + hi)) - 1)) < (u64(1) << 16) && (y & 0xFFFF) && lost_carry(u32(x), u32(y))) p -= u64(1) << 16;
     const u32 top = u32(p >> 47) & 1;
     const s32 e = s32(ea + eb) - 127 + s32(top);
     if (e <= 0) {

@@ -30,6 +30,7 @@ void draw_send_tag(std::span<u8> ram, u32 tag);
 // A piece being written.
 class Packet {
   public:
+    Packet() {} // written out, or Packet() would clear its 16 KB first
     Packet& w(u32 a, u32 b, u32 c, u32 d) { // four words
         const u32 v[4] = {a, b, c, d};
         std::memcpy(&w_[n_], v, 16);

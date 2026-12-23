@@ -34,20 +34,48 @@ constexpr u32 kFloatResults[] = {
 };
 } // namespace
 
-const Port* find_port(u32 addr) {
+namespace {
+// Every routine asked for, by address: its port, and whether its result is a float.
+struct Known {
+    u32 addr = 0;
+    const Port* port = nullptr;
+    bool real = false;
+};
+struct Table {
+    static constexpr u32 kBits = 13;
+    std::vector<Known> at{std::vector<Known>(1u << kBits)};
+    static u32 slot(u32 addr) { return (addr >> 2) * 0x9E3779B1u >> (32 - kBits); }
+    Known& find(u32 addr) {
+        u32 k = slot(addr);
+        while (at[k].addr && at[k].addr != addr)
+            k = (k + 1) & ((1u << kBits) - 1);
+        return at[k];
+    }
+    Table();
+};
+Table::Table() {
     const auto t = port_table();
-    static const bool sorted = [&] { // the search needs it: an entry out of place would hide others
-        for (size_t i = 1; i < t.size(); i++)
-            if (t[i].addr <= t[i - 1].addr) {
-                std::fprintf(stderr, "dispatch table: 0x%X is out of order\n", t[i].addr);
-                std::abort();
-            }
-        return true;
-    }();
-    (void)sorted;
-    const auto it = std::lower_bound(t.begin(), t.end(), addr, [](const Port& p, u32 a) { return p.addr < a; });
-    return it != t.end() && it->addr == addr ? &*it : nullptr;
+    if (t.size() + std::size(kFloatResults) > at.size() / 2)
+        std::abort();
+    for (size_t i = 1; i < t.size(); i++)
+        if (t[i].addr <= t[i - 1].addr) { // in order, so none is there twice
+            std::fprintf(stderr, "dispatch table: 0x%X is out of order\n", t[i].addr);
+            std::abort();
+        }
+    for (const Port& p : t)
+        find(p.addr) = {p.addr, &p, p.result == Result::real};
+    for (const u32 addr : kFloatResults) {
+        Known& k = find(addr);
+        k.addr = addr, k.real = true;
+    }
 }
+const Known& known(u32 addr) {
+    static Table all;
+    return all.find(addr);
+}
+} // namespace
+
+const Port* find_port(u32 addr) { return known(addr).port; }
 
 void dispatch_set_outside(OutsideFn outside) { t_outside = outside; }
 void dispatch_set_sp(u32 sp) { t_sp = sp; }
@@ -95,11 +123,7 @@ Ret dispatch(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32
     return (t_outside ? t_outside : no_outside)(ram, addr, aa, n, ff, nf, t_sp);
 }
 
-bool returns_float(u32 addr) {
-    if (const Port* p = find_port(addr); p && p->result == Result::real)
-        return true;
-    return std::find(std::begin(kFloatResults), std::end(kFloatResults), addr) != std::end(kFloatResults);
-}
+bool returns_float(u32 addr) { return known(addr).real; }
 
 u32 hook_call(std::span<u8> ram, u32 addr, const u32* a, u32 n) {
     const Ret r = dispatch(ram, addr, a, n);

@@ -54,23 +54,28 @@ u32 from_host(float v);
 // PS2 float -> host float for reporting (exponent 255 clamps to +-FLT_MAX).
 float to_host(u32 bits);
 
-u32 add(u32 a, u32 b, Round r = Round::Chop, Flags* f = nullptr);
-u32 sub(u32 a, u32 b, Round r = Round::Chop, Flags* f = nullptr);
+u32 add(u32 a, u32 b, Round r, Flags* f = nullptr);
+u32 sub(u32 a, u32 b, Round r, Flags* f = nullptr);
 // The EE's multiplier: the chopped product, now and then one below it (see the top of this file).
-u32 mul(u32 a, u32 b, Flags* f = nullptr);
+u32 mul(u32 a, u32 b, Flags* f);
+bool lost_carry(u32 x, u32 y); // whether it is one below, for mantissas whose product ends in few enough bits
+// The same without the flags, chopped: the inline ones below.
+u32 add(u32 a, u32 b);
+u32 sub(u32 a, u32 b);
+u32 mul(u32 a, u32 b);
 // The EE's divider: the chopped quotient or one above it, never above when exact.
 u32 div(u32 a, u32 b, Flags* f = nullptr);
 u32 sqrt(u32 a, Flags* f = nullptr);        // sqrt(|a|): the chopped root or one above
 u32 rsqrt(u32 a, u32 b, Flags* f = nullptr); // a / sqrt(|b|): the square root, then the division
 // a + b * c with the product rounded first (the PS2's multiply-add); a product that overflows is the result (+-max, negated
 // for msub) whatever the accumulator.
-inline u32 madd(u32 acc, u32 b, u32 c, Flags* f = nullptr) {
+inline u32 madd(u32 acc, u32 b, u32 c, Flags* f) {
     Flags m;
     const u32 p = mul(b, c, &m);
     if (f) f->overflow |= m.overflow, f->underflow |= m.underflow;
     return m.overflow ? p : add(acc, p, Round::Chop, f);
 }
-inline u32 msub(u32 acc, u32 b, u32 c, Flags* f = nullptr) {
+inline u32 msub(u32 acc, u32 b, u32 c, Flags* f) {
     Flags m;
     const u32 p = mul(b, c, &m);
     if (f) f->overflow |= m.overflow, f->underflow |= m.underflow;
@@ -158,7 +163,7 @@ T4R_EE_INLINE u32 mul(u32 a, u32 b) {
     const u64 p = u64((a & 0x7FFFFFu) | 0x800000u) * u64((b & 0x7FFFFFu) | 0x800000u); // [2^46, 2^48), exact
     const u32 hi = u32(p >> 47);
     // The multiplier's lost carry can only move a product whose bits below its last place are under 2^16.
-    if ((p & ((u64(1) << (23 + hi)) - 1)) < (u64(1) << 16)) return ee::mul(a, b);
+    if ((p & ((u64(1) << (23 + hi)) - 1)) < (u64(1) << 16) && (b & 0xFFFF)) return ee::mul(a, b, nullptr);
     const s32 e = s32(ea + eb) - 127 + s32(hi);
     const u32 m = u32(p >> (23 + hi)) & 0x7FFFFFu; // chopped
     if (e <= 0) return sign;
@@ -192,6 +197,19 @@ T4R_EE_INLINE s32 key(u32 x) {
     return (x & 0x80000000u) ? -m : m;
 }
 } // namespace fast
+
+inline u32 add(u32 a, u32 b) { return fast::add(a, b); }
+inline u32 sub(u32 a, u32 b) { return fast::add(a, neg(b)); }
+inline u32 mul(u32 a, u32 b) { return fast::mul(a, b); }
+// Only a product of the largest magnitude may have overflowed.
+inline u32 madd(u32 acc, u32 b, u32 c) {
+    const u32 p = fast::mul(b, c);
+    return (p & kMaxPos) == kMaxPos ? madd(acc, b, c, nullptr) : fast::add(acc, p);
+}
+inline u32 msub(u32 acc, u32 b, u32 c) {
+    const u32 p = fast::mul(b, c);
+    return (p & kMaxPos) == kMaxPos ? msub(acc, b, c, nullptr) : fast::add(acc, neg(p));
+}
 
 T4R_EE_INLINE F operator+(F a, F b) { return F::raw(fast::add(a.bits, b.bits)); }
 T4R_EE_INLINE F operator-(F a, F b) { return F::raw(fast::add(a.bits, neg(b.bits))); }
