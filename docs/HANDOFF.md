@@ -6794,7 +6794,8 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 - **Decision (Angelo):** the Vita waits. In the core, stages and then everything else become basic primitives, without simulated PS2 operations (plan D24, ARCHITECTURE.md).
 - **Done:** stage models of plain and shifting-texture strips are read from the stage's file into meshes and drawn without packets, VU1 or the EE's clipper. Way, state and checks:
   `docs/specs/native_scene.md`.
-- **Done, second step:** the lit and mirroring strips too. In six fights every stage node is native except the pieces of floor the fighters' shadows fall on.
+- **Done, second step:** the lit and mirroring strips too.
+- **Done, third step:** the floor under the fighters' shadows. In six fights no stage node goes through packets any more. The shadows' own picture is still drawn the old way.
 - The recompilation (`external-tools/Tekken4NativeRecomp`) was looked at for this: it runs the VU1 programs compiled ahead of time and passes GS packets on, and has nothing on the stage format.
 
-**Next step:** the floor under the shadows; then materials with decoded textures in place of registers and GS memory; then bystanders, fighters, shadows, effects, 2D.
+**Next step:** materials with decoded textures in place of registers and GS memory; then bystanders, fighters, shadows, effects, 2D.

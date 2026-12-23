@@ -11,7 +11,7 @@
 namespace t4r::gs {
 
 namespace {
-constexpr u32 kPlain = 0x295, kScroll = 0x456, kLit = 0x65, kMirror = 0x3ED, kSkin = 0x58D, kSegment = 0x654, kWait = 0;
+constexpr u32 kPlain = 0x295, kScroll = 0x456, kLit = 0x65, kMirror = 0x3ED, kThrown = 0x37D, kThrownFront = 0x780, kSkin = 0x58D, kSegment = 0x654, kWait = 0;
 constexpr u32 kPlaces = 0x5E, kBonesAt = 0x0E;
 
 // The strip's triangles, their fronts all to one side; with the part before when nothing changes between them.
@@ -214,6 +214,11 @@ void shade(const MeshShade& s, const ModelAt& at, Bent* corners, u32 n) {
     float before = 0.5f; // the last s, for the sphere's seam
     for (u32 k = 0; k < n; k++) {
         Bent& c = corners[k];
+        if (s.thrown) {
+            const V r = turn(at.view, row(c.place)) + row(at.view[3]);
+            c.s = r.x, c.t = r.y, c.rgba[0] = c.rgba[1] = c.rgba[2] = 128, c.rgba[3] = s.thrown == 1 ? 128 : 0;
+            continue;
+        }
         const V normal = row(c.normal);
         const auto mirrored = [&](float up) { // the way to the eye off the corner; `up` stretches its height
             V v = eye - (turn(at.world, row(c.place)) + row(at.world[3]));
@@ -309,7 +314,7 @@ std::shared_ptr<const Mesh> stage_model(ByteSpan ram, u32 at) {
             else if (kind != 0 && kind != 1 && kind != 0x10 && kind != 0x11)
                 return nullptr;
         }
-        if (!head || !colours || !corners || n < 3 || 3 * n > 255 || (program != kPlain && program != kScroll && program != kLit && program != kMirror) || (word(head + 80) & 0x7FFF) != n || mesh->corners.size() + n > 65535)
+        if (!head || !colours || !corners || n < 3 || 3 * n > 255 || (program != kPlain && program != kScroll && program != kLit && program != kMirror && program != kThrown && program != kThrownFront) || (word(head + 80) & 0x7FFF) != n || mesh->corners.size() + n > 65535)
             return nullptr;
         MeshPart part;
         for (u32 k = 0; k < 5; k++)
@@ -320,7 +325,7 @@ std::shared_ptr<const Mesh> stage_model(ByteSpan ram, u32 at) {
         part.prim = word(head + 84) >> 15 & 0x7FF;
         const u32 turn = u16(word(head + 28)), base = u32(mesh->corners.size());
         const bool painted = u16(word(head + 60)) != 0;
-        part.backdrop = u16(word(head + 12)) != 0, part.both_sides = program == kMirror || turn & ~0x20u, part.scrolls = program == kScroll;
+        part.backdrop = u16(word(head + 12)) != 0, part.both_sides = program == kMirror || program == kThrown || turn & ~0x20u, part.scrolls = program == kScroll;
         for (u32 k = 0; k < n; k++) {
             const u32 c = corners + 36 * k;
             mesh->corners.push_back({real(c + 24), real(c + 28), real(c + 32), painted ? word(colours + 4 * k) : 0x80808080, real(c), real(c + 4), real(c + 8), 0});
@@ -328,9 +333,9 @@ std::shared_ptr<const Mesh> stage_model(ByteSpan ram, u32 at) {
             part.low = std::min(part.low, alpha), part.high = std::max(part.high, alpha);
             mesh->normals.push_back({real(c + 12), real(c + 16), real(c + 20)});
         }
-        if (program == kLit || program == kMirror) {
+        if (program != kPlain && program != kScroll) {
             part.backdrop &= program == kLit;
-            const MeshShade how{s16(word(head + 40)), s16(word(head + 92)), u16(word(head + 44)) != 0, program == kMirror, real(head + 76), word(head + 76) & 0xFF};
+            const MeshShade how{s16(word(head + 40)), s16(word(head + 92)), u16(word(head + 44)) != 0, program == kMirror, real(head + 76), word(head + 76) & 0xFF, u8(program == kThrown ? 1 : program == kThrownFront ? 2 : 0)};
             auto& all = mesh->shades;
             const auto was = std::find(all.begin(), all.end(), how);
             part.shade = s32(was - all.begin());
@@ -432,7 +437,7 @@ void place_part(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, con
             }
             shade(mesh.shades[size_t(part.shade)], lit, bent, n);
             for (u32 j = 0; j < n; j++)
-                std::copy(bent[j].rgba, bent[j].rgba + 3, poly[j].v + 4), poly[j].v[8] = bent[j].s, poly[j].v[9] = bent[j].t;
+                std::copy(bent[j].rgba, bent[j].rgba + 4, poly[j].v + 4), poly[j].v[8] = bent[j].s, poly[j].v[9] = bent[j].t;
         }
         Placed p[12];
         for (u32 j = 0; j < n; j++) {
@@ -441,6 +446,9 @@ void place_part(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, con
             p[j] = {v[0] * q, v[1] * q, part.backdrop ? 0 : std::clamp(v[2] * q + v[10], 0.0f, kDeep), {std::max(v[4], 0.0f), std::max(v[5], 0.0f), std::max(v[6], 0.0f), v[7]},
                     std::clamp(at.fog + at.fog_by_w * v[3], 0.0f, 255.0f), v[8] * q, v[9] * q, q};
         }
+        if (part.shade >= 0 && mesh.shades[size_t(part.shade)].thrown)
+            for (u32 j = 0; j < n; j++)
+                p[j].fog = 0;
         float area = 0;
         for (u32 j = 1; j + 1 < n; j++)
             area += (p[j].x - p[0].x) * (p[j + 1].y - p[0].y) - (p[j + 1].x - p[0].x) * (p[j].y - p[0].y);

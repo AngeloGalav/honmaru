@@ -50,6 +50,7 @@ struct MeshShade {
     bool lit = false, mirror = false; // mirror: the program that only mirrors
     float shine = 0;
     u32 doublings = 0;
+    u8 thrown = 0; // the fighters' shadows, by the matrix in place of the view's: 1, or 2 without the hidden sides and for the depth alone
     bool operator==(const MeshShade&) const = default;
 };
 

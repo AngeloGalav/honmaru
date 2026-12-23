@@ -326,7 +326,7 @@ void draw_node(std::span<u8> ram, StepCall call, u32 node, NodeMatrices& m) {
     Mat back = rigid_inverse(m.world);
     back[3] = {};
     m.lamps = transpose(mat_mul(load_m(ram, 0x2C67B0), back));
-    if (s_models && ram[node + 0xA5] != 1 && s_models->has(ram, rd32(ram, node + 0x98))) {
+    if (s_models && s_models->has(ram, rd32(ram, node + 0x98))) {
         const auto f = [](u32 v) { return F::raw(v).host(); };
         gs::ModelAt at;
         const auto rows = [&](float (*to)[4], const Mat& from, u32 n) {
