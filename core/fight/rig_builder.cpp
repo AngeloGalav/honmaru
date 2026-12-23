@@ -454,12 +454,8 @@ L1903B0:
     }
     // 0x190424: the transformed position is outside the near/far planes. Push the bone along the
     // difference until its w reaches the plane, then treat it like the short case.
-    if ((clip & 4) == 0) {
-        c.f[0] = c.sf(0x04); // 0x19042C, the beqz's delay slot
-        c.f[5] = ee::add(c.f[0], c.f[13]);
-    } else {
-        c.f[5] = ee::sub(c.f[0], c.f[13]); // f0 is what the last bone left: the original does too
-    }
+    c.f[0] = c.sf(0x04); // the transformed y, read either way
+    c.f[5] = (clip & 4) == 0 ? ee::add(c.f[0], c.f[13]) : ee::sub(c.f[0], c.f[13]);
     v1 = 0x20; // t6
     sq(0x20, c.vu.vf[16]);
     c.f[4] = c.sf(0x24);
@@ -528,8 +524,8 @@ L190530:
     c.f[3] = ee::mul(c.f[3], c.f[3]); // scr[1].y²
     c.vu.vf[17] = lq(0x20);
     ar(c.vu, kMul, 0xF, c.vu.vf[17], c.vu.vf[21], false, 17);
-    if (ee::compare(c.f[6], c.f[3]) < 0)
-        goto L190660; // the tall case
+    if (ee::compare(c.f[6], c.f[3]) >= 0)
+        goto L190660; // nearer the side than the ends
     // 0x190570: the wide case. scr[3] = scr[2]·vf21 is flattened toward its y axis, then the y
     // itself is set to a signed zero and the result is clamped past ±1 on the side it leans to.
     v1 = 0x30; // 0x190570, the bc1f's delay slot (the tall case sets it too)
@@ -610,14 +606,15 @@ L190660:
         c.vu.vf[31] = lq(0x30);
         ar(c.vu, kSub, 0xE, c.vu.vf[16], c.vu.vf[31], false, 16); // zero
         c.f[3] = c.f[9]; // 0x1906B0, the b's delay slot
+        goto L1906E8;
     }
-L1906CC:
     c.vu.vf[16] = lq(0x30);
     c.vu.vf[31] = lq(0x40);
     c.qmtc2(c.f[4]);
     ar(c.vu, kMul, 0xE, c.vu.vf[16], bc(c.vu.vf[1], 0), false, 16);
     sq(0x30, c.vu.vf[16]);
     ar(c.vu, kAdd, 0xE, c.vu.vf[16], c.vu.vf[31], false, 16);
+L1906E8:
     c.f[0] = c.sf(0x30);
     c.facc = ee::mul(c.f[0], c.f[0]);
     c.f[1] = c.sf(0x38);
@@ -673,7 +670,7 @@ L1906CC:
     }
     xform(c.vu, 4, 16, 16);
     c.stq(a2, c.vu.vf[16]);
-    goto L1909B4; // 0x1907F4, whose delay slot loaded the flag word
+    goto L1909B0;
 L1907FC:
     // 0x1907FC: the long case, first entry. The bone is pulled to the plane through scr[2]'s far
     // end normal to scr[1], and the roots of the sphere equation pick where on it it lands.
@@ -692,7 +689,7 @@ L19080C:
         ok = 0; // 0x190894
         goto L1909B0; // the bone already leans away from scr[1]
     }
-    c.f[4] = ee::mul(c.f[4], c.f[4]);
+    c.facc = ee::mul(c.f[4], c.f[4]);
     c.f[4] = ee::madd(c.facc, c.f[1], c.f[1]); // |scr[2].xz|²
     c.facc = ee::mul(c.f[3], c.f[3]);
     c.f[6] = ee::msub(c.facc, c.f[4], c.f[6]); // dot² − |scr[2].xz|²·(|scr[1].xz|²−1)
@@ -768,12 +765,12 @@ L19080C:
     c.vu.vf[31] = lq(0x30);
     ar(c.vu, kAdd, 0xE, c.vu.vf[16], bc(c.vu.vf[0], 0), true, 0);
     ar(c.vu, kMadd, 0xE, c.vu.vf[31], bc(c.vu.vf[1], 0), false, 16);
+    xform(c.vu, 4, 16, 16);
 L1909A8:
     c.stq(a2, c.vu.vf[16]); // the bone's new position
     ok = 1;
 L1909B0:
     v0 = rd32(c.ram, a2 + 0x5C);
-L1909B4:
     t0 -= 1;
     v0 |= ok;
     wr32(c.ram, a2 + 0x5C, v0);
@@ -2289,12 +2286,8 @@ L192170:
     }
     // 0x190424: the transformed position is outside the near/far planes. Push the bone along the
     // difference until its w reaches the plane, then treat it like the short case.
-    if ((clip & 4) == 0) {
-        c.f[0] = c.sf(0x04); // 0x19042C, the beqz's delay slot
-        c.f[5] = ee::add(c.f[0], c.f[13]);
-    } else {
-        c.f[5] = ee::sub(c.f[0], c.f[13]); // f0 is what the last bone left: the original does too
-    }
+    c.f[0] = c.sf(0x04); // the transformed y, read either way
+    c.f[5] = (clip & 4) == 0 ? ee::add(c.f[0], c.f[13]) : ee::sub(c.f[0], c.f[13]);
     v1 = 0x20; // t6
     sq(0x20, c.vu.vf[16]);
     c.f[4] = c.sf(0x24);
@@ -2363,8 +2356,8 @@ L1922F0:
     c.f[3] = ee::mul(c.f[3], c.f[3]); // scr[1].y²
     c.vu.vf[17] = lq(0x20);
     ar(c.vu, kMul, 0xF, c.vu.vf[17], c.vu.vf[21], false, 17);
-    if (ee::compare(c.f[6], c.f[3]) < 0)
-        goto L192420; // the tall case
+    if (ee::compare(c.f[6], c.f[3]) >= 0)
+        goto L192420; // nearer the side than the ends
     // 0x190570: the wide case. scr[3] = scr[2]·vf21 is flattened toward its y axis, then the y
     // itself is set to a signed zero and the result is clamped past ±1 on the side it leans to.
     v1 = 0x30; // 0x190570, the bc1f's delay slot (the tall case sets it too)
@@ -2446,14 +2439,15 @@ L192420:
         c.vu.vf[31] = lq(0x30);
         ar(c.vu, kSub, 0xE, c.vu.vf[16], c.vu.vf[31], false, 16); // zero
         c.f[3] = c.f[0]; // 0x192478, the b's delay slot
+        goto L1924AC;
     }
-L192490:
     c.vu.vf[16] = lq(0x30);
     c.vu.vf[31] = lq(0x40);
     c.qmtc2(c.f[4]);
     ar(c.vu, kMul, 0xE, c.vu.vf[16], bc(c.vu.vf[1], 0), false, 16);
     sq(0x30, c.vu.vf[16]);
     ar(c.vu, kAdd, 0xE, c.vu.vf[16], c.vu.vf[31], false, 16);
+L1924AC:
     c.f[0] = c.sf(0x30);
     c.facc = ee::mul(c.f[0], c.f[0]);
     c.f[1] = c.sf(0x38);
@@ -2509,7 +2503,7 @@ L192490:
     }
     xform(c.vu, 4, 16, 16);
     c.stq(a2, c.vu.vf[16]);
-    goto L192778; // 0x1907F4, whose delay slot loaded the flag word
+    goto L192774;
 L1925C0:
     // 0x1907FC: the long case, first entry. The bone is pulled to the plane through scr[2]'s far
     // end normal to scr[1], and the roots of the sphere equation pick where on it it lands.
@@ -2528,7 +2522,7 @@ L1925D0:
         ok = 0; // 0x190894
         goto L192774; // the bone already leans away from scr[1]
     }
-    c.f[4] = ee::mul(c.f[4], c.f[4]);
+    c.facc = ee::mul(c.f[4], c.f[4]);
     c.f[4] = ee::madd(c.facc, c.f[1], c.f[1]); // |scr[2].xz|²
     c.facc = ee::mul(c.f[3], c.f[3]);
     c.f[6] = ee::msub(c.facc, c.f[4], c.f[6]); // dot² − |scr[2].xz|²·(|scr[1].xz|²−1)
@@ -2604,12 +2598,12 @@ L1925D0:
     c.vu.vf[31] = lq(0x30);
     ar(c.vu, kAdd, 0xE, c.vu.vf[16], bc(c.vu.vf[0], 0), true, 0);
     ar(c.vu, kMadd, 0xE, c.vu.vf[31], bc(c.vu.vf[1], 0), false, 16);
+    xform(c.vu, 4, 16, 16);
 L19276C:
     c.stq(a2, c.vu.vf[16]); // the bone's new position
     ok = 1;
 L192774:
     v0 = rd32(c.ram, a1 + 0x5C);
-L192778:
     t0 -= 1;
     v0 |= ok;
     wr32(c.ram, a1 + 0x5C, v0);
@@ -2632,8 +2626,7 @@ L1927A0:
 }
 // ---------------------------------------------------------------- clone 2 (0x1927B0)
 // The stage-4 copy of kind 2 (0x1909EC): the entry loop hands the entry in a2, the count in a1
-// and the entry pointer in a3; the bone position and the write-back sit at bone+0x40 (t0); the
-// offset vector is read once per sublist, from the first bone, where kind 2 re-read it per bone;
+// and the entry pointer in a3; the bone position and the write-back sit at bone+0x40 (t0);
 // the blend's signed zero and its factor use
 // f10 = float[block+0x1C] where kind 2 used f14 = 0.0; and the scratch that kind 2 kept in t0
 // after the first write-back lives in a1 here. The inline comments otherwise cite the kind-2
@@ -2688,9 +2681,9 @@ L1927C8:
     t7 = v1 - 1;
     t2 = v0 + 8;
     a3 = 0x10;
-    v0 = a2 + 0x30; // the offset vector: the first bone's, read once per sublist
+L1927E0:
+    v0 = a2 + 0x30; // the bone's offset vector
     v1 = a3;
-L1927E8:
     t0 = a2 + 0x40; // the position and the write-back live at bone+0x40
     c.vu.vf[17] = c.ldq(t0); // the bone position
     c.vu.vf[18] = c.ldq(v0); // and its offset vector
@@ -2974,7 +2967,7 @@ L192E80:
     wr32(c.ram, a2 + 0x5C, v0);
     if (s32(t1) > 0) {
         a2 += 0x60;
-        goto L1927E8;
+        goto L1927E0;
     }
     v1 = t7; // 0x192E9C's delay slot
     goto L192EAC;

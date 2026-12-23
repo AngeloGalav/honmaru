@@ -7,7 +7,8 @@
 // matrix and its rigid inverse just above the compared RAM (0x1F00000, zeroed by the runner and
 // read identically by both builds) and stores that pointer. The fb floats, the gp-relative
 // global at 0x3557F4, the camera quad and the skip flag are randomised to widen the branch
-// coverage; the bone lists themselves are the capture's real data.
+// coverage, and in most samples the cloth's shapes too (kind, place and size: the captures only hold
+// some of the four kinds); the vertex lists themselves are the capture's real data.
 
 #include "harness.h"
 #include "state_run.h"
@@ -58,6 +59,44 @@ void write_frame(std::span<u8> ram, Rng& r, u32 a) {
     wr32(ram, a + 0x7C, fb(1.0f));
 }
 
+// The cloth's shapes (block+0x30): any of the four kinds, about the vertices of their own lists, so
+// each handler and its copy run inside, outside, and across a shape's faces and edges.
+void random_shapes(std::span<u8> ram, Rng& r, u32 block) {
+    const u32 list = rd32(ram, block + 0x30);
+    for (u32 i = 0; i < rd32(ram, list); i++) {
+        const u32 e = rd32(ram, list + 4 + 4 * i), o = rd32(ram, e);
+        if (o == 0)
+            continue;
+        if (r.chance(0.7))
+            wr32(ram, o + 0x124, u32(r.range(0, 3)));
+        u32 bone = 0;
+        for (u32 k = 0; k < rd32(ram, e + 4); k++) // the lists are {count, first vertex}
+            if (const u32 n = rd32(ram, e + 8 + 8 * k); s32(n) > 0 && (bone == 0 || r.chance(0.5)))
+                bone = rd32(ram, e + 0xC + 8 * k) + 0x60 * u32(r.range(0, s32(n) - 1));
+        if (bone == 0 || r.chance(0.3))
+            continue;
+        float at[3], size[3];
+        for (u32 q = 0; q < 3; q++) {
+            size[q] = r.uniform(20.f, 400.f);
+            at[q] = ps2f::to_host(rd32(ram, bone + 4 * q)) + size[q] * r.uniform(-1.3f, 1.3f);
+        }
+        for (u32 row = 0; row < 4; row++)
+            for (u32 q = 0; q < 4; q++) {
+                const float one = row == q ? 1.f : 0.f;
+                wr32(ram, o + 0x20 + 0x10 * row + 4 * q, fb(q == 3 ? one : row == 3 ? at[q] : one * size[q]));
+                const float back = q == 3 ? one : row == 3 ? -at[q] / size[q] : one / size[q];
+                wr32(ram, o + 0x60 + 0x10 * row + 4 * q, fb(back));
+                // where the shape was a frame ago: here, or a little off
+                const float off = row == 3 && q < 3 ? r.uniform(-0.6f, 0.6f) : 0.f;
+                wr32(ram, o + 0xA0 + 0x10 * row + 4 * q, fb(back + off));
+            }
+        for (u32 q = 0; q < 3; q++) {
+            wr32(ram, o + 4 * q, fb(size[q]));
+            wr32(ram, o + 0x10 + 4 * q, fb(1.f / size[q]));
+        }
+    }
+}
+
 // One randomised setup: {block, camera, dead a2}, or empty when no fighter carries a block.
 std::vector<u32> setup(std::span<u8> ram, Rng& r) {
     u32 f = rd32(ram, r.chance(0.5) ? kP0 : kP1); // one of the two fighters
@@ -82,6 +121,8 @@ std::vector<u32> setup(std::span<u8> ram, Rng& r) {
     wr32(ram, kGlobal3557F4, fb(r.uniform(0.f, 2.f)));
     for (u32 k = 0; k < 4; k++) // the camera quad
         wr32(ram, f + 0x660 + 4 * k, fb(r.uniform(-1000.f, 1000.f)));
+    if (r.chance(0.6))
+        random_shapes(ram, r, block);
     return {block, f + 0x660, kPointB};
 }
 
@@ -129,7 +170,7 @@ void run_builder(DiffContext& ctx, int iters) {
 } // namespace
 
 DIFF_TEST(rig_builder, "fn_0018FD30 vs t4r::fight::rig_builder (save state)") {
-    run_builder(ctx, 40);
+    run_builder(ctx, 200);
 }
 
 } // namespace t4r::diff

@@ -102,6 +102,11 @@ instruction for instruction):
   pull degenerates it projects onto the `xy`/`xz`/`yz` planes (`f32 scr+0x34/0x38` and the
   `0x10/0x14/0x18` scratch), picking the plane with the largest projection. The `bc1f` at 0x190688
   has `swc1 $f9, 0x34($sp)` in its delay slot — it runs either way.
+  Its paths: with the offset outside a y face (clip bits 0xC), `f5 = (y ∓ 1) / Δy` with y read either
+  way, the point on that face, then the end cap when `x²+z² <= 1` there, else the side; with the
+  offset between the faces, `r² = x²+z²`: `r² >= 1` is the side (a root of the circle, solved with
+  `|Δ.xz|² = Δx²+Δz²`), `r² < y²` the nearer end cap, else out through the side. Every path that writes
+  the position goes back through `vf4..7` first.
 - **kind 2 (0x1909EC)**: like kind 1 but the scratch pointer is `t0` and the plane fallback uses
   `f14 = 0.0` for the neg/mul sites; the bone loop head is 0x190A18 and recomputes
   `v0 = bone+0x30`, `v1 = a3` per bone.
@@ -167,10 +172,10 @@ differences:
 - where the kind used `f9 = 0.0` in `neg.s`/`mul.s`/`qmtc2`, the clone uses `f10 = f32 fb+0x1C`;
   where a true zero is essential it uses an `mtc1 $zero` register (`f12`/`f1`/`f3`); kind 0 and
   kind 3's local `f10 = 1.0` becomes `f9 = 1.0`;
-- clone 2: the bone loop head is 0x1927E8 (`t0 = a2+0x40`), so `v0 = a2+0x30` and `v1 = a3`
-  run **once per sublist** (kind 2 recomputes them per bone); the scratch that kind 2 kept in
-  `t0` after the first write-back lives in `a1`; two `mov.s` shuffles load `f8` directly from
-  `f32 scr+0x10/0x14/0x18`;
+- clone 2: the bone loop head is 0x1927E0, so `v0 = a2+0x30` and `v1 = a3` run for every bone, as in
+  kind 2 (an earlier reading took 0x1927E8 and read the offset once per sublist: that tore the
+  skirts); the scratch that kind 2 kept in `t0` after the first write-back lives in `a1`; two
+  `mov.s` shuffles load `f8` directly from `f32 scr+0x10/0x14/0x18`;
 - clone 1: the 0x192448 region is semantically identical to kind 1's 0x190688 (`bc1f`→`bc1fl`
   shuffle, `sw $zero` + reload replaces `f9 = 0`);
 - clone 3: the zero tests load `f1 = 0` per bone (0x192F58), the blend's signed zero and factor
@@ -216,5 +221,8 @@ differences:
   mid_fight2, survival — the captures with `u32 rig+0x1BC != 0`; the others skip), comparing RAM
   below 0x1F00000 and `v0`/`f0` after the call. The setup synthesizes the frame matrix and its
   rigid inverse into low RAM at `[t4+0x34]` and passes `{block, f+0x660, 0x2D1A80}`.
+- The captures up to J8.7 held only some of the four kinds, so mistakes in kinds 1 and 2 and their
+  copies passed. The setup now gives the shapes any kind, place and size in most samples, and the
+  test also ran on Xiaoyu's three costumes with a skirt.
 - Mutation checks: ≥10 single-instruction mutants of the port, each must fail the diff test.
 - Full suite: `build/spine_all.sh 600` and `build/suite_par.sh 10`.
