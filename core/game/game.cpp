@@ -1,5 +1,7 @@
 #include "game/game.h"
 
+#include <utility>
+#include <chrono>
 #include <algorithm>
 #include <cstdio>
 
@@ -271,8 +273,14 @@ Game::Shown Game::frame(u32 pad, std::optional<u32> second) {
     const float shape = on_.painter() ? on_.shape() : 4.0f / 3;
     narrow_ = shape > 4.0f / 3 ? 4.0f / 3 / shape : 1;
     fight::wide_x = narrow_;
+    using Clock = std::chrono::steady_clock;
+    const auto us = [](Clock::time_point a, Clock::time_point b) { return u32(std::chrono::duration_cast<std::chrono::microseconds>(b - a).count()); };
+    const auto t0 = Clock::now();
     step(pad, second);
-    std::fill(px_.begin(), px_.end(), 0xFF000000);
+    const auto t1 = Clock::now();
+    spent_.step += us(t0, t1);
+    if (!on_.painter() || mode() == 8) // a painter has a picture of its own
+        std::fill(px_.begin(), px_.end(), 0xFF000000);
     if (mode() == 8) { // the film's own picture comes next
         ++frame_;
         return {.pixels = px_.data()};
@@ -282,6 +290,7 @@ Game::Shown Game::frame(u32 pad, std::optional<u32> second) {
     cv.narrow = narrow_;
     cv.bars = narrow_ != 1 && on_.wide_bars() && HudLists::has_bars(ram_);
     draw(cv);
+    spent_.draw += us(t1, Clock::now());
     ++frame_;
     wr32(ram_, 0x2D6C40, 0); // the story scene's draw 0x249A68 clears its flag every frame, in the frames drawn without it too
 
@@ -312,6 +321,13 @@ Game::Shown Game::frame(u32 pad, std::optional<u32> second) {
         }
     shown.pixels = px_.data();
     return shown;
+}
+
+Game::Spent Game::spent() {
+    Spent s = std::exchange(spent_, {});
+    if (picture_)
+        s.lists = std::exchange(picture_->spent.lists, 0), s.geometry = std::exchange(picture_->spent.geometry, 0);
+    return s;
 }
 
 // The 2D layouts of a mode, written by its draw routines (0x27FDE8 by mode, layout2d.md §3).
@@ -373,7 +389,8 @@ void Game::draw(const Canvas& cv) {
         }
     }
     ++picture_frame;
-    layout_.begin_frame(kWidth, kHeight);
+    if (!cv.painter())
+        layout_.begin_frame(kWidth, kHeight);
     layout_.draw(ram_, gs, cv);
     menu_.draw(ram_, cv);
     if (saves)

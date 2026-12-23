@@ -31,6 +31,8 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
         for (int i = 0; i < 640 * 448; i++)
             cv.px[i] |= 0xFF000000u;
     }
+    const auto us = [](auto a, auto b) { return u32(std::chrono::duration_cast<std::chrono::microseconds>(b - a).count()); };
+    spent.lists += us(t0, t1), spent.geometry += us(t1, t2), spent.rest += us(t2, now());
     if (timed) {
         const auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
         const gs::Gs::Stats& n = gs_.stats;

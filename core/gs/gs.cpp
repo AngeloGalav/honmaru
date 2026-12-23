@@ -127,6 +127,42 @@ size_t Gs::strip(const u8* d, size_t n) {
     u32 a = 0, b = 1, v = 2; // the oldest, the one before, the new one
     if (have < 2)
         a = 1, b = have ? 0 : 2, v = have ? 2 : 0;
+    const auto done = [&](const u8* last) { // what the registers have after it
+        s_ = qf(last), t_ = qf(last + 4), packed_q_ = q_ = qf(last + 8);
+        rgba_[0] = last[16], rgba_[1] = last[20], rgba_[2] = last[24], rgba_[3] = last[28];
+    };
+    if (have == 0 && !fst && !flat && n <= 1024) { // the painter may take it as it is
+        u16 drawn[1024];
+        size_t count = 0;
+        for (size_t k = 2; k < n; k++)
+            drawn[count] = u16(k), count += !(d[48 * k + 45] & 0x80);
+        bool taken = count == 0;
+        if (count) {
+            submit();
+            if (const u32 st = draw_state(); st != ~0u) {
+                const DrawState& s = *fill_->states[st];
+                taken = painter_->strip(s, {d, n, ox, oy, {drawn, count}});
+                if (taken) {
+                    s.fb->dirty = true;
+                    if (s.zb && s.zwrite)
+                        s.zb->dirty = true;
+                    stats.prims += count;
+                }
+                fill_->states.erase(fill_->states.begin(), fill_->states.end() - 1);
+            }
+        }
+        if (taken) {
+            for (size_t k = n - std::min<size_t>(n, 2); k < n; k++) {
+                const u8* const e = d + 48 * k;
+                Vertex& w = queue_[size_t(queued_++)];
+                w.x = s32(q32(e + 32) & 0xFFFF) - ox, w.y = s32(q32(e + 36) & 0xFFFF) - oy, w.z = q32(e + 40) >> 4 & 0xFFFFFF, w.fog = u8(q32(e + 44) >> 4);
+                w.rgba[0] = e[16], w.rgba[1] = e[20], w.rgba[2] = e[24], w.rgba[3] = e[28];
+                w.s = qf(e), w.t = qf(e + 4), w.q = qf(e + 8);
+            }
+            done(d + 48 * (n - 1));
+            return n;
+        }
+    }
     const DrawState* state = nullptr;
     for (size_t k = 0; k < n; k++, d += 48) {
         Vertex& w = ring[v];
@@ -163,9 +199,7 @@ size_t Gs::strip(const u8* d, size_t n) {
         const u32 oldest = a;
         a = b, b = v, v = oldest;
     }
-    const u8* const last = d - 48;
-    s_ = qf(last), t_ = qf(last + 4), packed_q_ = q_ = qf(last + 8);
-    rgba_[0] = last[16], rgba_[1] = last[20], rgba_[2] = last[24], rgba_[3] = last[28];
+    done(d - 48);
     if (have == 2)
         queue_[0] = ring[a], queue_[1] = ring[b];
     else

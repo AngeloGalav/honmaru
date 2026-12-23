@@ -86,6 +86,16 @@ class Painter {
   public:
     virtual ~Painter() = default;
     virtual void paint(const DrawState& state, std::span<const Prim> prims) = 0;
+    // A shaded triangle strip straight from the packet: ST, RGBAQ and XYZF2 of `n` places, 48 bytes each, as the GIF has them. `last`:
+    // the place that ends each triangle there is to draw. False: it is wanted as triangles, by paint(). A painter that takes them gets
+    // the ones outside the scissor too.
+    struct Strip {
+        const u8* places;
+        size_t n;
+        s32 ox, oy; // XYOFFSET
+        std::span<const u16> last;
+    };
+    virtual bool strip(const DrawState& state, const Strip& s) { return (void)state, (void)s, false; }
 };
 
 } // namespace t4r::gs

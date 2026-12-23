@@ -55,6 +55,10 @@ public:
     std::function<void(Game&)> before_handler;
     std::function<void(Game&, u32 state)> after_fight;
     bool time_picture = false;
+    struct Spent {
+        u32 step = 0, draw = 0, lists = 0, geometry = 0; // the last two are part of draw
+    };
+    Spent spent(); // microseconds since the last call: the game's own routines and its drawing
 
 private:
     u32 quit_chord(u32 pad, bool& held);
@@ -75,6 +79,7 @@ private:
     PortMenu menu_; // the options' hub and the port's own pages
     GameSound sound_;
     Bytes ram_;
+    Spent spent_;
     int frame_ = 0;
     u32 shown_mode_ = ~0u; // the last frame's, to drop its pictures on a change
     u32 last_pad_ = 0, last_second_ = 0;

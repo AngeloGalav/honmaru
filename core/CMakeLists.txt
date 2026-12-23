@@ -13,7 +13,13 @@ target_link_libraries(t4r_disc PUBLIC t4r_base)
 
 # The Graphics Synthesizer: GIF packets, local memory, the rasteriser (docs/specs/gs_core.md).
 add_library(t4r_gs STATIC gs/vram.cpp gs/gs.cpp gs/vif.cpp gs/geometry.cpp)
-set_source_files_properties(gs/geometry.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-frounding-math")
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm")
+  # A 32-bit ARM's vector unit only rounds to nearest and has no denormals: GCC uses it for floats when told that this is fine. It is
+  # for what is only drawn.
+  set_source_files_properties(gs/geometry.cpp PROPERTIES COMPILE_OPTIONS "-funsafe-math-optimizations;-fsigned-zeros;-fno-math-errno")
+else()
+  set_source_files_properties(gs/geometry.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-frounding-math")
+endif()
 target_link_libraries(t4r_gs PUBLIC t4r_base)
 
 # The game's own math library (docs/specs/sdk_libm.md).

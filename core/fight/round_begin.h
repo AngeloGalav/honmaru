@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <functional>
 #include <span>
 
 #include "base/bytes.h"
@@ -21,6 +22,8 @@ void sound_reverb_queue(std::span<u8> ram, u32 a, u32 b, u32 c, u32 d);         
 void replay_match_info(std::span<u8> ram, StepCall call);                        // 0x19AD98
 void stage_waves_begin(std::span<u8> ram, StepCall call, u32 stage);             // 0x1B1FE0
 void wave_clear(std::span<u8> ram, u32 wave);                                    // 0x1B1FB0
+// The slow part of every stage's waves, to be run once on a thread to spare: a fight that finds it done begins at once.
+std::function<void()> waves_beforehand(std::span<const u8> ram);
 u32 wave_begin(std::span<u8> ram, StepCall call, u32 at, u32 kind, ee::F f12, ee::F f13); // 0x1B1D70
 void first_taunt_pick(std::span<u8> ram, StepCall call);                         // 0x1D3E78
 void rows_1b217c0_clear(std::span<u8> ram);                                      // 0x2074F0

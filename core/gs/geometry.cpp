@@ -9,6 +9,10 @@
 #include <xmmintrin.h>
 #endif
 
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+
 #include "gs/gs.h"
 
 namespace t4r::gs {
@@ -29,6 +33,7 @@ class Rounding {
 };
 
 constexpr s32 kAdc = 0x8000;
+constexpr u32 kStrip = 1024 / 3; // places in a strip, at most
 constexpr F4 kGuard{0x1.002004p-11f, 0x1.002004p-11f, 1.0f / 32768, 3};
 constexpr float kInvPi = 0x1.45f306p-2f, kLight = 128;
 
@@ -37,8 +42,26 @@ template <int K> inline F4 lane(F4 v) { return __builtin_shufflevector(v, v, K, 
 inline F4 with_w(F4 v, float x) { v[3] = x; return v; }
 inline F4 low(F4 a, F4 b) { return a < b ? a : b; }
 inline F4 high(F4 a, F4 b) { return a > b ? a : b; }
+// The guard band's judgement of one place, spread over three words: more than one, less than minus one, two bits an axis.
+inline I4 outside(F4 p) {
+    const F4 v = p * kGuard - 1.0f;
+    return ((v > 1.0f) & I4{1, 4, 16, 0}) | ((v < -1.0f) & I4{2, 8, 32, 0});
+}
+inline u32 joined(const I4& v) {
+    const s32* const k = reinterpret_cast<const s32*>(&v);
+    return u32(k[0] | k[1] | k[2]);
+}
+inline u32 word(const float& v) {
+    u32 x;
+    std::memcpy(&x, &v, 4);
+    return x;
+}
 inline F4 real(I4 v) { return __builtin_convertvector(v, F4); }
+#if defined(__ARM_NEON)
+inline I4 whole(F4 v) { return I4(vcvtq_s32_f32(float32x4_t(v))); } // it saturates by itself
+#else
 inline I4 whole(F4 v) { return v >= 2147483648.0f ? I4{0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF} : __builtin_convertvector(v, I4); }
+#endif
 inline I4 sixteenths(F4 v) { return whole(v * 16.0f); }
 inline F4 turn(const F4* m, F4 v) { return m[0] * lane<0>(v) + m[1] * lane<1>(v) + m[2] * lane<2>(v); }
 inline F4 place(const F4* m, F4 v) { return turn(m, v) + m[3]; }
@@ -49,6 +72,17 @@ inline float inverse_length(F4 v) {
 }
 inline float dot(F4 a, F4 b) { const F4 p = a * b; return p[0] + p[1] + p[2]; }
 inline float ratio(float a, float b) { return b == 0 ? std::copysign(0x1.fffffep127f, std::signbit(a) != std::signbit(b) ? -1.0f : 1.0f) : a / b; }
+// One over w, in all four.
+#if defined(__ARM_NEON)
+inline F4 under_one(F4 c) {
+    const float32x2_t w = vdup_lane_f32(vget_high_f32(float32x4_t(c)), 1);
+    float32x2_t r = vrecpe_f32(w);
+    r = vmul_f32(r, vrecps_f32(w, r)), r = vmul_f32(r, vrecps_f32(w, r));
+    return F4(vcombine_f32(r, r));
+}
+#else
+inline F4 under_one(F4 c) { return all(ratio(1, c[3])); }
+#endif
 inline F4 rotated(F4 v) { return __builtin_shufflevector(v, v, 1, 2, 3, 0); }
 } // namespace
 
@@ -127,7 +161,7 @@ void Geometry::load_instance() {
 void Geometry::stage(Stage kind) {
     u32 in = top, out = top + 0x100;
     kick_ = out;
-    const F4 scroll = kind == Stage::scroll ? f(0x0F) : F4{};
+    const F4 scroll = kind == Stage::scroll ? F4{f(0x0F)[0], f(0x0F)[1], 0, 0} : F4{};
     const F4 world[4] = {f(0x0B), f(0x0C), f(0x0D), f(0x0E)};
     for (;;) {
         copy(out, in, 6);
@@ -135,49 +169,71 @@ void Geometry::stage(Stage kind) {
         const s32 flags = w(in + 5, 0);
         const u32 n = u32(flags) & 0x7FFF, header = in, strip = out + 6;
         const bool backdrop = u16(w(in, 3)) != 0, painted = u16(w(in + 3, 3)) != 0;
-        if (n == 0)
+        if (n == 0 || n > kStrip) // more than the memory holds
             break;
         u32 parity = u16(w(in + 1, 3));
         if (u16(w(0x0F, 3)))
             parity ^= 0x20;
         in += 6, out += 6;
-        for (u32 k = 0; k < n; k++, in += 4, out += 3) {
-            const F4 pos = f(in + 3), c = place(clip_from_model_, pos), uv = f(in + 1);
-            const float q = ratio(1, c[3]);
-            const F4 p = c * all(q);
-            parity ^= 0x20;
-            if (std::signbit(c[3])) { // behind the camera: only a mark, the rest stays as it was
-                set(out + 2, 3, kAdc), set(out + 6, 3, 0);
-                history_ = (history_ << 6 | 0x10) & 0x3FFFF;
-                last_[1] = last_[0], last_[0] = p;
+        // In passes, so that nothing waits for a number to go from the vector unit to the other: the places, what goes with them,
+        // and then the judgements, all in whole numbers.
+        alignas(16) F4 clip[kStrip];
+        alignas(16) I4 code[kStrip];
+        alignas(16) float area[kStrip];
+        s32 was[kStrip];
+        const F4 m0 = clip_from_model_[0], m1 = clip_from_model_[1], m2 = clip_from_model_[2], m3 = clip_from_model_[3];
+        for (u32 k = 0; k < n; k++) {
+            const F4 pos = f(in + 4 * k + 3);
+            clip[k] = m0 * lane<0>(pos) + m1 * lane<1>(pos) + m2 * lane<2>(pos) + m3;
+        }
+        const F4 tint = painted ? F4{1, 1, 1, colours_[3][3]} : F4{0, 0, 0, 0}, flat = painted ? F4{} : with_w(all(kLight), colours_[3][3] * kLight);
+        const I4 one_colour = whole(flat);
+        const float fog0 = colours_[1][3], fog1 = colours_[0][3];
+        F4 l0 = last_[0], l1 = last_[1];
+        for (u32 k = 0; k < n; k++) {
+            const u32 from = in + 4 * k, to = out + 3 * k;
+            const F4 c = clip[k];
+            const bool behind = word(reinterpret_cast<const float*>(&clip[k])[3]) >> 31; // only a mark, the rest stays as it was
+            const F4 q = under_one(c), p = c * q, e0 = l0 - p, e1 = l1 - p;
+            l1 = l0, l0 = p;
+            area[k] = e0[0] * e1[1] - e1[0] * e0[1];
+            if (behind) {
+                code[k] = I4{0x10, 0, 0, 0};
                 continue;
             }
-            const float fog = std::max(std::min(colours_[1][3] + colours_[0][3] * c[3], 255.0f), 0.0f);
-            F4 rgba = real(i(in));
-            const float alpha = painted ? rgba[3] * colours_[3][3] : colours_[3][3] * kLight;
-            if (!painted)
-                rgba = all(kLight);
-            set(out + 1, whole(with_w(rgba, alpha)));
-            const s32 mark = w(out, 3);
-            I4 st = I4(F4{uv[0] + scroll[0], uv[1] + scroll[1], 1, 0} * all(q));
-            st[3] = mark;
-            set(out, st);
-            judge(p * kGuard - 1.0f);
-            const bool away = u32(turned(p) ? 0x20 : 0) == parity;
-            I4 xyz = sixteenths(F4{p[0], p[1], p[2] + uv[2], fog});
-            const bool cut = history_ & (backdrop ? 0x1F7DF : 0x3FFFF);
-            if (backdrop) // farthest; a strip's hidden places keep the depth that was there
-                xyz[2] = away ? w(out + 2, 2) : 0;
-            const bool drawn = !away && !cut;
-            if (!drawn)
-                xyz[3] = backdrop && !away ? kAdc | 0x20 : s32(u16(xyz[3]) | kAdc);
-            set(out + 2, xyz);
-            set(out + 6, 3, drawn ? kAdc : 0);
-            if (drawn)
-                set(out + 3, 3, kAdc), set(out, 3, kAdc);
+            const F4 uv = f(from + 1);
+            const F4 fog = low(all(fog0 + fog1 * c[3]), all(255));
+            set(to + 1, painted ? whole(real(i(from)) * tint) : one_colour);
+            I4 st = I4((F4{uv[0], uv[1], 1, 0} + scroll) * q);
+            st[3] = w(to, 3);
+            set(to, st);
+            code[k] = outside(p);
+            if (backdrop)
+                was[k] = w(to + 2, 2);
+            set(to + 2, sixteenths(__builtin_shufflevector(p + F4{0, 0, uv[2], 0}, high(fog, F4{}), 0, 1, 2, 7)));
             if (kind == Stage::lit)
-                set(in + 3, place(world, pos));
+                set(from + 3, place(world, f(from + 3)));
         }
+        last_[0] = l0, last_[1] = l1;
+        const u32 judged = backdrop ? 0x1F7DF : 0x3FFFF;
+        for (u32 k = 0; k < n; k++) {
+            const u32 to = out + 3 * k;
+            parity ^= 0x20;
+            history_ = (history_ << 6 | joined(code[k])) & 0x3FFFF;
+            if (word(reinterpret_cast<const float*>(&clip[k])[3]) >> 31) {
+                set(to + 2, 3, kAdc), set(to + 6, 3, 0);
+                continue;
+            }
+            const bool away = (word(area[k]) >> 31 << 5) == parity, drawn = !away && !(history_ & judged);
+            if (backdrop) // farthest; a strip's hidden places keep the depth that was there
+                set(to + 2, 2, away ? was[k] : 0);
+            if (!drawn)
+                set(to + 2, 3, backdrop && !away ? kAdc | 0x20 : s32(u16(w(to + 2, 3)) | kAdc));
+            set(to + 6, 3, drawn ? kAdc : 0);
+            if (drawn)
+                set(to + 3, 3, kAdc), set(to, 3, kAdc);
+        }
+        in += 4 * n, out += 3 * n;
         if (kind == Stage::lit)
             light_strip(header, strip, n);
         if (flags & 0x8000)
@@ -424,29 +480,37 @@ void Geometry::segment() {
         set(out, i(in));
         in++, out++;
         const u32 records = in, strip = out;
-        for (u32 k = 0; k < n; k++, in++, out += 3) {
-            const F4 st = f(in);
-            const u32 rec = u16(w(in, 2));
-            const F4 s = f(rec + 1), rgba = ambient + f(rec + 3) * real(i(u16(w(in, 3))));
-            const float q = f(rec + 2)[3];
-            const F4 a = last_char_[0] - s, b = last_char_[1] - s;
-            last_char_[1] = last_char_[0], last_char_[0] = s;
-            const bool side = std::signbit(a[0] * b[1] - b[0] * a[1]);
-            parity ^= 0x20;
-            judge(s * kGuard - 1.0f);
-            const bool drawn = u32(side ? 0x20 : 0) != parity && !history_;
-            I4 xyz = sixteenths(s);
-            if (!drawn)
-                xyz[3] = s32(u16(xyz[3]) | kAdc);
-            I4 tex = I4(F4{st[0] * q, st[1] * q, q, 0});
-            tex[3] = w(out, 3);
-            set(out, tex);
-            set(out + 1, whole(low(rgba, all(255))));
-            set(out + 2, xyz);
-            set(out + 6, 3, drawn ? kAdc : 0);
-            if (drawn)
-                set(out + 3, 3, kAdc), set(out, 3, kAdc);
+        if (n > kStrip)
+            break;
+        alignas(16) I4 code[kStrip];
+        alignas(16) float area[kStrip];
+        F4 l0 = last_char_[0], l1 = last_char_[1];
+        for (u32 k = 0; k < n; k++) { // in passes, as the stage's
+            const u32 to = out + 3 * k, rec = u16(w(in + k, 2)), light = u16(w(in + k, 3));
+            const F4 st = f(in + k), s = f(rec + 1), q = lane<3>(f(rec + 2));
+            const F4 e0 = l0 - s, e1 = l1 - s;
+            l1 = l0, l0 = s;
+            area[k] = e0[0] * e1[1] - e1[0] * e0[1];
+            code[k] = outside(s);
+            I4 tex = I4(F4{st[0], st[1], 1, 0} * q);
+            tex[3] = w(to, 3);
+            set(to, tex);
+            set(to + 1, whole(low(ambient + f(rec + 3) * real(i(light)), all(255))));
+            set(to + 2, sixteenths(s));
         }
+        last_char_[0] = l0, last_char_[1] = l1;
+        for (u32 k = 0; k < n; k++) {
+            const u32 to = out + 3 * k;
+            parity ^= 0x20;
+            history_ = (history_ << 6 | joined(code[k])) & 0x3FFFF;
+            const bool drawn = (word(area[k]) >> 31 << 5) != parity && !history_;
+            if (!drawn)
+                set(to + 2, 3, s32(u16(w(to + 2, 3)) | kAdc));
+            set(to + 6, 3, drawn ? kAdc : 0);
+            if (drawn)
+                set(to + 3, 3, kAdc), set(to, 3, kAdc);
+        }
+        in += n, out += 3 * n;
         const s32 shine = u16(w(header + 1, 3)), mirror = u16(w(header + 2, 2));
         if (shine | mirror)
             for (u32 k = 0; k < n; k++) {

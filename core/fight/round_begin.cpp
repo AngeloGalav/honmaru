@@ -2,6 +2,10 @@
 
 #include "fight/round_begin.h"
 
+#include <algorithm>
+#include <mutex>
+#include <vector>
+
 #include <initializer_list>
 
 namespace t4r::fight {
@@ -215,6 +219,52 @@ void stage_waves_begin(std::span<u8> ram, StepCall call, u32 stage) {
     }
 }
 
+// The flow's ticks (0x1B1B50) of all of `rounds` times round the ring but the last ones, without what the next times write over.
+// How many times are left. It always starts from (1, 1, 1), so where it gets to is kept: a million steps take a second on a small console.
+struct FlowPlace {
+    u64 steps;
+    u32 dt, beta, x, y, z;
+};
+FlowPlace flow_place(u64 steps, u32 dt, u32 beta) {
+    static std::mutex lock;
+    static std::vector<FlowPlace> known;
+    {
+        const std::lock_guard l(lock);
+        for (const FlowPlace& k : known)
+            if (k.steps == steps && k.dt == dt && k.beta == beta)
+                return k;
+    }
+    using namespace ee;
+    u32 x = kOne, y = kOne, z = kOne;
+    for (u64 k = 0; k < steps; k++) { // flow_lorenz_step, without its place on the ring
+        const u32 nx = fast::add(x, fast::mul(fast::mul(fast::add(y, neg(x)), 0x41200000u), dt));
+        const u32 ny = fast::add(y, fast::mul(fast::add(fast::mul(x, fast::add(0x41E00000u, neg(z))), neg(y)), dt));
+        z = fast::add(z, fast::mul(fast::add(fast::mul(x, y), neg(fast::mul(z, beta))), dt));
+        x = nx, y = ny;
+    }
+    const FlowPlace p{steps, dt, beta, x, y, z};
+    const std::lock_guard l(lock);
+    known.push_back(p);
+    return p;
+}
+constexpr u32 kWaveRounds = 0x400;
+
+u32 wave_ahead(std::span<u8> ram, u32 w, u32 rounds) {
+    const s32 n = s32(rd32(ram, w + 0x40));
+    const u32 at = rd32(ram, w + 0x44), dt = rd32(ram, 0x354F68), beta = rd32(ram, 0x354F6C);
+    if (n < 0 || at >= 0x400 || rounds < 2)
+        return rounds;
+    for (const u32 k : {0x48u, 0x4Cu, 0x50u})
+        if (rd32(ram, w + k) != kOne)
+            return rounds;
+    const u32 ticks = (0x400 - at) + (rounds - 2) * 0x400; // the first round is what is left of the ring
+    const FlowPlace p = flow_place(u64(ticks) * u32(n), dt, beta);
+    wr32(ram, w + 0x48, p.x), wr32(ram, w + 0x4C, p.y), wr32(ram, w + 0x50, p.z);
+    wr32(ram, w + 4, rd32(ram, w + 4) + ticks);
+    wr32(ram, w + 0x44, 0);
+    return 1;
+}
+
 u32 wave_begin(std::span<u8> ram, StepCall call, u32 at, u32 kind, ee::F f12, ee::F f13) {
     const Out out{ram, call};
     u32 i = 0;
@@ -245,10 +295,27 @@ u32 wave_begin(std::span<u8> ram, StepCall call, u32 at, u32 kind, ee::F f12, ee
     wr32(ram, w + 0x3C, (one / f12).bits);
     wr32(ram, w + 0x34, slope.bits);
     wr32(ram, w + 0x38, (ee::F{-1.0f} / slope).bits);
-    for (u32 k = 0; k < 0x400; k++) // it starts already rolling
+    // It starts already rolling: 0x400 times round its ring. Only the last time's places stay in it, so the others are run without.
+    const u32 rounds = wave_ahead(ram, w, kWaveRounds);
+    for (u32 k = 0; k < rounds; k++)
         while (out(0x1B1B50, {w}) != 0) {
         }
     return 1;
+}
+
+std::function<void()> waves_beforehand(std::span<const u8> ram) {
+    std::vector<u64> steps;
+    for (u32 stage = 0; stage < 26; stage++) {
+        const u32 list = 0x30A710 + 8 * stage, count = rd32(ram, list), waves = rd32(ram, list + 4);
+        for (u32 i = 0; i < count && count <= 3 && waves + 0x20 * count <= ram.size(); i++)
+            if (const s32 n = s32(rd32(ram, waves + 0x20 * i)); n >= 0) // the ring from its first place
+                if (const u64 k = u64(kWaveRounds - 1) * 0x400 * u32(n); std::find(steps.begin(), steps.end(), k) == steps.end())
+                    steps.push_back(k);
+    }
+    return [steps, dt = rd32(ram, 0x354F68), beta = rd32(ram, 0x354F6C)] {
+        for (const u64 k : steps)
+            flow_place(k, dt, beta);
+    };
 }
 
 void first_taunt_pick(std::span<u8> ram, StepCall call) {
