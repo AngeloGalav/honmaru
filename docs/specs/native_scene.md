@@ -85,4 +85,6 @@ go to the display list. Their textures are an owner of their own (`kFlat`), note
 - The fog and the kept picture (stages 6, 9 and 11, frames 1000, 1100 and 1200): the same numbers of strongly different pixels as with their packets, at most 66 and the 289 of stage 9. In 225 frames each the fog
   never went by packets, and all 199 reads of the kept picture on stage 9 were native. That the comparison sees them was tried by leaving both out: up to 199,177 pixels on stage 6, 23,143 on stage 9 and
   1,759 on stage 11. The fight's first frames (974 to 984) differ by at most 4 pixels, the core's own rasteriser (1000 and 1100) by at most 22; RAM and sound are the same at 120 points of each.
+- What is still drawn by registers, on every stage of a normal fight (the last 200 pictures of 1,200 frames, one pair of fighters): the screen's clear, ten black sprites of 64 by 448, and the shadows'
+  silhouettes, which are native shapes with the registers' state. Nothing comes from VU1. Other fighters, moves and modes may still show something that falls back.
 - Not checked: stages 12 to 15 (Tekken Force's; the fight stops on them, before this work too, when the ladder is made to load them), the story's scenes, speed.
