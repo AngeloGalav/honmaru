@@ -14,9 +14,13 @@ struct Pen {
     u32 known = 0;
 };
 T4R_THREAD_LOCAL Pen s_pen;
+struct Last { // the last flat things: more like them join them as long as the list ends with their mark
+    u32 number = ~0u, end = 0;
+};
+T4R_THREAD_LOCAL Last s_last;
 } // namespace
 
-void pen_reset() { s_pen = {}; }
+void pen_reset() { s_pen = {}, s_last = {}; }
 
 void pen_register(u32 reg, u64 value) {
     switch (reg) {
@@ -65,11 +69,14 @@ bool pen_draw_as(std::span<u8> ram, const gs::FlatLook& look, std::span<const gs
     if (!to)
         return false;
     to->owner(gs::ModelSink::kFlat);
+    if (s_last.number != ~0u && s_last.end == draw_list_at() && to->more_flat(s_last.number, look, corners))
+        return to->owner(0), true;
     const u32 number = to->add_flat(look, corners);
     to->owner(0);
     if (number == ~0u)
         return false;
     draw_model_mark(ram, number);
+    s_last = {number, draw_list_at()};
     return true;
 }
 

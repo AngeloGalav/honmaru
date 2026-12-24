@@ -103,6 +103,7 @@ private:
         }
         void group(u32 k) override { to = &groups[k]; }
         u32 add_flat(const gs::FlatLook& look, std::span<const gs::FlatCorner> corners) override;
+        bool more_flat(u32 number, const gs::FlatLook& look, std::span<const gs::FlatCorner> corners) override;
         void owner(u32 of) override { now_ = &stock_.sets[of]; }
         void textures_anew() override { const auto held = hold(); if (!std::exchange(stock_.ready, false)) now_->images.clear(); }
         void textures(ByteSpan ram, u32 at, u32 bytes) override { const auto held = hold(); now_->images.put(ram, at, bytes); }
@@ -142,7 +143,14 @@ private:
         Stock& stock_;
         Set* const stage_;
         Set* now_;
-        std::vector<u16> pages_;
+        struct Flat { // the last flat thing's look, whose material holds as long as no other image comes to its places
+            gs::FlatLook look;
+            std::shared_ptr<const gs::Material> made; // none: to be looked up
+            Set* of = nullptr;
+            std::vector<u16> pages;
+            u32 when = 0;
+        } flat_;
+        bool same_flat(const gs::FlatLook& look) const { return flat_.made && flat_.of == now_ && flat_.look == look && !now_->images.changed(flat_.pages, flat_.when); }
         std::shared_ptr<const gs::Mesh> last_;
         std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks_;
     };
