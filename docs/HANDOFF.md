@@ -6971,7 +6971,7 @@ times. Nothing was measured on the console.
 - **The undrawn frame put right**: `7d07d09` left out two things the drawing writes, found by more runs: the cloth's texture words in its model (`draw_cloth`, one frame at a cloth's first drawing) and the pause menu's steps (its 2D routines now run, their output is dropped).
   **Verified** since: all 15 stages, kinds 7 and 9, the demo, a story fight and its pause menu, one frame of two and one of three drawn, against all drawn: RAM (without the display list) and sound the same after every frame. Of the drawn pictures a few differ in fields that show nothing: the blend and the texture coordinates of the clearing draw, which has neither. Thread sanitizer, 2 runs: 0 races.
   An undrawn frame of files 56 and 28 is 1.91 M cycles beside the step's 8.4.
-- **Suite on `6defcd1` and on `3a58837`**: 1,592 of 1,594 each, the two known ones.
+- **Suite on `6defcd1`, `3a58837` and `7565853`**: 1,592 of 1,594 each, the two known ones.
 - **The undrawn frame is an option** (Angelo, 2026-12-24): off by default, in the port's display menu; the goal stays 60 fps with every frame drawn.
 - **A frame that is not drawn** (item 6 of honmaru-vita's `CORE-REQUESTS.md`): `Game::frame(pad, second, false)`. In a fight and its entrances it steps the game, runs the drawing's routines for what they leave in the RAM (the stage's objects and flocks, the environment, the sprites' lives and links, the trails, the 2D's counters) and gives nothing to the painter;
   `Shown::unseen` says so, and the picture before it stays. Everywhere else it draws as always: films, menus, the VS screen, story scenes, a change of mode, the frame in which the stage's textures come. The cloth may stay with the helper until the next step or `Game::ram()`.
