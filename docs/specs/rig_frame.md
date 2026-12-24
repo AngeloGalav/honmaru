@@ -41,12 +41,9 @@ All quad reads/writes below are VU0 `lqc2`/`sqc2` and R5900 `lq`/`sq`, which mas
 3. `c = v × u` — the VU0 outer product (`vopmula.xyz $ACC, v, u` then
    `vopmsub.xyz v, u, v`), i.e. the same three `msub(mul(·,·), ·, ·)` pairs as `vec::cross_vu(v, u)`;
    `v.w` is kept (the outer product writes xyz only).
-4. **The MAC underflow guard.** `cfc2 $v0, $vi17` reads the VU0 MAC flags; `andi 0x40` tests bit 6 =
-   *the y lane of the last arithmetic underflowed* (a result flushed to zero, `ee_float.h`'s
-   underflow flag). The last arithmetic is the `vopmsub`, so the tested flag is the underflow of
-   `msub(mul(v.z, u.x), u.z, v.x)` — the y lane of `v × u`. When it is set, `v = −v` (xyz only, w
-   kept). This flips the frame when the two ground directions are nearly parallel (**inferred**
-   purpose; the mechanism is verified).
+4. **The normal points up.** `cfc2 $v0, $vi17` reads the VU0 MAC flags; `andi 0x40` tests bit 6, the *sign of the y lane* of the last
+   arithmetic, the `vopmsub`: the y of `v × u`. When it is set (y negative, −0 included), `v = 0 − v` (xyz only, w kept). (Until 2026-12-24
+   this said "underflow": the interpreter had the flags' four groups the wrong way round, and the port with it.)
 5. `e0 = u · Q` (xyz; w stays 0) — the unit x axis.
 6. `len2(v)` and `Q2 = rsqrt(1.0, len2(v))` the same way; then `v.w = 0`; `e1 = v · Q2` (xyz).
 7. `e2 = e1 × (−e0)` (xyz; w = e1.w = 0) — the third axis, so the frame is right-handed.
@@ -108,8 +105,8 @@ The routine returns nothing useful: every caller overwrites `v0` in the next ins
 ## 5. VU0 facts used
 
 - `cfc2 $rt, $vi17` reads the MAC flags (the interpreter maps control register 17 to `vmac`;
-  rabbitizer prints the same field `$vi17`). Bit layout (`ee_vu0.cpp`): nibble 0 overflow, 1
-  underflow, 2 sign, 3 zero; within a nibble lane x is the top bit. Bit 6 = y-lane underflow.
+  rabbitizer prints the same field `$vi17`). Bit layout: bits 0-3 zero, 4-7
+  sign, 8-11 underflow, 12-15 overflow; within a nibble lane x is the top bit. Bit 6 = the y lane's sign.
 - Only add/sub/mul/madd/msub/opmula/opmsub update MAC; the `vnop`s and `vwaitq` between the
   `vopmsub` and the `cfc2` do not.
 - `vrsqrt $Q, $vf0w, $vf31w` is `Q = 1.0 / sqrt(|len2|)` = `ee::rsqrt(0x3F800000, len2)`.

@@ -280,9 +280,9 @@ SELF_TEST(vu0_clamp_flags, "PS2 float clamping and MAC/status flags") {
     ee.vf[2] = {0x7F7FFFFF, 0xFF7FFFFF, 0xBF800000, 0x3F800000};
     run_code(ee, {vmul(XYZW, 3, 1, 2), cfc2(v0, 17), cfc2(v1, 16)});
     expect_bits(ctx, "huge*huge", 3, 0x7FFFFFFF, 0xFFFFFFFF, 0xBF800000, 0);
-    // lane x is the top bit of each nibble: x overflow (bit 3), y overflow (bit 2),
-    // y/z sign (bits 10, 9), w zero (bit 12).
-    const u32 exp = (1u << 3) | (1u << 2) | (1u << 10) | (1u << 9) | (1u << 12);
+    // Bits 0-3 zero, 4-7 sign, 8-11 underflow, 12-15 overflow (as in tools/vu/vu1.py, whose stages come out right); lane x is the top
+    // bit of each nibble: x and y overflow (15, 14), y and z sign (6, 5), w zero (0).
+    const u32 exp = (1u << 15) | (1u << 14) | (1u << 6) | (1u << 5) | (1u << 0);
     expect_u(ctx, "MAC", ee.gpr[v0].lo, exp);
     expect_u(ctx, "status low nibble (Z,S,O)", ee.gpr[v1].lo & 0xF, 0xB);
 }

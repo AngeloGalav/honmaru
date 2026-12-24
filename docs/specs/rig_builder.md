@@ -141,9 +141,10 @@ Runs after the big list (or directly after stage 1's skip path). Sub-steps, in o
 4. **0x1919F4** — `vf4..7 = quad frame+0x00..0x30` (the frame matrix at `u32 block+0x34`),
    `vf12..15 = quad frame+0x40..0x70` (its rigid inverse). For each list-2 bone:
    `f6 = f32 fb+0x1C`, `f0 = f32 fb+0x18`; `vf17 = rigid⁻¹ × quad bone+0x30`,
-   `vf18 = rigid⁻¹ × quad bone+0x40`; if the last `xform`'s MAC bit 6 (y underflow,
-   `cfc2 vi17` at 0x191A80, `(x >> 6) ^ 1`) is set the bone is skipped. Otherwise the flattened
-   y-branch (0x191AE0–0x191B90, with the second MAC read `x & 0x40` at 0x191B5C) folds
+   `vf18 = rigid⁻¹ × quad bone+0x40`; MAC bit 6 of the last
+   transform is the sign of `vf18.y` (`cfc2 vi17` at 0x191A80, `(x >> 6) ^ 1`): a point that is not below the floor (y not
+   negative) is left alone. One below it is pushed out: the y-branch (0x191AE0–0x191B90; the second read, `x & 0x40` at 0x191B5C,
+   asks whether the new y is still negative, and then it becomes 0) folds
    `scr[3]` in, and `quad bone+0x40 = frame × result`.
 5. **0x191BD0** — zero every `u32 bone+0x5C` flag for list 2.
 6. **0x191BFC** — the big list runs again with the **clone** handlers
@@ -204,9 +205,9 @@ differences:
 ## 8. VU0 semantics the port mirrors
 
 - `vf0` is all zeros and never written; broadcast forms (`vmulx`, `vaddax`, …) replicate lane 0.
-- MAC flags: set per arithmetic, **replace** `vi17` (not OR); bit layout per lane `i`: overflow
-  `1<<(3-i)`, underflow `1<<(4+3-i)`, sign `1<<(8+3-i)`, zero `1<<(12+3-i)`.
-- The two MAC reads (`cfc2 $v0, $vi17`) are at 0x191A80 (`(x >> 6) ^ 1` → bit 6 = y underflow)
+- MAC flags: set per arithmetic, **replace** `vi17` (not OR); bit layout per lane `i`: zero
+  `1<<(3-i)`, sign `1<<(4+3-i)`, underflow `1<<(8+3-i)`, overflow `1<<(12+3-i)`.
+- The two MAC reads (`cfc2 $v0, $vi17`) are at 0x191A80 (`(x >> 6) ^ 1` → bit 6 = y's sign)
   and 0x191B5C (`x & 0x40`); the clip read is `cfc2 $v0, $vi18` then `(clip >> 6) & clip & 0x3F`.
 - `vclipw.xyz $fs, $vf0w`: per lane, bit A if `fs_i > |w|`, bit B if `fs_i < −|w|`, pushed into
   the 24-bit history `((clip << 6) | bits) & 0xFFFFFF`.

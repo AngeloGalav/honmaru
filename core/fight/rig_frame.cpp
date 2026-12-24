@@ -74,11 +74,8 @@ bool rig_frame_step(std::span<u8> ram, u32 rig, u32 a1, u32 sp, StepCall call) {
     const u32 qu = ee::rsqrt(kOne, len2(u));
     u.v[3] = zero_w(u.v[3]); // vsub.w
     V4 c = vec::cross_vu(v, u);
-    // The MAC guard: bit 6 of the VU0 MAC flags is the y lane's underflow flag, and the last
-    // arithmetic was the vopmsub — so the tested flag is the underflow of the cross product's y.
-    ee::Flags mac;
-    ee::msub(ee::mul(v.v[2], u.v[0]), u.v[2], v.v[0], &mac);
-    if (mac.underflow)
+    // Bit 6 of the VU0 MAC flags is the sign of the last arithmetic's y, here the vopmsub's: a normal that points down is turned up.
+    if (c.v[1] >> 31)
         c = neg3(c);
     v = c;
     const V4 e0 = vec::scale3(u, qu);

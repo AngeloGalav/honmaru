@@ -59,10 +59,10 @@ void ar_flags(Vu& u, K k, u32 d, const V& s, const V& t, bool to_acc, u32 fd) {
         }
         res[i] = r;
         const int bit = 3 - i;
-        if (f.overflow) mac |= 1u << bit;
-        if (f.underflow) mac |= 1u << (4 + bit);
-        if (r & 0x80000000u) mac |= 1u << (8 + bit);
-        if ((r & 0x7FFFFFFFu) == 0) mac |= 1u << (12 + bit);
+        if ((r & 0x7FFFFFFFu) == 0) mac |= 1u << bit;
+        if (r & 0x80000000u) mac |= 1u << (4 + bit);
+        if (f.underflow) mac |= 1u << (8 + bit);
+        if (f.overflow) mac |= 1u << (12 + bit);
     }
     if (k != kMax && k != kMini)
         u.mac = mac;
@@ -1746,7 +1746,7 @@ L1919CC:
     }
 L1919F4:
     // 0x1919F4: the frame matrix at [block+0x34] and its rigid inverse at +0x40 (§7 of the spec).
-    v1 = rd32(c.ram, t4 + 0x24);
+    a1 = rd32(c.ram, t4 + 0x24);
     v0 = c.frame;
     for (int i = 0; i < 4; i++)
         c.vu.vf[4 + i] = c.ldq(v0 + 0x10 * u32(i));
@@ -1759,7 +1759,7 @@ L1919F4:
         goto L191BD0;
     a3 = 0x10;
 L191A38:
-fb = rd32(c.ram, t4 + 0x04);
+    fb = rd32(c.ram, t4 + 0x04);
     t0 = a1 + 0x40;
     v0 = a1 + 0x30;
     c.f[6] = rd32(c.ram, fb + 0x1C);
@@ -1770,10 +1770,8 @@ fb = rd32(c.ram, t4 + 0x04);
     xform_flags(c.vu, 12, 18, 18);
     c.scr[1] = c.vu.vf[17];
     c.scr[0] = c.vu.vf[18];
-    if ((((c.vu.mac >> 6) & 1) ^ 1) != 0) { // 0x191A80: cfc2 vi17, bit 6
-        a2 -= 1;
-        goto L191BC4;
-    }
+    if (((c.vu.mac >> 6) & 1) == 0) // 0x191A80: cfc2 vi17, y's sign: a point that is not below the floor stays
+        goto L191BC0;
     v1 = 0x20;
     c.vu.vf[16] = c.scr[0];
     c.vu.vf[31] = c.scr[1];
@@ -1790,7 +1788,7 @@ fb = rd32(c.ram, t4 + 0x04);
     c.f[0] = ee::mul(c.f[5], c.f[6]);
     c.stf(0x34, c.f[0]); // 0x191AE0, the bc1f's delay slot
     if (ee::compare(c.f[1], c.f[3]) < 0) {
-        c.f[0] = ee::div(c.f[1], c.f[3]);
+        c.f[0] = ee::sqrt(ee::div(c.f[1], c.f[3]));
         c.f[1] = kOne;
         c.f[1] = ee::sub(c.f[1], c.f[0]);
         c.f[2] = ee::mul(c.f[2], c.f[1]);
@@ -1803,27 +1801,20 @@ fb = rd32(c.ram, t4 + 0x04);
     }
     c.f[0] = c.sf(0x14);
     c.f[1] = 0;
-    if (ee::compare(c.f[0], c.f[1]) > 0) {
-        // 0x191B34: scr[1].y is positive, the flattened scr[3] is added on.
+    if (ee::compare(c.f[0], c.f[1]) <= 0) {
+        // 0x191B34: the point was not above the floor before either: it moves by scr[3], up, and not below the floor.
         c.f[0] = c.sf(0x34);
         if (ee::compare(c.f[0], c.f[1]) < 0) {
             c.f[0] = ee::neg(c.f[0]);
             c.stf(0x34, c.f[0]);
         }
         c.vu.vf[16] = c.scr[1];
-        c.vu.vf[31] = c.scr[3];
-        ar_flags(c.vu, kAdd, 0xE, c.vu.vf[16], c.vu.vf[31], false, 16);
+        ar(c.vu, kAdd, 0xE, c.vu.vf[16], c.scr[3], false, 16);
+        if (c.vu.vf[16][1] >> 31) // 0x191B5C: cfc2 vi17, y's sign
+            c.vu.vf[16][1] = 0;
         c.scr[0] = c.vu.vf[16];
-        if ((c.vu.mac & 0x40) == 0)
-            goto L191BAC; // 0x191B64: the ACC kept scr[1].y, nothing to undo
-        c.stf(0x04, c.f[1]);
-        c.vu.vf[16] = c.scr[0];
-        c.vu.vf[31] = c.scr[3];
-        c.qmtc2(c.f[1]);
-        ar(c.vu, kAdd, 0xE, c.vu.vf[16], bc(c.vu.vf[0], 0), true, 0);
-        ar(c.vu, kMadd, 0xE, c.vu.vf[31], bc(c.vu.vf[1], 0), false, 16);
     } else {
-        // 0x191B78: scr[1].y is not positive, scr[3] goes back down to scr[2].
+        // 0x191B78: it came through the floor: back to where it met it, and on from there by scr[3].
         v0 = 0x30;
         c.vu.vf[16] = c.scr[3];
         c.vu.vf[31] = c.scr[2];
@@ -1840,7 +1831,7 @@ fb = rd32(c.ram, t4 + 0x04);
 L191BAC:
     xform(c.vu, 4, 16, 16);
     c.stq(t0, c.vu.vf[16]);
-L191BC4:
+L191BC0:
     a2 -= 1;
     if (s32(a2) > 0) {
         a1 += 0x60;

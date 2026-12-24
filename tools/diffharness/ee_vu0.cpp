@@ -39,10 +39,10 @@ constexpr u32 kOne = 0x3F800000u;
 void set_mac(Ee& e, u32 mac) {
     e.vmac = mac & 0xFFFF;
     u32 cur = 0;
-    if (mac & 0xF000) cur |= 1;
-    if (mac & 0x0F00) cur |= 2;
-    if (mac & 0x00F0) cur |= 4;
-    if (mac & 0x000F) cur |= 8;
+    if (mac & 0x000F) cur |= 1; // zero
+    if (mac & 0x00F0) cur |= 2; // sign
+    if (mac & 0x0F00) cur |= 4; // underflow
+    if (mac & 0xF000) cur |= 8; // overflow
     e.vstatus = (e.vstatus & ~0xFu) | cur | (cur << 6);
 }
 
@@ -65,10 +65,10 @@ void arith(Ee& e, K k, u32 dest, const Fv& a, const Fv& b, bool to_acc, u32 fd) 
         }
         res[i] = r;
         int bit = 3 - i;
-        if (f.overflow) mac |= 1u << bit;
-        if (f.underflow) mac |= 1u << (4 + bit);
-        if (r & 0x80000000u) mac |= 1u << (8 + bit);
-        if ((r & 0x7FFFFFFFu) == 0) mac |= 1u << (12 + bit);
+        if ((r & 0x7FFFFFFFu) == 0) mac |= 1u << bit;
+        if (r & 0x80000000u) mac |= 1u << (4 + bit);
+        if (f.underflow) mac |= 1u << (8 + bit);
+        if (f.overflow) mac |= 1u << (12 + bit);
     }
     if (k != K::Max && k != K::Mini) set_mac(e, mac);
     for (int i = 0; i < 4; ++i) {
