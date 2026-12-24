@@ -89,4 +89,14 @@ void rows(const u32* m, const u32* v, u32* to, u32 n); // n vectors of four
 void quat_rows(const u32 q[4], u32 to[12]);             // the turn of a quaternion (fight/yaw.cpp has it one by one): three rows, the fourth numbers 0
 
 } // namespace t4r::ee::v4
+#define T4R_EE_ROWS 1
+#endif
+
+// The game's own floats on a 32-bit ARM: its vectors never chop, so they only tell where the adder's guard bit and the multiplier's lost
+// carry count (ee_float.h's rules), and the sums and products are the scalar unit's, which chops. Nothing leaves the float registers.
+#if defined(__arm__) && defined(__ARM_NEON) && !defined(T4R_EXACT) && !defined(T4R_NO_EE_VEC)
+#define T4R_EE_ROWS 1
+namespace t4r::ee::v4 {
+void rows(const u32* m, const u32* v, u32* to, u32 n); // as above
+}
 #endif

@@ -104,3 +104,86 @@ void quat_rows(const u32 q[4], u32 to[12]) {
 
 } // namespace t4r::ee::v4
 #endif
+
+#if T4R_EE_ROWS && !T4R_EE_VEC
+#include <arm_neon.h>
+
+namespace t4r::ee::v4 {
+namespace {
+using Q = uint32x4_t;
+T4R_EE_INLINE bool any(Q a) { return vget_lane_u64(vreinterpret_u64_u32(vorr_u32(vget_low_u32(a), vget_high_u32(a))), 0) != 0; }
+
+// The scalar unit's work on four numbers where they are: s0 to s3 are q0, and so on. (The compiler takes them through memory.)
+template <int kLane>
+T4R_EE_INLINE Q each_by(Q a, uint32x2_t b) {
+    register Q x __asm__("q0") = a;
+    register uint32x2_t y __asm__("d2") = b;
+    if constexpr (kLane == 0)
+        __asm__("vmul.f32 s0, s0, s4\n\tvmul.f32 s1, s1, s4\n\tvmul.f32 s2, s2, s4\n\tvmul.f32 s3, s3, s4" : "+w"(x) : "w"(y));
+    else
+        __asm__("vmul.f32 s0, s0, s5\n\tvmul.f32 s1, s1, s5\n\tvmul.f32 s2, s2, s5\n\tvmul.f32 s3, s3, s5" : "+w"(x) : "w"(y));
+    return x;
+}
+T4R_EE_INLINE Q each_and(Q a, Q b) {
+    register Q x __asm__("q0") = a;
+    register Q y __asm__("q1") = b;
+    __asm__("vadd.f32 s0, s0, s4\n\tvadd.f32 s1, s1, s5\n\tvadd.f32 s2, s2, s6\n\tvadd.f32 s3, s3, s7" : "+w"(x) : "w"(y));
+    return x;
+}
+
+struct Product {
+    Q r, may; // may: where the lost carry may count, which only something that is not nothing can have lost
+};
+template <int kLane>
+T4R_EE_INLINE Product product(Q a, uint32x2_t b, uint32x2_t short_b) { // a by b's number
+    const Q r = each_by<kLane>(a, b);
+    const Q clear = vtstq_u32(vmulq_lane_u32(a, b, kLane), vdupq_n_u32(0x7F0000));
+    return {r, vandq_u32(vbicq_u32(vdupq_lane_u32(short_b, kLane), clear), vtstq_u32(r, vdupq_n_u32(0x7FFFFFFF)))};
+}
+[[gnu::noinline]] Q put_right(Product p, const u32* a, u32 b) {
+    u32 r[4], may[4];
+    vst1q_u32(r, p.r), vst1q_u32(may, p.may);
+    for (u32 l = 0; l < 4; l++)
+        if (may[l])
+            r[l] = ee::carry(a[l], b, r[l]);
+    return vld1q_u32(r);
+}
+
+T4R_EE_INLINE Q sum(Q a, Q b) {
+    // Where the signs differ, the smaller one loses its bits below the larger's guard bit (fast::add).
+    const int32x4_t d = vsubq_s32(vreinterpretq_s32_u32(vshrq_n_u32(vshlq_n_u32(a, 1), 24)), vreinterpretq_s32_u32(vshrq_n_u32(vshlq_n_u32(b, 1), 24)));
+    const Q by = vqsubq_u32(vreinterpretq_u32_s32(vabsq_s32(d)), vdupq_n_u32(1));
+    const Q shift = vbslq_u32(vcgtq_u32(by, vdupq_n_u32(23)), vdupq_n_u32(31), by);
+    const Q kept = vorrq_u32(vshlq_u32(vdupq_n_u32(~0u), vreinterpretq_s32_u32(shift)), vcgeq_s32(vreinterpretq_s32_u32(veorq_u32(a, b)), vdupq_n_s32(0)));
+    const Q less = vreinterpretq_u32_s32(vshrq_n_s32(d, 31)); // a is the smaller
+    return each_and(vandq_u32(a, vornq_u32(kept, less)), vandq_u32(b, vorrq_u32(kept, less)));
+}
+} // namespace
+
+void rows(const u32* m, const u32* v, u32* to, u32 n) {
+    const Q r0 = vld1q_u32(m), r1 = vld1q_u32(m + 4), r2 = vld1q_u32(m + 8), r3 = vld1q_u32(m + 12);
+    for (; n; n--, v += 4, to += 4) {
+        const Q x = vld1q_u32(v), short_x = vtstq_u32(x, vdupq_n_u32(0xFFFF));
+        const uint32x2_t lo = vget_low_u32(x), hi = vget_high_u32(x), slo = vget_low_u32(short_x), shi = vget_high_u32(short_x);
+        Product p0 = product<0>(r0, lo, slo), p1 = product<1>(r1, lo, slo), p2 = product<0>(r2, hi, shi);
+        if (__builtin_expect(any(vorrq_u32(vorrq_u32(p0.may, p1.may), p2.may)), 0)) {
+            if (any(p0.may))
+                p0.r = put_right(p0, m, v[0]);
+            if (any(p1.may))
+                p1.r = put_right(p1, m + 4, v[1]);
+            if (any(p2.may))
+                p2.r = put_right(p2, m + 8, v[2]);
+        }
+        Q all = sum(sum(p0.r, p1.r), p2.r);
+        // A direction's last product is nothing, which only a sum of nothing can tell (its sign).
+        if (v[3] << 1 || any(vceqq_u32(vshlq_n_u32(all, 1), vdupq_n_u32(0)))) {
+            Product p3 = product<1>(r3, hi, shi);
+            if (__builtin_expect(any(p3.may), 0))
+                p3.r = put_right(p3, m + 12, v[3]);
+            all = sum(all, p3.r);
+        }
+        vst1q_u32(to, all);
+    }
+}
+} // namespace t4r::ee::v4
+#endif

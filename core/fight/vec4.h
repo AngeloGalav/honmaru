@@ -159,7 +159,7 @@ inline Mat identity() { // 0x1D59D8
 // 0x1D57C0(dst, b, a): row i of dst = a[i] (as a row vector) times b, the four rows read first.
 inline Mat mat_mul(const Mat& a, const Mat& b) {
     Mat r;
-#if T4R_EE_VEC
+#if T4R_EE_ROWS
     ee::v4::rows(b[0].v, a[0].v, r[0].v, 4);
     return r;
 #endif
@@ -221,7 +221,7 @@ inline u32 normalize3_to(std::span<u8> ram, u32 dst, u32 src) {
 // 0x1D5750(dst, m, v): v (row) times m.
 inline V4 vec_mat(const Mat& m, const V4& v) {
     V4 r;
-#if T4R_EE_VEC
+#if T4R_EE_ROWS
     ee::v4::rows(m[0].v, v.v, r.v, 1);
     return r;
 #endif
@@ -241,7 +241,7 @@ inline void vec_mat_to(std::span<u8> ram, u32 dst, u32 pm, u32 pv) {
 // local-matrix-from-world helper (head_aim.md, juggle_walls.md). Ports mask like the interpreter.
 inline void vec_mat3_to(std::span<u8> ram, u32 dst, u32 pm, u32 pv) {
     Mat m = load_m(ByteSpan(ram), pm & ~15u);
-#if T4R_EE_VEC
+#if T4R_EE_ROWS
     const u32 v0 = pv & ~15u, to = dst & ~15u;
     if (to <= v0 || v0 + 0x30 <= to) { // no vector is written before it is read
         V4 v[3], r[3];
