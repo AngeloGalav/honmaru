@@ -1,6 +1,7 @@
 // What the loader does with a stage's files (J8.5), ported from docs/specs/loader.md §9.
 
 #include "fight/stage_load.h"
+#include "fight/stage_walk.h"
 
 #include <cstring>
 #include <initializer_list>
@@ -234,6 +235,7 @@ void stage_model_groups(std::span<u8> ram, const Out& out, u32 parts, u32 models
 } // namespace
 
 void stage_models_load(std::span<u8> ram, StepCall call, u32 file) {
+    stage_objects_anew();
     const Out out{ram, call};
     wr32(ram, kNext, 1);
     wr32(ram, kLate + 0xC4, kLate);
@@ -257,6 +259,7 @@ void stage_rig_build(std::span<u8> ram, StepCall call, u32 rig, u32 file, u32 gr
     const Out out{ram, call};
     if (ram[file + 0x10] != 0) // done before
         return;
+    stage_objects_anew();
     out(0x209828, {file});
     const s32 n = s32(rd32(ram, file + 0x7C));
     const u32 parts = rd32(ram, file + 0x80), textures = rd32(ram, file + 0x84);
@@ -1079,6 +1082,7 @@ void hud_layout_index(std::span<u8> ram, StepCall call, u32 layout) {
 // ---- the same stage again: its files stay, their objects go back to the start (loader.md §9.9) -----------
 
 void stage_model_again(std::span<u8> ram, StepCall call, u32 model, u32 first) {
+    stage_objects_anew();
     const Out out{ram, call};
     const u32 record = rd32(ram, model + 0x84), matrix = rd32(ram, model + 0x9C);
     ram[model + 0xA6] = u8(~(rd32(ram, record + 0x50) >> 11) & 1);

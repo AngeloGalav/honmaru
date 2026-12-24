@@ -21,6 +21,7 @@
 #include "fight/stage.h"
 #include "fight/vec4.h"
 #include "fight/yaw.h"
+#include "fight/stage_walk.h"
 #include "sdk/atan2.h"
 #include "sdk/modf.h"
 #include "sdk/rand.h"
@@ -4474,7 +4475,7 @@ void obj_set_byte_in_rig_slots(std::span<u8> ram, u32 arr, u32 byte) {
         // +0x40) and advances by 0xC0 per round; it is never re-derived.
         u32 a3 = rd32(ram, arr + 4 * i);
         for (u32 k = 0;;) {
-            wr8(ram, a3 + 0xA6, u8(byte));
+            wr8(ram, a3 + 0xA6, u8(byte)), stage_object_touched(ram, a3);
             k++;
             // The loop condition re-reads the entry pointer and the rig count each round.
             const u32 e = rd32(ram, arr + 0x40 + 4 * i);

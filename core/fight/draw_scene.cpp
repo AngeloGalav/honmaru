@@ -11,6 +11,7 @@
 #include "fight/real.h"
 #include "fight/draw_fighters.h"
 #include "fight/draw_pen.h"
+#include "fight/stage_walk.h"
 #include "sdk/vu0.h"
 
 namespace t4r::fight {
@@ -124,7 +125,7 @@ void stage_scripts(std::span<u8> ram, StepCall call, u32 sp) {
                             queue(0x1B348B8);
                     } else if (what == 2 || what == 3) {
                         if (v)
-                            ram[v + 0xA6] = what == 2;
+                            ram[v + 0xA6] = what == 2, stage_object_touched(ram, v);
                     } else if (what == 4) {
                         ram[state + 0x1C] = 1;
                     }
@@ -222,6 +223,7 @@ void stage_thing_show(std::span<u8> ram, u32 thing) {
     for (u32 k = 0, count = rd32(ram, n); k < count; k++) {
         const u32 node = rd32(ram, parts + 4 * k);
         ram[node + 0xA6] = u8((rd32(ram, rd32(ram, node + 0x84) + 0x50) >> 11 ^ 1) & 1);
+        stage_object_touched(ram, node);
     }
 }
 
@@ -245,13 +247,14 @@ void prop_places(std::span<u8> ram, StepCall call, u32 block) {
             c = vec_mat(w, c);
             c.v[3] = kOne;
             store(ram, node + 0x50, c);
+            stage_object_touched(ram, node);
         }
     }
 }
 
 void show_ground_light(std::span<u8> ram, StepCall call, u32 shown) {
     if (Out{ram, call}(0x215E50, {8}) != 0 && rd32(ram, 0x356C14) != 0 && rd32(ram, 0x3579BC) != 0)
-        ram[rd32(ram, 0x3579BC) + 0xA6] = u8(shown);
+        ram[rd32(ram, 0x3579BC) + 0xA6] = u8(shown), stage_object_touched(ram, rd32(ram, 0x3579BC));
 }
 
 void draw_ground_light(std::span<u8> ram, StepCall call) {

@@ -12,6 +12,7 @@
 #include "fight/draw_fighters.h"
 #include "fight/real.h"
 #include "fight/stage_fade.h"
+#include "fight/stage_walk.h"
 #include "sdk/rand.h"
 #include "sdk/trig.h"
 #include "sdk/vu0.h"
@@ -456,19 +457,23 @@ static void ahead(std::span<u8> ram, u32 node) {
 #endif
 }
 
-void draw_nodes(std::span<u8> ram, StepCall call, u32 root, u32 pass, u32 fighter, u32 sp) {
+void draw_nodes(std::span<u8> ram, StepCall call, u32 root, u32 pass, u32 fighter, u32 sp, bool still) {
     const Out out{ram, call};
     wr32(ram, root + 0x88, 0);
     wr32(ram, root + 0xC4, root);
-    for (u32 node = rd32(ram, root + 0x8C); node; node = rd32(ram, node + 0x8C)) {
-        ahead(ram, rd32(ram, node + 0x8C));
+    const auto look = [&](u32 node) {
         out(0x181108, {node, pass});
         if (ram[node + 0xA4] == 0)
-            continue;
+            return;
         wr32(ram, rd32(ram, root + 0xC4) + 0x88, node);
         wr32(ram, root + 0xC4, node);
         wr32(ram, node + 0x88, 0);
-    }
+    };
+    if (StageWalk* const walk = still && pass == 0 && s_models && !exact_picture ? StageWalk::of(ram, root) : nullptr)
+        walk->run(ram, look);
+    else
+        for (u32 node = rd32(ram, root + 0x8C); node; node = rd32(ram, node + 0x8C))
+            ahead(ram, rd32(ram, node + 0x8C)), look(node);
     PlainView view;
     for (u32 node = rd32(ram, root + 0x88); node; node = rd32(ram, node + 0x88)) {
         if (draw_node_plain(ram, node, view))
@@ -741,7 +746,7 @@ void draw_stage(std::span<u8> ram, StepCall call, u32 pass, u32 fighter, u32 sp)
             wr32(ram, rd32(ram, root + 0xC0) + 0x8C, 0);
             if (pass != 1)
                 draw_model_state(ram, 0);
-            draw_nodes(ram, call, root, pass, fighter, sp);
+            draw_nodes(ram, call, root, pass, fighter, sp, true);
         }
         if (k == 1 && pass != 1)
             draw_flocks(ram, call, sp);

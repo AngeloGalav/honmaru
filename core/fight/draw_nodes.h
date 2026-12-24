@@ -38,7 +38,8 @@ struct PlainView { // what is the same for all nodes of a list
 };
 bool draw_node_plain(std::span<u8> ram, u32 node, PlainView& view);
 // fn @ 0x181E08(root, pass, fighter): what the pass shows of a list of nodes.
-void draw_nodes(std::span<u8> ram, StepCall call, u32 root, u32 pass, u32 fighter, u32 sp);
+// `still`: they are the stage's own, which nearly all stay where they are (stage_walk.h).
+void draw_nodes(std::span<u8> ram, StepCall call, u32 root, u32 pass, u32 fighter, u32 sp, bool still = false);
 // fn @ 0x2344D8(k, all): the stage's moving textures.
 void draw_moving_textures(std::span<u8> ram, StepCall call, u32 k, bool all);
 // fn @ 0x233B60(texture) and 0x233AE8(texture): its pixels on their way to the GS's memory; the TEX0 to draw with.

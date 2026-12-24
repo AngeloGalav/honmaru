@@ -2,6 +2,7 @@
 // docs/specs/fight_reset.md.
 
 #include "fight/fight_reset.h"
+#include "fight/stage_walk.h"
 
 #include <cstdio>
 #include <initializer_list>
@@ -235,7 +236,7 @@ void stage_objects_at_break(std::span<u8> ram, StepCall call, u32 film) {
         for (s32 i = 0; i < word(ram, step); i++) {
             const u32 kind = rd32(ram, step + 8 + 8 * u32(i)), model = rd32(ram, step + 12 + 8 * u32(i));
             if ((kind == 2 || kind == 3) && model != 0)
-                ram[model + 0xA6] = (kind == 2) == done;
+                ram[model + 0xA6] = (kind == 2) == done, stage_object_touched(ram, model);
         }
     };
     for (s32 left = word(ram, stage + 0x50); left > 0; left--, state += 0x20, object += 0x70) {

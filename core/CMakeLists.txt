@@ -43,7 +43,7 @@ add_library(t4r_fight${T4R_SET} STATIC
   fight/tracking.cpp fight/movement.cpp fight/skeleton.cpp fight/headaim.cpp fight/frame.cpp fight/body_pose.cpp fight/rig.cpp fight/moveset_setup.cpp
   fight/fighter_init.cpp fight/motion.cpp fight/contact.cpp fight/pose_drivers.cpp fight/push.cpp fight/skeleton_steps.cpp fight/chains.cpp
   fight/rig_frame.cpp fight/hud_fill.cpp fight/hud_text.cpp fight/front_push.cpp fight/select_draw.cpp fight/layout2d.cpp fight/printer.cpp
-  fight/dispatch.cpp fight/dispatch_table.cpp fight/rig_builder.cpp fight/stage_fade.cpp fight/main_menu.cpp fight/select_input.cpp
+  fight/dispatch.cpp fight/dispatch_table.cpp fight/rig_builder.cpp fight/stage_fade.cpp fight/stage_walk.cpp fight/main_menu.cpp fight/select_input.cpp
   fight/options_menu.cpp fight/loader.cpp fight/front_setup.cpp fight/mode_switch.cpp fight/menu_setup.cpp fight/boot.cpp fight/front_hooks.cpp
   fight/mode_launch.cpp fight/ladders.cpp fight/match_setup.cpp fight/fight_load.cpp fight/vs_draw.cpp fight/story_scene.cpp fight/round_begin.cpp
   fight/rig_load.cpp fight/stage_load.cpp fight/round_start.cpp fight/fighter_pose.cpp fight/camera_shots.cpp fight/fight_reset.cpp fight/hit_sparks.cpp
