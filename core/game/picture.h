@@ -163,7 +163,7 @@ private:
         void put_back() { for (auto& [of, set] : sets) set.images.put_back(); }
         void frame_done(); // lets go of what was not drawn for long
     } stock_;
-    Models stage_{stock_}, beside_{stock_};
+    Models stage_{stock_}, beside_{stock_}, flocks_{stock_}; // the last two on a helper
     fight::DrawPrepare prepare_;
     std::unordered_set<const gs::Material*> told_; // of this fight's
     gs::Gs gs_;

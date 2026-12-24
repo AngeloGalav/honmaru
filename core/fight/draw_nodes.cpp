@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <initializer_list>
+#include <utility>
 #include <vector>
 
 #include "base/ee_float.h"
@@ -576,6 +577,7 @@ struct Flock {
     u32 at;
     Mat view;
     F tall;
+    bool moves = false; // not while the game stands still
     Flock(const Out& out, u32 flock) : ram(out.ram), at(flock), view(load_m(out.ram, out(0x216640, {1}))) {}
     F f(u32 a) const { return F::raw(rd32(ram, a)); }
     // Whether the node's sphere is between the picture's top and bottom.
@@ -619,21 +621,44 @@ F turn(std::span<u8> ram, F angle, u32 pi, u32 two_pi, F step) { // a phase on b
 
 } // namespace
 
-void flock_ring(std::span<u8> ram, StepCall call, u32 flock) {
-    const Out out{ram, call};
-    Flock k(out, flock);
-    const F phase = k.f(flock + 0x38), hi = k.f(flock + 0x3C), lo = k.f(flock + 0x40), span = hi - lo;
-    const F speed = k.f(flock + 0x30) + k.f(flock + 0x34) * F::raw(sdk::cos_poly(phase.bits));
-    if (running(out))
+namespace {
+// What a flock of either shape needs for a frame, taken in its turn (it asks for random numbers); then its own nodes, which nobody else looks at.
+struct Ring : Flock {
+    using Flock::Flock;
+    F hi, lo, span, speed;
+    void begin(const Out& out);
+    void run();
+};
+struct Field : Flock {
+    using Flock::Flock;
+    F x0, x1, z0, z1, wide, deep;
+    s32 shape = 0;
+    V4 move;
+    void begin(const Out& out);
+    void run();
+};
+
+void Ring::begin(const Out& out) {
+    Flock& k = *this;
+    const u32 flock = at;
+    const F phase = k.f(flock + 0x38);
+    hi = k.f(flock + 0x3C), lo = k.f(flock + 0x40), span = hi - lo;
+    speed = k.f(flock + 0x30) + k.f(flock + 0x34) * F::raw(sdk::cos_poly(phase.bits));
+    moves = running(out);
+    if (moves)
         wr32(ram, flock + 0x38, turn(ram, phase, 0x3558FC, 0x355908, k.f(flock + 0x44)).bits);
     k.tall = F::raw(out(0x216688, {1})) * k.f(0x35590C) / F::raw(0x43600000);
     wr32(ram, flock + 0xEC, 0);
     wr32(ram, flock + 0x120, flock + 0x60);
+}
+
+void Ring::run() {
+    const Flock& k = *this;
+    const u32 flock = at;
     const F pi = k.f(0x3558FC), from = k.f(0x355900), to = k.f(0x355904);
     const s32 n = s32(rd32(ram, flock + 0x130));
     u32 node = rd32(ram, flock + 0x10), place = rd32(ram, flock + 0x14);
     for (s32 i = 0; i < n; i++, node += 0xC0, place += 0x10) {
-        const bool moves = running(out);
         F a = k.f(place + 0xC);
         if (moves) {
             a = a + speed;
@@ -654,9 +679,9 @@ void flock_ring(std::span<u8> ram, StepCall call, u32 flock) {
             m[3].v[0] = rd32(ram, place), m[3].v[1] = rd32(ram, place + 4);
             store_m(ram, node, m);
             sdk::rot_y_compose(ram, node, node, a.bits);
-            const V4 at = load(ram, flock + 0x20);
+            const V4 middle = load(ram, flock + 0x20);
             for (u32 c = 0; c < 3; c++)
-                wr32(ram, node + 0x30 + 4 * c, ee::add(rd32(ram, node + 0x30 + 4 * c), at.v[c]));
+                wr32(ram, node + 0x30 + 4 * c, ee::add(rd32(ram, node + 0x30 + 4 * c), middle.v[c]));
             k.centre(node);
         }
         if (k.seen(node))
@@ -664,15 +689,17 @@ void flock_ring(std::span<u8> ram, StepCall call, u32 flock) {
     }
 }
 
-void flock_field(std::span<u8> ram, StepCall call, u32 flock) {
-    const Out out{ram, call};
-    Flock k(out, flock);
-    F x1 = k.f(flock + 0x40), x0 = k.f(flock + 0x44), z1 = k.f(flock + 0x48), z0 = k.f(flock + 0x4C);
-    const F wide = x1 - x0, deep = z1 - z0, a = k.f(flock + 0x38), b = k.f(flock + 0x3C);
-    const s32 shape = s32(rd32(ram, flock + 0x134)) / 100000000;
-    const V4 move{{(k.f(flock + 0x20) + k.f(flock + 0x30) * F::raw(sdk::cos_poly(a.bits))).bits, rd32(ram, flock + 0x24),
+void Field::begin(const Out& out) {
+    Flock& k = *this;
+    const u32 flock = at;
+    x1 = k.f(flock + 0x40), x0 = k.f(flock + 0x44), z1 = k.f(flock + 0x48), z0 = k.f(flock + 0x4C);
+    wide = x1 - x0, deep = z1 - z0;
+    const F a = k.f(flock + 0x38), b = k.f(flock + 0x3C);
+    shape = s32(rd32(ram, flock + 0x134)) / 100000000;
+    move = {{(k.f(flock + 0x20) + k.f(flock + 0x30) * F::raw(sdk::cos_poly(a.bits))).bits, rd32(ram, flock + 0x24),
                    (k.f(flock + 0x28) + k.f(flock + 0x34) * F::raw(sdk::cos_poly(b.bits))).bits, rd32(ram, flock + 0x2C)}};
-    if (running(out)) {
+    moves = running(out);
+    if (moves) {
         wr32(ram, flock + 0x38, turn(ram, a, 0x3558C8, 0x3558CC, k.f(flock + 0x2C)).bits);
         wr32(ram, flock + 0x3C, turn(ram, b, 0x3558C8, 0x3558D0, k.f(flock + 0x2C)).bits);
     }
@@ -688,6 +715,11 @@ void flock_field(std::span<u8> ram, StepCall call, u32 flock) {
     }
     wr32(ram, flock + 0xEC, 0);
     wr32(ram, flock + 0x120, flock + 0x60);
+}
+
+void Field::run() {
+    const Flock& k = *this;
+    const u32 flock = at;
     const s32 n = s32(rd32(ram, flock + 0x130));
     u32 node = rd32(ram, flock + 0x10), place = rd32(ram, flock + 0x14);
     const auto wrap = [&](u32 at, F lo, F hi, F size, u32 least) {
@@ -714,7 +746,6 @@ void flock_field(std::span<u8> ram, StepCall call, u32 flock) {
         return last - 0x10;
     };
     for (s32 i = 0; i < n; i++, node += 0xC0, place += 0x10) {
-        const bool moves = running(out);
         if (moves) {
             store(ram, place, add3(load(ram, place), move));
             wrap(place, x0, x1, wide, 0x3558D8);
@@ -740,16 +771,35 @@ void flock_field(std::span<u8> ram, StepCall call, u32 flock) {
             k.link(node);
     }
 }
+} // namespace
+
+void flock_ring(std::span<u8> ram, StepCall call, u32 flock) {
+    const Out out{ram, call};
+    Ring it(out, flock);
+    it.begin(out), it.run();
+}
+
+void flock_field(std::span<u8> ram, StepCall call, u32 flock) {
+    const Out out{ram, call};
+    Field it(out, flock);
+    it.begin(out), it.run();
+}
+
+namespace {
+bool is_ring(ByteSpan ram, u32 flock) { return s32(rd32(ram, flock + 0x134)) < 100000000; }
+template <class Each> void each_flock(ByteSpan ram, Each each) {
+    u32 flock = rd32(ram, 0x357990);
+    for (s32 n = s32(rd32(ram, 0x357994)); n > 0; n--, flock += 0x140)
+        if (s32(rd32(ram, flock + 0x134)) > 9999)
+            each(flock);
+}
+} // namespace
 
 void draw_flocks(std::span<u8> ram, StepCall call, u32 sp) {
-    u32 flock = rd32(ram, 0x357990);
-    for (s32 n = s32(rd32(ram, 0x357994)); n > 0; n--, flock += 0x140) {
-        const s32 kind = s32(rd32(ram, flock + 0x134));
-        if (kind <= 9999)
-            continue;
-        kind < 100000000 ? flock_ring(ram, call, flock) : flock_field(ram, call, flock);
+    each_flock(ram, [&](u32 flock) {
+        is_ring(ram, flock) ? flock_ring(ram, call, flock) : flock_field(ram, call, flock);
         draw_nodes(ram, call, flock + 0x60, 0, 0, sp);
-    }
+    });
 }
 
 namespace {
@@ -768,6 +818,49 @@ struct Beside {
     void work();
 };
 T4R_THREAD_LOCAL Beside s_beside;
+
+// The flocks the same way, as one group.
+struct FlocksBeside {
+    gs::ModelSink* to = nullptr;
+    bool going = false;
+    std::span<u8> ram;
+    std::vector<Ring> rings;
+    std::vector<Field> fields;
+    std::vector<u32> missed;
+
+    void start(std::span<u8> all, const Out& out) { // in their turn
+        ram = all, rings.clear(), fields.clear(), missed.clear();
+        each_flock(ram, [&](u32 flock) { is_ring(ram, flock) ? rings.emplace_back(out, flock).begin(out) : fields.emplace_back(out, flock).begin(out); });
+        going = true;
+        t4r::side().start(Side::kFlocks, 1, [this](u32) { work(); });
+    }
+    void work() {
+        const ee::Chopping chopping;
+        to->group(gs::ModelSink::kFlocks);
+        auto ring = rings.begin();
+        auto field = fields.begin();
+        each_flock(ram, [&](u32 flock) {
+            is_ring(ram, flock) ? (ring++)->run() : (field++)->run();
+            draw(flock + 0x60);
+        });
+    }
+    void draw(u32 root) { // draw_nodes' two rounds in one
+        PlainView view;
+        u32 last = root;
+        wr32(ram, root + 0x88, 0);
+        for (u32 node = rd32(ram, root + 0x8C); node; node = rd32(ram, node + 0x8C)) {
+            stage_object_update(ram, node, 0, {});
+            if (ram[node + 0xA4] == 0)
+                continue;
+            wr32(ram, last + 0x88, node), wr32(ram, node + 0x88, 0);
+            last = node;
+            if (plain_node(ram, node, view, *to) == ~0u)
+                missed.push_back(node);
+        }
+        wr32(ram, root + 0xC4, last);
+    }
+};
+T4R_THREAD_LOCAL FlocksBeside s_flocks;
 
 bool Beside::start(std::span<u8> all) {
     ram = all;
@@ -810,18 +903,21 @@ void Beside::work() {
 }
 } // namespace
 
-void draw_beside(gs::ModelSink* sink) { s_beside.to = sink; }
+void draw_beside(gs::ModelSink* sink, gs::ModelSink* flocks) { s_beside.to = sink, s_flocks.to = flocks; }
 
 void draw_beside_over(std::span<u8> ram, StepCall call) {
-    if (!s_beside.going)
-        return;
-    t4r::side().over(Side::kStage);
-    s_beside.going = false;
-    for (const u32 node : s_beside.missed) { // out of their order, in one frame: from the next on this thread does it all
-        s_beside.never = true;
-        NodeMatrices m = node_matrices(ram, call, node, 0, 0);
-        draw_node(ram, call, node, m);
-    }
+    const auto over = [&](Side::Work which, bool& going, const std::vector<u32>& missed) {
+        if (!std::exchange(going, false))
+            return;
+        t4r::side().over(which);
+        for (const u32 node : missed) { // out of their order, in one frame: from the next on this thread does it all
+            s_beside.never = true;
+            NodeMatrices m = node_matrices(ram, call, node, 0, 0);
+            draw_node(ram, call, node, m);
+        }
+    };
+    over(Side::kFlocks, s_flocks.going, s_flocks.missed);
+    over(Side::kStage, s_beside.going, s_beside.missed);
 }
 
 void draw_stage(std::span<u8> ram, StepCall call, u32 pass, u32 fighter, u32 sp) {
@@ -856,8 +952,12 @@ void draw_stage(std::span<u8> ram, StepCall call, u32 pass, u32 fighter, u32 sp)
             else
                 draw_nodes(ram, call, root, pass, fighter, sp, true);
         }
-        if (k == 1 && pass != 1)
-            draw_flocks(ram, call, sp);
+        if (k == 1 && pass != 1) {
+            if (beside && s_flocks.to && s32(rd32(ram, 0x357994)) > 0)
+                s_flocks.start(ram, {ram, call}), draw_model_mark(ram, s_models->add_group(gs::ModelSink::kFlocks));
+            else
+                draw_flocks(ram, call, sp);
+        }
     }
     wr32(ram, 0x356C0C, 0);
 }

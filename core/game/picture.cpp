@@ -239,13 +239,13 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     stage_.to = &l.models, stage_.owner(0);
     for (auto& g : l.groups)
         g.clear();
-    beside_.groups = l.groups, stock_.shared = helped;
-    fight::draw_beside(models && helped ? &beside_ : nullptr);
+    beside_.groups = flocks_.groups = l.groups, stock_.shared = helped;
+    fight::draw_beside(models && helped ? &beside_ : nullptr, models && helped ? &flocks_ : nullptr);
     fight::draw_models_to(models ? &stage_ : nullptr);
     fight::draw_list_open(true);
     fight::draw_frame(ram, fight::hook_call_f);
     fight::draw_list_open(false);
-    fight::draw_models_to(nullptr), fight::draw_beside(nullptr);
+    fight::draw_models_to(nullptr), fight::draw_beside(nullptr, nullptr);
     stock_.frame_done();
     prepare_none();
     const auto t1 = now();

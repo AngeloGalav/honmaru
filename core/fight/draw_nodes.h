@@ -17,7 +17,7 @@ namespace t4r::fight {
 void draw_models_to(gs::ModelSink* sink);
 gs::ModelSink* draw_models();
 // The sink for the stage's own objects when they are prepared beside this thread (platform/side.h); null: they are not. For a frame at a time.
-void draw_beside(gs::ModelSink* sink);
+void draw_beside(gs::ModelSink* sink, gs::ModelSink* flocks);
 void draw_beside_over(std::span<u8> ram, StepCall call); // waits for it: before the frame's list ends
 // The images the data of the DMA tag at `tag` refers to, to the sink.
 void list_textures(ByteSpan ram, u32 tag);
