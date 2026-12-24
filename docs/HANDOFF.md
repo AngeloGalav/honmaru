@@ -6849,6 +6849,7 @@ times. Nothing was measured on the console.
 | the stage's nodes in floats | | 8.83 M | 3.06 M | | 3.56 M | 2.92 M |
 | the skin's bones, the shadow's, the sword's trail in floats | | 8.83 M | 2.76 M | | 3.56 M | 2.38 M |
 | the divider's ends, the last angles kept, exact | | 7.65 M | 2.68 M | | 3.02 M | 2.31 M |
+| floors and distances by floats where they are sure, exact | | 7.03 M | 2.68 M | | 2.84 M | 2.31 M |
 
 (The last lines have no total: they were counted with a newer Vita repository, and the merge of `a06a3fd` made the meshes' part cheaper too.)
 
@@ -6864,6 +6865,9 @@ times. Nothing was measured on the console.
   digits no longer do. **Verified** against the digit-by-digit version: all 16.7 M roots, 10 M quotients, on ARM and x86. **The last angles kept** (`core/base/memo.h`): of the calls of `sinf`, `cosf`, `atanf`, `acosf` and
   the two sines of VU0, 40 to 93 of 100 ask for one of the last 256. **Verified:** the differential tests of `sdk_`, `rig_builder`, `cpu_ai_tick` and the Euler matrices; nine runs of 1,500 frames with the picture exact:
   memory, picture and sound the same as `b50b301`'s in every frame.
+- **Floats that only answer when it is not close** (`core/base/certain.h`): is a point in a cell's circle, in a floor polygon, is a bystander nearer. Where rounding could change the answer the exact way still decides (1 in
+  200 of the polygons tried). **Verified:** 20 million polygons, half of the points on or next to an edge or a corner, and 10 million distances against the exact answers, on ARM and x86; the differential tests of the floor
+  heights and `cpu_ai_tick`; the nine runs again, one of them now the real stage 11 (by the ladder).
 - **Not verified:** stage 14. Stages 12 to 15 are Tekken Force's, and an ordinary fight there stops with "read past end of buffer", before this work too.
 - **For whoever has `core/gs/`:** `Images::put_one` with `Vram::row` and `psm_info` is now the dearest thing in the lists: 0.81 M of 3.06 M instructions, for 92 images a frame that did not change.
 

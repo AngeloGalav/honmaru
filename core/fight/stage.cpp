@@ -1,5 +1,6 @@
 #include "fight/stage.h"
 
+#include "base/certain.h"
 #include "base/ee_float.h"
 
 namespace t4r::fight {
@@ -17,12 +18,12 @@ constexpr u32 kOne = 0x3F800000;
 
 // x-z squared distance from the point to a circle centre, against its squared radius at +0x0C.
 bool in_circle(ByteSpan ram, const StagePoint& pt, u32 circle) {
+    const u32 far = rd32(ram, circle + 0x0C);
+    if (const auto side = ee::square_distance(pt.x, pt.z, rd32(ram, circle + 0), rd32(ram, circle + 8), far); side != ee::Side::unknown)
+        return side == ee::Side::within;
     const u32 dx = ee::sub(pt.x, rd32(ram, circle + 0));
     const u32 dz = ee::sub(pt.z, rd32(ram, circle + 8));
-    const u32 r2 = rd32(ram, circle + 0x0C), x2 = ee::mul(dx, dx);
-    if (ee::compare(x2, r2) > 0) // nearly always: a square more never makes the sum smaller
-        return false;
-    return ee::compare(ee::madd(x2, dz, dz), r2) <= 0;
+    return ee::compare(ee::madd(ee::mul(dx, dx), dz, dz), far) <= 0;
 }
 
 // |(b - a) x (c - a)| in x-z, accumulated as the original does: (bx - ax)(cz - az) first, then the
@@ -30,6 +31,29 @@ bool in_circle(ByteSpan ram, const StagePoint& pt, u32 circle) {
 u32 cross_abs(u32 ax, u32 az, u32 bx, u32 bz, u32 cx, u32 cz) {
     const u32 acc = ee::mul(ee::sub(bx, ax), ee::sub(cz, az));
     return ee::abs(ee::msub(acc, ee::sub(bz, az), ee::sub(cx, ax)));
+}
+
+// Whether a polygon of n corners holds the point, by the sums below in floats, when that is certain: every product's error is under 2^-18 of
+// its size with the console's rounding and the float's together, and the sums of eight corners keep all of it under 2^-15 of the sizes' sum.
+ee::Side inside(ByteSpan ram, const StagePoint& pt, u32 v, s32 n) {
+    if (n < 3 || n > 8)
+        return ee::Side::unknown;
+    float x[8], z[8], area = 0, fan = 0, size = 0;
+    for (s32 i = 0; i < n; i++)
+        x[i] = std::bit_cast<float>(rd32(ram, v + 16 * u32(i))), z[i] = std::bit_cast<float>(rd32(ram, v + 16 * u32(i) + 8));
+    const auto add = [&](float& to, s32 a, s32 b, float cx, float cz) {
+        const float p = (x[b] - x[a]) * (cz - z[a]), q = (z[b] - z[a]) * (cx - x[a]);
+        to += std::fabs(p - q), size += std::fabs(p) + std::fabs(q);
+    };
+    for (s32 i = 0; i < n - 2; i++)
+        add(area, i, i + 1, x[n - 1], z[n - 1]);
+    const float px = std::bit_cast<float>(pt.x), pz = std::bit_cast<float>(pt.z);
+    for (s32 i = 0; i < n; i++)
+        add(fan, i, i + 1 < n ? i + 1 : 0, px, pz);
+    if (!(size > 1e-10f && size < 1e30f))
+        return ee::Side::unknown;
+    const float over = std::fabs(area - fan) - area * 0.001f, doubt = size * 0x1p-15f;
+    return over > doubt ? ee::Side::beyond : over < -doubt ? ee::Side::within : ee::Side::unknown;
 }
 
 // One polygon {+0x10 normal (x, y, z), +0x1C vertex count, +0x20 vertices (16-byte stride)}: the
@@ -41,17 +65,22 @@ bool polygon_height(ByteSpan ram, const StagePoint& pt, u32 poly, u32& height) {
     auto vx = [&](s32 i) { return rd32(ram, v + 16 * u32(i) + 0); };
     auto vz = [&](s32 i) { return rd32(ram, v + 16 * u32(i) + 8); };
     const u32 px = pt.x, pz = pt.z;
+    const ee::Side side = inside(ram, pt, v, n);
+    if (side == ee::Side::beyond)
+        return false;
     // The polygon's area: the fan from its last vertex.
     u32 area = 0;
-    for (s32 i = 0; i < n - 2; i++)
+    for (s32 i = 0; side == ee::Side::unknown && i < n - 2; i++)
         area = ee::add(area, cross_abs(vx(i), vz(i), vx(i + 1), vz(i + 1), vx(n - 1), vz(n - 1)));
     // The fan from the point over every edge, the closing edge last.
     u32 fan = 0;
-    s32 i = 0;
-    for (; i < n - 1; i++)
-        fan = ee::add(fan, cross_abs(vx(i), vz(i), vx(i + 1), vz(i + 1), px, pz));
-    fan = ee::add(fan, cross_abs(vx(i), vz(i), vx(0), vz(0), px, pz));
-    if (ee::compare(ee::abs(ee::sub(area, fan)), ee::abs(ee::mul(area, kInsideTolerance))) > 0)
+    if (side == ee::Side::unknown) {
+        s32 i = 0;
+        for (; i < n - 1; i++)
+            fan = ee::add(fan, cross_abs(vx(i), vz(i), vx(i + 1), vz(i + 1), px, pz));
+        fan = ee::add(fan, cross_abs(vx(i), vz(i), vx(0), vz(0), px, pz));
+    }
+    if (side == ee::Side::unknown && ee::compare(ee::abs(ee::sub(area, fan)), ee::abs(ee::mul(area, kInsideTolerance))) > 0)
         return false;
     // y = (n . v0 - nx px - nz pz) / ny, with the reciprocal of ny.
     const u32 nx = rd32(ram, poly + 0x10), ny = rd32(ram, poly + 0x14), nz = rd32(ram, poly + 0x18);

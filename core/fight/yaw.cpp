@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "base/ee_float.h"
+#include "base/ee_vec.h"
 #include "fight/keyframe.h"
 #include "fight/speed.h"
 #include "fight/vec4.h"
@@ -113,6 +114,11 @@ void quat_matrix_words_to(const u32 q[4], u32 out[16]) {
     // scratch scr0/scr1/scr2 below), and every output word is a sum/difference of two of those
     // products, doubled or subtracted from 1 as noted. out[12..14] are left as they were, as
     // the original leaves them untouched in its stack buffer.
+#if T4R_EE_VEC
+    ee::v4::quat_rows(q, out);
+    out[0x3C / 4] = kOne;
+    return;
+#endif
     const u32 q0 = q[0], q1 = q[1], q2 = q[2], q3 = q[3];
     const auto twice = [](u32 x) { return ee::add(x, x); };
     const auto one_minus_2x = [](u32 x) { return ee::sub(ee::sub(kOne, x), x); };

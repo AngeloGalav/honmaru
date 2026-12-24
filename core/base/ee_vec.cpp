@@ -86,5 +86,21 @@ void rows(const u32* m, const u32* v, u32* to, u32 n) {
     }
 }
 
+void quat_rows(const u32 q[4], u32 to[12]) {
+    const u32 a[4] = {q[0], q[1], q[2], 0}, b[4] = {q[1], q[2], q[2], 0}, c[4] = {q[0], q[0], q[1], 0}, d[4] = {q[3], q[3], q[3], 0}, e[4] = {q[2], q[1], q[0], 0};
+    const Q own = load(a), one = all(0x3F800000), top = all(0x80000000u);
+    const Q square = mul(own, own), cross = mul(load(b), load(c)), turn = mul(load(d), load(e)); // 00 11 22, 10 20 21, 32 31 30
+    // 11 + 22, 00 + 22, 00 + 11: 00 11 22 taken as 11 00 00 and 22 22 11.
+    u32 s[4];
+    store(s, square);
+    const u32 s1[4] = {s[1], s[0], s[0], 0}, s2[4] = {s[2], s[2], s[1], 0};
+    const Q less = veorq_u32(add(load(s1), load(s2)), top), plus = add(cross, turn), minus = add(cross, veorq_u32(turn, top));
+    u32 o[4], p[4], m[4];
+    store(o, add(add(one, less), less)), store(p, add(plus, plus)), store(m, add(minus, minus));
+    to[0] = o[0], to[1] = m[0], to[2] = p[1], to[3] = 0;
+    to[4] = p[0], to[5] = o[1], to[6] = m[2], to[7] = 0;
+    to[8] = m[1], to[9] = p[2], to[10] = o[2], to[11] = 0;
+}
+
 } // namespace t4r::ee::v4
 #endif

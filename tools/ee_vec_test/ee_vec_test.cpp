@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "base/certain.h"
 #include "base/ee_vec.h"
 
 using namespace t4r;
@@ -130,6 +131,20 @@ int main(int argc, char** argv) {
         all += (ee::sqrt(k + 0x3F800000) & 0x7FFFFF) != (root(0x800000 | (k & 0x7FFFFF), k >> 23 & 1) & 0x7FFFFF);
     std::printf("every eighth root from %u: %llu differ\n", part, (unsigned long long)all);
     bad += slow[0] + slow[1] + all;
+    u64 sides[3] = {}, wrongs = 0; // what floats say of a distance where they are sure
+    for (u32 n = 0; n < rounds; n++) {
+        const auto place = [&] { return n % 4 == 3 ? number() : (any() & 0x80000000u) | (127 + any() % 14) << 23 | (any() & 0x7FFFFF); };
+        const u32 ax = place(), az = place(), bx = n & 4 ? ax + any() % 4096 : place(), bz = n & 8 ? az + any() % 4096 : place(), dx = ee::sub(ax, bx), dz = ee::sub(az, bz);
+        const u32 square = ee::madd(ee::mul(dx, dx, nullptr), dz, dz, nullptr);
+        const u32 limit = n % 5 == 0 ? number() : square + any() % 8192 - 4096; // often a hair away
+        const auto side = ee::square_distance(ax, az, bx, bz, limit);
+        const int is = ee::compare(square, limit);
+        sides[int(side)]++, wrongs += side == ee::Side::within ? is >= 0 : side == ee::Side::beyond && is <= 0;
+    }
+    std::printf("distances: %llu wrong\n", (unsigned long long)wrongs);
+    if (!sides[1] || !sides[2])
+        wrongs++;
+    bad += wrongs;
 #if T4R_EE_VEC
     u64 wrong[4] = {};
     for (u32 n = 0; n < rounds; n++) {
@@ -173,6 +188,30 @@ int main(int argc, char** argv) {
             wrong[3] += to[k] != x;
         }
     }
+    u64 turns = 0, thirds = 0;
+    for (u32 n = 0; n < rounds / 4; n++) {
+        u32 q[4], r[12];
+        for (u32& x : q)
+            x = n % 4 == 3 ? number() : n % 4 == 2 ? tame() : any() % 9 == 0 ? any() & 0x80000000u : (any() & 0x80000000u) | (118 + any() % 9) << 23 | (any() & 0x7FFFFF);
+        ee::v4::quat_rows(q, r);
+        const auto two = [](u32 x) { return ee::add(x, x); };
+        const auto less = [](u32 x) { return ee::sub(ee::sub(0x3F800000, x), x); };
+        const auto by = [&](u32 a, u32 b) { return ee::mul(q[a], q[b], nullptr); };
+        const u32 w[12] = {less(ee::add(by(1, 1), by(2, 2))), two(ee::sub(by(1, 0), by(3, 2))), two(ee::add(by(2, 0), by(3, 1))), 0,
+                           two(ee::add(by(1, 0), by(3, 2))), less(ee::add(by(0, 0), by(2, 2))), two(ee::sub(by(2, 1), by(3, 0))), 0,
+                           two(ee::sub(by(2, 0), by(3, 1))), two(ee::add(by(2, 1), by(3, 0))), less(ee::add(by(0, 0), by(1, 1))), 0};
+        for (u32 k = 0; k < 12; k++)
+            turns += r[k] != w[k];
+        for (u32 k = 0; k < 16; k++) // three rows only: the fourth is -0 by 0
+            m[k] = k > 11 ? 0x80000000u : n % 4 ? tame() : number(), v[k] = k % 4 == 3 ? 0 : n % 4 ? tame() : number();
+        ee::v4::rows(m, v, to, 3);
+        for (u32 k = 0; k < 12; k++) {
+            const u32* x = v + (k & ~3u);
+            thirds += to[k] != ee::madd(ee::madd(ee::mul(m[k & 3], x[0], nullptr), m[4 + (k & 3)], x[1], nullptr), m[8 + (k & 3)], x[2], nullptr);
+        }
+    }
+    std::printf("quaternions' turns: %llu, three rows: %llu differ\n", (unsigned long long)turns, (unsigned long long)thirds);
+    bad += turns + thirds;
     std::printf("four at a time, %u rounds: add %llu, mul %llu, madd %llu, rows %llu differ\n", rounds, (unsigned long long)wrong[0], (unsigned long long)wrong[1],
                 (unsigned long long)wrong[2], (unsigned long long)wrong[3]);
     bad += wrong[0] + wrong[1] + wrong[2] + wrong[3];

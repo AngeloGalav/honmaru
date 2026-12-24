@@ -238,7 +238,20 @@ inline void vec_mat_to(std::span<u8> ram, u32 dst, u32 pm, u32 pv) {
 // *dst+i = v.xyz · *pm using only the matrix's first three rows (no w term) — the
 // local-matrix-from-world helper (head_aim.md, juggle_walls.md). Ports mask like the interpreter.
 inline void vec_mat3_to(std::span<u8> ram, u32 dst, u32 pm, u32 pv) {
-    const Mat m = load_m(ByteSpan(ram), pm & ~15u);
+    Mat m = load_m(ByteSpan(ram), pm & ~15u);
+#if T4R_EE_VEC
+    const u32 v0 = pv & ~15u, to = dst & ~15u;
+    if (to <= v0 || v0 + 0x30 <= to) { // no vector is written before it is read
+        V4 v[3], r[3];
+        for (u32 i = 0; i < 3; i++)
+            v[i] = load(ByteSpan(ram), v0 + 0x10 * i), v[i].v[3] = 0;
+        m[3] = {{0x80000000, 0x80000000, 0x80000000, 0x80000000}}; // by 0 it is -0, which changes nothing it is added to
+        ee::v4::rows(m[0].v, v[0].v, r[0].v, 3);
+        for (u32 i = 0; i < 3; i++)
+            store(ram, to + 0x10 * i, r[i]);
+        return;
+    }
+#endif
     for (u32 i = 0; i < 3; i++) {
         const V4 v = load(ByteSpan(ram), (pv + 0x10 * i) & ~15u);
         V4 r;
