@@ -87,4 +87,10 @@ go to the display list. Their textures are an owner of their own (`kFlat`), note
   1,759 on stage 11. The fight's first frames (974 to 984) differ by at most 4 pixels, the core's own rasteriser (1000 and 1100) by at most 22; RAM and sound are the same at 120 points of each.
 - What is still drawn by registers, on every stage of a normal fight (the last 200 pictures of 1,200 frames, one pair of fighters): the screen's clear, ten black sprites of 64 by 448, and the shadows'
   silhouettes, which are native shapes with the registers' state. Nothing comes from VU1. Other fighters, moves and modes may still show something that falls back.
-- Not checked: stages 12 to 15 (Tekken Force's; the fight stops on them, before this work too, when the ladder is made to load them), the story's scenes, speed.
+- All 45 playable character files (23 demo fights, the computer on both sides, `view --kind 1 --files a,b`, ten pictures each from frame 500 to 1400): at most 281 pixels differ by more than 24, but for 882 in one
+  picture on the street, where two surfaces lie in one place (**inferred** from looking at it) and the packets' picture is the streaked one. By registers: only pieces of the beach with no material in the scene's first picture.
+- Every kind of game (0, 2 to 9; made-up buttons, frames 250 to 1500): at most 125 pixels. One start of each: Tekken Force's first area only. By registers: 1,202 pieces in Practice (prim 0x25C, tex0 0x20076D059940BB60 and
+  neighbours).
+- The game's RAM without the list's room and the sound: the same at 140 points of each of these 32 games.
+- Found by these and mended: the floor's copy that takes a fighter's shadow kept the corners' own depth shift (-40), which the VU1 program leaves out, so the shadow sank into the floor from some camera places.
+- Not checked: the later areas of Tekken Force, the endings, speed.

@@ -538,6 +538,7 @@ void place_part(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, con
         float v[17]; // the place times w, the colour, the texture's place, the depth's shift; to be shaded: the model's place and normal too
     };
     const u32 numbers = part.shade >= 0 ? 17 : 11;
+    const bool thrown = part.shade >= 0 && mesh.shades[size_t(part.shade)].thrown; // a shadow leaves the depth's shift out, or it sinks into the floor
     const auto corner = [&](u32 i) {
         const MeshCorner& c = mesh.corners[i];
         Corner r;
@@ -546,7 +547,7 @@ void place_part(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, con
         for (u32 k = 0; k < 4; k++)
             r.v[4 + k] = float(c.rgba >> (8 * k) & 0xFF);
         r.v[7] *= at.alpha;
-        r.v[8] = c.s + (part.scrolls ? at.scroll[0] : 0), r.v[9] = c.t + (part.scrolls ? at.scroll[1] : 0), r.v[10] = c.bias;
+        r.v[8] = c.s + (part.scrolls ? at.scroll[0] : 0), r.v[9] = c.t + (part.scrolls ? at.scroll[1] : 0), r.v[10] = thrown ? 0 : c.bias;
         if (part.shade >= 0)
             r.v[11] = c.x, r.v[12] = c.y, r.v[13] = c.z, std::memcpy(&r.v[14], mesh.normals[i].data(), 12);
         return r;

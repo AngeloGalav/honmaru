@@ -6816,4 +6816,10 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 - **Done, ninth step:** the low fog of stages 6 and 11 and the picture kept for the arena's screens (stages 9 and 11), without packets or VU1. What still draws by registers
   was counted on stages 0 to 11 and 16 (the last 200 pictures of 1,200 frames, one pair of fighters): the screen's clear and the state of the shadows' silhouettes, nothing else. Numbers in `docs/specs/native_scene.md`.
 
-**Next step:** stop sending the registers and textures nothing reads any more (count first what still reads them); then the menus and the flat picture over the fight; Tekken Force and the story's scenes.
+- **All fighters and all kinds of game compared**, old way against new: 23 demo fights with the 45 character files, and one game of every kind. One fault found and mended (a shadow sinking into the floor). Numbers in
+  `docs/specs/native_scene.md`. The full suite on `874ddd4`'s program: 1,591 of 1,593, the two known failures.
+- **From the select to the fight** (Angelo asked, 2026-12-24; measured on the PC): the select and the versus picture do not use the simulated GS at all; the select's cost is its moving backdrop, a film decoded on the fly (about
+  23 KB of new texels a frame; **inferred** to be the slow part on the Vita, for which `backdrop.bin` was made). The story's painting before a fight is drawn natively, but its picture is still sent to the simulated memory in
+  every frame, 276 KB each. The first frame of a fight takes far longer than the rest (87 ms on a busy PC, 7 on average): the stage's and fighters' meshes and textures are made in it.
+
+**Next step:** what the last lines name: do not send the painting again, make the fight's meshes and textures while loading; Practice's 1,202 pieces; then the other registers and textures nothing reads.
