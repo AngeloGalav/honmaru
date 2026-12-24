@@ -6868,6 +6868,8 @@ times. Nothing was measured on the console.
 - **Floats that only answer when it is not close** (`core/base/certain.h`): is a point in a cell's circle, in a floor polygon, is a bystander nearer. Where rounding could change the answer the exact way still decides (1 in
   200 of the polygons tried). **Verified:** 20 million polygons, half of the points on or next to an edge or a corner, and 10 million distances against the exact answers, on ARM and x86; the differential tests of the floor
   heights and `cpu_ai_tick`; the nine runs again, one of them now the real stage 11 (by the ladder).
+- **The final code (`3571ac2`), verified:** the whole differential suite, 1,591 of 1,593, the two known failures (`record_scan`, `mode4_challenger`); eight runs with the picture exact, the same memory, picture and sound in
+  every frame as `b50b301` on the PC (1,500 frames), and the same on the ARM build under qemu as on the PC (1,000 frames).
 - **Not verified:** stage 14. Stages 12 to 15 are Tekken Force's, and an ordinary fight there stops with "read past end of buffer", before this work too.
 - **For whoever has `core/gs/`:** `Images::put_one` with `Vram::row` and `psm_info` is now the dearest thing in the lists: 0.81 M of 3.06 M instructions, for 92 images a frame that did not change.
 
