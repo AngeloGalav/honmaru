@@ -45,7 +45,8 @@ Words `0x357830` and `0x357834` get the state of the act: 0 and 1 → 0xC, 2 →
   halfword +0x32, and zero for the parts an attack, a throw or an airborne state takes out.
 - `0x246CD8`, `0x245CB0`: the trails of hands or feet, by body number.
 - `0x2598F8`: the crowd's motions, each sampled once per frame into heap 2: a table of (motion, record), a record holding its frame
-  count, then 23 quads per frame; at most 64 motions.
+  count, then 23 quads per frame; at most 64 motions. Here a pose is only marked and sampled when it is first read (`first_pose`; its readers are `0x259AA0` and `0x259C88`):
+  it hangs on nothing but the motion, the frame and the mode of the record that brought it in. Test: `first_poses`.
 
 ## 4. The camera, the stage's sounds, the computer players
 

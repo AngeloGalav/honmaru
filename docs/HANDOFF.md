@@ -2,6 +2,39 @@
 
 Current state of the Tekken 4 matching decomp. Update after every significant result; keep earlier entries.
 
+## 2026-12-24: the freeze as a fight starts, and the title's film
+
+- **The first poses are sampled when they are read** (`first_pose`, `docs/specs/round_start.md`): the original samples them all in one frame, up to 3,805 in the states looked at. Each is only marked now; the mark holds the mode, and the pose hangs on nothing else but motion and frame.
+  **Verified**: test `first_poses`, the whole table against the original, 0 of 1.4 million words off (practice_mode, story_battle, mid_fight, ko_match1). Four fights played both ways (`play --poses-now`, 2,216 to 2,562 frames compared): picture, sound and count of primitives the same in every frame;
+  at the end only marked poses, the decoder's work area (0x2D96A0) and the stack differ. In the story's fight 3,473 of 3,805 were never read.
+- **Materials read their texels tile by tile** (`Images::read`): 30 million instructions of that frame were divisions. 42 pictures of six stages are the same to the byte.
+- That frame, ARM instructions counted: about 670 million, then 147, now 80. **Left** in it: the stage's meshes and materials, made at once. **Unknown**: the time on a real Vita.
+- **A painter may take pictures in blocks** (`Painter::blocks`, `gs::Texture::blocks`, BC1), and `BackdropVideo::know` keeps one set for each stream: the title's film is 640 by 448 and was decoded in the game's thread, 33 of the title's 37 million instructions a frame; with the packer's blocks 1.5 in all.
+  A little off the original, 37.6 to 37.9 dB. The PC's painter takes none and draws as before.
+- The full suite on the reads beside the game (the entry below): 1,591 of 1,593 pass, the two that fail are the known ones.
+
+## 2026-12-24: the game's reads can go on beside it
+
+- `Platform::reader()` and `core/game/disc_loads.*` (`docs/specs/loader.md` §4.4): a port with a `Reader` reads the disc on another thread while the game goes on. The PC gives none and is as before.
+- Why: on the character select each move of the cursor reads 1.35 to 1.6 MB, which stood in the way of the game thread (150 to 280 ms on the Vita, from its log); the VS screen loads through the same routine.
+- `verify`'s sum over a loaded file looks at the bounds once instead of at every word.
+- **Verified** (PC, honmaru-vita's `view` and `play` with `LOADS=n`, reads n polls late): the select with quick moves, the VS screen and the fight come up right with reads 5, 12 and 40 polls late;
+  quick moves that take reads back never make the game wait for one. With reads over at once, eleven pictures are the same to the byte as without a `Reader`.
+- **Unknown**: the gain on a real Vita, not tried yet.
+
+## 2026-12-24: the cheaper exact maths of `speed/core` merged
+
+- `speed/core` up to `8140b1d`: `core/base/{certain,memo}.h`, `core/fight/real.h`, floats for the picture only (`docs/dev/PICTURE_FLOATS.md`).
+- **Verified** on the merged core: the full differential suite, 1,593 jobs, 1,591 pass; the two that fail are the known ones (`record_scan` and `mode4_challenger`, practice_mode).
+  `t4r_picture_diff` on stages 0, 3 and 9, 1,000 frames each: no other memory word, the same sound. Pictures of six stages differ clearly in 16 pixels at most.
+- The fight on stage 0 (`--kind 1 --files 9,65`) went from 22.2 to 12.4 million ARM instructions a frame (counted, not timed on a console).
+
+## 2026-12-24: a painter may light, mirror and throw the parts itself
+
+- `Painter::shades` (a part's `MeshShade`) and `Painter::silhouettes`: the parts it takes go to it as meshes, with `MeshPlace::lit`; the rest is placed here as before. The PC's painter takes none and draws as before.
+- The game cuts a triangle near the eye first and mirrors at the corners the cut leaves: such a part stays here (`cut_before_shade`), or its reflection would be another one (**verified**, PC: the floors of stages 0 and 11).
+- Moving meshes that are lit (62 triangles a frame) and looks 4, 5, 6, 8 and 9 are still placed here.
+
 ## 2026-12-24: things of two bones can go to a chip as meshes
 
 - `Geometry::marked` offers a painter the lit things of two bones a corner (`Mesh::pairs` 1); their bones are in `MeshPlace::joints` and go to the GS's coordinates by themselves, so `clip` is the identity. Silhouettes (2) are still placed here.
@@ -6890,5 +6923,12 @@ times. Nothing was measured on the console.
 - **Still running at this commit:** the whole differential suite on the exact build, 379 of 1,593 done, 0 failed.
 - **Not verified:** the console: neither built for nor tried there, and moving numbers between its two sets of registers may cost more than the counts show. Replays from a real PS2 save. VS with two pads.
 - **For the Vita repository:** nothing to set, the default is the game's build. Its packed waves may be made again with `honmaru-waves`, not needed.
+
+### 2026-12-24, one branch for the core (`speed/core`)
+
+- **Angelo's word:** the core's drawing, stages first, and the rest of the core are this branch's now, `core/gs/` too; the other agent does the Vita. What its renderer relies on: [dev/PAINTER_CONTRACT.md](dev/PAINTER_CONTRACT.md).
+- `integrate/qwen` (`64530df`) is merged in. **Verified:** the 35 plays of `tools/fight_diff/compare.py` the same as the exact build's; `t4r_picture_diff`, stages 0 and 9, 900 frames: no other word of memory, no sound.
+- **Instructions a frame** (ARM build under qemu, a stand-in painter that takes what the Vita's takes): the demo's fight 10.95 M: step 5.55, the lists 2.66, reading them back 1.34, sound 1.23; the story's 7.25: 2.46, 2.23, 1.05, 1.23.
+  The totals of the entry above were counted with a painter that lit and mirrored nothing: `Gs::place` was 4.0 M of its 14.77 M, and is 0.23 here.
 
 **Next step:** what the last lines name: do not send the painting again, make the fight's meshes and textures while loading; Practice's 1,202 pieces; then the other registers and textures nothing reads.

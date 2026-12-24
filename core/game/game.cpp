@@ -74,8 +74,9 @@ bool Game::start(std::string& err, u32 mode) {
     load_font();
     if (std::string serr; !sound_.ok() && !sound_.load(disc_, serr))
         std::fprintf(stderr, "game: no sound (%s)\n", serr.c_str());
+    loads_.forget(); // of the RAM before
     ram_.assign(0x2000000, 0);
-    reach = {&disc_, &sound_, &card_, nullptr};
+    reach = {&disc_, &sound_, &card_, nullptr, &loads_};
     fight::dispatch_set_outside(main_menu_outside);
     fight::dispatch_set_sp(kStack);
     if (!fight::boot_ram(ram_, disc_.boot_elf(), fight::hook_call_f, mode, err))
@@ -98,6 +99,7 @@ bool Game::start_from(Bytes ram, ByteSpan gs, std::string& err) {
     load_font();
     if (std::string serr; !sound_.ok() && !sound_.load(disc_, serr))
         std::fprintf(stderr, "game: no sound (%s)\n", serr.c_str());
+    loads_.forget(); // of the RAM before
     ram_ = std::move(ram);
     picture_ = std::make_unique<GamePicture>(on_.workers(), on_.painter());
     if (!picture_->restore(gs)) // its textures were sent long ago
@@ -134,7 +136,7 @@ void Game::step(u32 pad, std::optional<u32> second) {
             wr32(ram_, to + 4 * k++, there ? v : 0);
         wr16(ram_, to + 0x10, u16(port == 0 ? pad : second.value_or(0)));
     }
-    reach = {&disc_, &sound_, &card_, nullptr};
+    reach = {&disc_, &sound_, &card_, nullptr, &loads_};
     wr32(ram_, kPanelsEnd, kPanelsEmpty); // packet list 2, the boxes' panels, starts empty each frame
     sound_.ensure_started(ram_);
     const u32 now = mode();

@@ -1,0 +1,52 @@
+# What a painter may rely on
+
+What the core promises whoever draws (`core/gs/draw.h`, `gs::Painter`), as the Vita renderer needs it. From its agent, 2026-12-24, passed on by Angelo; not checked against the renderer's code here.
+The core's drawing, stages first, is worked on in `speed/core` from that day (Angelo). **Changes come one at a time, and the old way stays until the Vita side has switched.**
+
+## Calls
+
+| | What must stay true |
+| --- | --- |
+| `paint` | Gets all that is no mesh: 2D, text, effects, film pictures, parts cut near the eye. |
+| `takes` | Asked right before `mesh`, for the same mesh, which uses its answer. Null: "any mesh at all?". On a no the core draws the mesh itself. |
+| `mesh` | The triangles are not clipped, and those turned away are still there. |
+| `shades` | Yes to thrown shadows, parts that only mirror, and looks 0, 1, 2, 3 and 7 with light 0 or 2. The core places the rest. |
+| `silhouettes` | The Vita draws the shadow's outlines itself. |
+| `blocks` | Textures in blocks go only to a painter that says yes; their memory is never freed. |
+| `later`, `direct` | The picture is recorded and played on another thread, up to a frame late: all it points to lives that long, the game's RAM included. |
+| `strip` | A fallback; no stage used it on 2026-12-24. |
+
+## Data
+
+- `MeshCorner`, `MeshHold` and `MeshPair` go to the chip byte for byte: sizes and order are fixed. `MeshCorner::spare` is the renderer's, for normals.
+- The ids of meshes and textures are never used again, and what they name never changes. `MeshPlace::id` differs for every instance.
+- The parts of one batch of a fighter follow each other, the first first.
+- `MeshPlace::clip` gives the PS2's screen coordinates times w, the same bits for every layer of a model: the renderer tells layers by it.
+- A layer on the same surface keeps the first corner and the count of triangles: so the flicker's cure knows it.
+- `DrawState::noted` is the renderer's.
+
+## Order, depth, fog, buffers
+
+- Draws come in the game's order; nobody sorts after.
+- Lit or mirroring parts that are cut near the eye stay with the core (`cut_before_shade`).
+- The clip area is in the PS2's pixels, edges included, with `narrow` and `aside` for a wide screen.
+- Depth: larger is nearer; `ztst`, `zwrite`, `zmax` are read, and `ztst` 3 means a thrown shadow. Fog: 0 to 255, `fog` and `fog_by_w`, its colour in `DrawState`. Blending and the alpha test are the PS2's, 128 for one.
+- Buffers go by their page, `Canvas::kScreen` too; textures made of one use `drawn`, `page` and `copy`.
+
+Used besides: `Platform` with `reader()`; `Game::frame`, `film`, `sound`, `spent`; `BackdropVideo::know` and `last`; `waves_beforehand`; `Disc`, `ByteSource`; the `T4R_PROBES` timers.
+
+## Asked for
+
+To go: (1) `strip` and its packet data; (2) `MeshPart::head` and `prim`, `Mesh::calls`, `last_pc`, `base`, `offset`; (3) `DrawState`'s `date`, `datm`, `pabe`, `fba`, `colclamp`, which the Vita never reads.
+
+To change:
+
+1. One call for `takes` and `mesh`.
+2. A layer's number from the core for each part (guessed now, which made the flicker).
+3. Kinds of draw by name: solid, cut out, seen through, thrown shadow, sky, fog.
+4. Buffers by name: screen, shadow, blur.
+5. Plain camera and model matrices, depth from 0 to 1.
+6. One fixed material for a part, the alpha test only where it changes the picture.
+7. Copies in place of pointers into the game's RAM.
+
+Why it matters, by the same agent's counts: stage 6 draws each pixel 15.5 times, 12.6 of them seen through, 0.36 with an alpha test (fog layers marked as a group could be cheaper); stage 3 has 6.15 draws a pixel with an alpha test.

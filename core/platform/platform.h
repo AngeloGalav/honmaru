@@ -45,6 +45,15 @@ public:
     void wait() override {}
 };
 
+// One job at a time on a thread of its own, for the game's reads of the disc.
+class Reader {
+public:
+    virtual ~Reader() = default;
+    virtual void start(std::function<void()> job) = 0; // the one before is over
+    virtual bool done() = 0;                           // without waiting
+    virtual void wait() = 0;
+};
+
 // Where the saves are: folders and files by their path from the store's root, as "folder/file"; "" is the root.
 class SaveStore {
 public:
@@ -111,6 +120,8 @@ public:
     // Draws in the place of the core's own rasteriser and keeps the picture; none: the core gives pixels.
     virtual gs::Painter* painter() { return nullptr; }
     virtual Workers& workers() = 0;
+    // Reads the disc beside the game, as the console did; none: each read is over at once, and the game stands still for it.
+    virtual Reader* reader() { return nullptr; }
     virtual SaveStore& saves() = 0;
     virtual std::unique_ptr<FilmDecoder> film() = 0; // none: films are passed over
     // A film's sound, interleaved stereo, played after what was given before. The game's own goes through GameSound (game/sound.h).

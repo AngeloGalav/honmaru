@@ -38,8 +38,8 @@ fight::Ret menu_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, const 
     return fight::Ret{};
 }
 
-// What the ported loader leaves outside (loader.md §4.4): the IOP's sector read, answered at once from the
-// user's disc, its done poll, and calls with nothing to do here.
+// What the ported loader leaves outside (loader.md §4.4): the IOP's sector read, answered from the
+// user's disc (disc_loads.h), its done poll, and calls with nothing to do here.
 
 // The game's calls to the I/O processor's sound driver (sound.md §6.1). True when it was one.
 static bool sound_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, fight::Ret& ret) {
@@ -68,7 +68,6 @@ static bool sound_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, figh
             reach.sound->serve_memory(ram);
         return true;
     case fight::kRpcBusy:
-    case 0x223400: // a read taken back: they are over at once here
         return true;
     default: return false;
     }
@@ -77,25 +76,16 @@ static bool sound_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, figh
 static bool loader_outside(std::span<u8> ram, u32 addr, const u32* a, u32 n, fight::Ret& ret) {
     ret = fight::Ret{};
     switch (addr) {
-    case 0x223360: { // (sector in DATA.BIN, destination, bytes, mode); mode 0 reads to EE RAM
-        if (n < 4 || !reach.disc)
-            return true;
-        if (a[3] == 6 && reach.sound && a[1] < audio::Spu2::kRamSize && a[2] <= audio::Spu2::kRamSize - a[1]) { // a sound bank
-            Bytes bank(a[2]);
-            reach.disc->iso().read_at((u64(reach.disc->data_bin().lba) + a[0]) * Disc::kSector, bank.data(), bank.size());
-            reach.sound->load_bank(a[1], bank);
-        }
-        if (a[3] != 0)
-            return true;
-        if (a[1] >= ram.size() || a[2] > ram.size() - a[1]) {
-            std::fprintf(stderr, "front: read of %u bytes to 0x%X is out of RAM\n", a[2], a[1]);
-            return true;
-        }
-        reach.disc->iso().read_at((u64(reach.disc->data_bin().lba) + a[0]) * Disc::kSector, ram.data() + a[1], a[2]);
+    case 0x223360: // (sector in DATA.BIN, destination, bytes, mode); mode 0 reads to EE RAM
+        if (n >= 4 && reach.disc && reach.loads)
+            reach.loads->start(ram, *reach.disc, reach.sound, a[0], a[1], a[2], a[3]);
         return true;
-    }
-    case 0x228E50: // the IOP has finished
-        ret.v0 = 1;
+    case 0x228E50: // whether the IOP has finished
+        ret.v0 = !reach.loads || reach.loads->over(ram, reach.sound);
+        return true;
+    case 0x223400: // a read taken back
+        if (n >= 2 && reach.loads)
+            reach.loads->take_back(a[0], a[1]);
         return true;
     case 0x228E60:
         return true;

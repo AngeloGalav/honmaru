@@ -5,6 +5,7 @@
 
 #include "disc/disc.h"
 #include "fight/dispatch.h"
+#include "game/disc_loads.h"
 #include "game/sound.h"
 #include "save/memory_card.h"
 #include "scene/backdrop.h"
@@ -16,6 +17,7 @@ struct Reach { // what the calls work on
     GameSound* sound = nullptr;
     MemoryCard* card = nullptr;
     BackdropVideo* backdrop = nullptr;
+    DiscLoads* loads = nullptr;
 };
 extern Reach reach;
 

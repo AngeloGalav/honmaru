@@ -531,6 +531,24 @@ static void place_posed(const Mesh& mesh, const MeshPart& part, const MeshPlace&
     }
 }
 
+bool cut_before_shade(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, const ModelAt& lit) {
+    if (part.shade < 0 || !lit.cut || mesh.shades[size_t(part.shade)].thrown)
+        return false;
+    u32 low = ~0u, high = 0;
+    for (u32 k = part.first; k < part.first + part.count; k++)
+        low = std::min(low, u32(mesh.order[k])), high = std::max(high, u32(mesh.order[k]));
+    const float near = part.backdrop ? 1 : lit.near;
+    bool out = false, before = false; // one to cut away, one in front of the eye
+    for (u32 k = low; k <= high && part.count; k++) {
+        const MeshCorner& c = mesh.corners[k];
+        const auto to = [&](u32 j) { return at.clip[0][j] * c.x + at.clip[1][j] * c.y + at.clip[2][j] * c.z + at.clip[3][j]; };
+        const float x = to(0), y = to(1), w = to(3), edge = 4096 * w;
+        before |= w >= near;
+        out |= w < near || x < 0 || x > edge || y < 0 || y > edge;
+    }
+    return out && before;
+}
+
 void place_part(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, const ModelAt& lit, const std::function<void(const Placed (&)[3])>& to) {
     if ((mesh.bones && at.skin) || (mesh.pairs && at.joints))
         return place_posed(mesh, part, at, to);

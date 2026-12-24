@@ -88,6 +88,7 @@ struct MeshPlace {
     bool turned = false; // the front is the back
     const MeshSkin* skin = nullptr; // of a fighter
     const MeshJoints* joints = nullptr; // of a thing of two bones
+    const ModelAt* lit = nullptr;       // of a part with a shade the painter makes itself (Painter::shades)
 };
 
 // The mesh of a block, or null: it has something that is not made into one.
@@ -101,6 +102,9 @@ u32 stage_model_sum(ByteSpan ram, u32 at);
 struct Placed {
     float x, y, z, rgba[4], fog, s, t, q; // x, y in the GS's pixels, s and t times q
 };
+// Whether a lit or mirroring part has a triangle that is cut near the eye. The game lights and mirrors the corners the cut leaves, so a painter
+// that does it at the mesh's own would show another reflection there.
+bool cut_before_shade(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, const ModelAt& lit);
 // `lit`: for parts that are lit or mirror; their corners are so after the cut, as the game's are.
 void place_part(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, const ModelAt& lit, const std::function<void(const Placed (&)[3])>& to);
 

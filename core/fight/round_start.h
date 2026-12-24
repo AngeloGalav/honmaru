@@ -24,6 +24,9 @@ void trail_set_start(std::span<u8> ram, StepCall call, u32 to, u32 f);          
 void trail_start(std::span<u8> ram, StepCall call, u32 f);                      // 0x246D60
 void trails_start(std::span<u8> ram, StepCall call, u32 f0, u32 f1);            // 0x246CD8
 void first_poses_cache(std::span<u8> ram, StepCall call);                       // 0x2598F8
+// Before pose i of a motion's is read, `first` being where its poses begin: samples it if it is still only marked.
+void first_pose(std::span<u8> ram, StepCall call, u32 motion, u32 first, u32 i);
+void first_poses_finish(std::span<u8> ram, StepCall call); // all that are left, for the tests: then the RAM is the original's
 u32 first_poses_add(std::span<u8> ram, StepCall call, u32 to, u32 end, u32 record, u32 f); // 0x259798
 void motion_pose_world(std::span<u8> ram, StepCall call, u32 f, u32 t);         // 0x253E28
 void scene_push(std::span<u8> ram, StepCall call, u32 body, u32 point, u32 sp); // 0x255B38

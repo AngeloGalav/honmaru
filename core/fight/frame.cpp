@@ -7,6 +7,7 @@
 #include "disc/lz.h"
 #include "fight/camera_view.h"
 #include "fight/demo.h"
+#include "fight/dispatch.h"
 #include "fight/fighters.h"
 #include "fight/hitbox.h"
 #include "fight/hitconfirm.h"
@@ -16,6 +17,7 @@
 #include "fight/moveset.h"
 #include "fight/move_setup.h"
 #include "fight/round.h"
+#include "fight/round_start.h"
 #include "fight/stage.h"
 #include "fight/vec4.h"
 #include "fight/yaw.h"
@@ -2374,6 +2376,7 @@ void table_357bf8_sample(std::span<u8> ram, u32 id, u32 out, u32 fighter, u32 fb
     if (!(idx < count))
         idx = count - 1;  // the movz (move-if-zero on the slt)
     const u32 rec = (arr + 4 + u32(idx) * 0x170u) & ~15u;
+    first_pose(ram, hook_call_f, id, arr + 4, u32(idx));
     const auto copy_rec = [&] {
         for (u32 q = 0; q < 2; q++)
             vec::store(ram, (out + 0x10 * q) & ~15u, vec::load(ByteSpan(ram), rec + 0x10 * q));
@@ -2389,6 +2392,7 @@ void table_357bf8_sample(std::span<u8> ram, u32 id, u32 out, u32 fighter, u32 fb
         return;
     }
     if (idx < count - 1) {
+        first_pose(ram, hook_call_f, id, arr + 4, u32(idx) + 1);
         vec::lerp4_to(ram, out, (rec + 0x170) & ~15u, rec, frac);
         vec::lerp4_to(ram, out + 0x10, (rec + 0x180) & ~15u, (rec + 0x10) & ~15u, frac);
         return;

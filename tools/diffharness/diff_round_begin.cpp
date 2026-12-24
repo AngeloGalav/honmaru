@@ -6,6 +6,7 @@
 
 #include "fight/dispatch.h"
 #include "fight/round_begin.h"
+#include "fight/round_start.h"
 #include "state_run.h"
 
 namespace t4r::diff {
@@ -67,6 +68,64 @@ DIFF_TEST(begin_fight, "0x198B48: the fighters, score, sounds and waves at the s
         match(ram, r);
         return {u32(r.range(0, 1)), u32(r.range(0, 1))};
     });
+}
+
+// The table of the first poses, all of it sampled; here they wait until they are read, so the rest is asked for.
+DIFF_TEST(first_poses, "0x2598F8: the first poses of the fighters' motions vs t4r::fight") {
+    std::vector<u8> state;
+    if (!load_fight_state(ctx, state))
+        return;
+    constexpr u32 kArea = 0x1B3D6C0 + 12 * 2; // from, taken from the start, from the end
+    Ee& ee = ctx.ee;
+    for (int it = 0; it < std::min(ctx.iterations, 2); it++) {
+        ee.reset();
+        ee.clear_hle();
+        ee.clear_probes();
+        ee.syscall_nop = true;
+        const std::span<u8> theirs(ee.host_ptr(0, Ee::kRamSize), Ee::kRamSize);
+        std::memcpy(theirs.data(), state.data(), state.size());
+        // Blocks come off the area's end, and the state's own table took all but 0xC800 bytes: its room is given back up to its last pose.
+        u32 last = 0;
+        for (u32 k = 0; k < rd32(theirs, 0x357464); k++) {
+            const u32 at = rd32(theirs, rd32(theirs, 0x357BF8) + 8 * k + 4);
+            last = std::max(last, at + 4 + 0x170 * rd32(theirs, at));
+        }
+        if (!last)
+            return ctx.note("skipped: the state has no table, and no room for one");
+        if (last > rd32(theirs, kArea + 8))
+            wr32(theirs, kArea + 8, (last + 0x1000) & ~15u);
+        wr32(theirs, 0x357460, 0);
+        wr32(theirs, 0x357464, 0);
+        if (it) { // the other fighter first: other modes, another order
+            const u32 a = fighter(theirs, 0) + 0xBC, b = fighter(theirs, 1) + 0xBC, m = rd32(theirs, a);
+            wr32(theirs, a, rd32(theirs, b));
+            wr32(theirs, b, m);
+        }
+        std::vector<u8> ours(theirs.begin(), theirs.end());
+        ee.call(0x2598F8, {}, 2'000'000'000);
+        fight::dispatch_set_sp(0x1FF0000);
+        fight::dispatch(ours, 0x2598F8, nullptr, 0, nullptr, 0);
+        const u32 table = rd32(theirs, 0x357BF8), n = rd32(theirs, 0x357464);
+        ctx.expect_eq(u64(n), u64(rd32(ByteSpan(ours), 0x357464)), [] { return "how many motions"; });
+        ctx.expect_eq(u64(table), u64(rd32(ByteSpan(ours), 0x357BF8)), [] { return "where"; });
+        ctx.expect_eq(u64(1), u64(n > 0 && table != 0), [] { return "that there are any"; });
+        if (!n || !table)
+            return;
+        u32 poses = 0, waiting = 0, end = table + 0x200;
+        for (u32 k = 0; k < n; k++) {
+            const u32 at = rd32(theirs, table + 8 * k + 4), count = rd32(theirs, at);
+            for (u32 i = 0; i < count; i++, poses++)
+                waiting += (rd32(ByteSpan(ours), at + 4 + 0x170 * i) & ~1u) == 0x7FC0DEA0;
+            end = at + 4 + 0x170 * count;
+        }
+        ctx.expect_eq(u64(poses), u64(waiting), [] { return "that all wait"; });
+        std::printf("  %u motions, %u poses\n", n, poses);
+        fight::first_poses_finish(ours, fight::hook_call_f);
+        for (u32 x = table; x < end; x += 4) {
+            ctx.sample();
+            ctx.expect_eq(u64(rd32(theirs, x)), u64(rd32(ByteSpan(ours), x)), [&] { return "pose word @" + hex32(x); });
+        }
+    }
 }
 
 // The entrance's choice, on any match. The action itself (0x198DD0, tested by fight_round_action) needs the
