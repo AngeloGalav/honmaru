@@ -72,6 +72,7 @@ u32 dispatch_sp();
 void dispatch_skip(u32 addr);
 // Developer aid: reports on stderr the innermost port that changed this word (0: none).
 void dispatch_watch(std::span<u8> ram, u32 word);
+bool dispatch_unwatched(); // neither of the two is on
 
 // Call `addr` as the original's callers do: the port when the table has one (and it does not
 // decline), else the outside. `t` is the caller's t0..t7, for the few routines whose 5th and later

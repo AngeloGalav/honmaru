@@ -101,6 +101,7 @@ void dispatch_set_outside(OutsideFn outside) { t_outside = outside; }
 void dispatch_set_sp(u32 sp) { t_sp = sp; }
 u32 dispatch_sp() { return t_sp; }
 void dispatch_skip(u32 addr) { t_skip = addr; }
+bool dispatch_unwatched() { return !t_skip && !t_watch; }
 void dispatch_watch(std::span<u8> ram, u32 word) {
     t_watch = word;
     t_seen = word ? rd32(ram, word) : 0;

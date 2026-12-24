@@ -7,6 +7,7 @@
 
 #include "base/ee_float.h"
 #include "sdk/vu0.h"
+#include "fight/direct.h"
 
 namespace t4r::fight {
 
@@ -20,8 +21,8 @@ const F one = F::raw(kOne), zero = F::raw(0), a_half = F::raw(kHalf);
 struct Out {
     std::span<u8> ram;
     StepCall call;
-    u32 operator()(u32 addr, std::initializer_list<u32> a = {}, std::initializer_list<u32> f = {}) const {
-        return call(ram, addr, a.begin(), u32(a.size()), f.begin(), u32(f.size()));
+    [[gnu::always_inline]] u32 operator()(u32 addr, std::initializer_list<u32> a = {}, std::initializer_list<u32> f = {}) const {
+        return call_near(call, ram, addr, a, f);
     }
     F random() const { return F::raw((*this)(0x1D4520)); }
     F centred() const { return random() - a_half; }

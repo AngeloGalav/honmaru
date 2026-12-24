@@ -5,6 +5,7 @@
 #include <initializer_list>
 
 #include "base/ee_float.h"
+#include "fight/direct.h"
 
 namespace t4r::fight {
 
@@ -16,8 +17,8 @@ constexpr u32 kState = 0x357A44;  // u16 line x, line y, x, y; u32 colour, font 
 struct Out {
     std::span<u8> ram;
     StepCall call;
-    u32 operator()(u32 addr, std::initializer_list<u32> a, std::initializer_list<u32> f = {}) const {
-        return call(ram, addr, a.begin(), u32(a.size()), f.begin(), u32(f.size()));
+    [[gnu::always_inline]] u32 operator()(u32 addr, std::initializer_list<u32> a, std::initializer_list<u32> f = {}) const {
+        return call_near(call, ram, addr, a, f);
     }
 };
 

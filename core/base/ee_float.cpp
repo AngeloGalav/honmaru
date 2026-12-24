@@ -184,20 +184,28 @@ namespace {
 // adder, D, and the OR of their fourth bits: 0 when D = -1/2, or D = 0 and the OR is 0, else 1 with D's sign. After a 0
 // digit the selection sees the remainder only shifted while the register takes it through the adder with 0. 25 digits
 // (weights 2^0 .. 2^-24), never corrected: the top 24 bits are the result, so a quotient is the chopped one or one above.
-// In software every digit's three possible remainders are formed and the digit picks one with masks (no branches: the digits
-// are random). No register mask either: bits only move up, and the selection reads fixed places, so 32 bits do.
+// In software the digit comes from a table by the four bits of each vector, and what goes into the adder from a table by the digit (no
+// branches: the digits are random). No register mask either: bits only move up, and the selection reads fixed places, so 32 bits do.
+struct Digits {
+    s8 of[256];
+    constexpr Digits() : of{} {
+        for (u32 k = 0; k < 256; k++) {
+            const u32 s = k >> 4, c = k & 15, top = ((s >> 1) + (c >> 1)) & 7, low = (s | c) & 1;
+            of[k] = top == 7 || (top == 0 && low == 0) ? 0 : top & 4 ? -1 : 1;
+        }
+    }
+};
+constexpr Digits kDigits;
 u32 srt_quotient(u32 x, u32 y) {
-    const u32 d = y << 1, nd = ~d; // 25 fraction bits; -d as ~d plus a carry-in
+    const u32 d = y << 1, in[3] = {d, 0, ~d}; // 25 fraction bits; -d as ~d plus a carry-in
     u32 s = x, c = 0, vs = s, vc = 0; // x / 2
     u32 q = 0;
-    for (int j = 0; j < 25; ++j) {
-        const u32 s2 = s << 1, c2 = c << 1, x2 = s2 ^ c2, a2 = s2 & c2;
-        const u32 top = ((vs >> 23) + (vc >> 23)) & 7, low = ((vs | vc) >> 22) & 1;
-        const u32 some = ((0xC001u >> (top * 2 + low)) & 1) - 1, neg = 0 - (top >> 2); // digit 0: top 0 with low 0, or top 7
-        const u32 m = (nd ^ neg) & some, plus = some & ~neg & 1; // -d, d (which is ~nd) or nothing goes in
-        s = x2 ^ m, c = ((a2 | (x2 & m)) << 1) | plus;
-        vs = s2 ^ ((s2 ^ s) & some), vc = c2 ^ ((c2 ^ c) & some);
-        q = q * 2 + plus - (some & neg & 1);
+    for (int j = 25; j; --j) {
+        const s32 digit = kDigits.of[(vs >> 22 & 15) << 4 | (vc >> 22 & 15)];
+        const u32 s2 = s << 1, c2 = c << 1, x2 = s2 ^ c2, a2 = s2 & c2, m = in[digit + 1];
+        s = x2 ^ m, c = ((a2 | (x2 & m)) << 1) + (digit > 0);
+        vs = digit ? s : s2, vc = digit ? c : c2;
+        q = q * 2 + u32(digit);
     }
     return q >> (q >> 24 ? 1 : 0) & 0xFFFFFFu;
 }
@@ -209,15 +217,13 @@ u32 srt_quotient(u32 x, u32 y) {
 u32 srt_root(u32 x, bool odd) {
     constexpr u32 kAdder = ~1u; // the multiple's bits at the adder (not its 26th fraction bit)
     u32 s = x << int(odd), c = 0, vs = s, vc = 0, root = 0; // x' / 2 and s at 26 fraction bits
-    for (int j = 0; j < 25; ++j) {
+    for (u32 step = 1u << 24; step; step >>= 1) { // 2^-(j+2)
+        const s32 digit = kDigits.of[(vs >> 23 & 15) << 4 | (vc >> 23 & 15)];
         const u32 s2 = s << 1, c2 = c << 1, x2 = s2 ^ c2, a2 = s2 & c2;
-        const u32 step = 1u << (24 - j); // 2^-(j+2)
-        const u32 top = ((vs >> 24) + (vc >> 24)) & 7, low = ((vs | vc) >> 23) & 1;
-        const u32 some = ((0xC001u >> (top * 2 + low)) & 1) - 1, neg = 0 - (top >> 2), plus = some & ~neg;
-        const u32 m = (neg ? root - step : ~(root + step)) & kAdder & some; // -(s + step): complement plus a carry-in
-        s = x2 ^ m, c = ((a2 | (x2 & m)) << 1) | (plus & 2);
-        vs = s2 ^ ((s2 ^ s) & some), vc = c2 ^ ((c2 ^ c) & some);
-        root += (((2 * step) ^ neg) - neg) & some;
+        const u32 m = digit == 0 ? 0 : (digit < 0 ? root - step : ~(root + step)) & kAdder; // -(s + step): complement plus a carry-in
+        s = x2 ^ m, c = ((a2 | (x2 & m)) << 1) + (digit > 0 ? 2 : 0);
+        vs = digit ? s : s2, vc = digit ? c : c2;
+        root += digit == 0 ? 0 : digit < 0 ? 0 - 2 * step : 2 * step;
     }
     return root >> 2 & 0xFFFFFFu;
 }
