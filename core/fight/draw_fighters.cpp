@@ -231,7 +231,7 @@ void draw_cloth(std::span<u8> ram, StepCall call, u32 rig) {
         const bool plain = to && (to->owner(cloth), to->has(ram, mesh, true));
         if (plain) {
             gs::ModelAt at = model_at(place, screen, lamps, light, view);
-            at.scroll[0] = ee::to_host(eye.v[0]), at.scroll[1] = ee::to_host(eye.v[1]), at.turned = u16(eye.v[3]) != 0;
+            at.scroll[0] = ee::to_host(eye.v[0]), at.scroll[1] = ee::to_host(eye.v[1]), at.turned = u16(eye.v[3]) != 0, at.cut = false;
             draw_model_mark(ram, to->add(at));
         } else {
             if (!textured)

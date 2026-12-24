@@ -9,7 +9,9 @@ stays for what is not converted and as the reference.
    index list and parts, one part for each run of strips with the same material. Made once, kept by the model's address and a sum of some of its words, since another stage can be
    loaded there.
 2. The ported game code still decides what is shown, where and in what order. `draw_node` hands the port of the scene a `gs::ModelAt` (matrix to the screen, texture shift, fog, how much of it
-   shows, which side is the front) instead of writing the model's packets. The EE's own clipper is not needed: nothing is left out by piece.
+   shows, which side is the front) instead of writing the model's packets. Only a model whose node has 2 at +0xA4 is
+   cut at the picture's edges; of any other, a triangle with a corner off the GS's plane (0 to 4095 across and down, 0 to 65536 deep, or behind the eye) is not drawn at all (`ModelAt::cut`; a backdrop may be
+   farther than the depth goes). Cutting them all showed surfaces the game leaves out, on stages 1 and 8. Pieces the game leaves out by their sphere are drawn: they are out of sight.
 3. A mark in the list keeps the order with what is still drawn from packets.
 4. A painter with a graphics chip places the corners itself (`Painter::takes`). For the others `gs::place_part` does it: place, clip in front of the eye, drop the hidden side.
 
@@ -74,4 +76,7 @@ go to the display list. Their textures are an owner of their own (`kFlat`), note
 - Silhouettes: none of 1,029 in the three fights by packets; the numbers of differing pixels are those from before that step.
 - The core's own rasteriser, without a painter (640 by 448): the same twelve frames, at most 19 of 286,720 pixels differ by more than 24. It keeps 16-bit buffers raw, unlike a painter: check both.
 - Flat things of the three fights: all 37,581 native, 29,054 of them the sword's trail in the first. The blur, the glow and the dust of 0x560 were not looked for there.
-- Not checked: stages other than the ones those fights load, the story's scenes, Tekken Force, speed.
+- Every stage of a normal fight, 0 to 11 and 16 (`view --stage`, frames 1000, 1100 and 1200 of the same story fight): at most 66 of 522,240 pixels differ by more than 24, but for 289 on stage 9
+  (thin lines of the far floor). The game's RAM without the list's room and the sound: the same at 120 points of each. For this the packets' way had to be mended: its key of decoded textures took two
+  cut-outs of 8 by 8 in one picture for the same one (stage 4's shop).
+- Not checked: stages 12 to 15 (Tekken Force's; the fight stops on them, before this work too, when the ladder is made to load them), the story's scenes, speed.

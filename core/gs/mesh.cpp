@@ -573,6 +573,16 @@ void place_part(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, con
             const float *const v = poly[j].v, edge = 2 * kMiddle * v[3];
             cut |= v[3] < near || v[0] < 0 || v[0] > edge || v[1] < 0 || v[1] > edge;
         }
+        if (!lit.cut) {
+            constexpr float kEdge = 0x1p12f / 0x1.002004p0f; // the programs' own, a little less than the plane
+            cut = false;
+            for (u32 j = 0; j < 3; j++) {
+                const float *const v = poly[j].v, edge = kEdge * v[3];
+                cut |= !(v[3] > 0) || v[0] < 0 || v[0] > edge || v[1] < 0 || v[1] > edge || v[2] > 65536 * v[3] || (v[2] < 0 && !part.backdrop);
+            }
+        }
+        if (cut && !lit.cut)
+            continue;
         for (int side = 0; cut && side < 5 && n >= 3; side++) {
             u32 m = 0;
             for (u32 j = 0; j < n; j++) {

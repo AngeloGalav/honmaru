@@ -1146,7 +1146,11 @@ std::shared_ptr<const Texture> Gs::texture(const Context& c) {
         return hit->tex;
     hit->stamp = stamp_;
     // Something else was sent to its pages, or the same again.
-    u32 a = mix(u32(key[0]), u32(key[0] >> 32)), b = mix(u32(key[1]), u32(key[1] >> 32));
+    // Each number at its own step: two small cut-outs of one picture differ in few bits, which would cancel out in one.
+    u32 a = 0x811C9DC5u, b = 0x01000193u;
+    for (const u64 k : key)
+        for (u32 n = 0; n < 64; n += 16)
+            a = mix(a, u32(k >> n) & 0xFFFF), b = mix(b + 0x1B873593u, u32(k >> n) & 0xFFFF);
     for (const u16 at : hit->blocks)
         a = mix(a, block_[at]), b = mix(b + 0x1B873593u, block_[at]);
     if (decoded_bytes_ > kDecodedMost)

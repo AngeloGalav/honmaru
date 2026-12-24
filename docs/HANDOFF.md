@@ -6809,4 +6809,8 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 - **Done, eighth step:** the sword's trail, which reads the picture behind it.
 - The full original-against-port suite on `5b55cdc`'s program (fighters and people native, before the shadows): 1,591 of 1,593, the two known failures (`record_scan`, `mode4_challenger`).
 
-**Next step:** the blur, the glow, the dust of program 0x560; then stop sending the registers and textures nothing reads any more.
+- **All stages of a normal fight compared**, old way against new (0 to 11, 16). Found and fixed: triangles the game drops whole were cut and shown (stages 1 and 8); the old way's texture cache mixed up
+  two small cut-outs (stage 4). The numbers are in `docs/specs/native_scene.md`.
+- The full original-against-port suite on `c6d7569`'s program: 1,591 of 1,593, the two known failures.
+
+**Next step:** the fog of stages 6 and 11 (`draw_blur`, program 0x560: they are one thing), the glow of stages 9 and 11; then stop sending the registers and textures nothing reads any more.

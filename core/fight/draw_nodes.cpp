@@ -359,6 +359,7 @@ void draw_node(std::span<u8> ram, StepCall call, u32 node, NodeMatrices& m) {
         // The picture's half and the cut's over the same distance.
         at.across = 320 * f(kGuard) / f(kPlanes), at.down = 224 * f(kGuard + 0x14) / f(kPlanes + 0x14), at.near = -f(kPlanes + 0x38) / (f(kPlanes + 0x28) + 1);
         at.scroll[0] = f(node + 0x78), at.scroll[1] = f(node + 0x7C), at.turned = rd32(ram, rd32(ram, node + 0x84) + 0x50) & 0x1000;
+        at.cut = ram[node + 0xA4] == 2;
         draw_model_mark(ram, s_models->add(at));
         return;
     }
