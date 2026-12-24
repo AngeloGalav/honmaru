@@ -163,11 +163,13 @@ inline Mat mat_mul(const Mat& a, const Mat& b) {
     ee::v4::rows(b[0].v, a[0].v, r[0].v, 4);
     return r;
 #endif
-    for (u32 i = 0; i < 4; i++)
-        for (u32 l = 0; l < 4; l++)
-            r[i].v[l] = fmadd(fmadd(fmadd(fmul(b[0].v[l], a[i].v[0]), b[1].v[l], a[i].v[1]), b[2].v[l],
-                                          a[i].v[2]),
-                                 b[3].v[l], a[i].v[3]);
+    for (u32 i = 0; i < 4; i++) {
+        const bool turn = !(a[i].v[3] << 1); // a direction's row: its last product is nothing, which only a sum of nothing can tell (its sign)
+        for (u32 l = 0; l < 4; l++) {
+            const u32 three = fmadd(fmadd(fmul(b[0].v[l], a[i].v[0]), b[1].v[l], a[i].v[1]), b[2].v[l], a[i].v[2]);
+            r[i].v[l] = turn && (three << 1) ? three : fmadd(three, b[3].v[l], a[i].v[3]);
+        }
+    }
     return r;
 }
 // The RAM form of 0x1D57C0(dst, m1, m2): *dst = [m2] × [m1] — row i of dst = m2's row i (as a

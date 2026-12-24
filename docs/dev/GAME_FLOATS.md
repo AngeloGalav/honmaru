@@ -30,7 +30,8 @@ so these floats don't use them.
 
   35 plays of 2,400 frames, every kind of game: in all 35 the state, time, health, moves and places (to a thousandth) are the same in every frame. One of the 35 (VS) never gets to a fight: it wants
   a second pad. No sum was without an answer (the processor's "invalid" note, looked at after every frame).
-- What can still differ: anything that reaches the numbers above 0x7F7FFFFF, which the PS2 has and the processor has not. Not tried: replays from a real save.
+- What can still differ: anything that reaches the numbers above 0x7F7FFFFF, which the PS2 has and the processor has not. The "invalid" note does not show one that is read as such: in the demo's start a matrix of
+  leftover memory was multiplied by nothing, nine words that reached neither picture nor sound (`mat_mul` leaves such a product out now, and has the PS2's words). Not tried: replays from a real save.
 - The picture's own floats (PICTURE_FLOATS.md) chop too now, but for a 32-bit ARM's vectors, which round to nearest: so the memory they alone use, and the picture's last bits, differ between ARM and a PC,
   and from before. With those vectors off, ARM and PC are the same in 6,000 frames of six runs; with the chopping off, the exact build is `8140b1d` in 8,000 frames of eight.
 

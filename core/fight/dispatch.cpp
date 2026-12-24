@@ -76,11 +76,18 @@ const Table& table() {
     static const Table all;
     return all;
 }
-const Known& known(u32 addr) {
-    static const Known* s_at = nullptr; // so that thousands of calls a frame need not ask whether the table is made
-    const Known* at = std::atomic_ref(s_at).load(std::memory_order_acquire);
+const Known* s_at = nullptr; // the table once made, so that thousands of calls a frame need not ask
+[[gnu::noinline, gnu::cold]] const Known* make_table() {
+    const Known* at = table().at;
+    std::atomic_ref(s_at).store(at, std::memory_order_release);
+    return at;
+}
+inline const Known& known(u32 addr) {
+    // Relaxed: what is read next is found through the pointer itself, which every processor here keeps in order; an acquire is a barrier
+    // on a 32-bit ARM, at each call.
+    const Known* at = std::atomic_ref(s_at).load(std::memory_order_relaxed);
     if (!at) [[unlikely]]
-        std::atomic_ref(s_at).store(at = table().at, std::memory_order_release);
+        at = make_table();
     u32 k = Table::slot(addr);
     while (at[k].addr && at[k].addr != addr)
         k = (k + 1) & ((1u << Table::kBits) - 1);
@@ -132,7 +139,8 @@ Ret run_known(const Known& to, std::span<u8> ram, u32 addr, const u32* a, u32 n,
     static constexpr u32 kNone[8] = {};
     // Filled by hand: thousands of calls a frame, most with a few of the first and none of the second.
     u32 aa[8], ff[8];
-    switch (n) { // (a loop or `= {}` is a call of memset to the compiler)
+    aa[0] = 0, aa[1] = 0, aa[2] = 0, aa[3] = 0, aa[4] = 0, aa[5] = 0, aa[6] = 0, aa[7] = 0; // (a loop or `= {}` is a call of memset to the compiler)
+    switch (n) {
     default: aa[7] = a[7]; [[fallthrough]];
     case 7: aa[6] = a[6]; [[fallthrough]];
     case 6: aa[5] = a[5]; [[fallthrough]];
@@ -142,17 +150,6 @@ Ret run_known(const Known& to, std::span<u8> ram, u32 addr, const u32* a, u32 n,
     case 2: aa[1] = a[1]; [[fallthrough]];
     case 1: aa[0] = a[0]; [[fallthrough]];
     case 0: break;
-    }
-    switch (n) {
-    case 0: aa[0] = 0; [[fallthrough]];
-    case 1: aa[1] = 0; [[fallthrough]];
-    case 2: aa[2] = 0; [[fallthrough]];
-    case 3: aa[3] = 0; [[fallthrough]];
-    case 4: aa[4] = 0; [[fallthrough]];
-    case 5: aa[5] = 0; [[fallthrough]];
-    case 6: aa[6] = 0; [[fallthrough]];
-    case 7: aa[7] = 0; [[fallthrough]];
-    default: break;
     }
     if (nf)
         for (u32 i = 0; i < 8; i++)

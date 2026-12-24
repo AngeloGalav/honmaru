@@ -1,6 +1,7 @@
 #include "gs/material.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
 
@@ -40,8 +41,14 @@ bool Images::put_one(ByteSpan ram, u32 data, u32 n, u32 place, u32 width, u32 ps
     // The same as before? A palette is read whole, of a picture some words.
     u64 sum = mix(mix(data, u64(place) | u64(width) << 16 | u64(psm) << 24), u64(w) | u64(h) << 32);
     const u32 words = n / 4, step = n <= 1024 ? 1 : words / 61;
-    for (u32 i = 0; i < words; i += step)
-        sum = mix(sum, rd32(ram, data + 4 * i));
+    // (In two halves of 32 bits, for a 32-bit processor. Each step can be undone, so one word that changed always shows.)
+    u32 one = 0, two = 0;
+    for (u32 i = 0; i < words; i += step) {
+        const u32 v = rd32(ram, data + 4 * i);
+        one = (one ^ v) * 0x9E3779B1u, one ^= one >> 15;
+        two = std::rotl(two + v, 11) * 0x85EBCA77u;
+    }
+    sum = mix(sum, u64(one) << 32 | two);
     if (known_.size() > 4096) // the tiles keep theirs
         known_.clear(), textures_.clear(), colours_.clear(), materials_.clear();
     if (materials_.size() > 4096)
