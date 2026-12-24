@@ -1,0 +1,171 @@
+#include "gs/material.h"
+
+#include <algorithm>
+#include <cstring>
+
+#include "gs/vram.h"
+
+namespace t4r::gs {
+
+namespace {
+constexpr u32 kColours = 0x00, kEight = 0x13, kFour = 0x14;
+constexpr u32 bits(u64 v, u32 at, u32 n) { return u32(v >> at) & ((1u << n) - 1); }
+u64 mix(u64 h, u64 v) {
+    h = (h ^ v) * 0x9E3779B97F4A7C15ull;
+    return h ^ h >> 32;
+}
+constexpr int tile_w(u32 psm) { return psm == kFour ? 32 : psm == kEight ? 16 : 8; }
+constexpr int tile_h(u32 psm) { return psm == kColours ? 8 : 16; }
+u32 tile_at(u32 psm, u32 place, u32 width, u32 x, u32 y) { return u32(Vram::row(psm, place, std::max(1u, width), y).at(x)) >> (11 - psm_info(psm).unit) & 16383; }
+size_t bytes_of(u32 psm, size_t pixels) { return psm == kColours ? 4 * pixels : psm == kEight ? pixels : (pixels + 1) / 2; }
+} // namespace
+
+void Images::clear() {
+    known_.clear(), textures_.clear(), colours_.clear(), materials_.clear();
+    std::fill(tiles_.begin(), tiles_.end(), Tile{});
+    page_changed_.fill(++now_);
+}
+
+bool Images::changed(const std::vector<u16>& pages, u32 since) const {
+    return std::any_of(pages.begin(), pages.end(), [&](u16 p) { return page_changed_[p] > since; });
+}
+
+bool Images::put(ByteSpan ram, u32 at, u32 bytes) {
+    at &= 0x1FFFFFFF;
+    if (at > ram.size() || bytes > ram.size() - at)
+        return false;
+    const u32 end = at + bytes;
+    while (at + 0x60 <= end) {
+        const u64 to = rd64(ram, at + 0x10), where = rd64(ram, at + 0x20), size = rd64(ram, at + 0x30);
+        const u32 data = at + 0x60, n = 16 * (rd32(ram, at + 0x50) & 0x7FFF);
+        const u32 psm = bits(to, 56, 6), w = bits(size, 0, 12), h = bits(size, 32, 12);
+        if ((rd32(ram, at) & 0x7FFF) != 1 || (rd32(ram, at + 0x18) & 0x7F) != 0x50 || (rd32(ram, at + 0x38) & 0x7F) != 0x52 || rd32(ram, at + 0x54) >> 26 != 2 || n > end - data)
+            return false;
+        if ((psm != kColours && psm != kEight && psm != kFour) || w == 0 || h == 0 || bytes_of(psm, size_t(w) * h) > n)
+            return false;
+        // The same as before? A palette is read whole, of a picture some words.
+        u64 sum = mix(mix(at, to), size);
+        const u32 words = n / 4, step = n <= 1024 ? 1 : words / 61;
+        for (u32 k = 0; k < words; k += step)
+            sum = mix(sum, rd32(ram, data + 4 * k));
+        if (known_.size() > 4096)
+            clear();
+        Ref& e = known_[sum];
+        if (!e) {
+            auto image = std::make_shared<Image>();
+            image->id = ++ids_, image->psm = psm, image->w = int(w), image->h = int(h);
+            image->px.assign(ram.begin() + data, ram.begin() + data + long(bytes_of(psm, size_t(w) * h)));
+            e = std::move(image);
+        }
+        const int x0 = int(bits(where, 32, 11)), y0 = int(bits(where, 48, 11)), tw = tile_w(psm), th = tile_h(psm);
+        if (x0 % tw || y0 % th)
+            return false;
+        for (int y = 0; y < int(h); y += th)
+            for (int x = 0; x < int(w); x += tw) {
+                const u32 t = tile_at(psm, bits(to, 32, 14), bits(to, 48, 6), u32(x0 + x), u32(y0 + y));
+                Tile& tile = tiles_[t];
+                if (tile.image != e || tile.x != x || tile.y != y)
+                    tile = {e, u16(x), u16(y)}, page_changed_[t >> 5] = ++now_;
+            }
+        at = data + n;
+    }
+    return true;
+}
+
+u64 Images::lies(u32 place, u32 width, u32 psm, const Rect& r, std::vector<u16>& pages) const {
+    const int tw = tile_w(psm), th = tile_h(psm);
+    u64 sum = mix(mix(psm, u64(r.x) << 32 | u64(r.y)), u64(r.w) << 32 | u64(r.h));
+    bool all = true;
+    for (int y = r.y / th * th; y < r.y + r.h; y += th)
+        for (int x = r.x / tw * tw; x < r.x + r.w; x += tw) {
+            const u32 n = tile_at(psm, place, width, u32(x), u32(y));
+            if (std::find(pages.begin(), pages.end(), u16(n >> 5)) == pages.end())
+                pages.push_back(u16(n >> 5));
+            const Tile& t = tiles_[n];
+            if (!t.image || t.image->psm != psm || t.x + std::min(tw, r.x + r.w - x) > t.image->w || t.y + std::min(th, r.y + r.h - y) > t.image->h)
+                all = false;
+            else
+                sum = mix(sum, u64(t.image->id) << 32 | u64(t.x) << 16 | t.y);
+        }
+    return all ? sum | 1 : 0;
+}
+
+template <class F> void Images::read(u32 place, u32 width, u32 psm, const Rect& r, F to) const {
+    const int tw = tile_w(psm), th = tile_h(psm);
+    for (int y = r.y; y < r.y + r.h; y++)
+        for (int x = r.x; x < r.x + r.w;) {
+            const Tile& t = tiles_[tile_at(psm, place, width, u32(x), u32(y))];
+            for (const int end = std::min(r.x + r.w, (x / tw + 1) * tw); x < end; x++)
+                to(size_t(y - r.y) * size_t(r.w) + size_t(x - r.x), *t.image, size_t(t.y + y % th) * size_t(t.image->w) + size_t(t.x + x % tw));
+        }
+}
+
+std::shared_ptr<const Material> Images::material(const MeshPart& part, std::vector<u16>& pages) {
+    const auto reg = [&](u32 k) { return part.head[k][0] | u64(part.head[k][1]) << 32; };
+    // The usual header: the blend, the texture's edges, the texture and the test, in this order.
+    if ((part.head[0][2] & 0xFFFF) != 0xE68E || (part.head[1][2] & 0x7F) != 0x42 || (part.head[4][2] & 0x7F) != 0x47 || part.prim >> 9 & 1)
+        return nullptr;
+    const u64 mix_of = reg(1), clamp = reg(2), tex = reg(3), test = reg(4);
+    const bool textured = part.prim & 0x10;
+    const u32 psm = bits(tex, 20, 6), place = bits(tex, 0, 14), width = bits(tex, 14, 6), table = bits(tex, 37, 14);
+    const Axis u{bits(clamp, 0, 2), 1 << std::min(10u, bits(tex, 26, 4)), int(bits(clamp, 4, 10)), int(bits(clamp, 14, 10))};
+    const Axis v{bits(clamp, 2, 2), 1 << std::min(10u, bits(tex, 30, 4)), int(bits(clamp, 24, 10)), int(bits(clamp, 34, 10))};
+    const auto reach = [](const Axis& a, int& from, int& n) {
+        int to = a.size - 1;
+        from = 0;
+        if (a.mode == 2)
+            from = std::min(a.lo, a.hi), to = std::max(a.lo, a.hi);
+        else if (a.mode == 3)
+            from = a.hi, to = a.hi | a.lo;
+        n = to - from + 1;
+    };
+    Rect r{};
+    reach(u, r.x, r.w), reach(v, r.y, r.h);
+    const Rect palette = psm == kEight ? Rect{0, 0, 16, 16} : Rect{0, 0, 8, 2};
+    u64 texels = 0, colours = 0;
+    if (textured) {
+        if ((psm != kFour && psm != kEight) || bits(tex, 51, 4) || bits(tex, 55, 1) || bits(tex, 56, 5) || bits(tex, 61, 3) != 1)
+            return nullptr;
+        texels = lies(place, width, psm, r, pages), colours = lies(table, 1, kColours, palette, pages);
+        if (!texels || !colours)
+            return nullptr;
+    }
+    const u64 key = mix(mix(mix(mix(mix(mix(part.prim & 0x7FF, mix_of), test), texels), colours), clamp), tex);
+    auto& made = materials_[key];
+    if (made)
+        return made;
+    auto m = std::make_shared<Material>();
+    m->fog = part.prim & 0x20, m->blend = part.prim & 0x40;
+    m->a = bits(mix_of, 0, 2), m->b = bits(mix_of, 2, 2), m->c = bits(mix_of, 4, 2), m->d = bits(mix_of, 6, 2), m->fix = bits(mix_of, 32, 8);
+    m->tested = bits(test, 0, 1), m->test = bits(test, 1, 3), m->least = bits(test, 4, 8), m->failed = bits(test, 12, 2);
+    m->depth = bits(test, 16, 1) ? bits(test, 17, 2) : 1;
+    if (bits(test, 14, 1)) // by the picture's own alpha: not here
+        return nullptr;
+    if (!textured)
+        return made = m;
+    m->how = bits(tex, 35, 2), m->own_alpha = bits(tex, 34, 1);
+    m->u = u, m->v = v;
+    auto& t = textures_[texels];
+    if (!t) {
+        auto cut = std::make_shared<Texture>();
+        cut->x0 = r.x, cut->y0 = r.y, cut->w = r.w, cut->h = r.h;
+        cut->idx.resize(size_t(r.w) * size_t(r.h));
+        read(place, width, psm, r, [&](size_t n, const Image& image, size_t p) { cut->idx[n] = psm == kEight ? image.px[p] : u8(image.px[p / 2] >> (p & 1 ? 4 : 0) & 15); });
+        t = std::move(cut);
+    }
+    m->tex = t;
+    auto& c = colours_[colours];
+    if (!c) {
+        u32 raw[256]{};
+        read(table, 1, kColours, palette, [&](size_t n, const Image& image, size_t p) { std::memcpy(&raw[n], &image.px[4 * p], 4); });
+        auto all = std::make_shared<std::array<u32, 256>>();
+        all->fill(0);
+        for (u32 i = 0; i < (psm == kEight ? 256u : 16u); i++) // of 256 the second and third eight of every 32 change places
+            (*all)[i] = raw[psm == kEight ? (i & 0xE7) | (i & 8) << 1 | (i & 16) >> 1 : i];
+        c = std::move(all);
+    }
+    m->colours = c;
+    return made = m;
+}
+
+} // namespace t4r::gs

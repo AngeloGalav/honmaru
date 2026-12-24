@@ -1,0 +1,64 @@
+#pragma once
+
+// Textures and materials without the GS's memory (docs/specs/native_scene.md). The game's files hold plain images with their colours
+// (docs/formats/texture_packets.md) and say where in that memory each would go; a model names its texture by that place. Here the place is
+// only a name: an image stays as it is in the file, and what a model draws with is made once.
+
+#include <array>
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+#include "gs/draw.h"
+
+namespace t4r::gs {
+
+struct Material {
+    std::shared_ptr<const Texture> tex; // null: none
+    std::shared_ptr<const std::array<u32, 256>> colours;
+    Axis u, v;
+    u32 how = 0; // of the texture and the colour: times, the texture's alone, times and more light, the same with its own alpha
+    bool own_alpha = false, fog = false, blend = false;
+    u32 a = 0, b = 0, c = 0, d = 0, fix = 0; // (a - b) * c + d
+    bool tested = false; // the alpha
+    u32 test = 1, least = 0, failed = 0, depth = 1;
+};
+
+class Images {
+  public:
+    void clear();
+    // The images at `at` of the RAM, one after another in at most so many bytes. False: something else is there too.
+    bool put(ByteSpan ram, u32 at, u32 bytes);
+    // What a part is drawn with, or null: its texture is none of these images. `pages`: where its tiles lie, added to what is there.
+    std::shared_ptr<const Material> material(const MeshPart& part, std::vector<u16>& pages);
+    u32 now() const { return now_; }
+    bool changed(const std::vector<u16>& pages, u32 since) const; // whether another image came to one of them
+
+  private:
+    struct Image {
+        u32 id = 0, psm = 0;
+        int w = 0, h = 0;
+        std::vector<u8> px; // rows from the top: 4 or 8 bits, or the colours
+    };
+    using Ref = std::shared_ptr<const Image>;
+    // An image is so many tiles of 32 by 16, 16 by 16 or 8 by 8 (4 bits, 8 bits, colours), each with a number of its own: a model may
+    // name its texture by any of them.
+    struct Tile {
+        Ref image;
+        u16 x = 0, y = 0;
+    };
+    struct Rect {
+        int x, y, w, h;
+    };
+    u64 lies(u32 place, u32 width, u32 psm, const Rect& r, std::vector<u16>& pages) const; // a sum of the tiles there, or 0: not all of them are
+    template <class F> void read(u32 place, u32 width, u32 psm, const Rect& r, F to) const; // to(n, image, pixel)
+    std::unordered_map<u64, Ref> known_; // by where in the RAM and what
+    std::vector<Tile> tiles_{std::vector<Tile>(16384)};
+    std::array<u32, 512> page_changed_{}; // 32 tiles each
+    std::unordered_map<u64, std::shared_ptr<const Texture>> textures_;
+    std::unordered_map<u64, std::shared_ptr<const std::array<u32, 256>>> colours_;
+    std::unordered_map<u64, std::shared_ptr<const Material>> materials_;
+    u32 ids_ = 0, now_ = 1;
+};
+
+} // namespace t4r::gs

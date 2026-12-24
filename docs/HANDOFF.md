@@ -6798,4 +6798,7 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 - **Done, third step:** the floor under the fighters' shadows. In six fights no stage node goes through packets any more. The shadows' own picture is still drawn the old way.
 - The recompilation (`external-tools/Tekken4NativeRecomp`) was looked at for this: it runs the VU1 programs compiled ahead of time and passes GS packets on, and has nothing on the stage format.
 
-**Next step:** materials with decoded textures in place of registers and GS memory; then bystanders, fighters, shadows, effects, 2D.
+- **Done, fourth step:** the stage's materials and textures: images straight from the file's packets, decoded once, no GS memory (`core/gs/material.*`). The pictures are the same bytes as before.
+- **Decision (Angelo, 2026-12-24):** do all of it: stages, the people in the background, the fighters.
+
+**Next step:** the fighters, then the bystanders (0x318, 0x3B9); then shadows, effects, 2D.

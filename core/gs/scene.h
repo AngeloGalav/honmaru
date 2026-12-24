@@ -23,6 +23,9 @@ struct ModelAt { // rows as in MeshPlace
 class ModelSink {
   public:
     virtual ~ModelSink() = default;
+    // The stage's textures: all of them are to come anew; and so many bytes of images at `at`.
+    virtual void textures_anew() = 0;
+    virtual void textures(ByteSpan ram, u32 at, u32 bytes) = 0;
     // Whether the model at `model` can be drawn so.
     virtual bool has(ByteSpan ram, u32 model) = 0;
     // The one `has` was asked about last: its number in the frame, for the mark.

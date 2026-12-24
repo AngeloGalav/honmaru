@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "base/near_map.h"
+#include "gs/material.h"
 #include "gs/mesh.h"
 #include "gs/scene.h"
 #include "gs/vif.h"
@@ -22,6 +23,7 @@ class Geometry : public Vif1 {
     struct Model { // of the scene's, in place of its packets
         std::shared_ptr<const Mesh> mesh;
         ModelAt at;
+        std::shared_ptr<const std::vector<std::shared_ptr<const Material>>> looks; // of its parts; null among them: by its header
     };
     std::span<const Model> models; // the frame's
 

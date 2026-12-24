@@ -17,8 +17,15 @@ bool GamePicture::Models::has(ByteSpan ram, u32 model) {
         return false;
     Known& k = known_[model];
     if (k.sum != sum)
-        k = {sum, gs::stage_model(ram, model)};
-    last_ = k.mesh;
+        k = {sum, gs::stage_model(ram, model), 0, {}, nullptr};
+    if (k.mesh && (!k.looks || images_.changed(k.pages, k.made))) {
+        k.pages.clear();
+        auto looks = std::make_shared<std::vector<std::shared_ptr<const gs::Material>>>();
+        for (const gs::MeshPart& p : k.mesh->parts)
+            looks->push_back(images_.material(p, k.pages));
+        k.looks = std::move(looks), k.made = images_.now();
+    }
+    last_ = k.mesh, looks_ = k.looks;
     return last_ != nullptr;
 }
 

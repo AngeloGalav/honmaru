@@ -321,11 +321,7 @@ void Gs::load_late_cluts() {
         load_clut(v);
 }
 
-void Gs::mesh(const Mesh& m, const MeshPart& part, const MeshPlace& place, const ModelAt& lit) {
-    gif(reinterpret_cast<const u8*>(part.head), 5, 1);
-    path_[1] = {};
-    write(0x00, part.prim);
-    const u64 off = regs.ctx[bits(part.prim, 9, 1)].xyoffset;
+void Gs::place(const Mesh& m, const MeshPart& part, const MeshPlace& place, const ModelAt& lit, u64 off, const std::function<void(const Vertex*)>& to) {
     const float ox = float(bits(off, 0, 16)), oy = float(bits(off, 32, 16));
     place_part(m, part, place, lit, [&](const Placed (&p)[3]) {
         Vertex v[3];
@@ -335,7 +331,75 @@ void Gs::mesh(const Mesh& m, const MeshPart& part, const MeshPlace& place, const
                 v[k].rgba[c] = u8(p[k].rgba[c]);
             v[k].s = p[k].s, v[k].t = p[k].t, v[k].q = p[k].q;
         }
-        emit(v, 3);
+        to(v);
+    });
+}
+
+void Gs::mesh(const Mesh& m, const MeshPart& part, const MeshPlace& at, const ModelAt& lit) {
+    gif(reinterpret_cast<const u8*>(part.head), 5, 1);
+    path_[1] = {};
+    write(0x00, part.prim);
+    place(m, part, at, lit, regs.ctx[bits(part.prim, 9, 1)].xyoffset, [&](const Vertex* v) { emit(v, 3); });
+}
+
+void Gs::mesh(const std::shared_ptr<const Material>& made, const Mesh& m, const MeshPart& part, const MeshPlace& at, const ModelAt& lit, bool taken) {
+    const Material& look = *made;
+    const Context& c = regs.ctx[0];
+    if (taken)
+        submit(); // what came before
+    if (const u64 now = around(); now != looks_around_ || looks_.size() > 4096)
+        looks_.clear(), looks_around_ = now;
+    auto& [keep, state] = looks_[&look];
+    if (!state) {
+        const auto d = std::make_shared<DrawState>();
+        d->x0 = int(bits(c.scissor, 0, 11)), d->x1 = int(bits(c.scissor, 16, 11)), d->y0 = int(bits(c.scissor, 32, 11)), d->y1 = int(bits(c.scissor, 48, 11));
+        const u32 fbw = bits(c.frame, 16, 6), fpsm = bits(c.frame, 24, 6), zpsm = bits(c.zbuf, 24, 4) | 0x30;
+        d->x1 = std::min(d->x1, int(fbw) * 64 - 1);
+        if (!fbw || d->x1 < d->x0 || d->y1 < d->y0)
+            return;
+        d->tex = look.tex, d->pal = look.colours, d->tme = look.tex != nullptr, d->tcc = look.own_alpha, d->tfx = look.how;
+        d->u = look.u, d->v = look.v, d->tw = float(look.u.size), d->th = float(look.v.size), d->linear = bits(c.tex1, 5, 1);
+        d->fge = look.fog, d->abe = look.blend, d->ba = look.a, d->bb = look.b, d->bc = look.c, d->bd = look.d, d->fix = look.fix;
+        d->ate = look.tested, d->atst = look.test, d->aref = look.least, d->afail = look.failed, d->ztst = look.depth, d->zwrite = !bits(c.zbuf, 32, 1);
+        const int rows = d->y1 + 1;
+        d->fb = surface(bits(c.frame, 0, 9), fbw, fpsm, rows);
+        d->zb = surface(bits(c.zbuf, 0, 9), fbw, zpsm, rows);
+        d->fb = surface(bits(c.frame, 0, 9), fbw, fpsm, rows);
+        if (std::none_of(surfaces_.begin(), surfaces_.end(), [&](const auto& s) { return s.get() == d->zb; }))
+            d->zb = nullptr, d->zwrite = false, d->ztst = 1;
+        d->zmax = is16(zpsm) ? 0xFFFF : is24(zpsm) ? 0xFFFFFF : 0xFFFFFFFF;
+        d->fb16 = is16(fpsm), d->fb24 = is24(fpsm), d->fbmsk = u32(c.frame >> 32);
+        d->colclamp = bits(regs.colclamp, 0, 1), d->pabe = bits(regs.pabe, 0, 1), d->fba = bits(c.fba, 0, 1);
+        for (int i = 0; i < 3; i++)
+            d->fog[i] = bits(regs.fogcol, 8 * i, 8);
+        if (const u64 now = around(); now != looks_around_) { // the buffers were not there yet
+            looks_.clear(), looks_around_ = now;
+            mesh(made, m, part, at, lit, taken);
+            return;
+        }
+        state = d, keep = made;
+    }
+    if (taken) {
+        const std::shared_ptr<DrawState> s = state;
+        s->fb->dirty = true;
+        if (s->zb && s->zwrite)
+            s->zb->dirty = true;
+        stats.prims += part.count / 3;
+        MeshPlace in = at; // the window's, in pixels
+        const float ox = float(bits(c.xyoffset, 0, 16)) / 16, oy = float(bits(c.xyoffset, 32, 16)) / 16;
+        for (auto& row : in.clip)
+            row[0] -= ox * row[3], row[1] -= oy * row[3];
+        painter_->mesh(*s, m, part, in);
+        return;
+    }
+    const std::shared_ptr<DrawState> s = state;
+    u32 st = ~0u;
+    place(m, part, at, lit, c.xyoffset, [&](const Vertex* v) {
+        if (off_screen(v, 3, c.scissor))
+            return;
+        if (st == ~0u || st >= fill_->states.size() || fill_->states[st] != s) // the list may have gone on
+            st = u32(fill_->states.size()), fill_->states.push_back(s), state_dirty_ = true;
+        emit(v, 3, st, 4, !(part.prim & 8));
     });
 }
 
@@ -1071,31 +1135,39 @@ void Gs::kick(s32 x, s32 y, u32 z, u32 f, bool draw) {
     }
 }
 
-void Gs::emit(const Vertex* v, int n) {
-    const u64 pm = bits(regs.prmodecont, 0, 1) ? regs.prim : regs.prmode;
+// Whether a primitive has nothing in the scissor, or no pixel at all.
+bool Gs::off_screen(const Vertex* v, int n, u64 sc) const {
     s32 lo_x = v[0].x, hi_x = v[0].x, lo_y = v[0].y, hi_y = v[0].y;
     for (int i = 1; i < n; i++) {
         lo_x = std::min(lo_x, v[i].x), hi_x = std::max(hi_x, v[i].x);
         lo_y = std::min(lo_y, v[i].y), hi_y = std::max(hi_y, v[i].y);
     }
-    const u64 sc = regs.ctx[bits(pm, 9, 1)].scissor;
     const int sx0 = int(bits(sc, 0, 11)), sx1 = int(bits(sc, 16, 11)), sy0 = int(bits(sc, 32, 11)), sy1 = int(bits(sc, 48, 11));
     if (hi_x < sx0 * 16 || lo_x > sx1 * 16 + 15 || hi_y < sy0 * 16 || lo_y > sy1 * 16 + 15)
+        return true;
+    if (n != 3)
+        return false;
+    const s64 area = s64(v[1].x - v[0].x) * (v[2].y - v[0].y) - s64(v[2].x - v[0].x) * (v[1].y - v[0].y);
+    return area == 0 || (!painter_ && (((lo_y + 15) >> 4) > ((hi_y + 15) >> 4) - 1 || ((lo_x + 15) >> 4) > ((hi_x + 15) >> 4) - 1)); // covers no pixel centre (a painter may draw finer than the GS: there a small one can)
+}
+
+void Gs::emit(const Vertex* v, int n) {
+    const u64 pm = bits(regs.prmodecont, 0, 1) ? regs.prim : regs.prmode;
+    if (off_screen(v, n, regs.ctx[bits(pm, 9, 1)].scissor))
         return;
-    const u32 type = bits(regs.prim, 0, 3);
-    if (n == 3) {
-        const s64 area = s64(v[1].x - v[0].x) * (v[2].y - v[0].y) - s64(v[2].x - v[0].x) * (v[1].y - v[0].y);
-        if (area == 0 || (!painter_ && (((lo_y + 15) >> 4) > ((hi_y + 15) >> 4) - 1 || ((lo_x + 15) >> 4) > ((hi_x + 15) >> 4) - 1)))
-            return; // covers no pixel centre (a painter may draw finer than the GS: there a small one can)
-    }
-    const u32 st = draw_state();
-    if (st == ~0u)
-        return;
+    if (const u32 st = draw_state(); st != ~0u)
+        emit(v, n, st, bits(regs.prim, 0, 3), !bits(pm, 3, 1));
+}
+
+void Gs::emit(const Vertex* v, int n, u32 st, u32 type, bool flat) {
+    s32 lo_y = v[0].y, hi_y = v[0].y;
+    for (int i = 1; i < n; i++)
+        lo_y = std::min(lo_y, v[i].y), hi_y = std::max(hi_y, v[i].y);
     const DrawState& d = *fill_->states[st];
     Prim p;
     p.state = st;
     p.kind = n == 3 ? 0 : type == 6 ? 1 : n == 2 ? 2 : 3;
-    p.flat = !bits(pm, 3, 1) || p.kind == 1;
+    p.flat = flat || p.kind == 1;
     for (int i = 0; i < n; i++)
         p.v[i] = v[i];
     const int y0 = std::max(d.y0, (lo_y + 15) >> 4), y1 = std::min(d.y1, n == 3 || p.kind == 1 ? ((hi_y + 15) >> 4) - 1 : (hi_y + 15) >> 4);

@@ -46,16 +46,23 @@ private:
     class Models final : public gs::ModelSink {
       public:
         bool has(ByteSpan ram, u32 model) override;
-        u32 add(const gs::ModelAt& at) override { return to->push_back({last_, at}), u32(to->size() - 1); }
+        u32 add(const gs::ModelAt& at) override { return to->push_back({last_, at, looks_}), u32(to->size() - 1); }
+        void textures_anew() override { images_.clear(); }
+        void textures(ByteSpan ram, u32 at, u32 bytes) override { images_.put(ram, at, bytes); }
         std::vector<gs::Geometry::Model>* to = nullptr;
 
       private:
         struct Known {
             u32 sum = 0;
             std::shared_ptr<const gs::Mesh> mesh;
+            u32 made = 0; // when, by the images
+            std::vector<u16> pages; // of the images its looks are made of
+            std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks;
         };
         std::unordered_map<u32, Known> known_;
         std::shared_ptr<const gs::Mesh> last_;
+        std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks_;
+        gs::Images images_;
     } stage_;
     gs::Gs gs_;
     gs::Geometry geometry_;

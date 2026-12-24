@@ -211,7 +211,9 @@ void Geometry::marked(u32 number) {
     p.scroll[0] = m.at.scroll[0], p.scroll[1] = m.at.scroll[1], p.fog = m.at.fog, p.fog_by_w = m.at.fog_by_w, p.alpha = m.at.alpha, p.turned = m.at.turned;
     const bool taken = gs_.takes(m.mesh);
     for (const MeshPart& part : m.mesh->parts)
-        if (taken && part.shade < 0)
+        if (const auto look = m.looks ? (*m.looks)[size_t(&part - m.mesh->parts.data())] : nullptr)
+            gs_.mesh(look, *m.mesh, part, p, m.at, taken && part.shade < 0);
+        else if (taken && part.shade < 0)
             gs_.mesh(*m.mesh, part, p);
         else
             gs_.mesh(*m.mesh, part, p, m.at);

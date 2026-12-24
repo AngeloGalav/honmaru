@@ -7,6 +7,7 @@
 // depend on the number of threads. A Painter (gs/draw.h) can draw in the threads' place.
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -14,6 +15,7 @@
 #include "base/bytes.h"
 #include "base/near_map.h"
 #include "gs/draw.h"
+#include "gs/material.h"
 #include "gs/vram.h"
 #include "platform/platform.h"
 
@@ -47,6 +49,8 @@ class Gs {
     bool takes(const std::shared_ptr<const Mesh>& m) { return painter_ && painter_->takes(m); }
     void mesh(const Mesh& m, const MeshPart& part, const MeshPlace& place); // for a painter that takes it
     void mesh(const Mesh& m, const MeshPart& part, const MeshPlace& place, const ModelAt& lit); // for any: placed here
+    // With a material made without the registers and the memory; the frame, the depth and what is seen of them are the registers'.
+    void mesh(const std::shared_ptr<const Material>& look, const Mesh& m, const MeshPart& part, const MeshPlace& place, const ModelAt& lit, bool taken);
     void sync();                                        // draw what is queued and write the surfaces back
     bool restore(ByteSpan state); // developer aid: a PCSX2 save state's GS.bin
     void vram_changed(); // after writing through vram(): drop every decoded copy
@@ -69,6 +73,9 @@ class Gs {
     void packed(u32 reg, const u8* q, Path& p);
     void kick(s32 x, s32 y, u32 z, u32 f, bool draw);
     void emit(const Vertex* v, int n);
+    void emit(const Vertex* v, int n, u32 state, u32 type, bool flat);
+    bool off_screen(const Vertex* v, int n, u64 scissor) const;
+    void place(const Mesh& m, const MeshPart& part, const MeshPlace& place, const ModelAt& lit, u64 offset, const std::function<void(const Vertex*)>& to);
     u32 draw_state();
     void load_clut(u64 tex0);
     std::shared_ptr<const std::array<u32, 256>> palette(u32 csa, u32 entries);
@@ -173,6 +180,8 @@ class Gs {
     u64 around();
     Remembered* remember(const Mesh& m, const MeshPart& part, bool& good);
     void load_late_cluts();
+    std::unordered_map<const Material*, std::pair<std::shared_ptr<const Material>, std::shared_ptr<DrawState>>> looks_; // while around() is the same
+    u64 looks_around_ = 0;
 
     Painter* painter_ = nullptr;
     static void raster_band(const Batch& b, int band);

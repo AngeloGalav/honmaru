@@ -26,13 +26,21 @@ stays for what is not converted and as the reference.
 middle (less across in a wide picture), always from the strip's own first corner; the corners made there are lit and mirror like the others. Big floor triangles show it: lighting
 first and cutting after, or another order of the cut, moves the reflections on the airport's floor.
 
-**Still the PS2's in the native part:** a material is the four registers of the strip's header (ALPHA, CLAMP, TEX0, TEST), the texture is found through the GS's memory, and the order is kept by a mark
-in the display list. These go next.
+## Textures and materials
+
+`gs::Images` (`core/gs/material.{h,cpp}`) keeps the images of the texture packets (`formats/texture_packets.md`) as they are in the file: rows of pixels of 4 or 8 bits, and tables of colours. A model names
+its texture by a place in the GS's memory, often inside a larger image, so every image is noted by its tiles (32 by 16 pixels of 4 bits, 16 by 16 of 8, 8 by 8 colours), each under the number of
+the place it would go to. The numbers are names only: nothing is written to a memory. `Images::material` makes a `gs::Material` of a part's header once: the cut out texture with its colours, the wrap,
+the blend, the test. A moving texture is an image that takes over some tiles; what is made of those is looked up again.
+
+The stage's textures are no longer sent to the simulated memory. Left to the registers: the frame's and depth's buffers, the scissor, the fog's colour and the filter, and the shadows' picture (0x3B60,
+drawn while the game runs), which the floor's shadow strips read. The order is still kept by marks in the display list.
 
 ## Checked (2026-12-24)
 
 - Pictures at frames 1000 to 1300 of three fights, old way against new, both placed by the processor: at most 110 of 522,240 pixels differ by more than 24 of 255, ten of the twelve
   pictures by 18 or fewer. Up to 37,036 differ at all.
 - Nodes in frames 1 to 1,200 of six fights (three or four stages): none goes through packets, of 48,159 in the airport and 10,407 or 12,097 in the others.
+- With the textures from `gs::Images` the twelve pictures are the same bytes as with those from the simulated memory. 1,013 of 1,017 parts of the airport and 277 of 279 on the beach have a material; the others are the shadow strips.
 - The game's RAM without the list's room (0x100000 to 0x17FFFF) and the sound: the same sums at 150 points of each of the three fights (1,500 frames each).
 - Not checked: stages other than the ones those fights load, the story's scenes, Tekken Force, speed.

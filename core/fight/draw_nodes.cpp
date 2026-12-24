@@ -432,7 +432,16 @@ void draw_moving_textures(std::span<u8> ram, StepCall call, u32 k, bool all) {
         const u32 texture = rd32(ram, rd32(ram, p) + 4) + 0x40 * rd16(ram, p + 4);
         wr64(ram, rd32(ram, texture + 0x3C) + 0x10, rd64(ram, p + 0x10));
         wr64(ram, rd32(ram, texture + 0x3C) + 0x20, rd64(ram, p + 0x18));
-        draw_texture(ram, texture);
+        if (!s_models)
+            draw_texture(ram, texture);
+        else
+            for (u32 image = rd32(ram, texture + 0x3C);; ) {
+                const u32 word = rd32(ram, image + 0x50), bytes = 16 * (word & 0x7FFF) + 0x60;
+                s_models->textures(ram, image, bytes);
+                if (word & 0x8000)
+                    break;
+                image += bytes;
+            }
     }
 }
 
@@ -619,12 +628,27 @@ void draw_flocks(std::span<u8> ram, StepCall call, u32 sp) {
     }
 }
 
+namespace {
+// The images a list of references brings.
+void list_textures(ByteSpan ram, u32 tag) {
+    const u32 word = rd32(ram, tag), id = word >> 28 & 7;
+    u32 at = id == 0 || id == 3 || id == 4 ? rd32(ram, tag + 4) : tag + 16;
+    for (const u32 end = at + 16 * (word & 0xFFFF); at < end; at += 16)
+        if (const u32 w = rd32(ram, at); (w >> 28 & 7) == 3 && (w & 0xFFFF) > 6)
+            s_models->textures(ram, rd32(ram, at + 4), 16 * (w & 0xFFFF));
+}
+} // namespace
+
 void draw_stage(std::span<u8> ram, StepCall call, u32 pass, u32 fighter, u32 sp) {
     const bool fresh = rd32(ram, 0x356C0C) != 0; // the textures have to go again
+    if (fresh && pass != 1 && s_models)
+        s_models->textures_anew();
     for (u32 k = 0; k < 3; k++) {
         if (const u32 part = rd32(ram, 0x1B348D0 + 4 * k)) {
             if (pass != 1) {
-                if (fresh)
+                if (fresh && s_models)
+                    list_textures(ram, part + 0x240);
+                else if (fresh)
                     draw_send_tag(ram, part + 0x240);
                 draw_moving_textures(ram, call, k, fresh);
             }
