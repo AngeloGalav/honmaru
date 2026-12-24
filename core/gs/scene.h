@@ -28,8 +28,9 @@ struct ModelAt { // rows as in MeshPlace
 // A fighter's batch in a frame: rows as the game has them.
 struct MeshSkin {
     static constexpr u32 kBones = 20;
-    float bone[kBones][4][4];
+    MeshSkin() {} // written out: nothing is cleared
     float lights[3][4], colour[3][4], ambient[4], towards[4], offset[4];
+    float bone[kBones][4][4]; // as many as the mesh has (Mesh::bones); there is nothing in those after them
 };
 
 // The bones of a thing of two: of each four rows to the GS's coordinates, then three of its lights.

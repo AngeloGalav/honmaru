@@ -447,11 +447,21 @@ void draw_node(std::span<u8> ram, StepCall call, u32 node, NodeMatrices& m) {
     }
 }
 
+// The next node on its way from the memory while this one is worked on: each is six lines nobody has touched since the last frame.
+static void ahead(std::span<u8> ram, u32 node) {
+#if defined(__GNUC__)
+    if (node && node <= ram.size() - 0xC0)
+        for (u32 k = 0; k < 0xC0; k += 0x20)
+            __builtin_prefetch(ram.data() + node + k);
+#endif
+}
+
 void draw_nodes(std::span<u8> ram, StepCall call, u32 root, u32 pass, u32 fighter, u32 sp) {
     const Out out{ram, call};
     wr32(ram, root + 0x88, 0);
     wr32(ram, root + 0xC4, root);
     for (u32 node = rd32(ram, root + 0x8C); node; node = rd32(ram, node + 0x8C)) {
+        ahead(ram, rd32(ram, node + 0x8C));
         out(0x181108, {node, pass});
         if (ram[node + 0xA4] == 0)
             continue;

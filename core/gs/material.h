@@ -73,6 +73,14 @@ class Images {
         u32 seen = 0; // frame_
     };
     std::unordered_map<u64, Known> known_; // by where in the RAM and what
+    // What lay there last. A picture's words are looked at a quarter at a time: another one differs in some of any quarter, and what
+    // shows in none of them this time shows the next.
+    struct There {
+        Known* known = nullptr;
+        u64 sums[4] = {};
+        u32 turn = 0;
+    };
+    std::unordered_map<u64, There> there_; // by where; goes whenever something of known_ does
     std::vector<Tile> tiles_{std::vector<Tile>(16384)};
     std::array<u32, 512> page_changed_{}; // 32 tiles each
     std::unordered_map<u64, std::shared_ptr<const Texture>> textures_;

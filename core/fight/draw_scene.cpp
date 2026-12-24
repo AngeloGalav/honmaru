@@ -358,7 +358,7 @@ bool draw_jointed(std::span<u8> ram, u32 mesh, const gs::MeshJoints& joints) {
     gs::ModelSink* const to = draw_models();
     if (!to)
         return false;
-    gs::ModelAt at{};
+    gs::ModelAt at;
     at.fog = joints.colour[1][3], at.fog_by_w = joints.colour[0][3];
     for (u32 turn = 0; turn < 2; turn++) { // to see that all of it can be drawn so, then to draw it
         u32 from = ((mesh + 15) & ~15u) + (rd32(ram, mesh + 12) & ~3u);

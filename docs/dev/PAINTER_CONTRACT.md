@@ -24,6 +24,8 @@ The core's drawing, stages first, is worked on in `speed/core` from that day (An
 - `MeshPlace::clip` gives the PS2's screen coordinates times w, the same bits for every layer of a model: the renderer tells layers by it.
 - A layer on the same surface keeps the first corner and the count of triangles: so the flicker's cure knows it.
 - `DrawState::noted` is the renderer's.
+- Since 2026-12-24 `MeshPlace::lit`'s `world`, `view`, `lamps` and `lights` are filled only when the mesh has shades, and `MeshSkin::bone` only up to `Mesh::bones`: what is after that is anything. (`recorder.cpp` reads no more than
+  that, read in its source.) Meshes and textures not drawn for half a minute go, and come back with new ids.
 
 ## Order, depth, fog, buffers
 

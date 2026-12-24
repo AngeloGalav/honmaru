@@ -115,8 +115,10 @@ static bool draw_rig_plain(std::span<u8> ram, u32 rig, u32 pass, u32 textures) {
     bool good = true;
     // Once to see that all of it can be drawn so, once to draw it.
     for (u32 turn = 0; turn < 2; turn++) {
-        gs::MeshSkin skin{};
-        gs::ModelAt at{};
+        gs::MeshSkin skin;
+        if (turn == 1)
+            std::memset(static_cast<void*>(&skin), 0, sizeof skin);
+        gs::ModelAt at;
         rows(&skin.offset, rig, 1), rows(&skin.towards, rig + 0x10, 1), rows(at.clip, rig + 0x20, 4), rows(skin.lights, rig + 0x60, 3);
         rows(skin.colour, rig + 0xA0, 3), rows(&skin.ambient, rig + 0xD0, 1);
         for (auto& c : skin.colour)

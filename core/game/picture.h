@@ -4,7 +4,10 @@
 // and the engine's GS draws it (docs/specs/draw_pass.md, gs_core.md). The GS's memory stays from frame to frame, as the console's:
 // the loader's textures are sent once.
 
+#include <algorithm>
 #include <atomic>
+#include <cstddef>
+#include <cstring>
 #include <memory>
 #include <span>
 #include <unordered_map>
@@ -50,7 +53,9 @@ private:
         u32 add(const gs::ModelAt& at) override { return drawn(at), u32(to->size() - 1); }
         bool has_posed(ByteSpan ram, u32 at, u32 bytes, u32 base, u32 offset) override;
         u32 add_posed(const gs::ModelAt& at, const gs::MeshSkin& skin) override {
-            return drawn(at).skin = std::make_shared<gs::MeshSkin>(skin), u32(to->size() - 1);
+            const auto copy = std::make_shared<gs::MeshSkin>();
+            std::memcpy(static_cast<void*>(copy.get()), &skin, offsetof(gs::MeshSkin, bone) + sizeof skin.bone[0] * std::min(last_->bones, gs::MeshSkin::kBones));
+            return drawn(at).skin = copy, u32(to->size() - 1);
         }
         u32 add_jointed(const gs::ModelAt& at, const gs::MeshJoints& joints) override {
             return drawn(at).joints = std::make_shared<gs::MeshJoints>(joints), u32(to->size() - 1);

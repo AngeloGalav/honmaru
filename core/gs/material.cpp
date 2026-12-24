@@ -23,14 +23,15 @@ size_t bytes_of(u32 psm, size_t pixels) { return psm == kColours ? 4 * pixels : 
 } // namespace
 
 void Images::clear() {
-    known_.clear(), textures_.clear(), colours_.clear(), materials_.clear();
+    there_.clear(), known_.clear(), textures_.clear(), colours_.clear(), materials_.clear();
     std::fill(tiles_.begin(), tiles_.end(), Tile{});
     page_changed_.fill(++now_);
 }
 
 void Images::tidy(u32 frame) {
     frame_ = frame;
-    std::erase_if(known_, [&](const auto& e) { return frame - e.second.seen > kKeptFrames; }); // the tiles keep theirs
+    if (std::erase_if(known_, [&](const auto& e) { return frame - e.second.seen > kKeptFrames; })) // the tiles keep theirs
+        there_.clear();
     std::erase_if(materials_, [&](auto& e) {
         if (e.second.it.use_count() > 1)
             e.second.seen = frame;
@@ -52,21 +53,31 @@ bool Images::put_one(ByteSpan ram, u32 data, u32 n, u32 place, u32 width, u32 ps
     if ((psm != kColours && psm != kEight && psm != kFour) || w == 0 || h == 0 || bytes_of(psm, size_t(w) * h) > n)
         return false;
     // The same as before? A palette is read whole, of a picture some words.
-    u64 sum = mix(mix(data, u64(place) | u64(width) << 16 | u64(psm) << 24), u64(w) | u64(h) << 32);
-    const u32 words = n / 4, step = n <= 1024 ? 1 : words / 61;
-    // (In two halves of 32 bits, for a 32-bit processor. Each step can be undone, so one word that changed always shows.)
-    u32 one = 0, two = 0;
-    for (u32 i = 0; i < words; i += step) {
-        const u32 v = rd32(ram, data + 4 * i);
-        one = (one ^ v) * 0x9E3779B1u, one ^= one >> 15;
-        two = std::rotl(two + v, 11) * 0x85EBCA77u;
-    }
-    sum = mix(sum, u64(one) << 32 | two);
+    const u64 where = mix(mix(data, u64(place) | u64(width) << 16 | u64(psm) << 24), u64(w) | u64(h) << 32);
+    const u32 words = n / 4, step = n <= 1024 ? 1 : words / 61, turns = n <= 1024 ? 1 : 4;
+    const auto sum_of = [&](u32 turn) {
+        // (In two halves of 32 bits, for a 32-bit processor. Each step can be undone, so one word that changed always shows.)
+        u32 one = 0, two = 0;
+        for (u32 i = turn * step; i < words; i += turns * step) {
+            const u32 v = rd32(ram, data + 4 * i);
+            one = (one ^ v) * 0x9E3779B1u, one ^= one >> 15;
+            two = std::rotl(two + v, 11) * 0x85EBCA77u;
+        }
+        return u64(one) << 32 | two;
+    };
     if (known_.size() > 4096) // the tiles keep theirs
-        known_.clear(), textures_.clear(), colours_.clear(), materials_.clear();
+        there_.clear(), known_.clear(), textures_.clear(), colours_.clear(), materials_.clear();
     if (materials_.size() > 4096)
         materials_.clear();
-    Known& k = known_[sum];
+    There& last = there_[where];
+    const u32 turn = last.turn++ % turns;
+    if (!last.known || sum_of(turn) != last.sums[turn]) {
+        u64 sum = where;
+        for (u32 t = 0; t < turns; t++)
+            last.sums[t] = sum_of(t), sum = mix(sum, last.sums[t]);
+        last.known = &known_[sum];
+    }
+    Known& k = *last.known;
     k.seen = frame_;
     if (!k.image) {
         auto image = std::make_shared<Image>();
