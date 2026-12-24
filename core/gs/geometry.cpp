@@ -203,6 +203,8 @@ void Geometry::marked(u32 number) {
     if (number >= models.size())
         return;
     const Model& m = models[number];
+    if (m.what == Model::kFlat)
+        return gs_.flat(m.look, m.prim, m.linear, m.corners);
     if (m.what != Model::kDraw)
         return m.what == Model::kShadowStarts ? gs_.shadow_starts() : gs_.shadow_ends(m.strength);
     const u32 buffer[2] = {0x03000000 | m.mesh->base, 0x02000000 | m.mesh->offset}; // the double buffer as a model's packets leave it

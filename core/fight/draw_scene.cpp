@@ -8,6 +8,7 @@
 
 #include "base/ee_float.h"
 #include "fight/draw_fighters.h"
+#include "fight/draw_pen.h"
 #include "sdk/vu0.h"
 
 namespace t4r::fight {
@@ -699,8 +700,16 @@ bool sprite(std::span<u8> ram, u32 e, u64 tex0, const Mat& camera) {
     };
     const auto xyz = [](u32 x, u32 y, s32 z) { return u64(u32(z)) << 32 | (y & 0xFFFF) << 16 | (x & 0xFFFF); };
     const auto st = [](F s, u32 t) { return u64(t) << 32 | s.bits; };
+    // The same to the sink.
+    pen_register(7, tex0), pen_register(0x43, mix), pen_register(0x48, 0x53005), pen_register(9, 5);
+    std::vector<gs::FlatCorner> corners;
+    const auto spot = [&](F s, u32 t, u32 x, u32 y, s32 z) { corners.push_back({s32(x & 0xFFFF), s32(y & 0xFFFF), u32(z), u32(colour), s.host(), F::raw(t).host(), 1}); };
     Packet p;
     if (lies) {
+        for (u32 k = 0; k < 4 && draw_models(); k++)
+            spot(F::raw(k & 1 ? kOne : 0), k & 2 ? kOne : 0, u32(corner[k].x), u32(corner[k].y), corner[k].z + nearer);
+        if (pen_draw(ram, 0x254, corners))
+            return true;
         head(p, 0x112A4000, 11);
         p.w(0x8001, 0x84000000, 0x52525252, 0);
         for (u32 k = 0; k < 4; k++)
@@ -721,6 +730,7 @@ bool sprite(std::span<u8> ram, u32 e, u64 tex0, const Mat& camera) {
     const u32 t0 = over ? kOne : 0, t1 = over ? 0 : kOne;
     const F s0 = F::raw(turned ? kOne : 0), s1 = F::raw(turned ? 0 : kOne);
     if (n == 1) {
+        spot(s0, t0, x0, y0, at.z + nearer), spot(s1, t1, x1, y1, at.z + nearer);
         p.d(st(s0, t0), xyz(x0, y0, at.z + nearer)).d(st(s1, t1), xyz(x1, y1, at.z + nearer));
     } else {
         const F step = (s1 - s0) / ee::int_to_f(s32(n));
@@ -729,10 +739,13 @@ bool sprite(std::span<u8> ram, u32 e, u64 tex0, const Mat& camera) {
         for (u32 k = 1; k <= n; k++) {
             const F to = s + step;
             const u32 next = x0 + u32((s32(k) * (s32(x1) - s32(x0))) >> shift);
+            spot(s, t0, x, y0, at.z + nearer), spot(to, t1, next, y1, at.z + nearer);
             p.d(st(s, t0), xyz(x, y0, at.z + nearer)).d(st(to, t1), xyz(next, y1, at.z + nearer));
             s = to, x = next;
         }
     }
+    if (pen_draw(ram, 0x256, corners))
+        return true;
     p.send(ram);
     return true;
 }

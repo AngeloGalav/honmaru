@@ -31,6 +31,28 @@ bool GamePicture::Models::look(Known& k) {
     return std::find(looks_->begin(), looks_->end(), nullptr) == looks_->end();
 }
 
+u32 GamePicture::Models::add_flat(const gs::FlatLook& look, std::span<const gs::FlatCorner> corners) {
+    if (to->size() >= 0xFFF0)
+        return ~0u;
+    gs::MeshPart part; // as a model's header has them
+    const auto put = [&](u32 k, u64 value, u32 reg) { part.head[k][0] = u32(value), part.head[k][1] = u32(value >> 32), part.head[k][2] = reg; };
+    put(0, 0, 0xE68E), put(1, look.blend, 0x42), put(2, look.edges, 0), put(3, look.texture, 0), put(4, look.test, 0x47);
+    part.prim = look.prim & ~0x200u;
+    float used[2][2] = {{1e9f, -1e9f}, {1e9f, -1e9f}};
+    const float wide = float(1u << (look.texture >> 26 & 15)), high = float(1u << (look.texture >> 30 & 15));
+    for (const gs::FlatCorner& c : corners) {
+        const float s = look.prim & 0x100 ? c.s / wide : c.s / c.q, t = look.prim & 0x100 ? c.t / high : c.t / c.q;
+        used[0][0] = std::min(used[0][0], s), used[0][1] = std::max(used[0][1], s), used[1][0] = std::min(used[1][0], t), used[1][1] = std::max(used[1][1], t);
+    }
+    pages_.clear();
+    auto made = now_->images.material(part, pages_, used);
+    if (!made || made->shadow)
+        return ~0u;
+    auto& m = to->emplace_back();
+    m.what = gs::Geometry::Model::kFlat, m.look = std::move(made), m.corners.assign(corners.begin(), corners.end()), m.prim = look.prim, m.linear = look.linear;
+    return u32(to->size() - 1);
+}
+
 bool GamePicture::Models::has(ByteSpan ram, u32 model, bool moving) {
     model &= 0x1FFFFFFF;
     const u32 sum = gs::stage_model_sum(ram, model);

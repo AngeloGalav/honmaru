@@ -392,6 +392,60 @@ void Gs::mesh(const Mesh& m, const MeshPart& part, const MeshPlace& at, const Mo
     place(m, part, at, lit, regs.ctx[bits(part.prim, 9, 1)].xyoffset, [&](const Vertex* v) { emit(v, 3); });
 }
 
+// What a material is drawn with in a context's buffers.
+std::shared_ptr<DrawState> Gs::look_state(const Material& look, const Context& c) {
+    const auto d = std::make_shared<DrawState>();
+    d->x0 = int(bits(c.scissor, 0, 11)), d->x1 = int(bits(c.scissor, 16, 11)), d->y0 = int(bits(c.scissor, 32, 11)), d->y1 = int(bits(c.scissor, 48, 11));
+    const u32 fbw = bits(c.frame, 16, 6), fpsm = bits(c.frame, 24, 6), zpsm = bits(c.zbuf, 24, 4) | 0x30;
+    d->x1 = std::min(d->x1, int(fbw) * 64 - 1);
+    if (!fbw || d->x1 < d->x0 || d->y1 < d->y0)
+        return nullptr;
+    d->tex = look.shadow ? shadow_ : look.tex, d->pal = look.colours, d->tme = d->tex != nullptr, d->tcc = look.own_alpha, d->tfx = look.how;
+    d->u = look.u, d->v = look.v, d->tw = float(look.u.size), d->th = float(look.v.size), d->linear = bits(c.tex1, 5, 1);
+    d->fge = look.fog, d->abe = look.blend, d->ba = look.a, d->bb = look.b, d->bc = look.c, d->bd = look.d, d->fix = look.fix;
+    d->ate = look.tested, d->atst = look.test, d->aref = look.least, d->afail = look.failed, d->ztst = look.depth, d->zwrite = !bits(c.zbuf, 32, 1);
+    const int rows = d->y1 + 1;
+    d->fb = surface(bits(c.frame, 0, 9), fbw, fpsm, rows);
+    d->zb = surface(bits(c.zbuf, 0, 9), fbw, zpsm, rows);
+    d->fb = surface(bits(c.frame, 0, 9), fbw, fpsm, rows);
+    if (std::none_of(surfaces_.begin(), surfaces_.end(), [&](const auto& s) { return s.get() == d->zb; }))
+        d->zb = nullptr, d->zwrite = false, d->ztst = 1;
+    d->zmax = is16(zpsm) ? 0xFFFF : is24(zpsm) ? 0xFFFFFF : 0xFFFFFFFF;
+    d->fb16 = is16(fpsm), d->fb24 = is24(fpsm), d->fbmsk = u32(c.frame >> 32);
+    d->colclamp = bits(regs.colclamp, 0, 1), d->pabe = bits(regs.pabe, 0, 1), d->fba = bits(c.fba, 0, 1);
+    for (int i = 0; i < 3; i++)
+        d->fog[i] = bits(regs.fogcol, 8 * i, 8);
+    return d;
+}
+
+void Gs::flat(const std::shared_ptr<const Material>& look, u32 prim, bool linear, std::span<const FlatCorner> corners) {
+    const Context& c = regs.ctx[1]; // the flat things' own
+    const auto d = look_state(*look, c);
+    if (!d)
+        return;
+    d->linear = linear, d->fst = prim & 0x100;
+    if (d->fst)
+        d->tw = d->th = 1;
+    const u32 type = prim & 7;
+    const int n = type == 6 ? 2 : 3;
+    u32 st = ~0u;
+    for (size_t k = 0; k + size_t(n) <= corners.size(); k += size_t(n)) {
+        Vertex v[3];
+        for (int j = 0; j < n; j++) {
+            const FlatCorner& from = corners[k + size_t(j)];
+            v[j].x = from.x - s32(bits(c.xyoffset, 0, 16)), v[j].y = from.y - s32(bits(c.xyoffset, 32, 16)), v[j].z = from.z;
+            for (int b = 0; b < 4; b++)
+                v[j].rgba[b] = u8(from.rgba >> (8 * b));
+            v[j].s = from.s, v[j].t = from.t, v[j].q = from.q;
+        }
+        if (off_screen(v, n, c.scissor))
+            continue;
+        if (st == ~0u || st >= fill_->states.size() || fill_->states[st] != d)
+            st = u32(fill_->states.size()), fill_->states.push_back(d), state_dirty_ = true;
+        emit(v, n, st, type, !(prim & 8));
+    }
+}
+
 void Gs::mesh(const std::shared_ptr<const Material>& made, const Mesh& m, const MeshPart& part, const MeshPlace& at, const ModelAt& lit, bool taken) {
     const Material& look = *made;
     const Context& c = regs.ctx[0];
@@ -401,27 +455,9 @@ void Gs::mesh(const std::shared_ptr<const Material>& made, const Mesh& m, const 
         looks_.clear(), looks_around_ = now;
     auto& [keep, state] = looks_[&look];
     if (!state) {
-        const auto d = std::make_shared<DrawState>();
-        d->x0 = int(bits(c.scissor, 0, 11)), d->x1 = int(bits(c.scissor, 16, 11)), d->y0 = int(bits(c.scissor, 32, 11)), d->y1 = int(bits(c.scissor, 48, 11));
-        const u32 fbw = bits(c.frame, 16, 6), fpsm = bits(c.frame, 24, 6), zpsm = bits(c.zbuf, 24, 4) | 0x30;
-        d->x1 = std::min(d->x1, int(fbw) * 64 - 1);
-        if (!fbw || d->x1 < d->x0 || d->y1 < d->y0)
+        const auto d = look_state(look, c);
+        if (!d)
             return;
-        d->tex = look.shadow ? shadow_ : look.tex, d->pal = look.colours, d->tme = d->tex != nullptr, d->tcc = look.own_alpha, d->tfx = look.how;
-        d->u = look.u, d->v = look.v, d->tw = float(look.u.size), d->th = float(look.v.size), d->linear = bits(c.tex1, 5, 1);
-        d->fge = look.fog, d->abe = look.blend, d->ba = look.a, d->bb = look.b, d->bc = look.c, d->bd = look.d, d->fix = look.fix;
-        d->ate = look.tested, d->atst = look.test, d->aref = look.least, d->afail = look.failed, d->ztst = look.depth, d->zwrite = !bits(c.zbuf, 32, 1);
-        const int rows = d->y1 + 1;
-        d->fb = surface(bits(c.frame, 0, 9), fbw, fpsm, rows);
-        d->zb = surface(bits(c.zbuf, 0, 9), fbw, zpsm, rows);
-        d->fb = surface(bits(c.frame, 0, 9), fbw, fpsm, rows);
-        if (std::none_of(surfaces_.begin(), surfaces_.end(), [&](const auto& s) { return s.get() == d->zb; }))
-            d->zb = nullptr, d->zwrite = false, d->ztst = 1;
-        d->zmax = is16(zpsm) ? 0xFFFF : is24(zpsm) ? 0xFFFFFF : 0xFFFFFFFF;
-        d->fb16 = is16(fpsm), d->fb24 = is24(fpsm), d->fbmsk = u32(c.frame >> 32);
-        d->colclamp = bits(regs.colclamp, 0, 1), d->pabe = bits(regs.pabe, 0, 1), d->fba = bits(c.fba, 0, 1);
-        for (int i = 0; i < 3; i++)
-            d->fog[i] = bits(regs.fogcol, 8 * i, 8);
         if (const u64 now = around(); now != looks_around_) { // the buffers were not there yet
             looks_.clear(), looks_around_ = now;
             mesh(made, m, part, at, lit, taken);

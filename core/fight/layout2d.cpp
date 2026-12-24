@@ -9,6 +9,8 @@
 
 #include "base/ee_float.h"
 #include "fight/draw_list.h"
+#include "fight/draw_nodes.h"
+#include "fight/draw_pen.h"
 #include "fight/frame.h"
 #include "fight/vec4.h"
 
@@ -56,6 +58,15 @@ void sprites(std::span<u8> ram, const std::vector<LayoutGsCmd>& all) {
         g_sink->insert(g_sink->end(), all.begin(), all.end());
     if (!to_list())
         return;
+    if (draw_models()) {
+        std::vector<gs::FlatCorner> c;
+        for (const LayoutGsCmd& s : all)
+            for (u32 j = 4; j < 20; j += 8)
+                c.push_back({s.q[j + 4] & 0xFFFF, s.q[j + 5] & 0xFFFF, u32(s.q[j + 6]) >> 4 & 0xFFFFFF, u32(s.q[0] & 255) | u32(s.q[1] & 255) << 8 | u32(s.q[2] & 255) << 16 | u32(s.q[3] & 255) << 24,
+                             float(s.q[j] & 0x3FFF) / 16, float(s.q[j + 1] & 0x3FFF) / 16, 1});
+        if (pen_draw(ram, 0x356, c))
+            return;
+    }
     for (size_t k = 0; k < all.size();) {
         const u32 n = u32(std::min<size_t>(all.size() - k, 101)), qwords = 5 * n + 1;
         Packet p;
@@ -68,7 +79,9 @@ void sprites(std::span<u8> ram, const std::vector<LayoutGsCmd>& all) {
 }
 
 // fn @ 0x1EE850: one rectangle to the GS's memory.
-void transfer(Packet& p, u32 data, u32 base, u32 width, u32 format, u32 w, u32 h, u32 x, u32 y, u32 qwords) {
+void transfer(Packet& p, u32 data, u32 base, u32 width, u32 format, u32 w, u32 h, u32 x, u32 y, u32 qwords, gs::ModelSink* to = nullptr, ByteSpan ram = {}) {
+    if (to)
+        to->owner(gs::ModelSink::kFlat), to->image(ram, data, 16 * qwords, base, width, format, w, h, x, y), to->owner(0);
     p.w(0x10000005, 0, 0x10000000, 0x51000005).w(0x8004, 0x10000000, 0xE, 0);
     p.d(u64(base) << 32 | u64(width) << 48 | u64(format) << 56, 0x50).d(u64(x) << 32 | u64(y) << 48, 0x51).d(u64(w) | u64(h) << 32, 0x52).d(0, 0x53);
     for (;; qwords -= 0x7FFF, data += 0x7FFF0) {
@@ -94,7 +107,7 @@ u32 next_group(ByteSpan ram, u32 g) {
 // §2.3: the RAM side of the upload 0x1DCDD0(pic, base). The packets themselves go to the scratchpad and the
 // GIF; the picture header gets its VRAM addresses: TBP0, the mip levels' bases in MIPTBP1/2, and the CLUT's
 // CBP with CSM cleared and CLD = 1 (0x1EEA78 per level, then 0x1EEC50 when there is a CLUT).
-u32 levels_packet(std::span<u8> ram, Packet& p, u32 pic, u32 base) { // each returns the memory after it
+u32 levels_packet(std::span<u8> ram, Packet& p, u32 pic, u32 base, gs::ModelSink* to = nullptr) { // each returns the memory after it
     const u32 levels = ram[pic + 0x11];
     u32 data = pic + rd16(ram, pic + 0xC);
     for (u32 i = 0; i < levels; i++) {
@@ -110,13 +123,13 @@ u32 levels_packet(std::span<u8> ram, Packet& p, u32 pic, u32 base) { // each ret
             width = u32(rd64(ram, at) >> (k + 14)) & 0x3F;
         }
         const u32 bytes = rd32(ram, levels == 1 ? pic + 8 : pic + 0x40 + 4 * i);
-        transfer(p, data, base, width, psm, w, h, 0, 0, bytes >> 4);
+        transfer(p, data, base, width, psm, w, h, 0, 0, bytes >> 4, to, ram);
         data += bytes;
         base += obj_swizzle_tail_offset(psm, w, h);
     }
     return base;
 }
-u32 palette_packet(std::span<u8> ram, Packet& p, u32 pic, u32 base) {
+u32 palette_packet(std::span<u8> ram, Packet& p, u32 pic, u32 base, gs::ModelSink* to = nullptr) {
     if (const u32 size = rd32(ram, pic + 4); size != 0) {
         u64 tex0 = rd64(ram, pic + 0x18);
         tex0 = (tex0 & 0xFFF8001FFFFFFFFFull) | (u64(base & 0x3FFF) << 37);
@@ -126,25 +139,25 @@ u32 palette_packet(std::span<u8> ram, Packet& p, u32 pic, u32 base) {
         u32 from = pic + rd16(ram, pic + 0xC) + rd32(ram, pic + 8);
         if (depth >= 1 && depth <= 3) {
             if (((kind & 0xC0) == 0 && bits == 5) || ((kind & 0xC0) == 0x40 && bits == 4)) {
-                transfer(p, from, base, 1, format, 16, rows, 0, 0, size >> 4);
+                transfer(p, from, base, 1, format, 16, rows, 0, 0, size >> 4, to, ram);
             } else if (((kind & 0xC0) == 0 && bits == 4) || ((kind & 0xC0) == 0x80 && (bits == 4 || bits == 5))) {
                 static constexpr u32 kBytes[4] = {0, 0x20, 0x30, 0x40}; // sixteen colours
                 for (u32 i = 0; i < rows; i++, from += kBytes[depth])
-                    transfer(p, from, base, 1, format, 8, 2, 8 * (i & 1), i & ~1u, (size >> 4) / (colours >> 4));
+                    transfer(p, from, base, 1, format, 8, 2, 8 * (i & 1), i & ~1u, (size >> 4) / (colours >> 4), to, ram);
             }
         }
         base += obj_swizzle_tail_offset(format, 16, rows);
     }
     return base;
 }
-u32 picture_packet(std::span<u8> ram, Packet& p, u32 pic, u32 base) {
-    base = palette_packet(ram, p, pic, levels_packet(ram, p, pic, base));
+u32 picture_packet(std::span<u8> ram, Packet& p, u32 pic, u32 base, gs::ModelSink* to = nullptr) {
+    base = palette_packet(ram, p, pic, levels_packet(ram, p, pic, base, to), to);
     p.w(0x10000002, 0, 0x10000000, 0x50000002).w(0x8001, 0x10000000, 0xE, 0).d(0, 0x3F);
     return base;
 }
 void upload_picture(std::span<u8> ram, u32 pic, u32 base) {
     Packet p;
-    picture_packet(ram, p, pic, base);
+    picture_packet(ram, p, pic, base, to_list() ? draw_models() : nullptr);
     if (to_list())
         p.send(ram);
 }
@@ -328,6 +341,12 @@ void layout_flat(std::span<u8> ram, u32 a, u32 b, u32 colour) {
         if (rd32(ram, p + 8) > 0xFFFF0 || rd32(ram, p) > 0xFFFF || rd32(ram, p + 4) > 0xFFFF)
             return;
     if (to_list()) {
+        const auto at = [&](u32 p) {
+            const auto part = [&](u32 k) { return rd32(ram, colour + 4 * k) & 255; };
+            return gs::FlatCorner{s32(rd32(ram, p)), s32(rd32(ram, p + 4)), rd32(ram, p + 8) >> 4 & 0xFFFFFF, part(0) | part(1) << 8 | part(2) << 16 | part(3) << 24};
+        };
+        if (const gs::FlatCorner c[2] = {at(a), at(b)}; pen_draw(ram, 0x346, c))
+            return;
         Packet p;
         p.w(0x10000004, 0, 0x10000000, 0x50000004).w(1, 0x31A34000, 0x441, 0).ram(ram, colour, 1).ram(ram, a, 1).ram(ram, b, 1).send(ram);
         return;

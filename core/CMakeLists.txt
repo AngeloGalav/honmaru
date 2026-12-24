@@ -43,7 +43,7 @@ add_library(t4r_fight STATIC
   fight/replay.cpp fight/film_modes.cpp fight/effect_nodes.cpp fight/stage_scene.cpp fight/fight_moments.cpp fight/fight_end.cpp fight/film_captions.cpp fight/ending.cpp
   fight/opening.cpp fight/records_screen.cpp fight/results_screen.cpp fight/results_draw.cpp fight/quick_select.cpp fight/quick_select_draw.cpp
   fight/force_target.cpp fight/force_camera.cpp fight/force_waves.cpp fight/force_setup.cpp fight/force_draw.cpp fight/force_results.cpp
-  fight/main_loop.cpp fight/sound_frame.cpp fight/draw_list.cpp fight/draw_fighters.cpp fight/draw_nodes.cpp fight/draw_scene.cpp fight/draw_effects.cpp
+  fight/main_loop.cpp fight/sound_frame.cpp fight/draw_list.cpp fight/draw_pen.cpp fight/draw_fighters.cpp fight/draw_nodes.cpp fight/draw_scene.cpp fight/draw_effects.cpp
   fight/draw_frame.cpp fight/cpu_ai.cpp fight/fighter_state.cpp fight/record_scan.cpp fight/replay_director.cpp fight/pause_control.cpp
   fight/pause_page.cpp fight/practice_menu.cpp fight/practice_page.cpp fight/practice_frame.cpp fight/training.cpp fight/options_draw.cpp
   fight/options_pages.cpp fight/records_page.cpp fight/theater.cpp fight/card.cpp fight/card_jobs.cpp fight/move_list.cpp fight/replay_progress_pump.cpp

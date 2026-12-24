@@ -31,6 +31,41 @@ bool Images::changed(const std::vector<u16>& pages, u32 since) const {
     return std::any_of(pages.begin(), pages.end(), [&](u16 p) { return page_changed_[p] > since; });
 }
 
+bool Images::put_one(ByteSpan ram, u32 data, u32 n, u32 place, u32 width, u32 psm, u32 w, u32 h, u32 x_at, u32 y_at) {
+    data &= 0x1FFFFFFF;
+    if (data > ram.size() || n > ram.size() - data)
+        return false;
+    if ((psm != kColours && psm != kEight && psm != kFour) || w == 0 || h == 0 || bytes_of(psm, size_t(w) * h) > n)
+        return false;
+    // The same as before? A palette is read whole, of a picture some words.
+    u64 sum = mix(mix(data, u64(place) | u64(width) << 16 | u64(psm) << 24), u64(w) | u64(h) << 32);
+    const u32 words = n / 4, step = n <= 1024 ? 1 : words / 61;
+    for (u32 k = 0; k < words; k += step)
+        sum = mix(sum, rd32(ram, data + 4 * k));
+    if (known_.size() > 4096) // the tiles keep theirs
+        known_.clear(), textures_.clear(), colours_.clear(), materials_.clear();
+    if (materials_.size() > 4096)
+        materials_.clear();
+    Ref& e = known_[sum];
+    if (!e) {
+        auto image = std::make_shared<Image>();
+        image->id = ++ids_, image->psm = psm, image->w = int(w), image->h = int(h);
+        image->px.assign(ram.begin() + data, ram.begin() + data + long(bytes_of(psm, size_t(w) * h)));
+        e = std::move(image);
+    }
+    const int x0 = int(x_at), y0 = int(y_at), tw = tile_w(psm), th = tile_h(psm);
+    if (x0 % tw || y0 % th)
+        return false;
+    for (int y = 0; y < int(h); y += th)
+        for (int x = 0; x < int(w); x += tw) {
+            const u32 t = tile_at(psm, place, width, u32(x0 + x), u32(y0 + y));
+            Tile& tile = tiles_[t];
+            if (tile.image != e || tile.x != x || tile.y != y)
+                tile = {e, u16(x), u16(y)}, page_changed_[t >> 5] = ++now_;
+        }
+    return true;
+}
+
 bool Images::put(ByteSpan ram, u32 at, u32 bytes) {
     at &= 0x1FFFFFFF;
     if (at > ram.size() || bytes > ram.size() - at)
@@ -42,32 +77,8 @@ bool Images::put(ByteSpan ram, u32 at, u32 bytes) {
         const u32 psm = bits(to, 56, 6), w = bits(size, 0, 12), h = bits(size, 32, 12);
         if ((rd32(ram, at) & 0x7FFF) != 1 || (rd32(ram, at + 0x18) & 0x7F) != 0x50 || (rd32(ram, at + 0x38) & 0x7F) != 0x52 || rd32(ram, at + 0x54) >> 26 != 2 || n > end - data)
             return false;
-        if ((psm != kColours && psm != kEight && psm != kFour) || w == 0 || h == 0 || bytes_of(psm, size_t(w) * h) > n)
+        if (!put_one(ram, data, n, bits(to, 32, 14), bits(to, 48, 6), psm, w, h, bits(where, 32, 11), bits(where, 48, 11)))
             return false;
-        // The same as before? A palette is read whole, of a picture some words.
-        u64 sum = mix(mix(at, to), size);
-        const u32 words = n / 4, step = n <= 1024 ? 1 : words / 61;
-        for (u32 k = 0; k < words; k += step)
-            sum = mix(sum, rd32(ram, data + 4 * k));
-        if (known_.size() > 4096) // the tiles keep theirs
-            known_.clear(), textures_.clear(), colours_.clear(), materials_.clear();
-        Ref& e = known_[sum];
-        if (!e) {
-            auto image = std::make_shared<Image>();
-            image->id = ++ids_, image->psm = psm, image->w = int(w), image->h = int(h);
-            image->px.assign(ram.begin() + data, ram.begin() + data + long(bytes_of(psm, size_t(w) * h)));
-            e = std::move(image);
-        }
-        const int x0 = int(bits(where, 32, 11)), y0 = int(bits(where, 48, 11)), tw = tile_w(psm), th = tile_h(psm);
-        if (x0 % tw || y0 % th)
-            return false;
-        for (int y = 0; y < int(h); y += th)
-            for (int x = 0; x < int(w); x += tw) {
-                const u32 t = tile_at(psm, bits(to, 32, 14), bits(to, 48, 6), u32(x0 + x), u32(y0 + y));
-                Tile& tile = tiles_[t];
-                if (tile.image != e || tile.x != x || tile.y != y)
-                    tile = {e, u16(x), u16(y)}, page_changed_[t >> 5] = ++now_;
-            }
         at = data + n;
     }
     return true;
@@ -129,12 +140,14 @@ std::shared_ptr<const Material> Images::material(const MeshPart& part, std::vect
         if ((psm != kFour && psm != kEight) || bits(tex, 51, 4) || bits(tex, 55, 1) || bits(tex, 56, 5) || bits(tex, 61, 3) != 1)
             return nullptr;
         texels = lies(place, width, psm, r, pages);
-        if (!texels && used && u.mode == 2 && v.mode == 2) { // then only what the corners use has to be there
+        if (!texels && used && u.mode < 3 && v.mode < 3) { // then only what the corners use has to be there
             const auto cut = [](Axis& a, int& from, int& n, const float (&of)[2]) {
+                if (a.mode != 2 && (of[0] < -0.001f || of[1] > 1.001f)) // it repeats
+                    return false;
                 const int lo = std::max(from, int(std::floor(of[0] * float(a.size)))), hi = std::min(from + n, int(std::ceil(of[1] * float(a.size)))) - 1;
                 if (hi < lo)
                     return false;
-                from = lo, n = hi - lo + 1, a.lo = lo, a.hi = hi;
+                from = lo, n = hi - lo + 1, a.lo = lo, a.hi = hi, a.mode = 2;
                 return true;
             };
             if (cut(u, r.x, r.w, used[0]) && cut(v, r.y, r.h, used[1]))

@@ -6804,5 +6804,6 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 - **Done, fifth step:** the fighters, their cloth and the people in the background, with their own textures, no packets, VU1 or GS memory. The game's RAM and sound are the same as before in three fights.
 
 - **Done, sixth step:** the shadows' silhouettes without packets or VU1. They go into a mask that the floor reads directly, not through the GS's memory.
+- **Done, seventh step:** effects and flat things (sprites, trails, shines, layouts in the scene) through `core/fight/draw_pen.*`.
 
-**Next step:** effects, then 2D.
+**Next step:** the sword's trail (it reads the picture behind it), the blur, the glow, the dust of program 0x560; then stop sending the registers and textures nothing reads any more.

@@ -30,6 +30,8 @@ class Images {
     void clear();
     // The images at `at` of the RAM, one after another in at most so many bytes. False: something else is there too.
     bool put(ByteSpan ram, u32 at, u32 bytes);
+    // One of them: rows of so many pixels; the place, the buffer's width and the format are the GS's names for where it would go.
+    bool put_one(ByteSpan ram, u32 data, u32 bytes, u32 place, u32 width, u32 psm, u32 w, u32 h, u32 x, u32 y);
     // What a part is drawn with, or null: its texture is none of these images. `pages`: where its tiles lie, added to what is there.
     // `used`: the least and the greatest s and t of the part's corners, where a header may name more than the images there are.
     std::shared_ptr<const Material> material(const MeshPart& part, std::vector<u16>& pages, const float (*used)[2] = nullptr);

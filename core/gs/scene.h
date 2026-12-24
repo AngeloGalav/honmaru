@@ -1,5 +1,7 @@
 #pragma once
 
+#include <span>
+
 // The stage and the props without the console's display lists: each frame the drawing code says which model stands where, and the models
 // are plain corners, triangles and materials (gs/mesh.h), read once from the stage's file as the loader left it in the RAM.
 // What has no such way yet still goes as packets; a mark in the list keeps the order between the two.
@@ -34,15 +36,32 @@ struct MeshJoints {
     float colour[3][4], ambient[4]; // of one; ambient's fourth is how much of it shows
 };
 
+// A corner of something flat, on the screen: 1/16 pixels as the GS has them, before its offset. s and t: texels with q = 1, or the texture's own.
+struct FlatCorner {
+    s32 x = 0, y = 0;
+    u32 z = 0, rgba = 0;
+    float s = 0, t = 0, q = 1;
+};
+// What it is drawn with, by the names the game's files have for it: the GS's registers' values.
+struct FlatLook {
+    u64 texture = 0, edges = 0, blend = 0, test = 0;
+    u32 prim = 0;
+    bool linear = false;
+};
+
 class ModelSink {
   public:
     virtual ~ModelSink() = default;
-    static constexpr u32 kPeople = 1;
-    // Whose textures and models come next: 0 the stage's, the people's behind the fight, or an address of the owner's.
+    static constexpr u32 kPeople = 1, kFlat = 2;
+    // Whose textures and models come next: 0 the stage's, the people's behind the fight, the flat things', or an address of the owner's.
     virtual void owner(u32 of) = 0;
     // The owner's textures: all of them are to come anew; and so many bytes of images at `at`.
     virtual void textures_anew() = 0;
     virtual void textures(ByteSpan ram, u32 at, u32 bytes) = 0;
+    // One image of the owner's: its data, and where it would go.
+    virtual void image(ByteSpan ram, u32 data, u32 bytes, u32 place, u32 width, u32 format, u32 w, u32 h, u32 x, u32 y) = 0;
+    // Triangles, three corners each, or sprites, two; the number for the list, or ~0: the texture is none of the owner's.
+    virtual u32 add_flat(const FlatLook& look, std::span<const FlatCorner> corners) = 0;
     // Whether the model at `model` can be drawn so. `moving`: its corners are other ones each frame.
     virtual bool has(ByteSpan ram, u32 model, bool moving = false) = 0;
     // The one `has` was asked about last: its number in the frame, for the mark.

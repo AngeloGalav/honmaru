@@ -1,0 +1,61 @@
+#include "fight/draw_pen.h"
+
+#include "fight/draw_nodes.h"
+
+namespace t4r::fight {
+
+namespace {
+struct Pen {
+    gs::FlatLook look;
+    u32 known = 0;
+};
+T4R_THREAD_LOCAL Pen s_pen;
+} // namespace
+
+void pen_reset() { s_pen = {}; }
+
+void pen_register(u32 reg, u64 value) {
+    switch (reg) {
+    case 0x07: s_pen.look.texture = value, s_pen.known |= 1; break;
+    case 0x09: s_pen.look.edges = value, s_pen.known |= 2; break;
+    case 0x43: s_pen.look.blend = value, s_pen.known |= 4; break;
+    case 0x48: s_pen.look.test = value, s_pen.known |= 8; break;
+    case 0x15: s_pen.look.linear = value >> 5 & 1, s_pen.known |= 16; break;
+    default: break;
+    }
+}
+
+void pen_registers(ByteSpan ram, u32 at, u32 n) {
+    for (; n > 0; n--, at += 16)
+        pen_register(rd32(ram, at + 8), rd64(ram, at));
+}
+
+bool pen_draw(std::span<u8> ram, u32 prim, std::span<const gs::FlatCorner> corners, u32 hidden) {
+    gs::ModelSink* const to = draw_models();
+    const u32 needs = prim & 0x10 ? 31 : 12; // all of them, or the blend and the test
+    if (!to || (s_pen.known & needs) != needs || corners.size() > 32)
+        return false;
+    s_pen.look.prim = prim;
+    gs::FlatCorner out[96];
+    size_t n = 0;
+    const u32 type = prim & 7;
+    if (type == 4) { // a strip
+        for (size_t k = 2; k < corners.size(); k++)
+            if (!(hidden >> k & 1))
+                out[n++] = corners[k - 2], out[n++] = corners[k - 1], out[n++] = corners[k];
+    } else {
+        for (const gs::FlatCorner& c : corners)
+            out[n++] = c;
+    }
+    if (n == 0)
+        return true;
+    to->owner(gs::ModelSink::kFlat);
+    const u32 number = to->add_flat(s_pen.look, {out, n});
+    to->owner(0);
+    if (number == ~0u)
+        return false;
+    draw_model_mark(ram, number);
+    return true;
+}
+
+} // namespace t4r::fight

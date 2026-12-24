@@ -2,9 +2,19 @@
 
 #include "fight/draw_list.h"
 
+#include "base/ee_float.h"
+#include "fight/draw_nodes.h"
+#include "fight/draw_pen.h"
+
 namespace t4r::fight {
 
 namespace {
+gs::FlatCorner flat_corner(const vec::V4& place, const vec::V4& colour, const vec::V4* st) {
+    gs::FlatCorner c{s32(place.v[0] & 0xFFFF), s32(place.v[1] & 0xFFFF), place.v[2] >> 4 & 0xFFFFFF, (colour.v[0] & 0xFF) | (colour.v[1] & 0xFF) << 8 | (colour.v[2] & 0xFF) << 16 | (colour.v[3] & 0xFF) << 24};
+    if (st)
+        c.s = ee::to_host(st->v[0]), c.t = ee::to_host(st->v[1]), c.q = ee::to_host(st->v[2]);
+    return c;
+}
 T4R_THREAD_LOCAL u32 s_at = kDrawList, s_most = kDrawList;
 T4R_THREAD_LOCAL bool s_open = false;
 }
@@ -40,6 +50,7 @@ void draw_send_tag(std::span<u8> ram, u32 tag) {
 
 void draw_register(std::span<u8> ram, u32 reg, u64 value) {
     // 7 and 9 (TEX0_2, CLAMP_2) have a packed form of their own; the others go as address and data.
+    pen_register(reg, value);
     const bool own = reg == 7 || reg == 9;
     Packet().w(0x10000002, 0, 0x10000000, 0x50000002).w(1, 0x10000000, own ? reg : 0xE, 0).d(value, own ? 0 : reg).send(ram);
 }
@@ -57,6 +68,14 @@ void draw_strip(std::span<u8> ram, u32 n, const vec::V4* places, const vec::V4* 
         if (off) // a triangle with a corner off the GS's plane is not drawn
             at.v[3] = 0x8000;
         p.v(sts[k]).v(colours[k]).v(at);
+    }
+    if (n <= 32 && draw_models()) {
+        gs::FlatCorner c[32];
+        u32 hidden = 0;
+        for (u32 k = 0; k < n; k++)
+            c[k] = flat_corner(places[k], colours[k], &sts[k]), hidden |= u32(p[4 * (3 * k + 4) + 3] == 0x8000) << k;
+        if (pen_draw(ram, 0x25C, {c, n}, hidden))
+            return;
     }
     p.send(ram);
 }
@@ -84,6 +103,13 @@ void draw_polygon(std::span<u8> ram, u32 n, bool smooth, const vec::V4* places, 
             p[4 * p.qwords() - 1] = 0x8000;
     }
     const u32 prim = n | (smooth ? 8 : 0) | (sts ? 0x10 : 0) | 0x240; // triangle or strip, blended, context 2
+    if (draw_models()) {
+        gs::FlatCorner c[4];
+        for (u32 k = 0; k < n; k++)
+            c[k] = (k == 0 && none) || (k == 3 && last) ? gs::FlatCorner{} : flat_corner(places[k], colours[smooth ? k : 0], sts ? &sts[k] : nullptr);
+        if (pen_draw(ram, prim, {c, n}, u32(none) << 2 | u32(last) << 3))
+            return;
+    }
     const u32 tag[8] = {0x10000000 | (count + 1), 0, 0x10000000, 0x50000000 | (count + 1), 1, count << 28 | prim << 15 | 0x4000, regs[0], regs[1]};
     for (u32 k = 0; k < 8; k++)
         p[k] = tag[k];

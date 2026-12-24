@@ -63,6 +63,8 @@ private:
             m.what = gs::Geometry::Model::kShadowEnds, m.strength = strength;
             return u32(to->size() - 1);
         }
+        void image(ByteSpan ram, u32 data, u32 bytes, u32 place, u32 width, u32 format, u32 w, u32 h, u32 x, u32 y) override { now_->images.put_one(ram, data, bytes, place, width, format, w, h, x, y); }
+        u32 add_flat(const gs::FlatLook& look, std::span<const gs::FlatCorner> corners) override;
         void owner(u32 of) override { now_ = &sets_[of]; }
         void textures_anew() override { now_->images.clear(); }
         void textures(ByteSpan ram, u32 at, u32 bytes) override { now_->images.put(ram, at, bytes); }
@@ -83,6 +85,7 @@ private:
         bool look(Known& k); // its materials; whether it has them all
         std::unordered_map<u32, Set> sets_;
         Set* now_ = &sets_[0];
+        std::vector<u16> pages_;
         std::shared_ptr<const gs::Mesh> last_;
         std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks_;
     } stage_;

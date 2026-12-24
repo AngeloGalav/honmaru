@@ -2,6 +2,8 @@
 
 #include "fight/draw_nodes.h"
 
+#include "fight/draw_pen.h"
+
 #include <initializer_list>
 #include <vector>
 
@@ -279,7 +281,7 @@ class Clipper {
 namespace {
 T4R_THREAD_LOCAL gs::ModelSink* s_models = nullptr;
 }
-void draw_models_to(gs::ModelSink* sink) { s_models = sink; }
+void draw_models_to(gs::ModelSink* sink) { s_models = sink, pen_reset(); }
 gs::ModelSink* draw_models() { return s_models; }
 
 void list_textures(ByteSpan ram, u32 tag) {
@@ -412,6 +414,8 @@ u64 draw_texture(std::span<u8> ram, u32 texture) {
     u32 image = rd32(ram, texture + 0x3C), vif = 0x10000000;
     for (;;) {
         const u32 word = rd32(ram, image + 0x50), n = word & 0x7FFF;
+        if (s_models)
+            s_models->owner(gs::ModelSink::kFlat), s_models->textures(ram, image, 16 * (n + 6)), s_models->owner(0);
         p.ref(image, n + 6, vif, (n + 6) | 0x51000000);
         if (word & 0x8000)
             break;
@@ -423,6 +427,13 @@ u64 draw_texture(std::span<u8> ram, u32 texture) {
 
 u64 draw_texture_whole(std::span<u8> ram, u32 texture) {
     Packet().ram(ram, texture, 2).send(ram);
+    if (s_models) {
+        s_models->owner(gs::ModelSink::kFlat);
+        for (u32 k = 0; k < 2; k++)
+            if (const u32 w = rd32(ram, texture + 16 * k); (w >> 28 & 7) == 3 && (w & 0xFFFF) > 6)
+                s_models->textures(ram, rd32(ram, texture + 16 * k + 4), 16 * (w & 0xFFFF));
+        s_models->owner(0);
+    }
     return rd64(ram, texture + 0x30);
 }
 

@@ -7,6 +7,7 @@
 
 #include "base/ee_float.h"
 #include "fight/draw_nodes.h"
+#include "fight/draw_pen.h"
 
 namespace t4r::fight {
 
@@ -56,6 +57,7 @@ void draw_environment(std::span<u8> ram) {
         wr64(ram, regs + 0x10, 0xA0000);
         wr64(ram, regs + 0x20, 0x720000006C00);
         wr64(ram, regs + 0x30, 0x1BF0000027F0000);
+        pen_registers(ram, regs + 0x10, 6);
     }
     p.send(ram);
 }
@@ -78,6 +80,7 @@ void draw_queued(std::span<u8> ram) {
 
 void draw_model_state(std::span<u8> ram, u32 which) {
     const u32 at = which == 1 ? 0x311980 : 0x311A20;
+    pen_registers(ram, at + 0x10, 7), pen_registers(ram, at + 0x90, 1);
     Packet().ref(at, 8, 0x11000000, 0x50000008).ref(at + 0x80, 2, 0, 0x50000002).send(ram);
 }
 
