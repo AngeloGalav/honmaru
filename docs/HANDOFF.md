@@ -6938,7 +6938,7 @@ times. Nothing was measured on the console.
   (`PlainView`): 10.34 M to 9.84 (6.90 to 6.50). A `DrawState` lives longer now, so a painter's `noted` holds longer too. **Verified:** the eight runs the same, every draw's state with them, by a painter that takes no meshes.
 - **The sound chip works in runs** (`Spu2::run_reverb`): the reverb's filters take a run at once, four samples at a time on ARM, its taps are placed once a run, and a block's end is worked out rather than walked to. Sound 1.23 M to
   0.84, the whole frame 9.84 M to 9.46 (6.50 to 6.12). **Verified:** against the chip as it was, 3.2 M samples of random voices and presets on x86 and 1.0 M on ARM, the sound RAM too, 0 differences; the eight runs the same;
-  the 27 sound tests of the harness and the 35 plays pass. The suite that is running has the build before this one. Counts are instructions under qemu, not times.
-- **Both:** 60 tests of the harness on matrices, rigs, poses and nodes pass; the 35 plays are the same as the exact build's. **Still running:** the whole suite. **Not verified:** the console.
+  the 27 sound tests of the harness and the 35 plays pass. The whole suite below has the build before this one. Counts are instructions under qemu, not times.
+- **Both:** 60 tests of the harness on matrices, rigs, poses and nodes pass; the 35 plays are the same as the exact build's. **The whole suite** on the build of `48f3a40` (merged core, before the sound): 1,592 of 1,594 pass; `record_scan` and `mode4_challenger` fail as before. **Not verified:** the console.
 
 **Next step:** what the last lines name: do not send the painting again, make the fight's meshes and textures while loading; Practice's 1,202 pieces; then the other registers and textures nothing reads.
