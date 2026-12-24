@@ -7,8 +7,10 @@
 #include "fight/rig_builder.h"
 
 #include <array>
+#include <cstring>
 
 #include "base/ee_float.h"
+#include "fight/vec4.h"
 
 namespace t4r::fight {
 
@@ -36,8 +38,9 @@ enum K { kAdd, kSub, kMul, kMadd, kMsub, kMax, kMini };
 
 V bc(const V& t, int lane) { return {t[lane], t[lane], t[lane], t[lane]}; }
 
-// The interpreter's arith(): every masked lane first, then the MAC flags, then the write-back.
-void ar(Vu& u, K k, u32 d, const V& s, const V& t, bool to_acc, u32 fd) {
+// The interpreter's arith(): every masked lane first, then the MAC flags, then the write-back. Two places read a flag, and only what comes
+// just before them needs this one; the rest goes by ar(), the same numbers without the flags.
+void ar_flags(Vu& u, K k, u32 d, const V& s, const V& t, bool to_acc, u32 fd) {
     V res{};
     u32 mac = 0;
     for (int i = 0; i < 4; i++) {
@@ -73,13 +76,69 @@ void ar(Vu& u, K k, u32 d, const V& s, const V& t, bool to_acc, u32 fd) {
     }
 }
 
+template <K k>
+[[gnu::noinline]] void ar_of(Vu& u, u32 d, const V& s, const V& t, V& to) {
+    V res;
+#if T4R_EE_VEC
+    namespace v4 = ee::v4;
+    if constexpr (k != kMax && k != kMini) {
+        const v4::Q a = v4::load(s.data()), b = v4::load(t.data());
+        if constexpr (k == kAdd || k == kSub)
+            v4::store(res.data(), v4::add(a, k == kAdd ? b : veorq_u32(b, v4::all(0x80000000u))));
+        else if constexpr (k == kMul)
+            v4::store(res.data(), v4::mul(a, b));
+        else if constexpr (k == kMadd)
+            v4::store(res.data(), v4::madd(v4::load(u.acc.data()), a, b));
+        else
+            for (u32 i = 0; i < 4; i++)
+                res[i] = (d >> (3 - i)) & 1 ? ee::msub(u.acc[i], s[i], t[i]) : 0;
+    } else
+#endif
+        for (u32 i = 0; i < 4; i++) {
+            if (!((d >> (3 - i)) & 1))
+                continue;
+            if constexpr (k == kAdd) res[i] = ee::add(s[i], t[i]);
+            else if constexpr (k == kSub) res[i] = ee::sub(s[i], t[i]);
+            else if constexpr (k == kMul) res[i] = ee::mul(s[i], t[i]);
+            else if constexpr (k == kMadd) res[i] = ee::madd(u.acc[i], s[i], t[i]);
+            else if constexpr (k == kMsub) res[i] = ee::msub(u.acc[i], s[i], t[i]);
+            else if constexpr (k == kMax) res[i] = ee::max(s[i], t[i]);
+            else res[i] = ee::min(s[i], t[i]);
+        }
+    for (u32 i = 0; i < 4; i++)
+        if ((d >> (3 - i)) & 1)
+            to[i] = res[i];
+}
+inline void ar(Vu& u, K k, u32 d, const V& s, const V& t, bool to_acc, u32 fd) {
+    V none;
+    V& to = to_acc ? u.acc : fd ? u.vf[fd] : none;
+    switch (k) {
+    case kAdd: return ar_of<kAdd>(u, d, s, t, to);
+    case kSub: return ar_of<kSub>(u, d, s, t, to);
+    case kMul: return ar_of<kMul>(u, d, s, t, to);
+    case kMadd: return ar_of<kMadd>(u, d, s, t, to);
+    case kMsub: return ar_of<kMsub>(u, d, s, t, to);
+    case kMax: return ar_of<kMax>(u, d, s, t, to);
+    case kMini: return ar_of<kMini>(u, d, s, t, to);
+    }
+}
+
 // vmulax.xyzw/vmadday.xyzw/vmaddaz.xyzw/vmaddw.xyzw: the row-major product of the matrix in
 // vf[m..m+3] with the point in vf[p], into vf[fd].
-void xform(Vu& u, u32 m, u32 p, u32 fd) {
+void xform(Vu& u, u32 m, u32 p, u32 fd) { // nothing reads the ACC it would leave: every sum starts its own
+    static_assert(sizeof(V) == sizeof(vec::V4));
+    vec::Mat rows;
+    vec::V4 at;
+    std::memcpy(&rows, &u.vf[m], sizeof rows);
+    std::memcpy(&at, &u.vf[p], sizeof at);
+    const vec::V4 r = vec::vec_mat(rows, at);
+    std::memcpy(&u.vf[fd], &r, sizeof r);
+}
+void xform_flags(Vu& u, u32 m, u32 p, u32 fd) {
     ar(u, kMul, 0xF, u.vf[m], bc(u.vf[p], 0), true, 0);
     ar(u, kMadd, 0xF, u.vf[m + 1], bc(u.vf[p], 1), true, 0);
     ar(u, kMadd, 0xF, u.vf[m + 2], bc(u.vf[p], 2), true, 0);
-    ar(u, kMadd, 0xF, u.vf[m + 3], bc(u.vf[p], 3), false, fd);
+    ar_flags(u, kMadd, 0xF, u.vf[m + 3], bc(u.vf[p], 3), false, fd);
 }
 
 // vclipw.xyz $fs, $ftw: the two out-of-range bits per lane, pushed into the 24-bit history.
@@ -1708,7 +1767,7 @@ fb = rd32(c.ram, t4 + 0x04);
     c.vu.vf[17] = c.ldq(a1 + 0x30);
     c.vu.vf[18] = c.ldq(a1 + 0x40);
     xform(c.vu, 12, 17, 17);
-    xform(c.vu, 12, 18, 18);
+    xform_flags(c.vu, 12, 18, 18);
     c.scr[1] = c.vu.vf[17];
     c.scr[0] = c.vu.vf[18];
     if ((((c.vu.mac >> 6) & 1) ^ 1) != 0) { // 0x191A80: cfc2 vi17, bit 6
@@ -1753,7 +1812,7 @@ fb = rd32(c.ram, t4 + 0x04);
         }
         c.vu.vf[16] = c.scr[1];
         c.vu.vf[31] = c.scr[3];
-        ar(c.vu, kAdd, 0xE, c.vu.vf[16], c.vu.vf[31], false, 16);
+        ar_flags(c.vu, kAdd, 0xE, c.vu.vf[16], c.vu.vf[31], false, 16);
         c.scr[0] = c.vu.vf[16];
         if ((c.vu.mac & 0x40) == 0)
             goto L191BAC; // 0x191B64: the ACC kept scr[1].y, nothing to undo
