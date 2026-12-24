@@ -1,18 +1,25 @@
 # The game, whatever it runs on (docs/ARCHITECTURE.md): no window, graphics, sound or film library, no threads of its own, no files.
 # tools/check_core.py keeps it so. A port links t4r_game and gives it a Platform (platform/platform.h).
 
+# T4R_EXACT: the game's floats bit for bit the PS2's, and slower (base/ee_float.h, docs/dev/GAME_FLOATS.md). T4R_SET: an ending for the
+# libraries' names, for whoever wants them both ways.
+option(T4R_EXACT "The PS2's floats to the last bit, for comparisons" OFF)
+
 # Byte access and the PS2's floats.
-add_library(t4r_base STATIC base/ee_float.cpp base/ee_vec.cpp)
-target_include_directories(t4r_base PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+add_library(t4r_base${T4R_SET} STATIC base/ee_float.cpp base/ee_vec.cpp)
+target_include_directories(t4r_base${T4R_SET} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+if(T4R_EXACT)
+  target_compile_definitions(t4r_base${T4R_SET} PUBLIC T4R_EXACT)
+endif()
 
 # The disc: ISO9660, the program, the DATA.BIN archive and its formats (docs/formats/data_bin.md).
-add_library(t4r_disc STATIC
+add_library(t4r_disc${T4R_SET} STATIC
   disc/iso9660.cpp disc/elf.cpp disc/data_bin.cpp disc/lz.cpp disc/tim2.cpp disc/texpkt.cpp disc/gs_vram.cpp disc/maptk4.cpp disc/chrtk4.cpp
   disc/chrmesh.cpp disc/skeleton.cpp disc/motion.cpp disc/motiondec.cpp disc/disc.cpp)
-target_link_libraries(t4r_disc PUBLIC t4r_base)
+target_link_libraries(t4r_disc${T4R_SET} PUBLIC t4r_base${T4R_SET})
 
 # The Graphics Synthesizer: GIF packets, local memory, the rasteriser (docs/specs/gs_core.md).
-add_library(t4r_gs STATIC gs/vram.cpp gs/gs.cpp gs/vif.cpp gs/geometry.cpp gs/mesh.cpp gs/material.cpp)
+add_library(t4r_gs${T4R_SET} STATIC gs/vram.cpp gs/gs.cpp gs/vif.cpp gs/geometry.cpp gs/mesh.cpp gs/material.cpp)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm")
   # A 32-bit ARM's vector unit only rounds to nearest and has no denormals: GCC uses it for floats when told that this is fine. It is
   # for what is only drawn.
@@ -20,15 +27,15 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm")
 else()
   set_source_files_properties(gs/geometry.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-frounding-math")
 endif()
-target_link_libraries(t4r_gs PUBLIC t4r_base)
+target_link_libraries(t4r_gs${T4R_SET} PUBLIC t4r_base${T4R_SET})
 
 # The game's own math library (docs/specs/sdk_libm.md).
-add_library(t4r_sdk STATIC
+add_library(t4r_sdk${T4R_SET} STATIC
   sdk/atan2.cpp sdk/rand.cpp sdk/modf.cpp sdk/fmod.cpp sdk/trig.cpp sdk/acos.cpp sdk/asin.cpp sdk/sqrt.cpp sdk/vu0.cpp sdk/cvt.cpp)
-target_link_libraries(t4r_sdk PUBLIC t4r_base)
+target_link_libraries(t4r_sdk${T4R_SET} PUBLIC t4r_base${T4R_SET})
 
 # The game's code, ported routine by routine (docs/REVERSE_ENGINEERING.md).
-add_library(t4r_fight STATIC
+add_library(t4r_fight${T4R_SET} STATIC
   fight/moveset.cpp fight/damage.cpp fight/reaction.cpp fight/input.cpp fight/facing.cpp fight/hitbox.cpp fight/bones.cpp fight/hurtbox.cpp
   fight/hittest.cpp fight/demo.cpp fight/hitconfirm.cpp fight/fighters.cpp fight/pose.cpp fight/setup.cpp fight/speed.cpp fight/opponent.cpp
   fight/keyframe.cpp fight/follow.cpp fight/yaw.cpp fight/ai.cpp fight/requirements.cpp fight/transitions.cpp fight/stage.cpp fight/launch.cpp
@@ -50,22 +57,29 @@ add_library(t4r_fight STATIC
   fight/fighter_sweep.cpp fight/round_loss_pause.cpp fight/status_flag_scan.cpp fight/record_slot_pump.cpp fight/juggle_wall_tick.cpp
   fight/dist_update.cpp fight/camera_focus.cpp fight/camera_focus_weight.cpp fight/camera_director.cpp fight/camera_height.cpp fight/camera_render.cpp
   fight/camera_record.cpp fight/camera_shot_helpers.cpp fight/camera_shot_select.cpp fight/camera_shot_record.cpp fight/camera_view.cpp)
-target_link_libraries(t4r_fight PUBLIC t4r_base t4r_sdk t4r_disc)
+target_link_libraries(t4r_fight${T4R_SET} PUBLIC t4r_base${T4R_SET} t4r_sdk${T4R_SET} t4r_disc${T4R_SET})
 
 # The memory card, on the port's store, and the console's save files (docs/specs/saves.md).
-add_library(t4r_save STATIC save/memory_card.cpp save/sysdata.cpp save/cardfile.cpp)
-target_link_libraries(t4r_save PUBLIC t4r_base)
+add_library(t4r_save${T4R_SET} STATIC save/memory_card.cpp save/sysdata.cpp save/cardfile.cpp)
+target_link_libraries(t4r_save${T4R_SET} PUBLIC t4r_base${T4R_SET})
 
 # The backdrop videos' decoder and the films' stream (menus.md §9.15, docs/formats/mpeg2_fmv.md).
-add_library(t4r_video STATIC video/ipu_idec.cpp video/movie_stream.cpp)
-target_link_libraries(t4r_video PUBLIC t4r_base t4r_disc)
+add_library(t4r_video${T4R_SET} STATIC video/ipu_idec.cpp video/movie_stream.cpp)
+target_link_libraries(t4r_video${T4R_SET} PUBLIC t4r_base${T4R_SET} t4r_disc${T4R_SET})
 
 # The sound chip and the I/O processor's sound driver (docs/specs/sound.md).
-add_library(t4r_audio STATIC audio/spu2.cpp audio/sound_driver.cpp)
-target_link_libraries(t4r_audio PUBLIC t4r_base t4r_disc)
+add_library(t4r_audio${T4R_SET} STATIC audio/spu2.cpp audio/sound_driver.cpp)
+target_link_libraries(t4r_audio${T4R_SET} PUBLIC t4r_base${T4R_SET} t4r_disc${T4R_SET})
 
 # The game as a port sees it: its frames, its picture, its films, its sound.
-add_library(t4r_game STATIC
+add_library(t4r_game${T4R_SET} STATIC
   game/game.cpp game/outside.cpp game/picture.cpp game/texts.cpp game/film.cpp game/sound.cpp game/port_menu.cpp game/save_words.cpp
   scene/text.cpp scene/menu_letters.cpp scene/hud_lists.cpp scene/gs_sprites.cpp scene/canvas.cpp scene/backdrop.cpp scene/layout_raster.cpp)
-target_link_libraries(t4r_game PUBLIC t4r_gs t4r_disc t4r_fight t4r_audio t4r_video t4r_save)
+target_link_libraries(t4r_game${T4R_SET} PUBLIC t4r_gs${T4R_SET} t4r_disc${T4R_SET} t4r_fight${T4R_SET} t4r_audio${T4R_SET} t4r_video${T4R_SET} t4r_save${T4R_SET})
+
+# What does the game's sums: they are chopped (base/rounding.h), one operation at a time.
+if(NOT MSVC)
+  foreach(lib base sdk fight game)
+    target_compile_options(t4r_${lib}${T4R_SET} PRIVATE -frounding-math -ffp-contract=off)
+  endforeach()
+endif()

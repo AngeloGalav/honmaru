@@ -1,0 +1,12 @@
+# The game's floats beside the console's (docs/dev/GAME_FLOATS.md): the sums themselves, and whole fights with each.
+add_executable(t4r_float_test ${CMAKE_CURRENT_LIST_DIR}/float_test.cpp)
+target_link_libraries(t4r_float_test PRIVATE t4r_base)
+if(NOT MSVC)
+  target_compile_options(t4r_float_test PRIVATE -frounding-math -ffp-contract=off)
+endif()
+if(UNIX AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64")
+  add_executable(t4r_fight_log ${CMAKE_CURRENT_LIST_DIR}/log.cpp)
+  target_link_libraries(t4r_fight_log PRIVATE t4r_game t4r_common)
+  add_executable(t4r_fight_log_exact ${CMAKE_CURRENT_LIST_DIR}/log.cpp)
+  target_link_libraries(t4r_fight_log_exact PRIVATE t4r_game_exact t4r_common_exact)
+endif()

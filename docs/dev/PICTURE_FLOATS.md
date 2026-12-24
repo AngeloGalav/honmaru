@@ -3,6 +3,8 @@
 The game's arithmetic is the PS2's, bit for bit (`core/base/ee_float.h`), and that is dear on a machine without it. Where a result reaches
 nothing but the picture, ordinary floats do (`core/fight/real.h`). This page says which routines those are, and how it was shown.
 
+This is about the exact build of the core (`GAME_FLOATS.md`), where the game's own numbers are to the last bit; the game itself has its own floats too.
+
 `fight::exact_picture` puts the exact way back everywhere: the differential harness always sets it, `t4r_picture_diff` runs both.
 
 ## The callers of the exact arithmetic

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "base/ee_float.h"
+#include "base/rounding.h"
 #include "fight/camera_view.h"
 #include "fight/draw_fighters.h"
 #include "fight/real.h"
@@ -249,6 +250,7 @@ void fighters_ready(std::span<u8> ram, StepCall call, u32 sp) {
 }
 
 void draw_frame(std::span<u8> ram, StepCall call) {
+    const ee::Chopping chopping;
     const Out out{ram, call};
     draw_list_set(kDrawList);
     out(0x22A490);

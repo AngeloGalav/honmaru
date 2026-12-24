@@ -193,7 +193,7 @@ void solver2_255318(std::span<u8> ram, u32 ai, u32 out, u32 p3, u32 p4, u32 p5, 
     wr32(ram, out + 12, kOne);
     u32 best = rd32(ram, 0x35742C); // FLT_MAX
     s32 found = -1;
-    u32 past = ee::kMaxPos; // a square whose root is certainly not below `best`: the root's last place is off by one at most, this by 64
+    u32 past = ee::kLargest; // a square whose root is certainly not below `best`: the root's last place is off by one at most, this by 64
     const u32 n = rd32(ram, 0x357418);
     if (n != 0) {
         const u32 self = rd32(ram, ai + 0xC0);
@@ -215,7 +215,7 @@ void solver2_255318(std::span<u8> ram, u32 ai, u32 out, u32 p3, u32 p4, u32 p5, 
                 const u32 dist = square > past ? best : ee::sqrt(square);
                 if (flt(dist, best)) {
                     best = dist;
-                    past = square >= 0x00800000 && square < 0x7F000000 ? square + 64 : ee::kMaxPos;
+                    past = square >= 0x00800000 && square < 0x7F000000 ? square + 64 : ee::kLargest;
                     found = s32(s0);
                 }
             }

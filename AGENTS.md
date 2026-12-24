@@ -34,7 +34,8 @@ precedence over both.
    Tool output goes to `build/` (gitignored).
 3. **The fight core is exact.** Game logic is ported routine by routine in the original's order of operations,
    with PS2 float rounding (`core/base/ee_float.h`), and every ported routine gets a differential test
-   (`tools/diffharness`, `docs/dev/DIFF_HARNESS.md`). "Looks right" is not verification.
+   (`tools/diffharness`, `docs/dev/DIFF_HARNESS.md`). "Looks right" is not verification. The tests use the exact
+   build of the core; the game's own differ at the largest numbers only (Angelo, 2026-12-24: `docs/dev/GAME_FLOATS.md`).
 4. **The agent runs on the host; every tool runs in Docker.** Never install anything on the host (no `pip`,
    `uv tool`, `npm -g`, `dnf`, nothing in `~/.local`). Use `docker/dev.sh` (C++/CMake/Python/rabbitizer). If a
    tool is missing, add it to `docker/dev.Dockerfile` (`docker rmi tekken4-dev:local`; the script rebuilds it).

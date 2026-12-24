@@ -52,8 +52,9 @@ The first prototypes (the asset browser, the first fight, select and title scree
 - **Draw from the files, not through a model of the hardware (decision D24, Angelo 2026-12-24).** What is drawn becomes plain corners, triangles and materials read from the
   game's files, with no display list, VU1 or GS registers in between; stages first (docs/specs/native_scene.md). What has no such way yet still goes through the hardware
   models, which stay as the reference each replacement is compared with.
-- **The fight core is exact.** The game's code reproduces the original's order of operations and PS2 single-precision rounding, checked with the differential harness. It is
-  deterministic, so replays and the demos play out as on the PS2.
+- **The fight core is exact in its build for the tests, and very close in the game** (Angelo, 2026-12-24; docs/dev/GAME_FLOATS.md). The game's code reproduces the original's order of operations,
+  checked with the differential harness on the build with PS2 single-precision rounding. A port's build does sums and products by the processor, with the PS2's bits but for the very largest
+  numbers. It is deterministic; a replay or a demo recorded on a PS2 should play out the same, which is no longer promised.
 
 ## Portability (decision D21, Angelo 2026-12-17)
 

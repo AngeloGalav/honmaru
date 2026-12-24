@@ -147,6 +147,14 @@ bool lost_carry(u32 x, u32 y) {
     return ((s & 0xFFFF) + (c & 0xFFFF)) >> 16;
 }
 
+u32 carry(u32 a, u32 b, u32 r) {
+    if (!(r << 1)) return r;
+    const u32 x = (a & 0x7FFFFFu) | 0x800000u, y = (b & 0x7FFFFFu) | 0x800000u;
+    // The bit at 23 counts too where the product has 48 bits: then the result's exponent is one more than the two make.
+    if (((r >> 23) - (a >> 23) - (b >> 23) + 127 & 0xFF) && (x * y & 0x800000u)) return r;
+    return r - lost_carry(x, y);
+}
+
 u32 mul(u32 a, u32 b, Flags* f) {
     const u32 sign = (a ^ b) & 0x80000000u;
     const u32 ea = (a >> 23) & 0xFF, eb = (b >> 23) & 0xFF;
@@ -320,7 +328,7 @@ u32 div(u32 a, u32 b, Flags* f) {
     const u32 ea = (a >> 23) & 0xFF, eb = (b >> 23) & 0xFF;
     if (!eb) {
         if (f) (ea ? f->divzero : f->invalid) = true;
-        return sign | 0x7FFFFFFFu;
+        return sign | kLargest;
     }
     if (!ea) return sign;
     const u32 x = (a & 0x7FFFFFu) | 0x800000u, y = (b & 0x7FFFFFu) | 0x800000u;
@@ -329,9 +337,9 @@ u32 div(u32 a, u32 b, Flags* f) {
         if (f) f->underflow = true;
         return sign;
     }
-    if (e > 255) {
+    if (e > s32(kLargest >> 23)) {
         if (f) f->overflow = true;
-        return sign | 0x7FFFFFFFu;
+        return sign | kLargest;
     }
     return sign | (u32(e) << 23) | (quotient(x, y) & 0x7FFFFFu);
 }

@@ -1,11 +1,11 @@
 #pragma once
 
-// Four of the EE's additions or products at a time, bit for bit those of ee_float.h, where the processor has integers in vectors
+// With T4R_EXACT, four of the EE's additions or products at a time, bit for bit those of ee_float.h, where the processor has integers in vectors
 // with a count of leading zeros (ARM's NEON); T4R_EE_VEC tells. tools/ee_vec_test/ee_vec_test.cpp compares them.
 
 #include "base/ee_float.h"
 
-#if defined(__ARM_NEON) && !defined(T4R_NO_EE_VEC)
+#if defined(__ARM_NEON) && defined(T4R_EXACT) && !defined(T4R_NO_EE_VEC)
 #define T4R_EE_VEC 1
 #include <arm_neon.h>
 

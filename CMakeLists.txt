@@ -16,6 +16,15 @@ if(NOT T4R_PORT STREQUAL "none")
   add_subdirectory(ports/${T4R_PORT})
 endif()
 
+# The core once more with the PS2's floats to the last bit, for the tools that compare with the original.
+set(T4R_GAME_EXACT ${T4R_EXACT})
+set(T4R_EXACT ON)
+set(T4R_SET _exact)
+add_subdirectory(core core_exact EXCLUDE_FROM_ALL)
+add_subdirectory(ports/common common_exact EXCLUDE_FROM_ALL)
+set(T4R_EXACT ${T4R_GAME_EXACT})
+unset(T4R_SET)
+
 # Developer tools: any tools/<name>/devtool.cmake (the differential harness and others).
 file(GLOB T4R_DEVTOOLS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/*/devtool.cmake)
 foreach(t ${T4R_DEVTOOLS})

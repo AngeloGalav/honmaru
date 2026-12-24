@@ -1,6 +1,7 @@
 // The start of a fight (J8.5), ported from docs/specs/fight_states.md §6.
 
 #include "fight/round_begin.h"
+#include "base/rounding.h"
 
 #include <algorithm>
 #include <mutex>
@@ -319,6 +320,7 @@ std::function<void()> waves_beforehand(std::span<const u8> ram) {
                     steps.push_back(k);
     }
     return [steps, dt = rd32(ram, 0x354F68), beta = rd32(ram, 0x354F6C)] {
+        const ee::Chopping chopping; // maybe on another thread
         for (const u64 k : steps)
             flow_place(k, dt, beta);
     };

@@ -2,6 +2,8 @@
 
 #include "fight/dispatch.h"
 
+#include "base/rounding.h"
+
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
@@ -166,6 +168,7 @@ Ret run_known(const Known& to, std::span<u8> ram, u32 addr, const u32* a, u32 n,
 } // namespace
 
 Ret dispatch(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf, const u32 t[8]) {
+    const ee::Chopping chopping; // the way in from outside the game's code
     return run_known(known(addr), ram, addr, a, n, f, nf, t);
 }
 

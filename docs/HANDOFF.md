@@ -6877,4 +6877,18 @@ times. Nothing was measured on the console.
   stage was looked at, nothing is torn or missing. Not run: the ARM build on these stages.
 - **For whoever has `core/gs/`:** `Images::put_one` with `Vram::row` and `psm_info` is now the dearest thing in the lists: 0.81 M of 3.06 M instructions, for 92 images a frame that did not change.
 
+### 2026-12-24, the game's sums by the processor (D25)
+
+- **Angelo's word:** the fight may leave the PS2's last bit, "but let's also try to make them as correct as possible"; then, for now, "fast, but exact division and root".
+- **The change:** `core/base/ee_float.h` has two builds, [dev/GAME_FLOATS.md](dev/GAME_FLOATS.md): the game's (sums and products by the processor, put right to the PS2's bits; quotients and roots by the exact divider) and the
+  exact one (`T4R_EXACT`), which the harness, `t4r_picture_diff` and `t4r_posecmp` link. The processor chops while the game's code runs (`ee::Chopping`, `core/base/rounding.h`).
+- **Instructions a frame** (ARM build under qemu, not times): the demo's fight 16.21 M to 14.77, its game step 6.97 to 5.55; the story's fight 9.64 to 9.16, step 2.83 to 2.38. Guessed quotients and roots would save about
+  1.1 M more in the demo's fight, and 32 of the 35 fights below would stay the same.
+- **Verified:** 78 million pairs, half on ARM: every sum, product, quotient and root the PS2's (`t4r_float_test`). 35 plays of 2,400 frames, every kind of game: all the same as the exact build's
+  (`tools/fight_diff/compare.py`), no sum without an answer. The game's build with the picture's numbers exact and in floats, stages 0, 9 and 14: no other word of memory, no sound; looked at, nothing torn or missing.
+  The exact build is `8140b1d` in 8,000 frames but for the picture's floats, which chop now. The harness's self-tests pass.
+- **Still running at this commit:** the whole differential suite on the exact build, 379 of 1,593 done, 0 failed.
+- **Not verified:** the console: neither built for nor tried there, and moving numbers between its two sets of registers may cost more than the counts show. Replays from a real PS2 save. VS with two pads.
+- **For the Vita repository:** nothing to set, the default is the game's build. Its packed waves may be made again with `honmaru-waves`, not needed.
+
 **Next step:** what the last lines name: do not send the painting again, make the fight's meshes and textures while loading; Practice's 1,202 pieces; then the other registers and textures nothing reads.

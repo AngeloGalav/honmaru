@@ -22,6 +22,11 @@
 // The multiplier and the divider were worked out from their results alone; with them the disc's
 // demonstration runs (pad frames recorded on a PS2) all end on the times their saves record.
 //
+// Two builds. The game's (docs/dev/GAME_FLOATS.md): sums and products by the processor, chopped (base/rounding.h: Chopping must be on), with
+// the adder's guard bit and the multiplier's lost carry put right; quotients and roots by the divider below. All are the console's bits, but
+// there is nothing above 0x7F7FFFFF. T4R_EXACT (core/CMakeLists.txt): the largest numbers too, and whatever the processor does, for the
+// comparisons with the original.
+//
 // Two layers: functions on raw bit patterns, and ee::F, a value with those rules as operators,
 // for ports that keep GT3's order of operations:
 //   ee::F d = (b - a) * ee::F(0.5f);  // a subtraction then a multiplication, each chopped
@@ -44,6 +49,11 @@ struct Flags {
 
 constexpr u32 kMaxPos = 0x7FFFFFFF;
 constexpr u32 kMaxNeg = 0xFFFFFFFF;
+#if defined(T4R_EXACT)
+constexpr u32 kLargest = kMaxPos;
+#else
+constexpr u32 kLargest = 0x7F7FFFFF; // the processor's: above it there is no number
+#endif
 
 // Exact value of a PS2 float (exponent 0 -> +-0, exponent 255 is normal).
 double to_double(u32 bits);
@@ -65,6 +75,7 @@ u32 add(u32 a, u32 b, Round r, Flags* f = nullptr);
 u32 sub(u32 a, u32 b, Round r, Flags* f = nullptr);
 // The EE's multiplier: the chopped product, now and then one below it (see the top of this file).
 u32 mul(u32 a, u32 b, Flags* f);
+u32 carry(u32 a, u32 b, u32 r); // r, the chopped product of a and b, or one below it
 bool lost_carry(u32 x, u32 y); // whether it is one below, for mantissas whose product ends in few enough bits
 // The same without the flags, chopped: the inline ones below.
 u32 add(u32 a, u32 b);
@@ -120,7 +131,7 @@ struct F {
 };
 
 // Inline fast paths of add / sub / mul (no flags), divide, square root, compare and the int conversions, for ports that
-// run every frame: the same results as the functions above (tests/test_ee_float.cpp checks them against each other).
+// run every frame: with T4R_EXACT the same results as the functions above (tools/ee_vec_test compares them).
 #if defined(_MSC_VER)
 #define T4R_EE_INLINE __forceinline
 #else
@@ -140,6 +151,7 @@ T4R_EE_INLINE u32 bits(float f) {
 // Add and multiply in integer registers only: on phone cores moving values between the integer and float register files
 // costs more than the arithmetic (Hiby R4, Cortex-A73: 9 / 4 ns per independent add / mul against 17 / 9 ns through
 // doubles; the same bits).
+#if defined(T4R_EXACT)
 T4R_EE_INLINE u32 add(u32 a, u32 b) {
     // An exponent-0 operand reads as zero. The smaller magnitude keeps one guard bit below the larger's last bit (the
     // adder's alignment); the exact sum of the aligned values is chopped.
@@ -163,6 +175,18 @@ T4R_EE_INLINE u32 add(u32 a, u32 b) {
     if (e > 255) return sign | 0x7FFFFFFFu;
     return sign | (u32(e) << 23) | (m & 0x7FFFFFu);
 }
+#else
+T4R_EE_INLINE u32 add(u32 a, u32 b) {
+    // The adder drops the smaller one's bits below the larger's guard bit, which only shows where they are subtracted.
+    if (s32(a ^ b) < 0) {
+        const s32 d = s32((a >> 23) & 0xFF) - s32((b >> 23) & 0xFF);
+        if (d > 1) b &= d < 25 ? ~0u << (d - 1) : 0x80000000u;
+        else if (d < -1) a &= d > -25 ? ~0u << (-d - 1) : 0x80000000u;
+    }
+    return bits(host(a) + host(b));
+}
+#endif
+#if defined(T4R_EXACT)
 T4R_EE_INLINE u32 mul(u32 a, u32 b) {
     const u32 sign = (a ^ b) & 0x80000000u;
     const u32 ea = (a >> 23) & 0xFF, eb = (b >> 23) & 0xFF;
@@ -176,6 +200,14 @@ T4R_EE_INLINE u32 mul(u32 a, u32 b) {
     if (u32(e - 1) >= 255) return e <= 0 ? sign : sign | 0x7FFFFFFFu;
     return sign | ((u32(e - 1) << 23) + (h >> 8)); // the mantissa's own first bit makes the exponent whole
 }
+#else
+T4R_EE_INLINE u32 mul(u32 a, u32 b) {
+    const u32 r = bits(host(a) * host(b));
+    // The multiplier's lost carry can only move a product whose bits 16 to 22 are nothing (the exponents don't reach those).
+    if (__builtin_expect(!((a * b) & 0x7F0000u), 0) && (b & 0xFFFF)) return ee::carry(a, b, r);
+    return r;
+}
+#endif
 // Divide and square root: the divider's recurrence, out of line.
 T4R_EE_INLINE u32 div(u32 a, u32 b) { return ee::div(a, b); }
 T4R_EE_INLINE u32 sqrt(u32 a) { return ee::sqrt(a); }
@@ -212,6 +244,7 @@ inline s32 to_int(u32 a) { return fast::to_int(a); }
 inline u32 add(u32 a, u32 b) { return fast::add(a, b); }
 inline u32 sub(u32 a, u32 b) { return fast::add(a, neg(b)); }
 inline u32 mul(u32 a, u32 b) { return fast::mul(a, b); }
+#if defined(T4R_EXACT)
 // Only a product of the largest magnitude may have overflowed.
 inline u32 madd(u32 acc, u32 b, u32 c) {
     const u32 p = fast::mul(b, c);
@@ -221,6 +254,10 @@ inline u32 msub(u32 acc, u32 b, u32 c) {
     const u32 p = fast::mul(b, c);
     return (p & kMaxPos) == kMaxPos ? msub(acc, b, c, nullptr) : fast::add(acc, neg(p));
 }
+#else
+inline u32 madd(u32 acc, u32 b, u32 c) { return fast::add(acc, fast::mul(b, c)); }
+inline u32 msub(u32 acc, u32 b, u32 c) { return fast::add(acc, neg(fast::mul(b, c))); }
+#endif
 
 T4R_EE_INLINE F operator+(F a, F b) { return F::raw(fast::add(a.bits, b.bits)); }
 T4R_EE_INLINE F operator-(F a, F b) { return F::raw(fast::add(a.bits, neg(b.bits))); }
@@ -240,6 +277,7 @@ inline F abs(F a) { return F::raw(abs(a.bits)); }
 T4R_EE_INLINE F sqrt(F a) { return F::raw(fast::sqrt(a.bits)); } // sqrt(|a|)
 inline F rsqrt(F a, F b) { return F::raw(rsqrt(a.bits, b.bits)); } // a / sqrt(|b|)
 // The PS2's multiply-add: the product rounded first (an overflowed one, +-max, is the result).
+#if defined(T4R_EXACT)
 T4R_EE_INLINE F madd(F acc, F b, F c) {
     const F p = b * c;
     return (p.bits & 0x7FFFFFFFu) == 0x7FFFFFFFu ? F::raw(ee::madd(acc.bits, b.bits, c.bits)) : acc + p;
@@ -248,6 +286,10 @@ T4R_EE_INLINE F msub(F acc, F b, F c) {
     const F p = b * c;
     return (p.bits & 0x7FFFFFFFu) == 0x7FFFFFFFu ? F::raw(ee::msub(acc.bits, b.bits, c.bits)) : acc - p;
 }
+#else
+T4R_EE_INLINE F madd(F acc, F b, F c) { return acc + b * c; }
+T4R_EE_INLINE F msub(F acc, F b, F c) { return acc - b * c; }
+#endif
 inline F max(F a, F b) { return a >= b ? a : b; }
 inline F min(F a, F b) { return a <= b ? a : b; }
 T4R_EE_INLINE s32 to_int(F a) { return fast::to_int(a.bits); }        // truncates, saturates

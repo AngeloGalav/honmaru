@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "base/ee_float.h"
+#include "base/rounding.h"
 #include "disc/elf.h"
 #include "fight/boot.h"
 #include "fight/camera_view.h"
@@ -69,6 +70,7 @@ void Game::load_font() {
 
 // The game's own start, from the disc.
 bool Game::start(std::string& err, u32 mode) {
+    const ee::Chopping chopping;
     load_font();
     if (std::string serr; !sound_.ok() && !sound_.load(disc_, serr))
         std::fprintf(stderr, "game: no sound (%s)\n", serr.c_str());
@@ -123,6 +125,7 @@ void Game::forget_pictures() { // they are kept by their RAM address
 
 // One frame of the original's loop: the pads, the mode's handler, then the loop's tail.
 void Game::step(u32 pad, std::optional<u32> second) {
+    const ee::Chopping chopping;
     // The pad driver's records of the two ports (input.md): a DualShock 2, or zeros on an empty port.
     for (const u32 port : {0u, 1u}) {
         const u32 to = 0x1CC9C80 + 0x14 * port;
