@@ -3,12 +3,14 @@
 #include "fight/draw_fighters.h"
 
 #include <initializer_list>
+#include <utility>
 #include <vector>
 
 #include "base/ee_float.h"
 #include "fight/draw_nodes.h"
 #include "fight/draw_pen.h"
 #include "fight/real.h"
+#include "fight/rig_frame.h"
 
 namespace t4r::fight {
 
@@ -205,14 +207,45 @@ void draw_fighters(std::span<u8> ram, u32 layer, u32 pass) {
         draw_rig_layer(ram, rd32(ram, p), layer, pass);
 }
 
+namespace {
+// The costume's textures for one side of the cloth: where its model finds them, and for the sink themselves.
+struct ClothSide {
+    u32 who, set, cloth, images;
+    ClothSide(ByteSpan ram, u32 rig, u32 side)
+        : who(rd32(ram, rig + 0x174)), set(2 * rd32(ram, rig + 0x1EC) + side), cloth(0x1CDFAF0 + 0xC0 * who), images(0x1CDFDB0 + 0x140 * who + 0x50 * set) {}
+    bool own(ByteSpan ram) const { return set % 2 == 0 || rd32(ram, 0x357AD8 + 4 * who) != 0; } // else the inside has the outside's
+    void textures(std::span<u8> ram, gs::ModelSink* to) const {
+        const u32 tex0 = 0x1CE0430 + 32 * who + 8 * set;
+        for (u32 user = 0x1CE0030 + 0x200 * who; rd32(ram, user) != 0; user += 4) {
+            const u32 at = rd32(ram, user);
+            wr32(ram, at, rd32(ram, tex0));
+            wr32(ram, at + 4, rd32(ram, tex0 + 4));
+        }
+        if (to)
+            to->owner(cloth), list_textures(ram, images);
+    }
+    bool model(ByteSpan ram, gs::ModelSink* to) const { return to && (to->owner(cloth), to->has(ram, rd32(ram, cloth + 0x98), true)); }
+};
+struct ClothsLater { // those whose place in the list is kept, and whose corners a helper is still at
+    u32 n = 0;
+    struct { u32 rig, number[2]; } of[2];
+    bool never = false; // one needed packets: in this program's run the drawing waits for them all
+};
+T4R_THREAD_LOCAL ClothsLater s_later;
+} // namespace
+
 void draw_cloth(std::span<u8> ram, StepCall call, u32 rig) {
     const auto out = [&](u32 addr, std::initializer_list<u32> a) { return call(ram, addr, a.begin(), u32(a.size()), nullptr, 0); };
-    const u32 who = rd32(ram, rig + 0x174), costume = rd32(ram, rig + 0x1EC), cloth = 0x1CDFAF0 + 0xC0 * who;
+    const u32 who = rd32(ram, rig + 0x174), cloth = 0x1CDFAF0 + 0xC0 * who;
     if (out(0x215E60, {0x200000, who}) == 0 || rd32(ram, rig + 0x1BC) == 0)
         return;
     draw_model_state(ram, 0);
     if (rd32(ram, cloth + 0x84) == 0)
         return;
+    gs::ModelSink* const to = draw_models();
+    const bool later = cloth_going() && to && !s_later.never && s_later.n < std::size(s_later.of);
+    if (!later)
+        cloth_over();
     Mat light = scaled3(ram, rig + 0x120);
     const Mat place = load_m(ram, cloth);
     Mat lamps = transpose(mat_mul(transpose(load_m(ram, rig + 0xE0)), rigid_inverse(place)));
@@ -221,30 +254,24 @@ void draw_cloth(std::span<u8> ram, StepCall call, u32 rig) {
     light[0].v[3] = rd32(ram, 0x35741C); // the fog's two factors
     light[1].v[3] = rd32(ram, 0x357420);
     light[3].v[3] = rd32(ram, cloth + 0x74);
-    gs::ModelSink* const to = draw_models();
+    if (later)
+        s_later.of[s_later.n].rig = rig;
     bool textured = false; // the packets' way: its texture is there
     for (u32 side = 0; side < 2; side++) {
-        const u32 set = 2 * costume + side, images = 0x1CDFDB0 + 0x140 * who + 0x50 * set;
-        if (side == 0 || rd32(ram, 0x357AD8 + 4 * who) != 0) {
-            const u32 tex0 = 0x1CE0430 + 32 * who + 8 * set;
-            for (u32 user = 0x1CE0030 + 0x200 * who; rd32(ram, user) != 0; user += 4) {
-                const u32 at = rd32(ram, user);
-                wr32(ram, at, rd32(ram, tex0));
-                wr32(ram, at + 4, rd32(ram, tex0 + 4));
-            }
-            if (to)
-                to->owner(cloth), list_textures(ram, images);
-            textured = false;
-        }
-        const u32 mesh = rd32(ram, cloth + 0x98), n = rd32(ram, mesh + 0x10);
-        const bool plain = to && (to->owner(cloth), to->has(ram, mesh, true));
-        if (plain) {
+        const ClothSide it(ram, rig, side);
+        if (!later && it.own(ram))
+            it.textures(ram, to), textured = false;
+        if (later || it.model(ram, to)) {
             gs::ModelAt at = model_at(place, screen, lamps, light, view);
             at.scroll[0] = ee::to_host(eye.v[0]), at.scroll[1] = ee::to_host(eye.v[1]), at.turned = u16(eye.v[3]) != 0, at.cut = false;
-            draw_model_mark(ram, to->add(at));
+            const u32 number = later ? to->add_later(at) : to->add(at);
+            draw_model_mark(ram, number);
+            if (later)
+                s_later.of[s_later.n].number[side] = number;
         } else {
+            const u32 mesh = rd32(ram, cloth + 0x98), n = rd32(ram, mesh + 0x10);
             if (!textured)
-                draw_send_tag(ram, side == 1 && rd32(ram, 0x357AD8 + 4 * who) == 0 ? images - 0x50 : images), textured = true;
+                draw_send_tag(ram, it.own(ram) ? it.images : it.images - 0x50), textured = true;
             Packet p;
             p.w(0x10000017, 0, 0x11000000, 0x1400002B).w(0, 0, 0x01000404, 0x6C15000B);
             p.m(place).v(eye).m(screen).m(lamps).m(light).m(view).w(0x14000053, 0, 0, 0).send(ram);
@@ -260,6 +287,28 @@ void draw_cloth(std::span<u8> ram, StepCall call, u32 rig) {
             lamps = scaled_rows(lamps, load(ram, 0x329250));
             eye.v[3] = 1;
         }
+    }
+    s_later.n += later;
+}
+
+void draw_cloth_over(std::span<u8> ram, StepCall call) {
+    if (!s_later.n)
+        return;
+    cloth_over();
+    gs::ModelSink* const to = draw_models();
+    for (u32 k = 0, n = std::exchange(s_later.n, 0); k < n; k++) {
+        const auto& one = s_later.of[k];
+        bool all = true;
+        for (u32 side = 0; side < 2; side++) { // both with the textures as they are at its turn
+            const ClothSide it(ram, one.rig, side);
+            if (it.own(ram))
+                it.textures(ram, to);
+            const bool is = it.model(ram, to);
+            to->came(one.number[side], is), all &= is;
+        }
+        to->owner(0);
+        if (!all) // out of its order, in one frame
+            s_later.never = true, draw_cloth(ram, call, one.rig);
     }
 }
 

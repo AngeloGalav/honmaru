@@ -756,16 +756,14 @@ namespace {
 // The stage's own objects, three lists, prepared beside the rest of the drawing (docs/specs/native_scene.md). What is read for them (the objects, the camera,
 // the lamps, the table of the fighters' places) stays as it is from here to the frame's end, and what is written (their own words and links) nobody else reads.
 struct Beside {
-    Reader* thread = nullptr;
     gs::ModelSink* to = nullptr;
     bool going = false, never = false; // never: a model that needs packets was among them, in this program's run
     u32 roots[gs::ModelSink::kGroups] = {};
     StageWalk* walks[gs::ModelSink::kGroups] = {};
     std::vector<u32> missed;
     std::span<u8> ram;
-    Side side;
 
-    bool can() const { return thread && s_models && !exact_picture && !never && !going; }
+    bool can() const { return to && s_models && !exact_picture && !never && !going; }
     bool start(std::span<u8> ram);
     void work();
 };
@@ -784,7 +782,7 @@ bool Beside::start(std::span<u8> all) {
     }
     missed.clear();
     going = true;
-    side.start(thread, 1, [this](u32) { work(); }); // one part: the sink takes the groups in turn
+    t4r::side().start(Side::kStage, 1, [this](u32) { work(); }); // one part: the sink takes the groups in turn
     return true;
 }
 
@@ -812,12 +810,12 @@ void Beside::work() {
 }
 } // namespace
 
-void draw_beside(Reader* thread, gs::ModelSink* sink) { s_beside.thread = thread, s_beside.to = sink; }
+void draw_beside(gs::ModelSink* sink) { s_beside.to = sink; }
 
 void draw_beside_over(std::span<u8> ram, StepCall call) {
     if (!s_beside.going)
         return;
-    s_beside.side.over();
+    t4r::side().over(Side::kStage);
     s_beside.going = false;
     for (const u32 node : s_beside.missed) { // out of their order, in one frame: from the next on this thread does it all
         s_beside.never = true;

@@ -41,7 +41,7 @@ public:
         u32 lists = 0, rest = 0;
         std::atomic<u32> geometry{0}; // maybe on another thread
     } spent; // microseconds, added up for whoever clears them
-    Reader* helper = nullptr; // Platform::helper
+    bool helped = false; // there is a helper (platform/side.h)
     bool models = true; // the stage's models from its file; false: through the display list, to compare
     bool wide = true; // what is painted fills a wide screen (Canvas::scene)
 
@@ -62,6 +62,15 @@ private:
         bool has(ByteSpan ram, u32 model, bool moving) override;
         bool lit() const override { return !last_->shades.empty(); }
         u32 add(const gs::ModelAt& at) override { return drawn(at), u32(to->size() - 1); }
+        u32 add_later(const gs::ModelAt& at) override {
+            auto& m = to->emplace_back();
+            std::memcpy(static_cast<void*>(&m.at), &at, sizeof at);
+            return m.what = gs::Geometry::Model::kNothing, u32(to->size() - 1);
+        }
+        void came(u32 number, bool is) override {
+            if (auto& m = (*to)[number]; is)
+                m.mesh = last_, m.looks = looks_, m.what = gs::Geometry::Model::kDraw;
+        }
         bool has_posed(ByteSpan ram, u32 at, u32 bytes, u32 base, u32 offset) override;
         u32 add_posed(const gs::ModelAt& at, const gs::MeshSkin& skin) override {
             const auto copy = std::make_shared<gs::MeshSkin>();

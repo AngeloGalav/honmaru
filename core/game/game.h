@@ -47,7 +47,8 @@ public:
     Shown frame(u32 pad, std::optional<u32> second = {});
 
     GameSound& sound() { return sound_; }
-    std::span<u8> ram() { return ram_; }
+    std::span<u8> ram() { return settle(), ram_; }
+    void settle(); // the memory is as the step leaves it: waits for what a helper still has of it (the cloth)
     u32 mode() const { return rd32(ram_, 0x357D38); }
     int number() const { return frame_; }      // frames so far, films apart
     const Film* film() const { return film_.get(); }

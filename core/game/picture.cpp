@@ -153,6 +153,8 @@ void GamePicture::prepare(ByteSpan ram, const Canvas& cv) {
         bool has(ByteSpan r, u32 model, bool moving) override { const bool is = of.stage_.has(r, model, moving); return tell(), is; }
         bool lit() const override { return false; }
         u32 add(const gs::ModelAt&) override { return ~0u; }
+        u32 add_later(const gs::ModelAt&) override { return ~0u; }
+        void came(u32, bool) override {}
         bool has_posed(ByteSpan r, u32 at, u32 bytes, u32 base, u32 offset) override { const bool is = of.stage_.has_posed(r, at, bytes, base, offset); return tell(), is; }
         u32 add_posed(const gs::ModelAt&, const gs::MeshSkin&) override { return ~0u; }
         u32 add_shadow_start() override { return ~0u; }
@@ -193,13 +195,13 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     stage_.to = &l.models, stage_.owner(0);
     for (auto& g : l.groups)
         g.clear();
-    beside_.groups = l.groups, stock_.shared = helper != nullptr;
-    fight::draw_beside(models ? helper : nullptr, &beside_);
+    beside_.groups = l.groups, stock_.shared = helped;
+    fight::draw_beside(models && helped ? &beside_ : nullptr);
     fight::draw_models_to(models ? &stage_ : nullptr);
     fight::draw_list_open(true);
     fight::draw_frame(ram, fight::hook_call_f);
     fight::draw_list_open(false);
-    fight::draw_models_to(nullptr), fight::draw_beside(nullptr, nullptr);
+    fight::draw_models_to(nullptr), fight::draw_beside(nullptr);
     stock_.frame_done();
     prepare_none();
     const auto t1 = now();

@@ -125,6 +125,8 @@ public:
     // Prepares a part of the frame's drawing beside the game, once a frame and for some milliseconds. The game waits for it before the frame's
     // drawing is over, so it wants a core with time to spare. None: the game's thread does all of it.
     virtual Reader* helper() { return nullptr; }
+    // Another one, on a core of its own: what comes while the first is at work is done there. None: the first does it after, or the game's thread.
+    virtual Reader* second_helper() { return nullptr; }
     virtual SaveStore& saves() = 0;
     virtual std::unique_ptr<FilmDecoder> film() = 0; // none: films are passed over
     // A film's sound, interleaved stereo, played after what was given before. The game's own goes through GameSound (game/sound.h).

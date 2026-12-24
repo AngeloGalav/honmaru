@@ -72,6 +72,9 @@ class ModelSink {
     virtual bool lit() const = 0;
     // That one's number in the frame, for the mark.
     virtual u32 add(const ModelAt& at) = 0;
+    // A number and a place for one whose corners are not there yet; and it is the one `has` was asked about last, or nothing at all.
+    virtual u32 add_later(const ModelAt& at) = 0;
+    virtual void came(u32 number, bool is) = 0;
     // The same of a fighter's block of so many bytes, `base` and `offset` being its double buffer's.
     virtual bool has_posed(ByteSpan ram, u32 at, u32 bytes, u32 base, u32 offset) = 0;
     virtual u32 add_posed(const ModelAt& at, const MeshSkin& skin) = 0;

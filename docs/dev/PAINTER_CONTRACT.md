@@ -38,8 +38,9 @@ The core's drawing, stages first, is worked on in `speed/core` from that day (An
 ## A helper thread (new, 2026-12-24)
 
 `Platform::helper()` gives a `Reader` (one job at a time on a thread of its own). With one, the stage's own objects are tested and placed there while the game's thread prepares the rest; `draw_frame` waits for it before it returns.
-Null, as it is unless a port says otherwise: all as before, on the game's thread. In a fight there is a second job, earlier in the frame: the fighters' cloth, from the motion step to the end of `fight_frame` (`fight/rig_frame.h`). One job at a time; each
-sets its thread's float mode and puts it back, and none overlaps the next `Game::step`.
+Null, as it is unless a port says otherwise: all as before, on the game's thread. In a fight there is a second job, earlier in the frame: the fighters' cloth, from the motion step in `Game::step` to the end of `draw_frame` in `Game::draw` (`fight/rig_frame.h`). So a helper may be at work
+between the two: whoever looks at the memory there takes it from `Game::ram()`, which waits. `Platform::second_helper()` gives another one, for a core of its own: with it the stage's objects need not wait for the cloth. One helper does both, one after the other. Each job
+sets its thread's float mode and puts it back, and none goes on into the next `Game::step`.
 The game never waits for a job the helper has not begun: it does the work itself (`platform/side.h`), so a helper below another thread of its core costs next to nothing when that one is busy. It does wait for a part the helper is in the middle of, so the helper
 should not be held up for long once it runs. `start` may be called with a job whose work is already done; `done()` must answer without waiting. The painter sees the same calls in the same
 order either way. `ports/common/threads.h` has one for the C++ library's threads (`OneThread`).
@@ -64,6 +65,6 @@ Why it matters, by the same agent's counts: stage 6 draws each pixel 15.5 times,
 
 ## A fight's textures beforehand
 
-While the VS screen is up, the core makes the coming fight's meshes and materials, about four models a frame, and calls `Painter::prepare(tex, pal)` once for each new material that has a texture. They are the objects that `DrawState::tex` and `pal` hold later. The default
+While the VS screen is up, the core makes the coming fight's meshes and materials, at least eight models a frame, and more while 3 ms are not over, and calls `Painter::prepare(tex, pal)` once for each new material that has a texture. They are the objects that `DrawState::tex` and `pal` hold later. The default
 does nothing. The call comes on the thread that plays the picture (`gs::Later` keeps it in its place among the picture's steps), and a painter behind another queue has to pass it on. What was told may never be drawn, and what was not told may still come: the flat things (the panels, the
 effects, the screen's images), the cloth's texture, moving textures' later images, and all that is left when the VS screen is cut short.

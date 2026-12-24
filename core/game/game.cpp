@@ -18,6 +18,7 @@
 #include "fight/rig_frame.h"
 #include "fight/select_draw.h"
 #include "game/outside.h"
+#include "platform/side.h"
 #include "game/save_words.h"
 #include "game/texts.h"
 #include "scene/gs_sprites.h"
@@ -58,7 +59,7 @@ void reset_select_entrance(std::span<u8> ram) {
 
 } // namespace
 
-Game::~Game() { reach = {}; }
+Game::~Game() { settle(), reach = {}; }
 
 void Game::load_font() {
     const Bytes program = disc_.boot_elf(); // outlives the ElfImage, which borrows it
@@ -126,9 +127,14 @@ void Game::forget_pictures() { // they are kept by their RAM address
     layout_ = LayoutRaster{};
 }
 
+void Game::settle() { fight::cloth_over(); }
+
 // One frame of the original's loop: the pads, the mode's handler, then the loop's tail.
 void Game::step(u32 pad, std::optional<u32> second) {
     const ee::Chopping chopping;
+    settle();
+    side().helpers(on_.helper(), on_.second_helper());
+    fight::cloth_later(true);
     // The pad driver's records of the two ports (input.md): a DualShock 2, or zeros on an empty port.
     for (const u32 port : {0u, 1u}) {
         const u32 to = 0x1CC9C80 + 0x14 * port;
@@ -138,7 +144,6 @@ void Game::step(u32 pad, std::optional<u32> second) {
         wr16(ram_, to + 0x10, u16(port == 0 ? pad : second.value_or(0)));
     }
     reach = {&disc_, &sound_, &card_, nullptr, &loads_};
-    fight::cloth_beside(on_.helper());
     wr32(ram_, kPanelsEnd, kPanelsEmpty); // packet list 2, the boxes' panels, starts empty each frame
     sound_.ensure_started(ram_);
     const u32 now = mode();
@@ -363,7 +368,7 @@ void Game::draw_scene(const Canvas& cv) {
     if (!picture_)
         picture_ = std::make_unique<GamePicture>(on_.workers(), cv.painter());
     picture_->timed = time_picture;
-    picture_->helper = on_.helper();
+    picture_->helped = on_.helper() || on_.second_helper();
     picture_->wide = on_.wide_stories() || !story_scene();
     fight::dispatch_set_outside(main_menu_outside);
     picture_->draw(ram_, cv);

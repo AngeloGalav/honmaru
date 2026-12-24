@@ -84,21 +84,20 @@ void work(std::span<u8> ram, const Cloth& it) {
 }
 
 struct Cloths {
-    Reader* thread = nullptr;
-    bool may = false, gathering = false, going = false;
+    bool later = false, may = false, gathering = false, going = false;
     u32 n = 0;
     Cloth of[2];
     std::span<u8> ram;
-    Side side;
 };
 T4R_THREAD_LOCAL Cloths s_cloths; // the game's thread's; the helper is handed a pointer to it
 
 } // namespace
 
-void cloth_beside(Reader* thread) { s_cloths.thread = thread; }
+void cloth_later(bool later) { s_cloths.later = later; }
+bool cloth_going() { return s_cloths.going; }
 void cloth_may() { s_cloths.may = true; }
 void cloth_gather(StepCall call) {
-    s_cloths.gathering = s_cloths.may && !s_cloths.going && s_cloths.thread && call == hook_call_f && !exact_picture;
+    s_cloths.gathering = s_cloths.may && !s_cloths.going && side().any() && call == hook_call_f && !exact_picture;
 }
 void cloth_start(std::span<u8> ram) {
     Cloths& all = s_cloths;
@@ -107,16 +106,21 @@ void cloth_start(std::span<u8> ram) {
         return;
     all.ram = ram;
     all.going = true;
-    all.side.start(all.thread, all.n, [&all](u32 k) {
+    side().start(Side::kCloth, all.n, [&all](u32 k) {
         const ee::Chopping chopping;
         work(all.ram, all.of[k]);
     });
+}
+void cloth_done() {
+    s_cloths.may = false;
+    if (!s_cloths.later)
+        cloth_over();
 }
 void cloth_over() {
     s_cloths.may = false;
     if (!s_cloths.going)
         return;
-    s_cloths.side.over();
+    side().over(Side::kCloth);
     s_cloths.going = false;
     s_cloths.n = 0;
 }

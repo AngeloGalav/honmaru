@@ -25,5 +25,7 @@ void draw_rig_layer(std::span<u8> ram, u32 rig, u32 layer, u32 pass);
 void draw_fighters(std::span<u8> ram, u32 layer, u32 pass);
 // fn @ 0x244648(rig): the fighter's cloth.
 void draw_cloth(std::span<u8> ram, StepCall call, u32 rig);
+// While a helper is still at the cloth, its place in the list is kept free; here, before the list ends, it is filled.
+void draw_cloth_over(std::span<u8> ram, StepCall call);
 
 } // namespace t4r::fight

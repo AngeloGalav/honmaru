@@ -284,6 +284,7 @@ void draw_frame(std::span<u8> ram, StepCall call) {
     out(0x249A68);
     out(0x1FEFE0);
     draw_beside_over(ram, call);
+    draw_cloth_over(ram, call); // the last: a helper is at the cloth for the longest
     end_list(ram, draw_list_at());
 }
 

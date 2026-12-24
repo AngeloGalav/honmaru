@@ -220,6 +220,8 @@ void Geometry::draw(const Model& m) {
         T4R_PROBE(kFlats);
         return gs_.flat(m.look, m.prim, m.linear, m.corners);
     }
+    if (m.what == Model::kNothing)
+        return;
     if (m.what == Model::kKeep)
         return gs_.keep(m.strength);
     if (m.what != Model::kDraw)
