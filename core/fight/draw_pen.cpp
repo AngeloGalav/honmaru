@@ -64,6 +64,16 @@ bool pen_draw(std::span<u8> ram, u32 prim, std::span<const gs::FlatCorner> corne
     return pen_draw_as(ram, s_pen.look, {out, n});
 }
 
+bool pen_more(std::span<const gs::FlatCorner> corners) {
+    gs::ModelSink* const to = draw_models();
+    if (!to || s_last.number == ~0u || s_last.end != draw_list_at())
+        return false;
+    to->owner(gs::ModelSink::kFlat);
+    const bool is = to->more_flat(s_last.number, s_pen.look, corners);
+    to->owner(0);
+    return is;
+}
+
 bool pen_draw_as(std::span<u8> ram, const gs::FlatLook& look, std::span<const gs::FlatCorner> corners) {
     gs::ModelSink* const to = draw_models();
     if (!to)

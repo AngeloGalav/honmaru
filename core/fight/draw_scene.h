@@ -38,6 +38,7 @@ void draw_bystander_item(std::span<u8> ram, StepCall call, u32 item, u32 sp);
 void draw_sprite_item(std::span<u8> ram, StepCall call, u32 item);
 // fn @ 0x23A778: the sprites in front of everything.
 void draw_sprites(std::span<u8> ram, StepCall call);
+void draw_sprites_start(std::span<u8> ram, StepCall call); // the frame's start: a helper, if there is one, works them out until then
 // fn @ 0x240350(when): the blur of a hit.
 void draw_blur(std::span<u8> ram, StepCall call, s32 when);
 

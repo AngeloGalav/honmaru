@@ -5,15 +5,20 @@
 #include <algorithm>
 #include <initializer_list>
 #include <cmath>
-#include <new>
+#include <bit>
 #include <cstddef>
+#include <utility>
 #include <vector>
 
 #include "base/ee_float.h"
+#include "base/rounding.h"
 #include "fight/real.h"
 #include "fight/draw_fighters.h"
 #include "fight/draw_pen.h"
+#include "fight/direct.h"
+#include "fight/dispatch.h"
 #include "fight/stage_walk.h"
+#include "platform/side.h"
 #include "sdk/vu0.h"
 
 namespace t4r::fight {
@@ -686,8 +691,21 @@ struct SpritePlace {
     }
 };
 
+// What sprites look like on the screen, worked out apart from their drawing.
+struct Shapes {
+    struct One {
+        u64 mix; // the blend
+        u32 prim, end; // its corners go up to there
+        bool like(const One& o) const { return mix == o.mix && prim == o.prim; }
+    };
+    std::vector<One> all;
+    std::vector<gs::FlatCorner> corners;
+    void clear() { all.clear(), corners.clear(); }
+};
+constexpr u32 kLying = 0x254, kFacing = 0x256;
+
 // One sprite, facing the camera or lying in the world. False when it is out of sight.
-bool sprite(std::span<u8> ram, u32 e, u64 tex0, SpritePlace& places) {
+bool sprite(ByteSpan ram, u32 e, SpritePlace& places, Shapes& to) {
     const u32 flags = rd32(ram, e + 0x18);
     const bool lies = flags & 0x2000000, flat = flags & 0x80;
     const F size = ee::int_to_f(s16(rd16(ram, e + 0x6E))) * f(ram, e + 0x60);
@@ -734,29 +752,11 @@ bool sprite(std::span<u8> ram, u32 e, u64 tex0, SpritePlace& places) {
     else
         mix = 0x44, alpha = shows;
     const u64 colour = u64(kOne) << 32 | alpha << 24 | ram[e + 0x7E] << 16 | ram[e + 0x7D] << 8 | ram[e + 0x7C];
-    const auto head = [&](Packet& p, u32 prim, u32 qwords) {
-        p.w(0x10000000 | qwords, 0, 0x11000000, 0x50000000 | qwords).w(5, prim, 0xE, 0);
-        p.d(tex0, 7).d(mix, 0x43).d(0x53005, 0x48).d(5, 9).d(colour, 1);
-    };
-    const auto xyz = [](u32 x, u32 y, s32 z) { return u64(u32(z)) << 32 | (y & 0xFFFF) << 16 | (x & 0xFFFF); };
-    const auto st = [](F s, u32 t) { return u64(t) << 32 | s.bits; };
-    // The same to the sink.
-    pen_register(7, tex0), pen_register(0x43, mix), pen_register(0x48, 0x53005), pen_register(9, 5);
-    alignas(gs::FlatCorner) std::byte room[32 * sizeof(gs::FlatCorner)]; // not cleared: most sprites have two
-    gs::FlatCorner* const corners = reinterpret_cast<gs::FlatCorner*>(room);
-    u32 many = 0;
-    const auto spot = [&](F s, u32 t, u32 x, u32 y, s32 z) { new (corners + many++) gs::FlatCorner{s32(x & 0xFFFF), s32(y & 0xFFFF), u32(z), u32(colour), s.host(), F::raw(t).host(), 1}; };
+    const auto spot = [&](F s, u32 t, u32 x, u32 y, s32 z) { to.corners.push_back({s32(x & 0xFFFF), s32(y & 0xFFFF), u32(z), u32(colour), s.host(), F::raw(t).host(), 1}); };
     if (lies) {
         for (u32 k = 0; k < 4; k++)
             spot(F::raw(k & 1 ? kOne : 0), k & 2 ? kOne : 0, u32(corner[k].x), u32(corner[k].y), corner[k].z + nearer);
-        if (pen_draw(ram, 0x254, {corners, many}))
-            return true;
-        Packet p;
-        head(p, 0x112A4000, 11);
-        p.w(0x8001, 0x84000000, 0x52525252, 0);
-        for (u32 k = 0; k < 4; k++)
-            p.d(st(F::raw(k & 1 ? kOne : 0), k & 2 ? kOne : 0), xyz(u32(corner[k].x), u32(corner[k].y), corner[k].z + nearer));
-        p.send(ram);
+        to.all.push_back({mix, kLying, u32(to.corners.size())});
         return true;
     }
     const u32 x0 = u32(at.x - r) & 0xFFFF, x1 = u32(at.x + r) & 0xFFFF, y0 = u32(at.y - r), y1 = u32(at.y + r);
@@ -782,34 +782,98 @@ bool sprite(std::span<u8> ram, u32 e, u64 tex0, SpritePlace& places) {
             s = to, x = next;
         }
     }
-    if (pen_draw(ram, 0x256, {corners, many}))
-        return true;
-    Packet p;
-    head(p, 0x112B4000, 2 * n + 7);
-    p.w(0x8000 | n, 0x44000000, 0x5252, 0);
-    F s = s0;
-    u32 x = x0;
-    const F step = n == 1 ? F::raw(0) : (s1 - s0) / ee::int_to_f(s32(n));
-    for (u32 k = 1; k <= n; k++) {
-        const F to = n == 1 ? s1 : s + step;
-        const u32 next = n == 1 ? x1 : x0 + u32((s32(k) * (s32(x1) - s32(x0))) >> shift);
-        p.d(st(s, t0), xyz(x, y0, at.z + nearer)).d(st(to, t1), xyz(next, y1, at.z + nearer));
-        s = to, x = next;
-    }
-    p.send(ram);
+    to.all.push_back({mix, kFacing, u32(to.corners.size())});
     return true;
 }
 
-void sprite_or_older(std::span<u8> ram, StepCall call, u32 e, u64 tex0, SpritePlace& places) {
-    if (f(ram, e + 0x60) == F::raw(0) || f(ram, e + 0x64) == F::raw(kOne) || sprite(ram, e, tex0, places))
+// The sprite's shape, if there is something to see of it.
+void sprite_or_older(std::span<u8> ram, u32 e, bool paused, SpritePlace& places, Shapes& to) {
+    if (f(ram, e + 0x60) == F::raw(0) || f(ram, e + 0x64) == F::raw(kOne) || sprite(ram, e, places, to))
         return;
     const s32 life = s16(rd16(ram, e + 0x8E)); // out of sight it does not last
-    if (Out{ram, call}(0x1A8F70) != 0 || life == 0)
+    if (paused || life == 0)
         return;
     wr16(ram, e + 0x8C, u16(rd16(ram, e + 0x8C) + 1));
     if (life < s16(rd16(ram, e + 0x8C)))
         wr32(ram, e + 0x18, rd32(ram, e + 0x18) | 0x10000);
 }
+
+// One of them by packets.
+void sprite_packet(std::span<u8> ram, u64 tex0, const Shapes::One& it, std::span<const gs::FlatCorner> corners) {
+    const bool lies = it.prim == kLying;
+    const u32 n = u32(corners.size()), loops = lies ? 1 : n / 2, qwords = n + 7;
+    Packet p;
+    p.w(0x10000000 | qwords, 0, 0x11000000, 0x50000000 | qwords).w(5, lies ? 0x112A4000 : 0x112B4000, 0xE, 0);
+    p.d(tex0, 7).d(it.mix, 0x43).d(0x53005, 0x48).d(5, 9).d(u64(kOne) << 32 | corners[0].rgba, 1);
+    p.w(0x8000 | loops, lies ? 0x84000000 : 0x44000000, lies ? 0x52525252 : 0x5252, 0);
+    for (const gs::FlatCorner& c : corners)
+        p.d(u64(std::bit_cast<u32>(c.t)) << 32 | std::bit_cast<u32>(c.s), u64(c.z) << 32 | u64(u32(c.y)) << 16 | u32(c.x));
+    p.send(ram);
+}
+
+// Those from `one` on, of one texture; `from`: the first one's corners. The first of a look says whether the others can join it, all at once.
+void draw_shapes(std::span<u8> ram, u64 tex0, const Shapes& shapes, u32 one, u32 end) {
+    const auto start = [&](u32 k) { return k ? shapes.all[k - 1].end : 0; };
+    const auto corners = [&](u32 a, u32 b) { return std::span(shapes.corners).subspan(start(a), start(b) - start(a)); };
+    while (one < end) {
+        const Shapes::One& it = shapes.all[one];
+        u32 next = one + 1;
+        pen_register(7, tex0), pen_register(0x43, it.mix), pen_register(0x48, 0x53005), pen_register(9, 5);
+        if (!pen_draw(ram, it.prim, corners(one, next))) {
+            sprite_packet(ram, tex0, it, corners(one, next));
+        } else if (it.prim == kFacing) {
+            while (next < end && shapes.all[next].like(it))
+                next++;
+            if (next > one + 1 && !pen_more(corners(one + 1, next)))
+                next = one + 1;
+        }
+        one = next;
+    }
+}
+
+// All of a frame's: worked out from its start, maybe on a helper, and drawn in their turn. From there to here nothing changes what is read for them.
+struct Sprites {
+    struct Sheet {
+        u32 texture, end; // the shapes that have it go up to there
+    };
+    std::span<u8> ram;
+    bool going = false, fighting = false, paused = false;
+    Mat camera;
+    std::vector<Sheet> sheets;
+    Shapes shapes;
+
+    void begin(std::span<u8> all, StepCall call) {
+        const Out out{all, call};
+        ram = all, fighting = rd32(ram, 0x1CC9600) != 0 && rd32(ram, 0x1CC9608) != 0;
+        if (fighting)
+            camera = load_m(ram, out(0x216670, {0})), paused = out(0x1A8F70) != 0;
+    }
+    void work() {
+        sheets.clear(), shapes.clear();
+        SpritePlace places(camera);
+        for (u32 bank = 0x1CDAFA0; bank < 0x1CDAFA0 + 16 * 0x27; bank += 16) {
+            if (rd32(ram, bank + 12) != 1)
+                continue;
+            u32 texture = rd32(ram, bank + 4);
+            for (s32 k = 0; k < s32(rd32(ram, bank)); k++, texture += 0x40) {
+                u32 e = rd32(ram, texture + 0x38);
+                if (e == 0)
+                    continue;
+                wr32(ram, texture + 0x38, 0);
+                while (e) {
+                    if (fighting)
+                        sprite_or_older(ram, e, paused, places, shapes);
+                    const u32 next = rd32(ram, e + 12);
+                    wr32(ram, e + 12, 0);
+                    e = next;
+                }
+                sheets.push_back({texture, u32(shapes.all.size())});
+            }
+        }
+    }
+};
+T4R_THREAD_LOCAL Sprites s_sprites;
+T4R_THREAD_LOCAL Shapes s_item; // one drawn among other things
 
 } // namespace
 
@@ -822,36 +886,36 @@ void draw_sprite_item(std::span<u8> ram, StepCall call, u32 item) {
         wr64(ram, 0x1CDE598, draw_texture(ram, texture));
     }
     SpritePlace places(camera);
-    sprite_or_older(ram, call, e, rd64(ram, 0x1CDE598), places);
+    Shapes& shapes = s_item;
+    shapes.clear();
+    sprite_or_older(ram, e, Out{ram, call}(0x1A8F70) != 0, places, shapes);
+    draw_shapes(ram, rd64(ram, 0x1CDE598), shapes, 0, u32(shapes.all.size()));
+}
+
+void draw_sprites_start(std::span<u8> ram, StepCall call) {
+    Sprites& it = s_sprites;
+    if (call != hook_call_f || !side().any() || !draw_models() || !dispatch_unwatched())
+        return;
+    it.begin(ram, call), it.going = true;
+    side().start(Side::kSprites, 1, [&it](u32) {
+        const ee::Chopping chopping; // as in draw_frame
+        it.work();
+    });
 }
 
 void draw_sprites(std::span<u8> ram, StepCall call) {
-    const Out out{ram, call};
-    const bool fighting = rd32(ram, 0x1CC9600) != 0 && rd32(ram, 0x1CC9608) != 0;
-    Mat camera{};
-    if (fighting) {
-        draw_model_state(ram, 1);
-        camera = load_m(ram, out(0x216670, {0}));
-    }
-    SpritePlace places(camera);
-    for (u32 bank = 0x1CDAFA0; bank < 0x1CDAFA0 + 16 * 0x27; bank += 16) {
-        if (rd32(ram, bank + 12) != 1)
-            continue;
-        u32 texture = rd32(ram, bank + 4);
-        for (s32 k = 0; k < s32(rd32(ram, bank)); k++, texture += 0x40) {
-            u32 e = rd32(ram, texture + 0x38);
-            if (e == 0)
-                continue;
-            wr32(ram, texture + 0x38, 0);
-            const u64 tex0 = fighting ? draw_texture_whole(ram, texture) : 0;
-            while (e) {
-                if (fighting)
-                    sprite_or_older(ram, call, e, tex0, places);
-                const u32 next = rd32(ram, e + 12);
-                wr32(ram, e + 12, 0);
-                e = next;
-            }
-        }
+    Sprites& it = s_sprites;
+    if (std::exchange(it.going, false))
+        side().over(Side::kSprites);
+    else
+        it.begin(ram, call), it.work();
+    if (!it.fighting)
+        return;
+    draw_model_state(ram, 1);
+    u32 one = 0;
+    for (const Sprites::Sheet& sheet : it.sheets) {
+        draw_shapes(ram, draw_texture_whole(ram, sheet.texture), it.shapes, one, sheet.end);
+        one = sheet.end;
     }
 }
 

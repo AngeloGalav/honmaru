@@ -11,6 +11,7 @@
 #include "fight/camera_view.h"
 #include "fight/draw_fighters.h"
 #include "fight/draw_nodes.h"
+#include "fight/draw_scene.h"
 #include "fight/real.h"
 #include "sdk/rand.h"
 #include "sdk/sqrt.h"
@@ -254,6 +255,7 @@ void draw_frame(std::span<u8> ram, StepCall call) {
     const ee::Chopping chopping;
     const Out out{ram, call};
     draw_list_set(kDrawList);
+    draw_sprites_start(ram, call);
     out(0x22A490);
     draw_list_split(ram);
     out(0x256B40);
