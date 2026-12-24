@@ -375,6 +375,17 @@ void Gs::shadow_ends(u32 strength) {
     std::erase_if(looks_, [](const auto& e) { return e.first->shadow; });
 }
 
+void Gs::silhouette(const Mesh& m, const MeshPart& part, const MeshPlace& at) {
+    submit(); // what came before
+    const std::shared_ptr<DrawState> s = shadow_state_;
+    s->fb->dirty = true;
+    stats.prims += part.count / 3;
+    MeshPlace in = at;
+    in.clip[3][0] -= float(bits(kShadowOffset, 0, 16)) / 16, in.clip[3][1] -= float(bits(kShadowOffset, 32, 16)) / 16;
+    T4R_PROBE(kPaint);
+    drawn_++, painter_->mesh(*s, m, part, in);
+}
+
 void Gs::mesh(const Mesh& m, const MeshPart& part, const MeshPlace& at, const ModelAt& lit) {
     if (shadow_state_) { // a silhouette
         const std::shared_ptr<DrawState> s = shadow_state_;

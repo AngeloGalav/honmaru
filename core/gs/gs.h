@@ -47,6 +47,9 @@ class Gs {
     bool data_stays = false; // the caller's data lies where it is until the next sync()
     void write(u8 reg, u64 value);                      // one A+D register
     bool takes(const std::shared_ptr<const Mesh>& m) { return painter_ && painter_->takes(m); }
+    bool shades(const MeshShade& s) { return painter_ && painter_->shades(s); }
+    bool silhouettes() { return shadow_state_ && painter_ && painter_->silhouettes(); }
+    void silhouette(const Mesh& m, const MeshPart& part, const MeshPlace& place); // for a painter that takes it
     void mesh(const Mesh& m, const MeshPart& part, const MeshPlace& place); // for a painter that takes it
     void mesh(const Mesh& m, const MeshPart& part, const MeshPlace& place, const ModelAt& lit); // for any: placed here
     // With a material made without the registers and the memory; the frame, the depth and what is seen of them are the registers'.

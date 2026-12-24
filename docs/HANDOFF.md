@@ -2,6 +2,12 @@
 
 Current state of the Tekken 4 matching decomp. Update after every significant result; keep earlier entries.
 
+## 2026-12-24: a painter may light, mirror and throw the parts itself
+
+- `Painter::shades` (a part's `MeshShade`) and `Painter::silhouettes`: the parts it takes go to it as meshes, with `MeshPlace::lit`; the rest is placed here as before. The PC's painter takes none and draws as before.
+- The game cuts a triangle near the eye first and mirrors at the corners the cut leaves: such a part stays here (`cut_before_shade`), or its reflection would be another one (**verified**, PC: the floors of stages 0 and 11).
+- Moving meshes that are lit (62 triangles a frame) and looks 4, 5, 6, 8 and 9 are still placed here.
+
 ## 2026-12-24: things of two bones can go to a chip as meshes
 
 - `Geometry::marked` offers a painter the lit things of two bones a corner (`Mesh::pairs` 1); their bones are in `MeshPlace::joints` and go to the GS's coordinates by themselves, so `clip` is the identity. Silhouettes (2) are still placed here.

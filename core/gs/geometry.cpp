@@ -223,13 +223,18 @@ void Geometry::marked(u32 number) {
                 p.clip[k][j] = k == j;
         p.turned = false, p.alpha = 1;
     }
-    const bool taken = !m.mesh->moving && m.mesh->pairs != 2 && gs_.takes(m.mesh);
+    p.lit = &m.at;
+    const bool flat = m.mesh->pairs == 2; // a silhouette
+    const bool taken = !m.mesh->moving && (!flat || gs_.silhouettes()) && gs_.takes(m.mesh);
     for (const MeshPart& part : m.mesh->parts)
     {
-        T4R_PROBE_AS(taken && part.shade < 0 ? Probe::kWhole : Probe::kPlaced);
-        if (const auto look = m.looks ? (*m.looks)[size_t(&part - m.mesh->parts.data())] : nullptr)
-            gs_.mesh(look, *m.mesh, part, p, m.at, taken && part.shade < 0);
-        else if (taken && part.shade < 0)
+        const bool whole = taken && (part.shade < 0 || (gs_.shades(m.mesh->shades[size_t(part.shade)]) && !cut_before_shade(*m.mesh, part, p, m.at)));
+        T4R_PROBE_AS(whole ? Probe::kWhole : Probe::kPlaced);
+        if (whole && flat)
+            gs_.silhouette(*m.mesh, part, p);
+        else if (const auto look = m.looks ? (*m.looks)[size_t(&part - m.mesh->parts.data())] : nullptr)
+            gs_.mesh(look, *m.mesh, part, p, m.at, whole);
+        else if (whole)
             gs_.mesh(*m.mesh, part, p);
         else
             gs_.mesh(*m.mesh, part, p, m.at);

@@ -102,6 +102,9 @@ class Painter {
     virtual bool strip(const DrawState& state, const Strip& s) { return (void)state, (void)s, false; }
     // Whether it takes this mesh (gs/mesh.h; null: any at all), then draws of parts of it, by triangles that nobody has clipped or turned away.
     virtual bool takes(const std::shared_ptr<const Mesh>& mesh) { return (void)mesh, false; }
+    // Whether it lights and mirrors such a part of a mesh it takes by itself, and draws the shadow's silhouettes.
+    virtual bool shades(const MeshShade& shade) { return (void)shade, false; }
+    virtual bool silhouettes() { return false; }
     virtual void mesh(const DrawState& state, const Mesh& mesh, const MeshPart& part, const MeshPlace& place) { (void)state, (void)mesh, (void)part, (void)place; }
     // Work of this picture's that can wait for its turn among what is painted (gs/later.h); false: do it now. What it draws goes to direct().
     virtual bool later(std::function<void()> work) { return (void)work, false; }
