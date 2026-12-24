@@ -2,12 +2,13 @@
 
 // Work done beside the game on one or two helpers (Platform::helper, second_helper), in parts that don't touch each other. All that is to be
 // done is on one board, and a helper that has begun takes parts from it, the oldest work first, until none is left. When the game needs some
-// work done it takes what is left of it itself, and waits only for a part a helper is in the middle of. So a helper whose core is busy with
+// work done it takes what is left of it itself, and waits only for a part of it a helper is in the middle of, whatever else the helper goes on to. So a helper whose core is busy with
 // something else costs next to nothing: it finds no parts left when it gets to run, whenever that is.
 
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <mutex>
 
 #include "platform/platform.h"
 
@@ -31,7 +32,7 @@ public:
         job.state.store(n, std::memory_order_release);
         for (u32 h = 0; h < 2 && n; h++)
             if (helper_[h] && helper_[h]->done()) // else it is at the board, or has yet to get there
-                helper_[h]->start([board = board_, h] { board->run(kBusy << h); }), n--;
+                helper_[h]->start([board = board_, h] { board->run(h); }), n--;
     }
     void over(Work which) {
         if (!board_)
@@ -39,16 +40,32 @@ public:
         Job& job = board_->jobs[which];
         while (job.part(0))
             ;
-        for (u32 h = 0; h < 2; h++)
-            if (job.state.load(std::memory_order_acquire) & kBusy << h)
-                helper_[h]->wait();
+        for (u32 h = 0; h < 2; h++) { // none is left to take, so a helper that lets go of `held` does not take it again
+            const auto busy = [&] { return (job.state.load(std::memory_order_acquire) & kBusy << h) != 0; };
+            for (u32 k = 0; k < kSpins && busy(); k++)
+                ;
+            if (busy())
+                const std::lock_guard until(job.held[h]);
+        }
     }
 
 private:
     static constexpr u32 kBusy = 0x40000000u, kNext = 0x100; // a bit for each helper, the parts in the low byte, those taken above it
+    static constexpr u32 kSpins = 500; // some hundredths of a millisecond, before the thread sleeps
     struct Job {
         std::function<void(u32)> work;
         std::atomic<u32> state{0};
+        std::mutex held[2]; // by a helper, for as long as its busy bit is set
+        bool left() const {
+            const u32 s = state.load(std::memory_order_acquire);
+            return (s & (kBusy - 1)) >> 8 < (s & 0xFF);
+        }
+        bool part_held(u32 h) {
+            if (!left())
+                return false;
+            const std::lock_guard hold(held[h]);
+            return part(kBusy << h);
+        }
         bool part(u32 busy) { // one of them, if one is left
             u32 s = state.load(std::memory_order_acquire), k;
             do {
@@ -64,11 +81,11 @@ private:
     };
     struct Board {
         Job jobs[kWorks];
-        void run(u32 busy) {
+        void run(u32 h) {
             for (bool found = true; found;) {
                 found = false;
                 for (Job& job : jobs)
-                    while (job.part(busy))
+                    while (job.part_held(h))
                         found = true;
             }
         }
