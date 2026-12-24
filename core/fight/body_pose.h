@@ -21,6 +21,14 @@ void euler_matrix(std::span<u8> ram, u32 dst, u32 e, u32 vf9[4]);
 // routines the pose step runs (docs/specs/skeleton_steps.md §1); their table entries and body_write
 // keep this copy up to date.
 u32* vu0_vf9();
+// While one lives, what its thread calls has a vf9 of its own (known by the place on the native stack: a thread's own variable costs too much on
+// some machines). One at a time. join() makes that one the game's.
+class Vf9Lane {
+public:
+    Vf9Lane();
+    ~Vf9Lane();
+    static void join();
+};
 
 // fn @ 0x18DB50(dst, e): rows 0..2 of Rz(e[2]) Ry(e[1]) Rx(e[0]) (row vectors), the same VU0
 // sincos as euler_matrix. Row 2 is never built from the z step — the y step's third row carries

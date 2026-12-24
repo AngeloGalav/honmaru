@@ -2,6 +2,9 @@
 
 #include "fight/body_pose.h"
 
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
 #include "base/memo.h"
 #include "fight/vec4.h"
 #include "fight/yaw.h"
@@ -150,10 +153,20 @@ void euler_matrix_zyx(std::span<u8> ram, u32 dst, u32 e) {
     store(ram, dst + 0x20, mul_row_x(y2, x1, x2));  // vf8: the y step's third row, unmultiplied
 }
 
+namespace {
+T4R_THREAD_LOCAL u32 s_vf9[4] = {0, 0, 0, 0};
+u32 s_lane_vf9[4] = {0, 0, 0, 0};
+std::atomic<uintptr_t> s_lane{0}; // where on the stack its owner is; what that calls is below, and never so deep
+constexpr uintptr_t kLaneDepth = 0x8000;
+} // namespace
+
 u32* vu0_vf9() {
-    static u32 vf9[4] = {0, 0, 0, 0};
-    return vf9;
+    const uintptr_t lane = s_lane.load(std::memory_order_relaxed);
+    return lane && lane - uintptr_t(__builtin_frame_address(0)) < kLaneDepth ? s_lane_vf9 : s_vf9;
 }
+[[gnu::noinline]] Vf9Lane::Vf9Lane() { s_lane.store(uintptr_t(this) + 0x100, std::memory_order_relaxed); }
+Vf9Lane::~Vf9Lane() { s_lane.store(0, std::memory_order_relaxed); }
+void Vf9Lane::join() { std::copy_n(s_lane_vf9, 4, s_vf9); }
 
 void body_write(std::span<u8> ram, u32 f, u32 recs, u32 nodes) {
     const u32 euler = rd32(ram, rd32(ram, f + 0xF08) + 0x1A0); // rest rotations, 12 bytes per node

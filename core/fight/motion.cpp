@@ -5,6 +5,7 @@
 #include "base/ee_float.h"
 #include "fight/direct.h"
 #include "fight/rig_frame.h"
+#include "fight/second_pose.h"
 
 namespace t4r::fight {
 
@@ -429,11 +430,16 @@ void fighters_motion_tick(std::span<u8> ram, u32 all, MotionCall call) {
         c(0x269760, {0x2DFE78, p[0], p[1]});
         vcall(0x2DFE78);
     }
+    const bool on[2] = {active(0), active(1)};
+    const bool beside = on[0] && on[1] && second_pose_start(ram, p[1], dispatch_sp(), call);
     cloth_gather(call);
     for (u32 i = 0; i < 2; i++) {
-        if (!active(i))
+        if (!on[i])
             continue;
-        c(0x182B08, {p[i]});
+        if (i == 1 && beside)
+            second_pose_over(ram);
+        else
+            c(0x182B08, {p[i]});
         c(0x193800, {rd32(ram, p[i] + 0xF08), p[i] + 0x660});
         if (hooked() && !cloth_record(ram, p[i]))
             c(0x26AA50, {p[i]});
