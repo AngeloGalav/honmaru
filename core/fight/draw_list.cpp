@@ -87,6 +87,14 @@ void draw_polygon(std::span<u8> ram, u32 n, bool smooth, const vec::V4* places, 
     if (off(1) || off(2) || (n == 3 && off(0)))
         return;
     const bool none = off(0), last = n == 4 && off(3);
+    const u32 prim = n | (smooth ? 8 : 0) | (sts ? 0x10 : 0) | 0x240; // triangle or strip, blended, context 2
+    if (draw_models()) {
+        gs::FlatCorner c[4];
+        for (u32 k = 0; k < n; k++)
+            c[k] = (k == 0 && none) || (k == 3 && last) ? gs::FlatCorner{} : flat_corner(places[k], colours[smooth ? k : 0], sts ? &sts[k] : nullptr);
+        if (pen_draw(ram, prim, {c, n}, u32(none) << 2 | u32(last) << 3))
+            return;
+    }
     u32 regs[2] = {0, 0}, count = 0;
     const auto reg = [&](u32 r) { regs[count / 8] |= r << (4 * (count % 8)), count++; };
     Packet p;
@@ -101,14 +109,6 @@ void draw_polygon(std::span<u8> ram, u32 n, bool smooth, const vec::V4* places, 
         p.v(left ? vec::V4{} : places[k]);
         if ((k == 2 && none) || (k == 3 && last)) // not a triangle with the corner left out
             p[4 * p.qwords() - 1] = 0x8000;
-    }
-    const u32 prim = n | (smooth ? 8 : 0) | (sts ? 0x10 : 0) | 0x240; // triangle or strip, blended, context 2
-    if (draw_models()) {
-        gs::FlatCorner c[4];
-        for (u32 k = 0; k < n; k++)
-            c[k] = (k == 0 && none) || (k == 3 && last) ? gs::FlatCorner{} : flat_corner(places[k], colours[smooth ? k : 0], sts ? &sts[k] : nullptr);
-        if (pen_draw(ram, prim, {c, n}, u32(none) << 2 | u32(last) << 3))
-            return;
     }
     const u32 tag[8] = {0x10000000 | (count + 1), 0, 0x10000000, 0x50000000 | (count + 1), 1, count << 28 | prim << 15 | 0x4000, regs[0], regs[1]};
     for (u32 k = 0; k < 8; k++)

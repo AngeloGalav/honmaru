@@ -4,6 +4,7 @@
 
 #include "fight/draw_pen.h"
 
+#include <cstring>
 #include <initializer_list>
 #include <vector>
 
@@ -346,11 +347,37 @@ V4 shadow_lamp(ByteSpan ram) {
     return lt(v.v[1], 0) ? scale3(v, 0xBF800000) : v;
 }
 
+namespace {
+// The lamps' directions as seen from a node. Most of a stage stands still under the same lamps: what was worked out from the same two
+// matrices is kept, by the node's address, and compared before it is used.
+const Mat& lamps_at(ByteSpan ram, u32 node, const Mat& world) {
+    struct Kept {
+        Mat world, lamps;
+        u32 node = 0, under = 0;
+    };
+    constexpr u32 kKept = 1024;
+    T4R_THREAD_LOCAL std::vector<Kept> all;
+    T4R_THREAD_LOCAL Mat s_lamps{};
+    T4R_THREAD_LOCAL u32 s_under = 0; // counts the lamps' changes
+    if (all.empty())
+        all.resize(kKept);
+    const Mat now = load_m(ram, 0x2C67B0);
+    if (s_under == 0 || std::memcmp(&now, &s_lamps, sizeof now) != 0)
+        s_lamps = now, s_under++;
+    Kept& k = all[(node >> 4) * 0x9E3779B1u >> 22];
+    if (k.node != node || k.under != s_under || std::memcmp(&k.world, &world, sizeof world) != 0) {
+        Mat back = rigid_inverse(world);
+        back[3] = {};
+        k.world = world, k.node = node, k.under = s_under;
+        k.lamps = transpose(mat_mul(now, back));
+    }
+    return k.lamps;
+}
+} // namespace
+
 void draw_node(std::span<u8> ram, StepCall call, u32 node, NodeMatrices& m) {
     const Out out{ram, call};
-    Mat back = rigid_inverse(m.world);
-    back[3] = {};
-    m.lamps = transpose(mat_mul(load_m(ram, 0x2C67B0), back));
+    m.lamps = lamps_at(ram, node, m.world);
     if (s_models && s_models->has(ram, rd32(ram, node + 0x98))) {
         const auto f = [&](u32 at) { return F::raw(rd32(ram, at)).host(); };
         Mat light = m.lights;

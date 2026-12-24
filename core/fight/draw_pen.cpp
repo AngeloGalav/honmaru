@@ -2,6 +2,10 @@
 
 #include "fight/draw_nodes.h"
 
+#include <cstddef>
+#include <new>
+#include <type_traits>
+
 namespace t4r::fight {
 
 namespace {
@@ -36,16 +40,20 @@ bool pen_draw(std::span<u8> ram, u32 prim, std::span<const gs::FlatCorner> corne
     if (!to || (s_pen.known & needs) != needs || corners.size() > 32)
         return false;
     s_pen.look.prim = prim;
-    gs::FlatCorner out[96];
+    // Only what is put there is ever looked at: 96 corners made ready for each small shape cost more than the shape.
+    static_assert(std::is_trivially_copyable_v<gs::FlatCorner>);
+    alignas(gs::FlatCorner) std::byte room[96 * sizeof(gs::FlatCorner)];
+    gs::FlatCorner* const out = reinterpret_cast<gs::FlatCorner*>(room);
     size_t n = 0;
+    const auto put = [&](const gs::FlatCorner& c) { new (out + n++) gs::FlatCorner(c); };
     const u32 type = prim & 7;
     if (type == 4) { // a strip
         for (size_t k = 2; k < corners.size(); k++)
             if (!(hidden >> k & 1))
-                out[n++] = corners[k - 2], out[n++] = corners[k - 1], out[n++] = corners[k];
+                put(corners[k - 2]), put(corners[k - 1]), put(corners[k]);
     } else {
         for (const gs::FlatCorner& c : corners)
-            out[n++] = c;
+            put(c);
     }
     if (n == 0)
         return true;
