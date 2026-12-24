@@ -73,6 +73,7 @@ private:
     void start_film();
     Shown film_frame(); // a field of the film, and its captions
     void collect(std::vector<fight::LayoutGsCmd>& gs, std::initializer_list<u32> draws); // the 2D of a mode, by its draw routines
+    void collect_fight(std::vector<fight::LayoutGsCmd>& gs, u32 kind); // a fight's: Tekken Force's panel, the pause menu, the questions
     void draw(const Canvas& cv);
     bool pass(); // what draw() leaves in the RAM, without it; false: this frame has to be drawn
     void prepare_scene(const Canvas& cv); // the next fight's, during the VS screen

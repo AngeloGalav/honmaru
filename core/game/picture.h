@@ -106,7 +106,7 @@ private:
         void group(u32 k) override { to = &groups[k]; }
         u32 add_flat(const gs::FlatLook& look, std::span<const gs::FlatCorner> corners) override;
         bool more_flat(u32 number, const gs::FlatLook& look, std::span<const gs::FlatCorner> corners) override;
-        void owner(u32 of) override { now_ = &stock_.sets[of]; }
+        void owner(u32 of) override { now_ = of == 0 ? stage_ : &stock_.of(of); }
         void textures_anew() override { const auto held = hold(); if (!std::exchange(stock_.ready, false)) now_->images.clear(); }
         void textures(ByteSpan ram, u32 at, u32 bytes) override { const auto held = hold(); now_->images.put(ram, at, bytes); }
         // The materials of the one asked about last, once.
@@ -185,16 +185,21 @@ private:
         Models& images_;
         u32 of_ = 0; // set by the game's thread alone: a helper draws the stage's own
     };
-    // What both sinks of a frame draw from. The one beside the game's thread keeps to the stage's set and never asks for a new one.
+    // What both sinks of a frame draw from. Those beside the game's thread keep to sets nobody else has in hand, or to the stage's, which has a lock.
     struct Stock {
-        std::unordered_map<u32, Models::Set> sets;
+        std::unordered_map<u32, Models::Set> sets; // each stays where it is
+        std::mutex finding; // two threads may ask for a new one
+        Models::Set& of(u32 owner) {
+            const auto held = shared ? std::unique_lock(finding) : std::unique_lock<std::mutex>();
+            return sets[owner];
+        }
         u32 frames = 1;
         bool shared = false; // there is a helper
         bool ready = false; // the stage's textures were made anew already, by prepare()
         void put_back() { for (auto& [of, set] : sets) set.images.put_back(); }
         void frame_done(); // lets go of what was not drawn for long
     } stock_;
-    Models stage_{stock_}, beside_{stock_}, flocks_{stock_}; // the last two on a helper
+    Models stage_{stock_}, beside_{stock_}, flocks_{stock_}, rigs_{stock_}; // the last three on a helper
     fight::DrawPrepare prepare_;
     std::unordered_set<const gs::Material*> told_; // of this fight's
     gs::Gs gs_;

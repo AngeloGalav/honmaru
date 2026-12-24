@@ -359,6 +359,15 @@ void Game::collect(std::vector<fight::LayoutGsCmd>& gs, std::initializer_list<u3
     fight::layout_set_sink(nullptr);
 }
 
+void Game::collect_fight(std::vector<fight::LayoutGsCmd>& gs, u32 kind) {
+    if (kind == 7)
+        collect(gs, {0x262640, 0x24C6F0, 0x24DDD0, 0x26F310});
+    else if (kind == 8)
+        collect(gs, {0x262640, 0x24C6F0, 0x2723C8, 0x24EF20});
+    else
+        collect(gs, {0x262640, 0x24C6F0, 0x2723C8});
+}
+
 // A story's painting is up: in the story, or in the Theater (states 0x17 to 0x1A), where 0x249A68 goes by its own flag alone.
 bool Game::story_scene() const {
     return mode() == 4 ? rd32(ram_, kState) == 28 : mode() == 13 && rd32(ram_, 0x2D6C1C) != 0 && rd32(ram_, 0x2D6C40) != 0;
@@ -391,6 +400,8 @@ bool Game::pass() {
         return false;
     ++picture_frame;
     HudLists::reset(ram_);
+    std::vector<fight::LayoutGsCmd> gs; // the pause menu's steps are in its drawing
+    collect_fight(gs, rd32(ram_, kKind));
     fight::icons_empty(ram_);
     if (constexpr u32 kFontsSlot = 0x4B; fight::dispatch(ram_, 0x201A88, &kFontsSlot, 1).v0 != 0)
         fight::dispatch(ram_, 0x1EF390, nullptr, 0);
@@ -458,12 +469,7 @@ void Game::draw(const Canvas& cv) {
             draw_scene(cv);
             hud_.draw_and_reset(ram_, cv);
             gs.clear(); // Tekken Force's panel, the pause menu and the questions; practice has its own, training its table of times
-            if (kind == 7)
-                collect(gs, {0x262640, 0x24C6F0, 0x24DDD0, 0x26F310});
-            else if (kind == 8)
-                collect(gs, {0x262640, 0x24C6F0, 0x2723C8, 0x24EF20});
-            else
-                collect(gs, {0x262640, 0x24C6F0, 0x2723C8});
+            collect_fight(gs, kind);
             Canvas panel = cv;
             panel.bars = narrow_ != 1 && on_.wide_bars() && kind == 9 && state == 13;
             layout_.draw(ram_, gs, panel);

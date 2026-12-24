@@ -25,6 +25,7 @@ void draw_beside(gs::ModelSink* sink, gs::ModelSink* flocks);
 void draw_beside_over(std::span<u8> ram, StepCall call); // waits for it: before the frame's list ends
 // The images the data of the DMA tag at `tag` refers to, to the sink.
 void list_textures(ByteSpan ram, u32 tag);
+void list_textures_to(gs::ModelSink& to, ByteSpan ram, u32 tag);
 // The mark of the sink's model `number`, for the list.
 void draw_model_mark(std::span<u8> ram, u32 number);
 // What the sink needs to know of a model's place: the matrices as draw_node sends them.

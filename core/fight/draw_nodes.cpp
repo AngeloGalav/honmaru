@@ -297,12 +297,13 @@ T4R_THREAD_LOCAL bool s_unseen = false;
 void draw_unseen(bool is) { s_unseen = is; }
 bool draw_unseen() { return s_unseen; }
 
-void list_textures(ByteSpan ram, u32 tag) {
+void list_textures(ByteSpan ram, u32 tag) { list_textures_to(*s_models, ram, tag); }
+void list_textures_to(gs::ModelSink& to, ByteSpan ram, u32 tag) {
     const u32 word = rd32(ram, tag), id = word >> 28 & 7;
     u32 at = id == 0 || id == 3 || id == 4 ? rd32(ram, tag + 4) : tag + 16;
     for (const u32 end = at + 16 * (word & 0xFFFF); at < end; at += 16)
         if (const u32 w = rd32(ram, at); (w >> 28 & 7) == 3 && (w & 0xFFFF) > 6)
-            s_models->textures(ram, rd32(ram, at + 4), 16 * (w & 0xFFFF));
+            to.textures(ram, rd32(ram, at + 4), 16 * (w & 0xFFFF));
 }
 
 void draw_model_mark(std::span<u8> ram, u32 number) { Packet().w(0x10000000, 0, gs::kModelMark | number, 0).send(ram); }

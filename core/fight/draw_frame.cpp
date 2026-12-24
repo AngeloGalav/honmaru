@@ -256,6 +256,7 @@ void draw_frame(std::span<u8> ram, StepCall call) {
     const Out out{ram, call};
     draw_list_set(kDrawList);
     draw_sprites_start(ram, call);
+    draw_rigs_start(ram);
     out(0x22A490);
     draw_list_split(ram);
     out(0x256B40);
@@ -285,6 +286,7 @@ void draw_frame(std::span<u8> ram, StepCall call) {
     out(0x248498);
     out(0x249A68);
     out(0x1FEFE0);
+    draw_rigs_over(ram);
     draw_beside_over(ram, call);
     draw_cloth_over(ram, call); // the last: a helper is at the cloth for the longest
     end_list(ram, draw_list_at());

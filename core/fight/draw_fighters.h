@@ -5,6 +5,10 @@
 #include "fight/draw_list.h"
 #include "fight/skeleton_steps.h"
 
+namespace t4r::gs {
+class ModelSink;
+}
+
 namespace t4r::fight {
 
 // fn @ 0x22A490 (0x22A578): the drawing environment, first in the list.
@@ -21,6 +25,10 @@ void draw_mesh_list(std::span<u8> ram, u32 count, u32 list);
 void draw_rig(std::span<u8> ram, u32 rig, u32 pass);
 // The rig with the textures of its costume, the way that can be (ours).
 void draw_rig_whole(std::span<u8> ram, u32 rig, u32 pass);
+// The frame's fighters on a helper, to a sink of their own (null: they are not): from the frame's start to its end.
+void draw_rigs_beside(gs::ModelSink* sink);
+void draw_rigs_start(std::span<u8> ram);
+void draw_rigs_over(std::span<u8> ram);
 void draw_rig_layer(std::span<u8> ram, u32 rig, u32 layer, u32 pass);
 void draw_fighters(std::span<u8> ram, u32 layer, u32 pass);
 // fn @ 0x244648(rig): the fighter's cloth.
