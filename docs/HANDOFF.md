@@ -6849,7 +6849,7 @@ times. Nothing was measured on the console.
 | the stage's nodes in floats | | 8.83 M | 3.06 M | | 3.56 M | 2.92 M |
 | the skin's bones, the shadow's, the sword's trail in floats | | 8.83 M | 2.76 M | | 3.56 M | 2.38 M |
 | the divider's ends, the last angles kept, exact | | 7.65 M | 2.68 M | | 3.02 M | 2.31 M |
-| floors and distances by floats where they are sure, exact | | 7.03 M | 2.68 M | | 2.84 M | 2.31 M |
+| floors and distances by floats where they are sure, exact | | 6.97 M | 2.68 M | | 2.83 M | 2.31 M |
 
 (The last lines have no total: they were counted with a newer Vita repository, and the merge of `a06a3fd` made the meshes' part cheaper too.)
 

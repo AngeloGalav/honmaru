@@ -301,15 +301,14 @@ u32 root(u32 x, bool odd) {
     u32 r;
     if (g_roots.find(slot, key, r)) return r | 0x800000u;
     // Likewise the chopped root wherever the exact root's 25th bit (the guard) is 0 (checked on every mantissa and parity).
-    const u64 n = u64(x) << (25 + int(odd)); // X 2^48: its root is sqrt(X) 2^24
-    u64 g = u64(std::sqrt(double(n)));       // (exact to within one; made the floor below)
-    while (g * g > n) --g;
-    while ((g + 1) * (g + 1) <= n) ++g;
+    // n = X 2^48, whose root is sqrt(X) 2^24, exact as a double. A root under 2^25 that is no whole number lies 2^-26 or more from one, so
+    // rounding never takes it there and the whole part is right; what is left of n is under 2^26, and its low half tells it.
+    const u32 g = u32(std::sqrt(double(x) * (odd ? 0x1p26 : 0x1p25)));
     if ((g & 1) == 0) {
-        r = u32(g >> 1);
+        r = g >> 1;
     } else {
-        const int end = root_ends(u32(g), u32(n - g * g));
-        r = end == kUnsettled ? srt_root(x, odd) : (u32(g) + u32(end)) >> 1;
+        const int end = root_ends(g, (x << (odd ? 26 : 25)) - g * g);
+        r = end == kUnsettled ? srt_root(x, odd) : (g + u32(end)) >> 1;
     }
     g_roots.put(slot, key, r);
     return r;
