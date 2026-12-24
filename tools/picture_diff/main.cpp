@@ -1,7 +1,9 @@
 // The game twice, side by side: once with the picture's numbers bit for bit as the console has them, once in ordinary floats. After every
 // frame all of the game's memory, its sound and its picture are compared (docs/dev/PICTURE_FLOATS.md).
 //   t4r_picture_diff <disc image> --frames N [--pad "560:cross,700-720:down"] [--mode 2] [--stage 0] [--kind 1] [--files 9,65]
-//                    [--out DIR] [--same] [--areas]
+//                    [--bot] [--out DIR] [--same] [--areas]
+// Stages 12 to 15 are Tekken Force's and are played as such: their crowd's moves have no room in another kind of fight's memory. --bot: its
+// player walks through the stage by itself, and is never short of life or time.
 // --same: both exact, to see that two runs are the same at all. --areas: where the memory differs, with what is known to be the picture's.
 // Exit: 0 when nothing but the picture's own places differs.
 
@@ -10,6 +12,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <bit>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -69,13 +73,20 @@ u32 buttons(const std::string& script, int frame) { // "560:cross,700-720:down"
     return bits;
 }
 
-// A fight on a stage of one's choice, the computer on both sides (docs/specs/modes.md).
+// A fight on a stage of one's choice, the computer on both sides (docs/specs/modes.md), or one of Tekken Force's stages.
 struct Setup {
+    static constexpr int kForce = 9, kForceStage = 12;
     int stage = -1, kind = -1, files[2] = {-1, -1};
-    void before(std::span<u8> ram, int frame) const {
+    bool bot = false, begun = false;
+    void before(std::span<u8> ram, int frame) {
         constexpr int kAt = 230;
-        for (u32 k = 0; stage >= 0 && k < 9; k++)
+        begun |= rd32(ram, 0x357468) != 0;
+        if (kind == kForce && stage >= 0 && !begun) // its place in the ladder, which has the stage and who waits at its end; the game goes on from there
+            wr32(ram, 0x2A8C28, u32(stage - kForceStage));
+        for (u32 k = 0; kind != kForce && stage >= 0 && k < 9; k++)
             wr32(ram, 0x36C578 + 4 * k, u32(stage));
+        if (bot)
+            walk(ram, frame);
         if (kind >= 0 && frame == kAt) {
             const u32 args[2] = {u32(kind), kind == 1 ? 0u : 1u};
             fight::dispatch_set_sp(0x01FFFF00);
@@ -100,6 +111,25 @@ struct Setup {
         for (u32 k = 0; stage >= 0 && k < 26; k++)
             wr32(ram, 0x36C4B8 + 4 * k, k == u32(stage) ? k : ~0u);
     }
+
+  private:
+    // A hit is enough for its enemies, which give up after two seconds anyway; with none of them out it slides towards the goal.
+    static void walk(std::span<u8> ram, int frame) {
+        if (rd32(ram, 0x2A8BF8) != u32(kForce) || rd32(ram, 0x357D44) != 13 || rd32(ram, 0x357468) == 0)
+            return;
+        const u32 block = rd32(ram, 0x357468), who = rd32(ram, block + 0x7A8);
+        wr32(ram, who + 0x6BC, rd32(ram, who + 0x6C0));
+        wr32(ram, 0x356064, std::max(rd32(ram, 0x356064), 1800u));
+        bool out = false;
+        for (u32 enemy = rd32(ram, block + 0x1B0); enemy != 0; enemy = rd32(ram, enemy + 12))
+            if (const u32 it = rd32(ram, enemy + 4); s32(rd32(ram, it + 0x6BC)) > 0)
+                wr32(ram, it + 0x6BC, frame % 120 == 0 ? 0 : 0x10000), out = true;
+        const float dx = rdf(ram, block + 0x7B0) - rdf(ram, who + 0xE00), dz = rdf(ram, block + 0x7B8) - rdf(ram, who + 0xE08), far = std::hypot(dx, dz);
+        if (out || !(far > 200))
+            return;
+        for (const u32 place : {who, who + 0xE00}) // where its root and its body are
+            wr32(ram, place, std::bit_cast<u32>(rdf(ram, place) + dx / far * 160)), wr32(ram, place + 8, std::bit_cast<u32>(rdf(ram, place + 8) + dz / far * 160));
+    }
 };
 
 // The places that only the drawing uses, as words of the memory with the name of each.
@@ -115,6 +145,10 @@ class Places {
                 for (u32 pass = 0; pass < 2; pass++)
                     list(ram, part + 0xD0 * pass + 0x90);
         list(ram, 0x1CDF5B0), list(ram, 0x1B34900);
+        // The loose pieces' whole stock too: their list may be empty again by the end of the frame.
+        if (const u32 stock = rd32(ram, 0x357330), n = rd32(ram, 0x357334); stock && stock < kRam - 0xC0 * 4096 && n < 4096)
+            for (u32 k = 0; k < n; k++)
+                node(stock + 0xC0 * k);
         for (u32 k = 0; k < 2; k++) // the fighters' rigs
             if (const u32 fighter = rd32(ram, 0x2A9420 + 4 * k); fighter && fighter < kRam - 0x1000)
                 if (const u32 rig = rd32(ram, fighter + 0xF08); rig && rig < kRam - 0x1000)
@@ -133,6 +167,8 @@ class Places {
             return "the sword's trail on the screen (0x1CE15B0)";
         if (at >= 0x1D436C0 && at < 0x1D436D0)
             return "the highest bone that casts the shadow (0x1D436C0)";
+        if (at >= kSorted && at < kSorted + 0x180 * 0xC0 && (at - kSorted) % 0xC0 == 0x88)
+            return "what is seen through, from far to near: the next one (0x1B21930, +0x88)";
         const auto it = known_.find(at);
         return it == known_.end() ? nullptr : it->second;
     }
@@ -158,6 +194,7 @@ class Places {
     std::map<u32, const char*> known_;
 
   public:
+    static constexpr u32 kSorted = 0x1B21930; // 0x180 entries, made and used up by each frame's drawing
     static constexpr const char* kSeen = "stage node: whether it is seen (the byte +0xA4)";
 };
 
@@ -177,11 +214,16 @@ int main(int argc, char** argv) {
         else if (a == "--stage") setup.stage = std::atoi(next());
         else if (a == "--kind") setup.kind = std::atoi(next());
         else if (a == "--files") std::sscanf(next(), "%d,%d", &setup.files[0], &setup.files[1]);
+        else if (a == "--bot") setup.bot = true;
         else if (a == "--out") out = next();
         else if (a == "--same") same = true;
         else if (a == "--areas") areas = true;
         else from = a;
     }
+    if (setup.stage >= Setup::kForceStage && setup.kind < 0)
+        setup.kind = Setup::kForce;
+    if (setup.stage > 15 || (setup.stage >= 0 && (setup.stage >= Setup::kForceStage) != (setup.kind == Setup::kForce)))
+        return std::fprintf(stderr, "stages 12 to 15 are Tekken Force's (--kind 9), and the others are not\n"), 2;
     auto* other = static_cast<Shared*>(mmap(nullptr, sizeof(Shared), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0));
     if (other == MAP_FAILED)
         return std::perror("mmap"), 1;

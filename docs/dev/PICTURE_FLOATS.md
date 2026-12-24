@@ -43,8 +43,12 @@ Places that may differ, because only the drawing reads them:
 - of a stage node: +0x40 to +0x4F and +0x60 to +0x6F (its places before the camera), +0x74 (how much of it shows), +0x78 and +0x7C (its texture's
   shift), +0x88 (the next one drawn), the byte +0xA4 (whether it is seen). The other bytes of that word are the game's and are compared.
 - 0x40 bytes a bone at rig +0x190 (its bones from their rest to the camera); 0x1D436C0 to 0x1D436CF (the highest bone that casts the shadow);
-  0x1CE15B0 and 75 times 0x60 bytes (the sword's trail on the screen).
+  0x1CE15B0 and 75 times 0x60 bytes (the sword's trail on the screen);
+- +0x88 of the 0x180 entries at 0x1B21930 (what is seen through, from far to near): made and used up by each frame's drawing. The loose pieces are
+  stage nodes too; they are taken from their stock (0x357330, 0x357334), since their list may be empty again by the end of the frame.
 
-**Not every stage comes by the demo** (`--kind 1`): it leaves some out, and asked for 11 or 14 it shows another. The tool prints the stage it ended on.
-Stage 11 comes by the ladder: `--stage 11 --pad 230:cross,560:cross,760:start`. Stages 12 to 15 are Tekken Force's; an ordinary fight there stops with
-"read past end of buffer", in the core before this work too.
+**Not every stage comes by the demo** (`--kind 1`): it leaves some out, and asked for 11 it shows another. The tool prints the stage it ended on.
+Stage 11 comes by the ladder: `--stage 11 --pad 230:cross,560:cross,760:start`. Stages 12 to 15 are Tekken Force's, and
+the tool plays them as such (kind 9, at the stage's place in the ladder): `--stage 14 --pad 560:cross,760:start`. With `--bot` the player walks
+through the stage by itself, and is never short of life or time. In another kind of fight these stages stop with "read past end of buffer", in the
+core before this work too: they come with eight sets of moves, and there player 1's moves are loaded over the crowd's. The game never asks for it.

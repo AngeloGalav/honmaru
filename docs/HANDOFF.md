@@ -6870,7 +6870,11 @@ times. Nothing was measured on the console.
   heights and `cpu_ai_tick`; the nine runs again, one of them now the real stage 11 (by the ladder).
 - **The final code (`3571ac2`), verified:** the whole differential suite, 1,591 of 1,593, the two known failures (`record_scan`, `mode4_challenger`); eight runs with the picture exact, the same memory, picture and sound in
   every frame as `b50b301` on the PC (1,500 frames), and the same on the ARM build under qemu as on the PC (1,000 frames).
-- **Not verified:** stage 14. Stages 12 to 15 are Tekken Force's, and an ordinary fight there stops with "read past end of buffer", before this work too.
+- **Stage 14, and 12, 13 and 15, verified** as what they are, Tekken Force's: the test had asked for them in an ordinary fight, where their crowd's moves have no room (player 1's are loaded over them; read from both
+  layouts, not tried on the original). The core is unchanged; `t4r_picture_diff` now starts Tekken Force for them, with `--bot` to walk through. Each stage 3,900 frames with the bot and 1,500 with scripted moves: floats
+  against exact, no other byte of the memory and no sound differs; with the picture exact, memory, picture and sound are `b50b301`'s in every frame (PC). The bot crosses all of stage 14 (60 beaten) up to KAZUYA; on 13 and
+  15 it stops at a wall part of the way, and no stage's end page was reached. The picture: 510 to 3,600 pixels a frame differ at all, 0.9 to 5.8 by more than 16, at most 427 in one; the worst frame of each
+  stage was looked at, nothing is torn or missing. Not run: the ARM build on these stages.
 - **For whoever has `core/gs/`:** `Images::put_one` with `Vram::row` and `psm_info` is now the dearest thing in the lists: 0.81 M of 3.06 M instructions, for 92 images a frame that did not change.
 
 **Next step:** what the last lines name: do not send the painting again, make the fight's meshes and textures while loading; Practice's 1,202 pieces; then the other registers and textures nothing reads.
