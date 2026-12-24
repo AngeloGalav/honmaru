@@ -6,6 +6,7 @@
 #include "sdk/acos.h"
 
 #include "base/ee_float.h"
+#include "base/memo.h"
 #include "sdk/sqrt.h"
 
 namespace t4r::sdk {
@@ -49,7 +50,7 @@ u32 poly_b(u32 u) {
 
 } // namespace
 
-u32 ieee754_acosf(u32 x) {
+static u32 ieee754_acosf_of(u32 x) {
     const u32 ix = ee::abs(x);
     if (ix == kOne)
         return (x & 0x80000000u) ? kPi : 0u; // acos(-1) / acos(+1)
@@ -88,6 +89,12 @@ u32 ieee754_acosf(u32 x) {
     u32 f0 = ee::add(ee::mul(r, s), corr);
     f0 = ee::add(s_hi, f0);
     return ee::add(f0, f0);
+}
+u32 ieee754_acosf(u32 x) {
+    static constinit Memo32<> s_last;
+    u32 r[1];
+    s_last.get(x, r, [x](u32* to) { *to = ieee754_acosf_of(x); });
+    return r[0];
 }
 
 u32 acosf(u32 x) { return ieee754_acosf(x); }

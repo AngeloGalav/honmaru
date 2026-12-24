@@ -1,10 +1,12 @@
 // The EE's arithmetic in its quick forms against the slow ones it was measured with: the multiplier's lost carry in short, and four
 // numbers at a time (core/base/ee_vec.h), which only an ARM build has. No disc needed.
-//   ee_vec_test [millions of rounds, default 4]
+//   ee_vec_test [millions of rounds, default 4] [seed]
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 
+#include "base/certain.h"
 #include "base/ee_vec.h"
 
 using namespace t4r;
@@ -60,15 +62,89 @@ bool carry(u32 x, u32 y) {
     four(r[0], r[1], r[2], r[3], a, b), four(r[4], r[5], r[6], r[7], c, d), four(a, b, c, d, e, f), four(e, f, plus, 0, s, k);
     return ((s & 0xFFFF) + (k & 0xFFFF)) >> 16;
 }
+// The divider's recurrence, digit by digit, in 64 bits and with no tricks (ee_float.cpp tells how it was measured): a remainder in sum and
+// carry form with `point` fraction bits, a digit of -1, 0 or 1 from the top of both, and what the digit adds.
+int digit(u64 vs, u64 vc, int point) {
+    const u32 top = u32((vs >> (point - 2)) + (vc >> (point - 2))) & 7, low = u32((vs | vc) >> (point - 3)) & 1;
+    return top == 7 || (top == 0 && !low) ? 0 : top >= 4 ? -1 : 1;
+}
+u32 quotient(u32 x, u32 y) {
+    const u64 all = 0xFFFFFFFF, d = u64(y) << 1;
+    u64 s = x, c = 0, vs = s, vc = 0;
+    s64 q = 0;
+    for (int j = 0; j < 25; j++) {
+        const int k = digit(vs, vc, 25);
+        const u64 s2 = s << 1 & all, c2 = c << 1 & all, m = k == 0 ? 0 : k > 0 ? ~d & all : d;
+        s = s2 ^ c2 ^ m, c = (((s2 & c2) | (s2 & m) | (c2 & m)) << 1 | (k > 0)) & all;
+        vs = k ? s : s2, vc = k ? c : c2, q = 2 * q + k;
+    }
+    return u32(q >> (q >> 24 ? 1 : 0)) & 0xFFFFFF;
+}
+u32 root(u32 x, bool odd) {
+    const u64 all = 0xFFFFFFFF;
+    u64 s = u64(x) << int(odd), c = 0, vs = s, vc = 0;
+    s64 r = 0;
+    for (int j = 0; j < 25; j++) {
+        const int k = digit(vs, vc, 26);
+        const s64 step = s64(1) << (24 - j);
+        const u64 s2 = s << 1 & all, c2 = c << 1 & all, m = (k == 0 ? 0 : k > 0 ? ~u64(r + step) : u64(r - step)) & (all ^ 1);
+        s = s2 ^ c2 ^ m, c = (((s2 & c2) | (s2 & m) | (c2 & m)) << 1 | (k > 0 ? 2 : 0)) & all;
+        vs = k ? s : s2, vc = k ? c : c2, r += 2 * step * k;
+    }
+    return u32(r >> 2) & 0xFFFFFF;
+}
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc > 2)
+        state += u64(std::atoi(argv[2])) * 0x2545F4914F6CDD1Dull; // another run of numbers
     const u32 rounds = u32((argc > 1 ? std::atof(argv[1]) : 4) * 1e6);
     u64 bad = 0, tried = 0;
     for (u32 y = 0; y < 0x10000; y++)
         for (const u32 x : {0x800000u, 0xFF0000u, 0xA50000u, 0x800000u | (any() & 0x7F0000), 0x800000u | (any() & 0x7FFFFF), 0x800000u | (any() & 0x7FFFFF)})
             bad += ee::lost_carry(x, 0x800000 | y) != carry(x, 0x800000 | y), tried++;
     std::printf("the lost carry: %llu tried, %llu differ\n", (unsigned long long)tried, (unsigned long long)bad);
+    u64 quick[4] = {};
+    for (u32 n = 0; n < rounds; n++) { // one at a time, against the slow ones
+        const u32 a = n & 1 ? number() : tame(), b = n % 8 == 0 ? (a ^ 0x80000000u) + (any() & 7) : n & 2 ? number() : tame();
+        quick[0] += ee::fast::add(a, b) != ee::add(a, b, ee::Round::Chop);
+        quick[1] += ee::fast::mul(a, b) != ee::mul(a, b, nullptr);
+        for (const int bits : {0, 4, 12, 15}) {
+            const double v = std::trunc(std::ldexp(ee::to_double(a), bits));
+            quick[2] += ee::to_fixed(a, bits) != (v >= 2147483647.0 ? 0x7FFFFFFF : v <= -2147483648.0 ? s32(0x80000000u) : s32(v));
+        }
+        quick[3] += double(ee::to_host(a)) != ee::to_double(a) && (a >> 23 & 255) != 255;
+    }
+    std::printf("one at a time: add %llu, mul %llu, to_fixed %llu, to_host %llu differ\n", (unsigned long long)quick[0], (unsigned long long)quick[1],
+                (unsigned long long)quick[2], (unsigned long long)quick[3]);
+    bad += quick[0] + quick[1] + quick[2] + quick[3];
+    u64 slow[2] = {};
+    for (u32 n = 0; n < rounds; n++) {
+        const u32 x = 0x800000 | (n & 3 ? any() & 0x7FFFFF : any() & 0x7F0000), y = 0x800000 | (n & 12 ? any() & 0x7FFFFF : any() & 0x7F0000);
+        slow[0] += (ee::div(0x3F800000 | (x & 0x7FFFFF), 0x3F800000 | (y & 0x7FFFFF)) & 0x7FFFFF) != (quotient(x, y) & 0x7FFFFF);
+        slow[1] += (ee::sqrt((n & 1 ? 0x3F800000 : 0x40000000) | (x & 0x7FFFFF)) & 0x7FFFFF) != (root(x, !(n & 1)) & 0x7FFFFF);
+    }
+    std::printf("against the divider digit by digit: %llu quotients, %llu roots differ\n", (unsigned long long)slow[0], (unsigned long long)slow[1]);
+    u64 all = 0;
+    const u32 part = argc > 2 ? u32(std::atoi(argv[2])) & 7 : 0; // every root there is, an eighth by the seed
+    for (u32 k = part; k < 1u << 24; k += 8)
+        all += (ee::sqrt(k + 0x3F800000) & 0x7FFFFF) != (root(0x800000 | (k & 0x7FFFFF), k >> 23 & 1) & 0x7FFFFF);
+    std::printf("every eighth root from %u: %llu differ\n", part, (unsigned long long)all);
+    bad += slow[0] + slow[1] + all;
+    u64 sides[3] = {}, wrongs = 0; // what floats say of a distance where they are sure
+    for (u32 n = 0; n < rounds; n++) {
+        const auto place = [&] { return n % 4 == 3 ? number() : (any() & 0x80000000u) | (127 + any() % 14) << 23 | (any() & 0x7FFFFF); };
+        const u32 ax = place(), az = place(), bx = n & 4 ? ax + any() % 4096 : place(), bz = n & 8 ? az + any() % 4096 : place(), dx = ee::sub(ax, bx), dz = ee::sub(az, bz);
+        const u32 square = ee::madd(ee::mul(dx, dx, nullptr), dz, dz, nullptr);
+        const u32 limit = n % 5 == 0 ? number() : square + any() % 8192 - 4096; // often a hair away
+        const auto side = ee::square_distance(ax, az, bx, bz, limit);
+        const int is = ee::compare(square, limit);
+        sides[int(side)]++, wrongs += side == ee::Side::within ? is >= 0 : side == ee::Side::beyond && is <= 0;
+    }
+    std::printf("distances: %llu wrong\n", (unsigned long long)wrongs);
+    if (!sides[1] || !sides[2])
+        wrongs++;
+    bad += wrongs;
 #if T4R_EE_VEC
     u64 wrong[4] = {};
     for (u32 n = 0; n < rounds; n++) {
@@ -112,6 +188,30 @@ int main(int argc, char** argv) {
             wrong[3] += to[k] != x;
         }
     }
+    u64 turns = 0, thirds = 0;
+    for (u32 n = 0; n < rounds / 4; n++) {
+        u32 q[4], r[12];
+        for (u32& x : q)
+            x = n % 4 == 3 ? number() : n % 4 == 2 ? tame() : any() % 9 == 0 ? any() & 0x80000000u : (any() & 0x80000000u) | (118 + any() % 9) << 23 | (any() & 0x7FFFFF);
+        ee::v4::quat_rows(q, r);
+        const auto two = [](u32 x) { return ee::add(x, x); };
+        const auto less = [](u32 x) { return ee::sub(ee::sub(0x3F800000, x), x); };
+        const auto by = [&](u32 a, u32 b) { return ee::mul(q[a], q[b], nullptr); };
+        const u32 w[12] = {less(ee::add(by(1, 1), by(2, 2))), two(ee::sub(by(1, 0), by(3, 2))), two(ee::add(by(2, 0), by(3, 1))), 0,
+                           two(ee::add(by(1, 0), by(3, 2))), less(ee::add(by(0, 0), by(2, 2))), two(ee::sub(by(2, 1), by(3, 0))), 0,
+                           two(ee::sub(by(2, 0), by(3, 1))), two(ee::add(by(2, 1), by(3, 0))), less(ee::add(by(0, 0), by(1, 1))), 0};
+        for (u32 k = 0; k < 12; k++)
+            turns += r[k] != w[k];
+        for (u32 k = 0; k < 16; k++) // three rows only: the fourth is -0 by 0
+            m[k] = k > 11 ? 0x80000000u : n % 4 ? tame() : number(), v[k] = k % 4 == 3 ? 0 : n % 4 ? tame() : number();
+        ee::v4::rows(m, v, to, 3);
+        for (u32 k = 0; k < 12; k++) {
+            const u32* x = v + (k & ~3u);
+            thirds += to[k] != ee::madd(ee::madd(ee::mul(m[k & 3], x[0], nullptr), m[4 + (k & 3)], x[1], nullptr), m[8 + (k & 3)], x[2], nullptr);
+        }
+    }
+    std::printf("quaternions' turns: %llu, three rows: %llu differ\n", (unsigned long long)turns, (unsigned long long)thirds);
+    bad += turns + thirds;
     std::printf("four at a time, %u rounds: add %llu, mul %llu, madd %llu, rows %llu differ\n", rounds, (unsigned long long)wrong[0], (unsigned long long)wrong[1],
                 (unsigned long long)wrong[2], (unsigned long long)wrong[3]);
     bad += wrong[0] + wrong[1] + wrong[2] + wrong[3];

@@ -2,6 +2,13 @@
 
 Current state of the Tekken 4 matching decomp. Update after every significant result; keep earlier entries.
 
+## 2026-12-24: the cheaper exact maths of `speed/core` merged
+
+- `speed/core` up to `8140b1d`: `core/base/{certain,memo}.h`, `core/fight/real.h`, floats for the picture only (`docs/dev/PICTURE_FLOATS.md`).
+- **Verified** on the merged core: the full differential suite, 1,593 jobs, 1,591 pass; the two that fail are the known ones (`record_scan` and `mode4_challenger`, practice_mode).
+  `t4r_picture_diff` on stages 0, 3 and 9, 1,000 frames each: no other memory word, the same sound. Pictures of six stages differ clearly in 16 pixels at most.
+- The fight on stage 0 (`--kind 1 --files 9,65`) went from 22.2 to 12.4 million ARM instructions a frame (counted, not timed on a console).
+
 ## 2026-12-24: a painter may light, mirror and throw the parts itself
 
 - `Painter::shades` (a part's `MeshShade`) and `Painter::silhouettes`: the parts it takes go to it as meshes, with `MeshPlace::lit`; the rest is placed here as before. The PC's painter takes none and draws as before.
@@ -6842,5 +6849,45 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 - **Drawing on another thread** (2026-12-24): the thread checker (GCC's `-fsanitize=thread`) never ran on a program with `Gs` before: it stops at `shade`'s two versions, now left out for it. It then found the list's reader
   sharing memory with the next frame's writer in two places, both older than the native drawing: the frame's registers (the same values each time) and a shadow's strength. Mended; seven games of 1,100 frames without a report.
 - The Vita port is being worked on again (Angelo, 2026-12-24).
+
+## 2026-12-24 — J9: a lighter core (branch `speed/core`)
+
+Instructions a frame on the ARM build, counted by qemu (`tools/arm_cost.sh` of the Vita repository, frames 800 to 820 of the demo's fight on stage 0; frames 1100 to 1120 of the story's first fight). They are not
+times. Nothing was measured on the console.
+
+| | demo: all | demo: the game's step | demo: lists | story: all | story: step | story: lists |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `b50b301` | 29.08 M | 11.78 M | 6.29 M | 16.07 M | 4.10 M | 6.16 M |
+| `b2c3d59`, exact as before | 24.25 M | 8.85 M | 5.12 M | 13.76 M | 3.57 M | 4.74 M |
+| the stage's nodes in floats | | 8.83 M | 3.06 M | | 3.56 M | 2.92 M |
+| the skin's bones, the shadow's, the sword's trail in floats | | 8.83 M | 2.76 M | | 3.56 M | 2.38 M |
+| the divider's ends, the last angles kept, exact | | 7.65 M | 2.68 M | | 3.02 M | 2.31 M |
+| floors and distances by floats where they are sure, exact | | 6.97 M | 2.68 M | | 2.83 M | 2.31 M |
+
+(The last lines have no total: they were counted with a newer Vita repository, and the merge of `a06a3fd` made the meshes' part cheaper too.)
+
+- **Exact, cheaper:** the product, the divider and the root; the rig builder without the flags nobody reads; roots and sums left out whose outcome is certain; the bind pose's inverses kept. **Verified:** 1,591 of 1,593
+  differential jobs (the two known failures, `record_scan` and `mode4_challenger`); the arithmetic against the slow version on ARM and x86, 8 runs of a million rounds; nine scripted runs of 1,500 frames with the same
+  memory, picture and sound in every frame against `b50b301` (two of the nine, meant for stages 11 and 14, showed another stage).
+- **In ordinary floats, for the picture alone:** the stage's nodes from their place to the sink, and `stage_object_update`. [dev/PICTURE_FLOATS.md](dev/PICTURE_FLOATS.md) has the callers of the exact arithmetic, sorted, and
+  the places of the memory that may differ. New tool `t4r_picture_diff`: two games side by side, all memory, sound and picture after every frame. **Verified** on stages 0, 3, 6, 9 and 11, the story's fight and one with
+  scripted moves, 1,500 frames each: no other byte of the memory and no sound differs. The picture (640 by 448, 286,720 pixels): 200 to 2,300 pixels a frame differ at all, 0.6 to 3.4 by more than 16 of 255, at most
+  517 in one frame, speckles in the floor's texture; the two worst frames were looked at, nothing is torn or missing.
+- **The second lot** (the bones for the skin and the shadow, the sword's trail): the same seven runs, again no other byte and no sound. 290 to 2,350 pixels a frame differ at all, 1 to 5.4 by more than 16.
+- **The divider and the root, shorter:** which of its two possible results the unit ends on often shows from the last digits alone (`ee_float.cpp`, `Back`); about 43 of 100 quotients and 73 of 100 roots that needed the 25
+  digits no longer do. **Verified** against the digit-by-digit version: all 16.7 M roots, 10 M quotients, on ARM and x86. **The last angles kept** (`core/base/memo.h`): of the calls of `sinf`, `cosf`, `atanf`, `acosf` and
+  the two sines of VU0, 40 to 93 of 100 ask for one of the last 256. **Verified:** the differential tests of `sdk_`, `rig_builder`, `cpu_ai_tick` and the Euler matrices; nine runs of 1,500 frames with the picture exact:
+  memory, picture and sound the same as `b50b301`'s in every frame.
+- **Floats that only answer when it is not close** (`core/base/certain.h`): is a point in a cell's circle, in a floor polygon, is a bystander nearer. Where rounding could change the answer the exact way still decides (1 in
+  200 of the polygons tried). **Verified:** 20 million polygons, half of the points on or next to an edge or a corner, and 10 million distances against the exact answers, on ARM and x86; the differential tests of the floor
+  heights and `cpu_ai_tick`; the nine runs again, one of them now the real stage 11 (by the ladder).
+- **The final code (`3571ac2`), verified:** the whole differential suite, 1,591 of 1,593, the two known failures (`record_scan`, `mode4_challenger`); eight runs with the picture exact, the same memory, picture and sound in
+  every frame as `b50b301` on the PC (1,500 frames), and the same on the ARM build under qemu as on the PC (1,000 frames).
+- **Stage 14, and 12, 13 and 15, verified** as what they are, Tekken Force's: the test had asked for them in an ordinary fight, where their crowd's moves have no room (player 1's are loaded over them; read from both
+  layouts, not tried on the original). The core is unchanged; `t4r_picture_diff` now starts Tekken Force for them, with `--bot` to walk through. Each stage 3,900 frames with the bot and 1,500 with scripted moves: floats
+  against exact, no other byte of the memory and no sound differs; with the picture exact, memory, picture and sound are `b50b301`'s in every frame (PC). The bot crosses all of stage 14 (60 beaten) up to KAZUYA; on 13 and
+  15 it stops at a wall part of the way, and no stage's end page was reached. The picture: 510 to 3,600 pixels a frame differ at all, 0.9 to 5.8 by more than 16, at most 427 in one; the worst frame of each
+  stage was looked at, nothing is torn or missing. Not run: the ARM build on these stages.
+- **For whoever has `core/gs/`:** `Images::put_one` with `Vram::row` and `psm_info` is now the dearest thing in the lists: 0.81 M of 3.06 M instructions, for 92 images a frame that did not change.
 
 **Next step:** what the last lines name: do not send the painting again, make the fight's meshes and textures while loading; Practice's 1,202 pieces; then the other registers and textures nothing reads.

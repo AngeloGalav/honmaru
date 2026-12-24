@@ -2,6 +2,7 @@
 
 #include "fight/body_pose.h"
 
+#include "base/memo.h"
 #include "fight/vec4.h"
 #include "fight/yaw.h"
 
@@ -17,7 +18,7 @@ constexpr u32 kChannelBone = 0x2DBA00; // s16[23]: body channel -> node (runtime
 
 // fn @ 0x18D968: the VU0 sine polynomial at t = pi/2 -+ a (c, the cosine of a), then
 // s = +-sqrt(1 - c*c) with the sign of a. Returns {s, c}.
-std::array<u32, 2> vu_sincos(u32 a) {
+static std::array<u32, 2> sincos_of(u32 a) {
     constexpr u32 c0 = 0x362E9C14, c1 = 0xB94FB21F, c2 = 0x3C08873E, c3 = 0xBE2AAAA4; // f32[4]@0x2D89B0
     const bool neg = lt(a, 0);
     const u32 t = neg ? ee::add(kPio2, a) : ee::sub(kPio2, a);
@@ -30,6 +31,15 @@ std::array<u32, 2> vu_sincos(u32 a) {
     c = ee::add(0, c);
     const u32 q = ee::sqrt(ee::sub(kOne, ee::mul(c, c)));
     return {neg ? ee::sub(0, q) : ee::add(0, q), c};
+}
+std::array<u32, 2> vu_sincos(u32 a) {
+    static constinit Memo32<2> s_last;
+    u32 r[2];
+    s_last.get(a, r, [a](u32* to) {
+        const auto [s, c] = sincos_of(a);
+        to[0] = s, to[1] = c;
+    });
+    return {r[0], r[1]};
 }
 
 // ACC = p * s; ACC[lane] += q[lane] * 1.0; result = ACC + r * u (the routine's vmula/vmadda/vmadd).

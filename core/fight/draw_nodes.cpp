@@ -4,11 +4,13 @@
 
 #include "fight/draw_pen.h"
 
+#include <cmath>
 #include <initializer_list>
 #include <vector>
 
 #include "base/ee_float.h"
 #include "fight/draw_fighters.h"
+#include "fight/real.h"
 #include "fight/stage_fade.h"
 #include "sdk/rand.h"
 #include "sdk/trig.h"
@@ -346,6 +348,50 @@ V4 shadow_lamp(ByteSpan ram) {
     return lt(v.v[1], 0) ? scale3(v, 0xBF800000) : v;
 }
 
+// A node without packets, in ordinary floats from its place to the sink: nothing of this goes back into the game's memory. False: it is
+// one that must go the other way.
+bool draw_node_plain(std::span<u8> ram, u32 node) {
+    if (!s_models || exact_picture || ram[node + 0xA5] == 1 || !s_models->has(ram, rd32(ram, node + 0x98)))
+        return false;
+    const auto f = [&](u32 at) { return ee::to_host(rd32(ram, at)); };
+    const u32 material = rd32(ram, rd32(ram, node + 0x84) + 0x50);
+    gs::ModelAt at;
+    Rows4 world = Rows4::ram(ram, node);
+    if (material & 0x2000) { // turned to the camera
+        float d[4];
+        (Real4::ram(ram.data() + kView + 0x80) + world.r[3] * -1).to(d);
+        const float far = d[0] * d[0] + d[1] * d[1] + d[2] * d[2], by = far > 0 ? 1 / std::sqrt(far) : 0, x = d[0] * by, z = d[2] * by;
+        const float turn[3][4] = {{z, 0, -x, 0}, {0, 1, 0, 0}, {x, 0, z, 0}};
+        for (u32 k = 0; k < 3; k++)
+            world.r[k] = Real4::at(turn[k]);
+    }
+    const Rows4 screen = Rows4::ram(ram, kView + 0x40), view = Rows4::ram(ram, kView), lights = Rows4::ram(ram, 0x2C6770);
+    for (u32 k = 0; k < 4; k++) {
+        world.r[k].to(at.world[k]);
+        moved(screen.r, world.r[k]).to(at.clip[k]);
+        moved(view.r, world.r[k]).to(at.view[k]);
+        lights.r[k].to(at.lights[k]);
+    }
+    for (u32 k = 0; k < 3; k++)
+        at.view[3][k] = f(kView + 0x80 + 4 * k);
+    // The lamps as the node sees them: by its turn's transpose, which a transposed product spares.
+    float lamp[3][4];
+    for (u32 k = 0; k < 3; k++)
+        for (u32 j = 0; j < 4; j++)
+            lamp[k][j] = f(0x2C67B0 + 16 * j + 4 * k);
+    const Real4 lamps[3] = {Real4::at(lamp[0]), Real4::at(lamp[1]), Real4::at(lamp[2])};
+    for (u32 k = 0; k < 3; k++)
+        turned(lamps, world.r[k]).to(at.lamps[k]);
+    at.lights[3][3] = f(node + 0x74); // how much of it shows
+    at.fog = at.lights[1][3], at.fog_by_w = at.lights[0][3], at.alpha = at.lights[3][3];
+    // The picture's half and the cut's over the same distance.
+    at.across = 320 * f(kGuard) / f(kPlanes), at.down = 224 * f(kGuard + 0x14) / f(kPlanes + 0x14), at.near = -f(kPlanes + 0x38) / (f(kPlanes + 0x28) + 1);
+    at.scroll[0] = f(node + 0x78), at.scroll[1] = f(node + 0x7C), at.turned = material & 0x1000;
+    at.cut = ram[node + 0xA4] == 2;
+    draw_model_mark(ram, s_models->add(at));
+    return true;
+}
+
 void draw_node(std::span<u8> ram, StepCall call, u32 node, NodeMatrices& m) {
     const Out out{ram, call};
     Mat back = rigid_inverse(m.world);
@@ -405,6 +451,8 @@ void draw_nodes(std::span<u8> ram, StepCall call, u32 root, u32 pass, u32 fighte
         wr32(ram, node + 0x88, 0);
     }
     for (u32 node = rd32(ram, root + 0x88); node; node = rd32(ram, node + 0x88)) {
+        if (draw_node_plain(ram, node))
+            continue;
         NodeMatrices m = node_matrices(ram, call, node, fighter, sp);
         draw_node(ram, call, node, m);
     }

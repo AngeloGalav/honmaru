@@ -86,6 +86,7 @@ T4R_EE_INLINE Q rows(const Q m[4], Q v) {
     return madd(madd(madd(mul(m[0], vdupq_lane_u32(lo, 0)), m[1], vdupq_lane_u32(lo, 1)), m[2], vdupq_lane_u32(hi, 0)), m[3], vdupq_lane_u32(hi, 1));
 }
 void rows(const u32* m, const u32* v, u32* to, u32 n); // n vectors of four
+void quat_rows(const u32 q[4], u32 to[12]);             // the turn of a quaternion (fight/yaw.cpp has it one by one): three rows, the fourth numbers 0
 
 } // namespace t4r::ee::v4
 #endif

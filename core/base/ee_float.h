@@ -52,7 +52,14 @@ u32 from_double(double v, Round r, Flags* f = nullptr);
 // Host float -> PS2 float: denormals flush to zero, Inf -> +-max, NaN -> +max.
 u32 from_host(float v);
 // PS2 float -> host float for reporting (exponent 255 clamps to +-FLT_MAX).
-float to_host(u32 bits);
+inline float to_host(u32 bits) {
+    const u32 e = (bits >> 23) & 0xFF;
+    if (e == 0) bits &= 0x80000000u;
+    if (e == 255) bits = (bits & 0x80000000u) | 0x7F7FFFFFu;
+    float v;
+    std::memcpy(&v, &bits, 4);
+    return v;
+}
 
 u32 add(u32 a, u32 b, Round r, Flags* f = nullptr);
 u32 sub(u32 a, u32 b, Round r, Flags* f = nullptr);
@@ -160,28 +167,27 @@ T4R_EE_INLINE u32 mul(u32 a, u32 b) {
     const u32 sign = (a ^ b) & 0x80000000u;
     const u32 ea = (a >> 23) & 0xFF, eb = (b >> 23) & 0xFF;
     if (!ea || !eb) return sign;
-    const u64 p = u64((a & 0x7FFFFFu) | 0x800000u) * u64((b & 0x7FFFFFu) | 0x800000u); // [2^46, 2^48), exact
-    const u32 hi = u32(p >> 47);
+    // Both mantissas at the top of their words: the high word of the product has all that is kept, in its first 24 bits.
+    u32 h = u32((u64((a << 8) | 0x80000000u) * ((b << 8) | 0x80000000u)) >> 32);
+    s32 e = s32(ea + eb) - 126;
+    if (!(h >> 31)) h <<= 1, --e;
     // The multiplier's lost carry can only move a product whose bits below its last place are under 2^16.
-    if ((p & ((u64(1) << (23 + hi)) - 1)) < (u64(1) << 16) && (b & 0xFFFF)) return ee::mul(a, b, nullptr);
-    const s32 e = s32(ea + eb) - 127 + s32(hi);
-    const u32 m = u32(p >> (23 + hi)) & 0x7FFFFFu; // chopped
-    if (e <= 0) return sign;
-    if (e > 255) return sign | 0x7FFFFFFFu;
-    return sign | (u32(e) << 23) | m;
+    if (!(h & 0xFF) && (b & 0xFFFF)) return ee::mul(a, b, nullptr);
+    if (u32(e - 1) >= 255) return e <= 0 ? sign : sign | 0x7FFFFFFFu;
+    return sign | ((u32(e - 1) << 23) + (h >> 8)); // the mantissa's own first bit makes the exponent whole
 }
 // Divide and square root: the divider's recurrence, out of line.
 T4R_EE_INLINE u32 div(u32 a, u32 b) { return ee::div(a, b); }
 T4R_EE_INLINE u32 sqrt(u32 a) { return ee::sqrt(a); }
 // Float to int (truncates toward zero, saturates) and int to float (chopped to 24 bits) in integer arithmetic.
-T4R_EE_INLINE s32 to_int(u32 a) {
-    const u32 e = (a >> 23) & 0xFF;
+T4R_EE_INLINE s32 to_int_of(u32 a, s32 e) { // with e for its exponent
     if (e < 127) return 0; // below 1 (exponent 0 included)
     if (e >= 127 + 31) return (a & 0x80000000u) ? s32(0x80000000u) : s32(0x7FFFFFFF);
     const u32 m = (a & 0x7FFFFFu) | 0x800000u;
     const u32 mag = e >= 150 ? m << (e - 150) : m >> (150 - e);
     return (a & 0x80000000u) ? s32(0u - mag) : s32(mag);
 }
+T4R_EE_INLINE s32 to_int(u32 a) { return to_int_of(a, s32((a >> 23) & 0xFF)); }
 T4R_EE_INLINE u32 from_int(s32 v) {
     if (v == 0) return 0;
     const u32 sign = v < 0 ? 0x80000000u : 0u;

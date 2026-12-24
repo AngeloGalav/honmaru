@@ -2,6 +2,7 @@
 // THIRD-PARTY-NOTICES.md): GT3's program versions, locator and disc classes replaced by program.h.
 
 #include "asm.h"
+#include "fight/real.h"
 #include "harness.h"
 #include "program.h"
 
@@ -104,6 +105,7 @@ int float_check(const char* library, long millions); // float_check.cpp
 }
 
 int main(int argc, char** argv) {
+    fight::exact_picture = true; // the original is what the ports are compared with
     if ((argc == 3 || argc == 4) && std::string(argv[1]) == "--float-check")
         return t4r::diff::float_check(argv[2], argc == 4 ? std::atol(argv[3]) : 100);
     std::string disc, filter, call_addr, probe_file;

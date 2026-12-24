@@ -78,15 +78,6 @@ u32 from_host(float v) {
     return b;
 }
 
-float to_host(u32 bits) {
-    u32 e = (bits >> 23) & 0xFF;
-    if (e == 0) return (bits & 0x80000000u) ? -0.0f : 0.0f;
-    if (e == 255) return (bits & 0x80000000u) ? -FLT_MAX : FLT_MAX;
-    float v;
-    std::memcpy(&v, &bits, 4);
-    return v;
-}
-
 // Drops the low bits of the smaller operand like the PS2 adder's alignment
 // (one guard bit, no sticky bit). Operands with exponent 0 are already zero.
 static void align_operands(u32& a, u32& b) {
@@ -194,12 +185,11 @@ u32 srt_quotient(u32 x, u32 y) {
     for (int j = 0; j < 25; ++j) {
         const u32 s2 = s << 1, c2 = c << 1, x2 = s2 ^ c2, a2 = s2 & c2;
         const u32 top = ((vs >> 23) + (vc >> 23)) & 7, low = ((vs | vc) >> 22) & 1;
-        const u32 zero = 0 - ((0xC001u >> (top * 2 + low)) & 1), neg = 0 - (top >> 2); // 0: top 0 with low 0, or top 7
-        const u32 plus = ~zero & ~neg, minus = ~zero & neg;
-        s = (x2 & zero) | ((x2 ^ nd) & plus) | ((x2 ^ d) & minus);
-        c = ((a2 << 1) & zero) | ((((a2 | (x2 & nd)) << 1) | 1) & plus) | (((a2 | (x2 & d)) << 1) & minus);
-        vs = (s2 & zero) | (s & ~zero), vc = (c2 & zero) | (c & ~zero);
-        q = q * 2 + (plus & 1) - (minus & 1);
+        const u32 some = ((0xC001u >> (top * 2 + low)) & 1) - 1, neg = 0 - (top >> 2); // digit 0: top 0 with low 0, or top 7
+        const u32 m = (nd ^ neg) & some, plus = some & ~neg & 1; // -d, d (which is ~nd) or nothing goes in
+        s = x2 ^ m, c = ((a2 | (x2 & m)) << 1) | plus;
+        vs = s2 ^ ((s2 ^ s) & some), vc = c2 ^ ((c2 ^ c) & some);
+        q = q * 2 + plus - (some & neg & 1);
     }
     return q >> (q >> 24 ? 1 : 0) & 0xFFFFFFu;
 }
@@ -214,16 +204,55 @@ u32 srt_root(u32 x, bool odd) {
     for (int j = 0; j < 25; ++j) {
         const u32 s2 = s << 1, c2 = c << 1, x2 = s2 ^ c2, a2 = s2 & c2;
         const u32 step = 1u << (24 - j); // 2^-(j+2)
-        const u32 mp = ~(root + step) & kAdder, mn = (root - step) & kAdder; // -(s + step): complement plus a carry-in
         const u32 top = ((vs >> 24) + (vc >> 24)) & 7, low = ((vs | vc) >> 23) & 1;
-        const u32 zero = 0 - ((0xC001u >> (top * 2 + low)) & 1), neg = 0 - (top >> 2);
-        const u32 plus = ~zero & ~neg, minus = ~zero & neg;
-        s = (x2 & zero) | ((x2 ^ mp) & plus) | ((x2 ^ mn) & minus);
-        c = ((a2 << 1) & zero) | ((((a2 | (x2 & mp)) << 1) | 2) & plus) | (((a2 | (x2 & mn)) << 1) & minus);
-        vs = (s2 & zero) | (s & ~zero), vc = (c2 & zero) | (c & ~zero);
-        root += (2 * step) & plus, root -= (2 * step) & minus;
+        const u32 some = ((0xC001u >> (top * 2 + low)) & 1) - 1, neg = 0 - (top >> 2), plus = some & ~neg;
+        const u32 m = (neg ? root - step : ~(root + step)) & kAdder & some; // -(s + step): complement plus a carry-in
+        s = x2 ^ m, c = ((a2 | (x2 & m)) << 1) | (plus & 2);
+        vs = s2 ^ ((s2 ^ s) & some), vc = c2 ^ ((c2 ^ c) & some);
+        root += (((2 * step) ^ neg) - neg) & some;
     }
     return root >> 2 & 0xFFFFFFu;
+}
+
+// Which of the two the recurrence ends on, the chopped result or one above, often shows without its 25 digits. Its remainder is the chopped
+// result's own (`v` is that, doubled: what the next digit is chosen by) or that less the divisor, and the digit's rule is certain but for two
+// bands: from 1/2 up it is 1, under -1/2 it is -1, from 0 to 1/4 it is 0. So go back from the last digit: where both remainders lead to the
+// same one of the two, what came before does not matter. tools/ee_vec_test compares with the whole recurrence.
+enum : int { kChopped = 0, kAbove = 1, kUnsettled = -1 };
+struct Back {
+    int low = kChopped, high = kAbove; // where the chopped remainder leads from here, and where the other
+    // One digit back: the chopped result's bit, v, and how far the other lies below; `half` is 1/2. True: settled, or it never will be.
+    bool step(u32 bit, u32 v, u32 apart, u32 half) {
+        if (bit)
+            high = apart - v > half ? low : kUnsettled;
+        else if (v >= half)
+            low = high;
+        else if (v >= half / 2)
+            low = kUnsettled;
+        return low == high;
+    }
+};
+int quotient_ends(u32 q, u32 rem, u32 y) { // q of 25 digits, rem what is left of x 2^24
+    Back back;
+    const u32 d = 2 * y;
+    for (u32 j = 0, v = 2 * rem; j < 25; ++j, q >>= 1) {
+        v += d & (0 - (q & 1));
+        if (back.step(q & 1, v, 2 * d, 1u << 24)) return back.low;
+        v >>= 1;
+    }
+    return back.low; // the first remainder is the dividend itself
+}
+int root_ends(u32 g, u32 rem) { // g the root of 25 digits, rem what is left
+    Back back;
+    for (u32 j = 25, v = rem; j > 0; --j) {
+        const u32 bit = g & 1;
+        g >>= 1;
+        const u32 s = g << (27 - j);
+        v += (s + (1u << (25 - j))) & (0 - bit);
+        if (back.step(bit, v, 2 * s + (1u << (27 - j)), 1u << 25)) return back.low;
+        v >>= 1;
+    }
+    return back.low;
 }
 } // namespace
 
@@ -257,7 +286,12 @@ u32 quotient(u32 x, u32 y) { // (24-bit mantissas)
     // In doubles, which a processor without a division of whole numbers has: x 2^23 or 2^24 is exact, and the quotient, under 2^25, lies
     // 2^-24 or more from a whole number it isn't, so rounding never takes it to one. The remainder fits 32 bits.
     const u32 up = big ? 23 : 24, chop = u32(double(x) * double(1u << up) / double(y)), rem = (x << up) - chop * y;
-    r = rem == 0 || (big && 2 * rem < y) ? chop : srt_quotient(x, y);
+    if (rem == 0 || (big && 2 * rem < y)) {
+        r = chop;
+    } else {
+        const int end = big ? quotient_ends(2 * chop + 1, 2 * rem - y, y) : quotient_ends(chop, rem, y);
+        r = end == kUnsettled ? srt_quotient(x, y) : chop + u32(end);
+    }
     g_quotients.put(slot, key, r);
     return r;
 }
@@ -267,11 +301,15 @@ u32 root(u32 x, bool odd) {
     u32 r;
     if (g_roots.find(slot, key, r)) return r | 0x800000u;
     // Likewise the chopped root wherever the exact root's 25th bit (the guard) is 0 (checked on every mantissa and parity).
-    const u64 n = u64(x) << (27 + int(odd)); // X 2^50: its root is sqrt(X) 2^25
-    u64 g = u64(std::sqrt(double(n)));       // (exact to within one; made the floor below)
-    while (g * g > n) --g;
-    while ((g + 1) * (g + 1) <= n) ++g;
-    r = (g & 2) == 0 ? u32(g >> 2) : srt_root(x, odd);
+    // n = X 2^48, whose root is sqrt(X) 2^24, exact as a double. A root under 2^25 that is no whole number lies 2^-26 or more from one, so
+    // rounding never takes it there and the whole part is right; what is left of n is under 2^26, and its low half tells it.
+    const u32 g = u32(std::sqrt(double(x) * (odd ? 0x1p26 : 0x1p25)));
+    if ((g & 1) == 0) {
+        r = g >> 1;
+    } else {
+        const int end = root_ends(g, (x << (odd ? 26 : 25)) - g * g);
+        r = end == kUnsettled ? srt_root(x, odd) : (g + u32(end)) >> 1;
+    }
     g_roots.put(slot, key, r);
     return r;
 }
@@ -310,11 +348,9 @@ u32 rsqrt(u32 a, u32 b, Flags* f) { return div(a, sqrt(b, f), f); }
 
 u32 from_int(s32 v, Round r) { return from_double(double(v), r); }
 
-s32 to_fixed(u32 a, int frac_bits) {
-    double v = std::trunc(std::ldexp(to_double(a), frac_bits));
-    if (v >= 2147483647.0) return 0x7FFFFFFF;
-    if (v <= -2147483648.0) return s32(0x80000000u);
-    return s32(v);
+s32 to_fixed(u32 a, int frac_bits) { // the point moved, then as to_int
+    const s32 e = s32((a >> 23) & 0xFF);
+    return e ? fast::to_int_of(a, e + frac_bits) : 0;
 }
 
 u32 from_fixed(s32 v, int frac_bits) { return from_double(std::ldexp(double(v), -frac_bits), Round::Chop); }

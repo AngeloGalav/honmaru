@@ -1,15 +1,12 @@
 #include "fight/stage_fade.h"
 
-#include <array>
-
 #include "base/ee_float.h"
 #include "base/ee_vec.h"
+#include "fight/real.h"
 
 namespace t4r::fight {
 
 namespace {
-using Q = std::array<u32, 4>;
-
 constexpr u32 kView = 0x2C66A0;      // view volume block: V at +0x00, P at +0x40 (camera.md §2)
 constexpr u32 kProj = 0x2C66E0;
 constexpr u32 kNear = kView + 0x1D0;
@@ -22,185 +19,174 @@ constexpr u32 kCamPos = 0x1CC9780;   // camera slot 1 +0xD0
 constexpr u32 kCamTarget = 0x1CC9790; // camera slot 1 +0xE0
 constexpr u32 kSkipFades = 0x357988; // u32: non-zero = only the distance fade
 constexpr u32 kFadeFloor = 0x355440, kEaseStep = 0x355444, kEaseLow = 0x355448;
-constexpr u32 kOne = 0x3F800000, kZero = 0;
+constexpr u32 kOne = 0x3F800000;
 
-bool lt(u32 a, u32 b) { return ee::compare(a, b) < 0; }
-bool le(u32 a, u32 b) { return ee::compare(a, b) <= 0; }
-bool eq(u32 a, u32 b) { return ee::compare(a, b) == 0; }
+// Both kinds of number go through the same steps: ee::F, the console's bit for bit, and Real, for the picture alone.
+using ee::F;
+u32 bits(F x) { return x.bits; }
+u32 bits(Real x) { return x.bits(); }
+template <class N> N get(ByteSpan ram, u32 a) { return N::raw(rd32(ram, a)); }
+template <class N> void put(std::span<u8> ram, u32 a, N x) { wr32(ram, a, bits(x)); }
+template <class N> N whole(s32 x);
+template <> F whole<F>(s32 x) { return ee::int_to_f(x); }
+template <> Real whole<Real>(s32 x) { return {float(x)}; }
 
-Q load(ByteSpan ram, u32 a) { return read_le<Q>(ram, a); }
-void store(std::span<u8> ram, u32 a, const Q& q) {
-    write_le<Q>(ram, a, q);
+template <class N> struct Four {
+    N v[4];
+    N operator[](u32 k) const { return v[k]; }
+};
+template <class N> struct Rows {
+    Four<N> r[4];
+    const Four<N>& operator[](u32 k) const { return r[k]; }
+};
+template <class N> Four<N> four(ByteSpan ram, u32 a);
+template <> Four<F> four<F>(ByteSpan ram, u32 a) { return read_le<Four<F>>(ram, a); }
+template <> Four<Real> four<Real>(ByteSpan ram, u32 a) {
+    Four<Real> q;
+    Real4::ram(ram.subspan(a, 16).data()).to(&q.v[0].v);
+    return q;
 }
+template <class N> Rows<N> rows(ByteSpan ram, u32 a) { return {{four<N>(ram, a), four<N>(ram, a + 16), four<N>(ram, a + 32), four<N>(ram, a + 48)}}; }
+template <class N> void put_four(std::span<u8> ram, u32 a, const Four<N>& q) { write_le<Four<N>>(ram, a, q); }
 
-// M · v for a matrix given as four rows: lane j = ((M0[j]·v.x + M1[j]·v.y) + M2[j]·v.z) + M3[j]·v.w.
-Q xform(const std::array<Q, 4>& m, const Q& v) {
-    Q r;
+// Each of `n` vectors by the matrix.
+void turn(const Rows<F>& m, const Four<F>* v, Four<F>* to, u32 n) {
 #if T4R_EE_VEC
-    ee::v4::rows(m[0].data(), v.data(), r.data(), 1);
-    return r;
-#endif
-    for (u32 j = 0; j < 4; j++) {
-        u32 acc = ee::mul(m[0][j], v[0]);
-        acc = ee::madd(acc, m[1][j], v[1]);
-        acc = ee::madd(acc, m[2][j], v[2]);
-        r[j] = ee::madd(acc, m[3][j], v[3]);
+    ee::v4::rows(&m.r[0].v[0].bits, &v->v[0].bits, &to->v[0].bits, n);
+#else
+    for (u32 k = 0; k < n; k++) {
+        Four<F> r;
+        for (u32 j = 0; j < 4; j++)
+            r.v[j] = ee::madd(ee::madd(ee::madd(m[0][j] * v[k][0], m[1][j], v[k][1]), m[2][j], v[k][2]), m[3][j], v[k][3]);
+        to[k] = r;
     }
+#endif
+}
+void turn(const Rows<Real>& m, const Four<Real>* v, Four<Real>* to, u32 n) {
+    const Real4 r[4] = {Real4::at(&m[0].v[0].v), Real4::at(&m[1].v[0].v), Real4::at(&m[2].v[0].v), Real4::at(&m[3].v[0].v)};
+    for (u32 k = 0; k < n; k++)
+        moved(r, Real4::at(&v[k].v[0].v)).to(&to[k].v[0].v);
+}
+template <class N> Four<N> xform(const Rows<N>& m, const Four<N>& v) {
+    Four<N> r;
+    turn(m, &v, &r, 1);
     return r;
 }
-std::array<Q, 4> rows(ByteSpan ram, u32 a) { return {load(ram, a), load(ram, a + 16), load(ram, a + 32), load(ram, a + 48)}; }
 // The object's rows each multiplied by M (the four products of the original's VU0 block).
-std::array<Q, 4> times(const std::array<Q, 4>& m, const std::array<Q, 4>& obj) {
-#if T4R_EE_VEC
-    std::array<Q, 4> r;
-    ee::v4::rows(m[0].data(), obj[0].data(), r[0].data(), 4);
+template <class N> Rows<N> times(const Rows<N>& m, const Rows<N>& obj) {
+    Rows<N> r;
+    turn(m, obj.r, r.r, 4);
     return r;
-#endif
-    return {xform(m, obj[0]), xform(m, obj[1]), xform(m, obj[2]), xform(m, obj[3])};
 }
 
 // ((a·x + b·y) + c·z) for the plane at p.
-u32 plane(ByteSpan ram, u32 p, u32 x, u32 y, u32 z) {
-    u32 acc = ee::mul(rd32(ram, p), x);
-    acc = ee::madd(acc, rd32(ram, p + 4), y);
-    return ee::madd(acc, rd32(ram, p + 8), z);
-}
+template <class N> N plane(ByteSpan ram, u32 p, N x, N y, N z) { return madd(madd(get<N>(ram, p) * x, get<N>(ram, p + 4), y), get<N>(ram, p + 8), z); }
 
 // stage_fade.md §2 step 4, with the plane pair at p1 / p2.
-u32 sphere(ByteSpan ram, const Q& c, u32 r, u32 p1, u32 p2) {
-    if (!le(rd32(ram, kNear), ee::add(c[2], r)))
+template <class N> u32 sphere(ByteSpan ram, const Four<N>& c, N r, u32 p1, u32 p2) {
+    const N zero = N::raw(0);
+    if (!(get<N>(ram, kNear) <= c[2] + r))
         return 0;
-    u32 x = c[0], y = c[1];
-    if (lt(kZero, x))
-        x = ee::neg(x);
-    if (lt(kZero, y))
-        y = ee::neg(y);
-    const u32 a = plane(ram, p1, x, y, c[2]);
-    const u32 b = plane(ram, p2, x, y, c[2]);
-    if (le(r, a) && le(r, b))
+    const N x = zero < c[0] ? -c[0] : c[0], y = zero < c[1] ? -c[1] : c[1];
+    const N a = plane(ram, p1, x, y, c[2]), b = plane(ram, p2, x, y, c[2]);
+    if (r <= a && r <= b)
         return 1;
-    const u32 nr = ee::neg(r);
-    if (lt(a, nr) || lt(b, nr))
-        return 0;
-    return 2;
+    return a < -r || b < -r ? 0 : 2;
 }
 
 // The original's 0x1D4988(a, b): the cosine between a and b in the XZ plane.
-u32 cos_xz(const Q& a, const Q& b) {
-    const u32 la = ee::madd(ee::mul(a[0], a[0]), a[2], a[2]);
-    const u32 lb = ee::madd(ee::mul(b[0], b[0]), b[2], b[2]);
-    const u32 n = ee::sqrt(ee::mul(la, lb));
-    return ee::div(ee::madd(ee::mul(a[0], b[0]), a[2], b[2]), n);
+template <class N> N cos_xz(const Four<N>& a, const Four<N>& b) {
+    const N n = sqrt(madd(a[0] * a[0], a[2], a[2]) * madd(b[0] * b[0], b[2], b[2]));
+    return madd(a[0] * b[0], a[2], b[2]) / n;
 }
 
 // u / span when u <= span, else 1.0, after the sign flip the ranges share (§2 (a), (b), (f)).
-u32 ramp(u32 u, u32 span) { return le(u, span) ? ee::div(u, span) : kOne; }
+template <class N> N ramp(N u, N span) { return u <= span ? u / span : N::raw(kOne); }
 
-void scroll(std::span<u8> ram, u32 obj, u32 inst) {
-    const u32 k = rd32(ram, kScroll);
-    const u32 s = ee::add(rd32(ram, obj + 0x78), ee::mul(rd32(ram, inst + 0x94), k));
-    wr32(ram, obj + 0x78, s);
-    const u32 t = ee::add(rd32(ram, obj + 0x7C), ee::mul(rd32(ram, inst + 0x98), k));
-    wr32(ram, obj + 0x7C, t);
-    if (lt(s, kZero))
-        wr32(ram, obj + 0x78, ee::add(s, kOne));
-    u32 v = rd32(ram, obj + 0x7C);
-    if (lt(v, kZero)) {
-        v = ee::add(v, kOne);
-        wr32(ram, obj + 0x7C, v);
+template <class N> void scroll(std::span<u8> ram, u32 obj, u32 inst) {
+    const N k = get<N>(ram, kScroll), zero = N::raw(0), one = N::raw(kOne);
+    for (u32 j = 0; j < 8; j += 4) {
+        N s = get<N>(ram, obj + 0x78 + j) + get<N>(ram, inst + 0x94 + j) * k;
+        if (s < zero)
+            s = s + one;
+        if (one < s)
+            s = s - one;
+        put(ram, obj + 0x78 + j, s);
     }
-    const u32 u = rd32(ram, obj + 0x78);
-    if (lt(kOne, u))
-        wr32(ram, obj + 0x78, ee::sub(u, kOne));
-    if (lt(kOne, v))
-        wr32(ram, obj + 0x7C, ee::sub(v, kOne));
 }
 
 // §3: the occlusion fade.
-u32 occlusion(std::span<u8> ram, u32 obj, u32 inst, const std::array<Q, 4>& obj_rows) {
-    const u32 w = rd32(ram, inst + 0x74), tmin = rd32(ram, inst + 0x78);
-    const Q pos = obj_rows[3], dir = obj_rows[2];
-    const Q cam = load(ram, kCamPos);
-    const u32 cs = ee::madd(ee::mul(ee::sub(cam[0], pos[0]), dir[0]), ee::sub(cam[2], pos[2]), dir[2]);
-    const bool side = lt(cs, kZero);
-    const std::array<Q, 4> pm = times(rows(ram, kProj), obj_rows);
-    auto project = [&](u32 x) {
-        Q p = xform(pm, Q{x, kZero, kZero, kOne});
-        const u32 q = ee::div(kOne, p[3]);
-        for (u32 i = 0; i < 3; i++)
-            p[i] = ee::mul(p[i], q);
+template <class N> N occlusion(ByteSpan ram, u32 inst, const Rows<N>& obj_rows) {
+    const N zero = N::raw(0), one = N::raw(kOne), edge = N::raw(0x45800000); // 4096.0
+    const N w = get<N>(ram, inst + 0x74), tmin = get<N>(ram, inst + 0x78);
+    const Four<N> pos = obj_rows[3], dir = obj_rows[2], cam = four<N>(ram, kCamPos);
+    const bool side = madd((cam[0] - pos[0]) * dir[0], cam[2] - pos[2], dir[2]) < zero;
+    const Rows<N> pm = times(rows<N>(ram, kProj), obj_rows);
+    const auto project = [&](N x) {
+        Four<N> p = xform(pm, Four<N>{{x, zero, zero, one}});
+        p.v[0] = p[0] * (one / p[3]); // only x and w are looked at
         return p;
     };
-    const Q a = project(ee::neg(w)), b = project(w);
-    u32 t = kOne;
+    const Four<N> a = project(-w), b = project(w);
+    N t = one;
     const u32 end = rd32(ram, kTableEnd);
     for (u32 e = kTable; e != end; e += 0x30) {
-        const Q ep = load(ram, e);
-        const u32 s = ee::madd(ee::mul(ee::sub(ep[0], pos[0]), dir[0]), ee::sub(ep[2], pos[2]), dir[2]);
-        if (lt(s, kZero) == side)
+        const Four<N> ep = four<N>(ram, e);
+        if ((madd((ep[0] - pos[0]) * dir[0], ep[2] - pos[2], dir[2]) < zero) == side)
             continue;
-        const u32 ex = ee::from_int(s32(rd32(ram, e + 0x20)));
-        u32 lo, hi;
-        if (le(a[3], kZero)) {
-            if (lt(b[0], ex))
-                lo = b[0], hi = 0x45800000; // 4096.0
+        const N ex = whole<N>(s32(rd32(ram, e + 0x20)));
+        N lo, hi;
+        if (a[3] <= zero) {
+            if (b[0] < ex)
+                lo = b[0], hi = edge;
             else
-                lo = kZero, hi = b[0];
-        } else if (le(b[3], kZero)) {
-            if (lt(a[0], ex))
-                lo = a[0], hi = 0x45800000;
+                lo = zero, hi = b[0];
+        } else if (b[3] <= zero) {
+            if (a[0] < ex)
+                lo = a[0], hi = edge;
             else
-                lo = kZero, hi = a[0];
-        } else if (lt(a[0], b[0])) {
+                lo = zero, hi = a[0];
+        } else if (a[0] < b[0]) {
             lo = a[0], hi = b[0];
         } else {
             lo = b[0], hi = a[0];
         }
-        const u32 band = ee::mul(ee::div(rd32(ram, kNear), rd32(ram, e + 0x18)), 0x43FA0000); // 500.0
-        const u32 dl = ee::sub(ex, lo), dh = ee::sub(hi, ex);
-        if (!lt(lo, ex) || !lt(ex, hi))
+        if (!(lo < ex) || !(ex < hi))
             continue;
-        u32 t1 = kOne, t2 = kOne;
-        if (lt(kZero, dl))
-            t1 = ee::div(ee::sub(band, dl), band);
-        if (lt(kZero, dh))
-            t2 = ee::div(ee::sub(band, dh), band);
-        if (lt(t1, t))
+        const N band = (get<N>(ram, kNear) / get<N>(ram, e + 0x18)) * N::raw(0x43FA0000); // 500.0
+        const N dl = ex - lo, dh = hi - ex, t1 = zero < dl ? (band - dl) / band : one, t2 = zero < dh ? (band - dh) / band : one;
+        if (t1 < t)
             t = t1;
-        if (lt(t2, t))
+        if (t2 < t)
             t = t2;
     }
-    (void)obj;
-    return lt(t, tmin) ? tmin : t;
+    return t < tmin ? tmin : t;
 }
-} // namespace
 
-void stage_object_update(std::span<u8> ram, u32 obj, s32 pass, const StageFadeHooks& hooks) {
+template <class N> void update(std::span<u8> ram, u32 obj, s32 pass, const StageFadeHooks& hooks) {
+    const N zero = N::raw(0), one = N::raw(kOne);
     const u32 inst = rd32(ram, obj + 0x84);
-    const u32 flags = rd32(ram, inst + 0x50);
     if (s32(s8(rd8(ram, obj + 0xA5))) != pass || rd8(ram, obj + 0xA6) == 0 || rd32(ram, obj + 0x98) == 0) {
         wr8(ram, obj + 0xA4, 0);
         return;
     }
+    const u32 flags = rd32(ram, inst + 0x50);
     if (flags & 0x400)
-        scroll(ram, obj, inst);
-    const std::array<Q, 4> view = rows(ram, kView);
-    const std::array<Q, 2> own{load(ram, obj + 0x50), load(ram, obj + 0x30)};
-#if T4R_EE_VEC
-    std::array<Q, 2> seen;
-    ee::v4::rows(view[0].data(), own[0].data(), seen[0].data(), 2);
-#else
-    const std::array<Q, 2> seen{xform(view, own[0]), xform(view, own[1])};
-#endif
-    const Q c = seen[0];
-    store(ram, obj + 0x60, c);
-    store(ram, obj + 0x40, seen[1]);
-    const u32 r = rd32(ram, obj + 0x70);
+        scroll<N>(ram, obj, inst);
+    const Rows<N> view = rows<N>(ram, kView);
+    const Four<N> own[2] = {four<N>(ram, obj + 0x50), four<N>(ram, obj + 0x30)};
+    Four<N> seen[2];
+    turn(view, own, seen, 2);
+    const Four<N>& c = seen[0];
+    put_four(ram, obj + 0x60, c);
+    put_four(ram, obj + 0x40, seen[1]);
+    const u32 radius = rd32(ram, obj + 0x70);
+    const N r = N::raw(radius);
     u32 result = sphere(ram, c, r, kView + 0x150, kView + 0x180);
     if (result == 2)
         result = (flags & 2) ? sphere(ram, c, r, kView + 0x190, kView + 0x1C0) : 1;
     if (pass == 1) {
-        if (hooks.pass1_test(ram, obj + 0x50, r) != 0)
+        if (hooks.pass1_test(ram, obj + 0x50, radius) != 0)
             result = 0;
         wr8(ram, obj + 0xA4, u8(result));
         return;
@@ -209,122 +195,96 @@ void stage_object_update(std::span<u8> ram, u32 obj, s32 pass, const StageFadeHo
         wr8(ram, obj + 0xA4, 0);
         return;
     }
-    const std::array<Q, 4> obj_rows = rows(ram, obj);
-    const Q cam = load(ram, kCamPos);
+    const Rows<N> obj_rows = rows<N>(ram, obj);
+    const Four<N> cam = four<N>(ram, kCamPos);
+    const auto of = [&](u32 at) { return get<N>(ram, inst + at); };
     bool no_ease = rd32(ram, kNoEase) != 0;
-    u32 t = kOne;
+    N t = one;
     if (flags & 0x100) { // (a) facing
-        const Q tg = load(ram, kCamTarget);
-        const Q d{ee::sub(cam[0], tg[0]), ee::sub(cam[1], tg[1]), ee::sub(cam[2], tg[2]), ee::sub(cam[3], tg[3])};
-        u32 u = cos_xz(d, load(ram, obj + 0x20));
-        u32 hi = rd32(ram, inst + 0x54), lo = rd32(ram, inst + 0x58);
-        if (le(hi, lo)) {
-            u = ee::neg(u);
-            hi = ee::neg(hi);
-            lo = ee::neg(lo);
-        }
-        t = ramp(ee::sub(u, lo), ee::sub(hi, lo));
+        const Four<N> tg = four<N>(ram, kCamTarget);
+        N u = cos_xz(Four<N>{{cam[0] - tg[0], cam[1] - tg[1], cam[2] - tg[2], cam[3] - tg[3]}}, four<N>(ram, obj + 0x20));
+        N hi = of(0x54), lo = of(0x58);
+        if (hi <= lo)
+            u = -u, hi = -hi, lo = -lo;
+        t = ramp(u - lo, hi - lo);
     }
     bool to_distance = false;
-    if (eq(t, kOne)) {
+    if (t == one) {
         if (rd32(ram, kSkipFades) != 0) {
             to_distance = true;
         } else {
             if (flags & 0x40) { // (b) depth of the object's ends
-                const std::array<Q, 4> vm = times(view, obj_rows);
-                const u32 h = rd32(ram, inst + 0x84);
-                const u32 z1 = xform(vm, Q{ee::neg(h), kZero, kZero, kOne})[2];
-                const u32 z2 = xform(vm, Q{h, kZero, kZero, kOne})[2];
-                const u32 m = lt(z1, z2) ? z1 : z2;
-                const u32 base = rd32(ram, inst + 0x80);
-                u32 d = ee::sub(rd32(ram, inst + 0x7C), base), u;
-                if (lt(d, kZero)) {
-                    u = ee::neg(ee::sub(m, base));
-                    d = ee::neg(d);
-                } else {
-                    u = ee::sub(m, base);
-                }
-                t = ramp(u, d);
+                const Rows<N> vm = times(view, obj_rows);
+                const N h = of(0x84), z1 = xform(vm, Four<N>{{-h, zero, zero, one}})[2], z2 = xform(vm, Four<N>{{h, zero, zero, one}})[2];
+                const N m = z1 < z2 ? z1 : z2, base = of(0x80), d = of(0x7C) - base;
+                t = d < zero ? ramp(-(m - base), -d) : ramp(m - base, d);
             }
             if (flags & 0x20) // (c) occlusion
-                t = occlusion(ram, obj, inst, obj_rows);
-            if (eq(t, kOne)) {
+                t = occlusion(ram, inst, obj_rows);
+            if (t == one) {
                 bool near_fighter = false;
                 if (flags & 0x10) { // (d)
-                    const Q pv = xform(view, obj_rows[3]);
-                    const Q pp = xform(rows(ram, kProj), obj_rows[3]);
-                    if (lt(pv[2], kZero)) {
+                    const Four<N> pv = xform(view, obj_rows[3]), pp = xform(rows<N>(ram, kProj), obj_rows[3]);
+                    if (pv[2] < zero) {
                         near_fighter = true;
-                    } else {
-                        const u32 end = rd32(ram, kTableEnd);
+                    } else if (const u32 end = rd32(ram, kTableEnd); end != kTable) {
+                        // The same for each fighter: the original works both out again every time.
+                        const N x = pp[0] / pp[3], lim = of(0x70) * (get<N>(ram, kNear) / pv[2]);
                         for (u32 e = kTable; e != end && !near_fighter; e += 0x30) {
-                            u32 dx = ee::sub(ee::div(pp[0], pp[3]), ee::from_int(s32(rd32(ram, e + 0x20))));
-                            const u32 lim = ee::mul(rd32(ram, inst + 0x70), ee::div(rd32(ram, kNear), pv[2]));
-                            if (lt(dx, kZero))
-                                dx = ee::neg(dx);
-                            near_fighter = lt(dx, lim);
+                            const N dx = x - whole<N>(s32(rd32(ram, e + 0x20)));
+                            near_fighter = (dx < zero ? -dx : dx) < lim;
                         }
                     }
                 }
                 if (near_fighter || (flags & 8)) { // (e) depth fade
-                    const u32 z = ee::sub(rd32(ram, obj + 0x48), rd32(ram, inst + 0x68));
-                    const u32 far = rd32(ram, kFar);
-                    if (lt(z, far)) {
-                        const u32 z0 = rd32(ram, inst + 0x64);
-                        const u32 u = ee::sub(z, z0);
-                        if (lt(u, kZero)) {
-                            t = kZero;
-                        } else {
-                            t = ee::mul(ee::mul(u, ee::div(kOne, ee::sub(far, z0))), rd32(ram, inst + 0x6C));
-                            if (lt(t, kZero))
-                                t = kZero;
-                        }
+                    const N z = get<N>(ram, obj + 0x48) - of(0x68), far = get<N>(ram, kFar);
+                    if (z < far) {
+                        const N z0 = of(0x64), u = z - z0;
+                        t = zero;
+                        if (!(u < zero))
+                            if (t = (u * (one / (far - z0))) * of(0x6C); t < zero)
+                                t = zero;
                     } else {
-                        t = kOne;
+                        t = one;
                     }
                 }
-                to_distance = eq(t, kOne);
+                to_distance = t == one;
             }
         }
     }
     if (to_distance && (flags & 0x200)) { // (f) distance
         no_ease = true;
-        const Q p = obj_rows[3];
-        const u32 dx = ee::sub(cam[0], p[0]), dy = ee::sub(cam[1], p[1]), dz = ee::sub(cam[2], p[2]);
-        const u32 dist = ee::sqrt(ee::madd(ee::madd(ee::mul(dx, dx), dy, dy), dz, dz));
-        const u32 lo = rd32(ram, inst + 0x60);
-        u32 d = ee::sub(rd32(ram, inst + 0x5C), lo), u;
-        if (lt(d, kZero)) {
-            u = ee::neg(ee::sub(dist, lo));
-            d = ee::neg(d);
-        } else {
-            u = ee::sub(dist, lo);
-        }
-        t = ramp(u, d);
+        const Four<N>& p = obj_rows[3];
+        const N dx = cam[0] - p[0], dy = cam[1] - p[1], dz = cam[2] - p[2], dist = sqrt(madd(madd(dx * dx, dy, dy), dz, dz));
+        const N lo = of(0x60), d = of(0x5C) - lo;
+        t = d < zero ? ramp(-(dist - lo), -d) : ramp(dist - lo, d);
     }
     // (g) clamp
-    if (lt(t, rd32(ram, kFadeFloor)))
-        t = kZero;
-    if (lt(kOne, t))
-        t = kOne;
+    if (t < get<N>(ram, kFadeFloor))
+        t = zero;
+    if (one < t)
+        t = one;
     // §4 easing
-    if (no_ease) {
-        wr32(ram, obj + 0x74, t);
-    } else {
-        const u32 old = rd32(ram, obj + 0x74), step = rd32(ram, kEaseStep);
-        const u32 diff = ee::sub(old, t);
-        if (lt(step, diff))
-            wr32(ram, obj + 0x74, ee::sub(old, step));
-        else if (lt(diff, rd32(ram, kEaseLow)))
-            wr32(ram, obj + 0x74, ee::add(old, step));
-        else
-            wr32(ram, obj + 0x74, t);
+    if (!no_ease) {
+        const N old = get<N>(ram, obj + 0x74), step = get<N>(ram, kEaseStep), diff = old - t;
+        if (step < diff)
+            t = old - step;
+        else if (diff < get<N>(ram, kEaseLow))
+            t = old + step;
     }
-    if (eq(rd32(ram, obj + 0x74), kZero))
+    put(ram, obj + 0x74, t);
+    if (t == zero)
         result = 0;
     wr8(ram, obj + 0xA4, u8(result));
 }
+} // namespace
 
-u32 view_sphere(ByteSpan ram, const u32* c, u32 r, u32 p1, u32 p2) { return sphere(ram, {c[0], c[1], c[2], c[3]}, r, p1, p2); }
+void stage_object_update(std::span<u8> ram, u32 obj, s32 pass, const StageFadeHooks& hooks) {
+    exact_picture ? update<F>(ram, obj, pass, hooks) : update<Real>(ram, obj, pass, hooks);
+}
+
+u32 view_sphere(ByteSpan ram, const u32* c, u32 r, u32 p1, u32 p2) {
+    return sphere(ram, Four<F>{{F::raw(c[0]), F::raw(c[1]), F::raw(c[2]), F::raw(c[3])}}, F::raw(r), p1, p2);
+}
 
 } // namespace t4r::fight

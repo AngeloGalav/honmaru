@@ -8,6 +8,7 @@
 #include "fight/cpu_ai.h"
 
 
+#include "base/certain.h"
 #include "base/ee_float.h"
 #include "fight/ai.h"
 #include "fight/demo.h"
@@ -192,24 +193,36 @@ void solver2_255318(std::span<u8> ram, u32 ai, u32 out, u32 p3, u32 p4, u32 p5, 
     wr32(ram, out + 12, kOne);
     u32 best = rd32(ram, 0x35742C); // FLT_MAX
     s32 found = -1;
+    u32 past = ee::kMaxPos; // a square whose root is certainly not below `best`: the root's last place is off by one at most, this by 64
     const u32 n = rd32(ram, 0x357418);
     if (n != 0) {
         const u32 self = rd32(ram, ai + 0xC0);
-        u32 s0 = 0;
+        const V4 from = load(ByteSpan(ram), (ai + 0x30) & ~15u);
+        u32 s0 = 0, left = 0; // left: the one whose difference the frame would hold, had it been worked out
         do {
             const u32 other = rd32(ram, 0x2A9420 + 4 * (s0 + 2));
             if (rd16(ram, other + 0x3E) != rd16(ram, self + 0x3E)) {
-                const V4 pos = load(ByteSpan(ram), (rd32(ram, other + 0xF10) + 0x1040) & ~15u);
-                const V4 d = sub3(pos, load(ByteSpan(ram), (ai + 0x30) & ~15u));
-                store(ram, sp, d);
-                const u32 dist = ee::sqrt(sumsq_xz_plain(d.v[0], d.v[2]));
+                const u32 at = (rd32(ram, other + 0xF10) + 0x1040) & ~15u;
+                const V4 pos = load(ByteSpan(ram), at);
+                if (ee::square_distance(pos.v[0], pos.v[2], from.v[0], from.v[2], past) == ee::Side::beyond) {
+                    left = at;
+                    s0 = (s0 + 1) & 0xFF;
+                    continue;
+                }
+                const V4 d = sub3(pos, from);
+                store(ram, sp, d), left = 0;
+                const u32 square = sumsq_xz_plain(d.v[0], d.v[2]);
+                const u32 dist = square > past ? best : ee::sqrt(square);
                 if (flt(dist, best)) {
                     best = dist;
+                    past = square >= 0x00800000 && square < 0x7F000000 ? square + 64 : ee::kMaxPos;
                     found = s32(s0);
                 }
             }
             s0 = (s0 + 1) & 0xFF;
         } while (s0 < n);
+        if (left)
+            store(ram, sp, sub3(load(ByteSpan(ram), left), from));
     }
     if (found < 0 || !flt(best, rd32(ram, p5)))
         return;
