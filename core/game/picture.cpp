@@ -59,7 +59,9 @@ bool GamePicture::Models::has_posed(ByteSpan ram, u32 at, u32 bytes, u32 base, u
     Known& k = now_->known[at];
     if (k.sum != sum)
         k = {sum, gs::bake(ram.subspan(at, bytes), base, offset), 0, {}, nullptr};
-    return k.mesh && (k.mesh->bones || k.mesh->pairs) && look(k);
+    if (!k.mesh || !(k.mesh->bones || k.mesh->pairs))
+        return false;
+    return look(k) || k.mesh->pairs == 2; // a silhouette has no material: its header's registers do
 }
 
 size_t GamePicture::send(ByteSpan ram) {

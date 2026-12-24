@@ -453,6 +453,10 @@ static void place_posed(const Mesh& mesh, const MeshPart& part, const MeshPlace&
                 r.off = true;
                 return r;
             }
+            if (mesh.pairs == 2) { // flat, and whole
+                r.p = {s[0], s[1], std::clamp(s[2], 0.0f, 65535.0f), {128, 128, 128, 128}, 0, 0, 0, 1};
+                return r;
+            }
             const float q = 1 / s[3];
             r.p = {s[0] * q, s[1] * q, s[2] * q, {128, 128, 128, 128}, std::clamp(at.fog + at.fog_by_w * s[3], 0.0f, 255.0f), c.s * q, c.t * q, q};
             if (mesh.pairs == 1) {

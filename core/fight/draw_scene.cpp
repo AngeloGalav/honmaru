@@ -334,8 +334,32 @@ Mat shadow_matrix(std::span<u8> ram, const Out& out, u32 fighter, const V4& off,
     return m;
 }
 
-// fn @ 0x257888: the fighter's 18 bones for the shadow's program.
-void shadow_bones(std::span<u8> ram, u32 fighter, const Mat& shadow) {
+// A mesh of two bones a corner to the sink; false: something of it needs packets, and nothing has been drawn.
+bool draw_jointed(std::span<u8> ram, u32 mesh, const gs::MeshJoints& joints) {
+    gs::ModelSink* const to = draw_models();
+    if (!to)
+        return false;
+    gs::ModelAt at{};
+    at.fog = joints.colour[1][3], at.fog_by_w = joints.colour[0][3];
+    for (u32 turn = 0; turn < 2; turn++) { // to see that all of it can be drawn so, then to draw it
+        u32 from = ((mesh + 15) & ~15u) + (rd32(ram, mesh + 12) & ~3u);
+        for (s32 k = 0; k < s32(rd32(ram, mesh + 16)); k++) {
+            const u32 n = rd32(ram, mesh + 20 + 8 * u32(k));
+            to->owner(gs::ModelSink::kPeople);
+            const bool good = to->has_posed(ram, from, 16 * n, 0x7E, 0x1C1);
+            to->owner(0);
+            if (!good)
+                return false;
+            if (turn == 1)
+                draw_model_mark(ram, to->add_jointed(at, joints));
+            from += 16 * n;
+        }
+    }
+    return true;
+}
+
+// fn @ 0x257888: the fighter's 18 bones for the shadow's program; then the mesh.
+void cast_shadow(std::span<u8> ram, u32 fighter, const Mat& shadow, u32 mesh) {
     const u32 bones = rd32(ram, rd32(ram, fighter + 0xF08) + 0x18C), table = 0x2DAFA8 + 0x48 * u32(s32(s16(rd16(ram, fighter + 0x3C))));
     std::array<V4, 0x85> rows{};
     for (u32 i = 18; i-- > 0;) {
@@ -349,11 +373,20 @@ void shadow_bones(std::span<u8> ram, u32 fighter, const Mat& shadow) {
             wr32(ram, kShadowAt + 12, m[3].v[2]);
         }
     }
+    if (draw_models()) {
+        gs::MeshJoints joints{};
+        for (u32 r = 0; r < gs::MeshJoints::kBones * gs::MeshJoints::kRows; r++)
+            for (u32 k = 0; k < 4; k++)
+                joints.row[r][k] = F::raw(rows[r].v[k]).host();
+        if (draw_jointed(ram, mesh, joints))
+            return;
+    }
     Packet p;
     p.w(0x10000087, 0, 0, 0x11000000).w(0x11000000, 0, 0x01000404, 0x6C850000);
     for (const V4& v : rows)
         p.v(v);
     p.w(0x14000312, 0, 0, 0).send(ram);
+    draw_shadow_mesh(ram, mesh);
 }
 
 } // namespace
@@ -379,11 +412,10 @@ void draw_shadow(std::span<u8> ram, StepCall call, u32 fighter, u32 sp) {
     wr32(ram, kShadowAt + 12, rd32(ram, 0x35743C));
     Mat shadow = shadow_matrix(ram, out, fighter, {}, sp);
     store_m(ram, kShadowAt + 16, shadow);
-    shadow_bones(ram, fighter, shadow);
+    cast_shadow(ram, fighter, shadow, mesh_of(fighter));
     for (u32 k = 0; k < 2; k++)
         shadow[3].v[k] = ee::sub(shadow[3].v[k], 0x45000000);
     store_m(ram, kShadowAt + 16, shadow);
-    draw_shadow_mesh(ram, mesh_of(fighter));
     if (rd16(ram, fighter + 0x3C) == 0) { // the other's, where it falls in the same picture
         const u32 other = out(0x1827F8, {fighter});
         if (mesh_of(other) != 0 && ram[other + 0x19B] != 0) {
@@ -392,8 +424,7 @@ void draw_shadow(std::span<u8> ram, StepCall call, u32 fighter, u32 sp) {
                 off.v[k] = ee::sub(rd32(ram, other + 0xE40 + 4 * k), rd32(ram, fighter + 0xE40 + 4 * k));
             const V4 in = vec_mat(shadow, off);
             if (lt(ee::abs(in.v[0]), ee::div(0x48960000, rd32(ram, 0x357438))) && lt(ee::abs(in.v[1]), 0x43000000)) {
-                shadow_bones(ram, other, shadow_matrix(ram, out, other, off, sp));
-                draw_shadow_mesh(ram, mesh_of(other));
+                cast_shadow(ram, other, shadow_matrix(ram, out, other, off, sp), mesh_of(other));
             }
         }
     }
@@ -520,8 +551,7 @@ void draw_fighter_item(std::span<u8> ram, StepCall call, u32 item) {
 
 // The person without packets; false: something of it needs them, and nothing has been drawn.
 static bool draw_person_plain(std::span<u8> ram, u32 mesh, u32 bones, const Mat& light) {
-    gs::ModelSink* const to = draw_models();
-    if (!to)
+    if (!draw_models())
         return false;
     gs::MeshJoints joints{};
     for (u32 r = 0; r < 0x77; r++)
@@ -530,23 +560,7 @@ static bool draw_person_plain(std::span<u8> ram, u32 mesh, u32 bones, const Mat&
     for (u32 r = 0; r < 4; r++)
         for (u32 k = 0; k < 4; k++)
             (r < 3 ? joints.colour[r] : joints.ambient)[k] = F::raw(light[r].v[k]).host();
-    gs::ModelAt at{};
-    at.fog = joints.colour[1][3], at.fog_by_w = joints.colour[0][3];
-    for (u32 turn = 0; turn < 2; turn++) {
-        u32 from = ((mesh + 15) & ~15u) + (rd32(ram, mesh + 12) & ~3u);
-        for (s32 k = 0; k < s32(rd32(ram, mesh + 16)); k++) {
-            const u32 n = rd32(ram, mesh + 20 + 8 * u32(k));
-            to->owner(gs::ModelSink::kPeople);
-            const bool good = to->has_posed(ram, from, 16 * n, 0x7E, 0x1C1);
-            to->owner(0);
-            if (!good)
-                return false;
-            if (turn == 1)
-                draw_model_mark(ram, to->add_jointed(at, joints));
-            from += 16 * n;
-        }
-    }
-    return true;
+    return draw_jointed(ram, mesh, joints);
 }
 
 void draw_bystander_item(std::span<u8> ram, StepCall call, u32 item, u32 sp) {

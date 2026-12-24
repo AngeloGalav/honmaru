@@ -46,7 +46,10 @@ drawn while the game runs), which the floor's shadow strips read. The order is s
 - Each owner has its own `gs::Images`: a fighter, a cloth, the stage, the people (whose textures are queued at 0x1D42C70). Their places in the GS's memory overlap.
 - What cannot be drawn so goes by packets as before, whole. The people's textures are still sent to the simulated memory as well.
 
-Still the old way: the shadows' picture, effects, sprites, everything flat.
+- **Shadows' silhouettes** (program 0x3B9, `cast_shadow` in `core/fight/draw_scene.cpp`): the same with 18 bones, flat: no divide, no lamps, no test of the sides. They have no texture and are drawn
+  with their header's registers.
+
+Still the old way: the buffer the silhouettes are drawn into and the floor's reading of it (0x3B60), effects, sprites, everything flat.
 
 ## Checked (2026-12-24)
 
@@ -57,4 +60,5 @@ Still the old way: the shadows' picture, effects, sprites, everything flat.
 - The game's RAM without the list's room (0x100000 to 0x17FFFF) and the sound: the same sums at 150 points of each of the three fights (1,500 frames each).
 - Fighters, cloth and people against the packets' way (same frames and limit): the three fights at most 114 pixels, a fourth with cloth at most 86. By packets: none of 2,058 rigs in the three
   fights, of 2,971 people, and of 352 sides of the cloth. Cloth has been seen in one fight only.
+- Silhouettes: none of 1,029 in the three fights by packets; the numbers of differing pixels are those from before that step.
 - Not checked: stages other than the ones those fights load, the story's scenes, Tekken Force, speed.
