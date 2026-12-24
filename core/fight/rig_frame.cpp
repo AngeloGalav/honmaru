@@ -4,8 +4,13 @@
 #include "fight/rig_frame.h"
 
 #include <initializer_list>
+#include <iterator>
 
 #include "base/ee_float.h"
+#include "base/rounding.h"
+#include "fight/dispatch.h"
+#include "fight/real.h"
+#include "fight/rig_builder.h"
 #include "fight/vec4.h"
 
 namespace t4r::fight {
@@ -43,9 +48,81 @@ V4 neg3(const V4& v) {
 // vsub.w $fd, $fs, $fs: zero the w lane the way the original does — x − x, so a NaN w stays NaN.
 u32 zero_w(u32 w) { return ee::sub(w, w); }
 
+struct Cloth {
+    u32 s1 = 0, s2 = 0, a1 = 0;
+    bool build = false;
+    vec::Mat frame, inverse;
+};
+void work(std::span<u8> ram, const Cloth& it) {
+    const u32 s1 = it.s1;
+    if (it.build) {
+        rig_builder(ram, it.s2, it.a1, it.frame, it.inverse);
+        ram[it.s2 + 1] = 0;
+    }
+    // The bone copy table (spec §4), a2 = u32 s1+0x14 on every path.
+    u32 a2 = rd32(ram, s1 + 0x14);
+    for (;;) {
+        const s32 i0 = s16(rd16(ByteSpan(ram), a2));
+        if (i0 < 0)
+            break;
+        const s32 i1 = s16(rd16(ByteSpan(ram), a2 + 2));
+        if (i1 < 0)
+            break;
+        const s32 off = s32(rd32(ram, a2 + 4));
+        if (off < 0)
+            break;
+        const u32 p = rd32(ram, s1 + 0x1C + 4 * u32(i0));
+        const u32 src = rd32(ram, p + 0x18) + 0x60 * u32(i1);
+        const u32 dst = s1 + u32(off);
+        for (u32 k = 0; k < 3; k++)
+            wr32(ram, dst + 4 * k, rd32(ram, src + 0x10 + 4 * k));
+        for (u32 k = 0; k < 3; k++)
+            wr32(ram, dst + 12 + 4 * k, rd32(ram, src + 4 * k));
+        a2 += 8;
+    }
+}
+
+struct Cloths {
+    Reader* thread = nullptr;
+    bool may = false, gathering = false, going = false;
+    u32 n = 0;
+    Cloth of[2];
+    std::span<u8> ram;
+};
+T4R_THREAD_LOCAL Cloths s_cloths; // the game's thread's; the helper is handed a pointer to it
+
 } // namespace
 
+void cloth_beside(Reader* thread) { s_cloths.thread = thread; }
+void cloth_may() { s_cloths.may = true; }
+void cloth_gather(StepCall call) {
+    s_cloths.gathering = s_cloths.may && !s_cloths.going && s_cloths.thread && call == hook_call_f && !exact_picture;
+}
+void cloth_start(std::span<u8> ram) {
+    Cloths& all = s_cloths;
+    all.gathering = false;
+    if (!all.n)
+        return;
+    all.ram = ram;
+    all.going = true;
+    all.thread->start([&all] {
+        const ee::Chopping chopping;
+        for (u32 k = 0; k < all.n; k++)
+            work(all.ram, all.of[k]);
+    });
+}
+void cloth_over() {
+    s_cloths.may = false;
+    if (!s_cloths.going)
+        return;
+    s_cloths.thread->wait();
+    s_cloths.going = false;
+    s_cloths.n = 0;
+}
+
 bool rig_frame_step(std::span<u8> ram, u32 rig, u32 a1, u32 sp, StepCall call) {
+    if (s_cloths.going) // the round's start comes here too
+        cloth_over();
     const u32 s1 = rd32(ram, rig + 0x1BC);
     const u32 s0 = rd32(ram, rig + 0x174); // the side index
     if (s1 == 0)
@@ -53,7 +130,7 @@ bool rig_frame_step(std::span<u8> ram, u32 rig, u32 a1, u32 sp, StepCall call) {
     if (s1 + 0x20 > ram.size())
         return false; // the original would trap on this pointer; decline instead
     const u32 s2 = rd32(ram, s1 + 0x1C);
-    u32 a2 = rd32(ram, s1 + 0x14);
+    const u32 a2 = rd32(ram, s1 + 0x14);
     if (s2 + 0x40 > ram.size() || a2 + 8 > ram.size())
         return false;
     Out out{ram, call};
@@ -94,32 +171,19 @@ bool rig_frame_step(std::span<u8> ram, u32 rig, u32 a1, u32 sp, StepCall call) {
     vec::store_m(ram, (sp + 0x40) & ~15u, vec::rigid_inverse(vec::load_m(ByteSpan(ram), sp & ~15u)));
 
     // Hand the frame over and run the builder (spec §3).
-    if (out(kPadActiveP2, {}) != 0 || ram[s2 + 1] != 0) {
+    Cloth it{s1, s2, a1, out(kPadActiveP2, {}) != 0 || ram[s2 + 1] != 0, vec::load_m(ByteSpan(ram), sp & ~15u), vec::load_m(ByteSpan(ram), (sp + 0x40) & ~15u)};
+    if (it.build)
         wr32(ram, s2 + 0x34, sp);
+    if (s_cloths.gathering && s_cloths.n < std::size(s_cloths.of)) {
+        s_cloths.of[s_cloths.n++] = it;
+        return true;
+    }
+    if (it.build && (call != hook_call_f || !dispatch_unwatched())) { // a test's own calls, or a developer aid
         out(kBuilder, {s2, a1, kPointB});
         ram[s2 + 1] = 0;
+        it.build = false;
     }
-
-    // The bone copy table (spec §4), a2 = u32 s1+0x14 on every path.
-    for (;;) {
-        const s32 i0 = s16(rd16(ByteSpan(ram), a2));
-        if (i0 < 0)
-            break;
-        const s32 i1 = s16(rd16(ByteSpan(ram), a2 + 2));
-        if (i1 < 0)
-            break;
-        const s32 off = s32(rd32(ram, a2 + 4));
-        if (off < 0)
-            break;
-        const u32 p = rd32(ram, s1 + 0x1C + 4 * u32(i0));
-        const u32 src = rd32(ram, p + 0x18) + 0x60 * u32(i1);
-        const u32 dst = s1 + u32(off);
-        for (u32 k = 0; k < 3; k++)
-            wr32(ram, dst + 4 * k, rd32(ram, src + 0x10 + 4 * k));
-        for (u32 k = 0; k < 3; k++)
-            wr32(ram, dst + 12 + 4 * k, rd32(ram, src + 4 * k));
-        a2 += 8;
-    }
+    work(ram, it);
     return true;
 }
 

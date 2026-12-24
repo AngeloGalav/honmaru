@@ -16,6 +16,7 @@
 #include "fight/keyframe.h"
 #include "fight/moveset.h"
 #include "fight/move_setup.h"
+#include "fight/rig_frame.h"
 #include "fight/round.h"
 #include "fight/round_start.h"
 #include "fight/stage.h"
@@ -6037,10 +6038,13 @@ void frame_hits(std::span<u8> ram, u32 play, const FrameHooks& h) {
 
 s32 fight_frame(std::span<u8> ram, const FrameHooks& h) {
     const u32 play = frame_head(ram, h);
+    cloth_may();
     frame_movement(ram, play, h);
     call(ram, h, 0x19A790, 0x216BB8); // 0x19A790 is only this call
     frame_hits(ram, play, h);
-    return s16(call(ram, h, 0x19AA48, 0x1BB590));
+    const s32 r = s16(call(ram, h, 0x19AA48, 0x1BB590));
+    cloth_over(); // what frame_movement left to the helper
+    return r;
 }
 
 u32 fight_tick(std::span<u8> ram, u32 ctx, const FrameHooks& h) {

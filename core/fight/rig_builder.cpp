@@ -126,7 +126,7 @@ struct Ctx {
     u32 f[32]{}; // the FPU registers, as bits
     u32 facc = 0;
     V scr[5]{}; // sp+0x00, +0x10, +0x20, +0x30, +0x40
-    u32 frame = 0; // u32 block+0x34: the matrix at +0x00, its rigid inverse at +0x40
+    vec::Mat frame{}, inverse{}; // at u32 block+0x34: the matrix at +0x00, its rigid inverse at +0x40
     u32 cam = 0;   // the builder's a1: the camera
 
     u32 sf(int off) const { return scr[off >> 4][(off >> 2) & 3]; } // lwc1 $fX, off($sp)
@@ -1566,7 +1566,7 @@ void stage4(Ctx& c, u32 t4) {
     for (s32 n = s32(rd32(ram, t4 + 0x0C)); n > 0; n--, first += 0x60)
         put(c, first + 0x40, quad(c, first));
     // 0x1919F4: nothing goes through the floor: the frame at [block+0x34], y up, and its inverse at +0x40 (§7 of the spec).
-    const vec::Mat frame = vec::load_m(ByteSpan(ram), c.frame & ~15u), inverse = vec::load_m(ByteSpan(ram), (c.frame + 0x40) & ~15u);
+    const vec::Mat &frame = c.frame, &inverse = c.inverse;
     const u32 grip = rd32(ram, set + 0x18), bounce = rd32(ram, set + 0x1C);
     each([&](u32 b) {
         const V4 to = vec::vec_mat(inverse, quad(c, b + 0x40));
@@ -3149,7 +3149,11 @@ L1915EC:
 } // namespace
 
 void rig_builder(std::span<u8> ram, u32 block, u32 a1) {
-    Ctx c{ram, {}, {}, 0, {}, rd32(ram, block + 0x34), a1};
+    const u32 at = rd32(ram, block + 0x34) & ~15u;
+    rig_builder(ram, block, a1, vec::load_m(ByteSpan(ram), at), vec::load_m(ByteSpan(ram), at + 0x40));
+}
+void rig_builder(std::span<u8> ram, u32 block, u32 a1, const vec::Mat& frame, const vec::Mat& inverse) {
+    Ctx c{ram, {}, {}, 0, {}, frame, inverse, a1};
     rig_builder_body(c, block);
 }
 

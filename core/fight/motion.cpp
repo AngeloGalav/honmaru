@@ -4,6 +4,7 @@
 
 #include "base/ee_float.h"
 #include "fight/direct.h"
+#include "fight/rig_frame.h"
 
 namespace t4r::fight {
 
@@ -428,6 +429,9 @@ void fighters_motion_tick(std::span<u8> ram, u32 all, MotionCall call) {
         c(0x269760, {0x2DFE78, p[0], p[1]});
         vcall(0x2DFE78);
     }
+    const bool beside = !hooked(); // a recorder reads the pose as soon as it is made
+    if (beside)
+        cloth_gather(call);
     for (u32 i = 0; i < 2; i++) {
         if (!active(i))
             continue;
@@ -436,6 +440,8 @@ void fighters_motion_tick(std::span<u8> ram, u32 all, MotionCall call) {
         if (hooked())
             c(0x26AA50, {p[i]});
     }
+    if (beside)
+        cloth_start(ram);
 }
 
 } // namespace t4r::fight

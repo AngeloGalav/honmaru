@@ -15,6 +15,7 @@
 #include "fight/layout2d.h"
 #include "fight/main_loop.h"
 #include "fight/move_list.h"
+#include "fight/rig_frame.h"
 #include "fight/select_draw.h"
 #include "game/outside.h"
 #include "game/save_words.h"
@@ -137,6 +138,7 @@ void Game::step(u32 pad, std::optional<u32> second) {
         wr16(ram_, to + 0x10, u16(port == 0 ? pad : second.value_or(0)));
     }
     reach = {&disc_, &sound_, &card_, nullptr, &loads_};
+    fight::cloth_beside(on_.helper());
     wr32(ram_, kPanelsEnd, kPanelsEmpty); // packet list 2, the boxes' panels, starts empty each frame
     sound_.ensure_started(ram_);
     const u32 now = mode();
