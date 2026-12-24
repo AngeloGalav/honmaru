@@ -459,7 +459,11 @@ void draw_shadow(std::span<u8> ram, StepCall call, u32 fighter, u32 sp) {
     Packet p; // the registers as the packets' way leaves them
     p.ram(ram, 0x2CDDC0, 1);
     p[0] = (p[0] & 0xFFFF) | 0x30000000;
-    p.ref(0x2DAEF0 + 0x40 * u32(s32(s16(rd16(ram, fighter + 0x3C)))), 4, 0x10000000, 0x50000004).send(ram);
+    const u32 strength = 0x2DAEF0 + 0x40 * u32(s32(s16(rd16(ram, fighter + 0x3C))));
+    if (to) // its own copy: another thread may read the list while the next frame's strength is worked out
+        p.w(0x10000004, 0, 0x10000000, 0x50000004).ram(ram, strength, 4).send(ram);
+    else
+        p.ref(strength, 4, 0x10000000, 0x50000004).send(ram);
 }
 
 bool out_of_shadow(ByteSpan ram, u32 centre, u32 radius) {

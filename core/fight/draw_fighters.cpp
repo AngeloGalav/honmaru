@@ -54,9 +54,12 @@ void draw_environment(std::span<u8> ram) {
     entry(3);
     for (u32 k : {0x10u, 0x11u}) { // both contexts: the frame at page 0, 640 by 448, no half-line offset
         const u32 regs = entry(k);
-        wr64(ram, regs + 0x10, 0xA0000);
-        wr64(ram, regs + 0x20, 0x720000006C00);
-        wr64(ram, regs + 0x30, 0x1BF0000027F0000);
+        // Always the same: written once, as another thread may be reading the last frame's list.
+        const auto put = [&](u32 at, u64 v) {
+            if (rd64(ram, at) != v)
+                wr64(ram, at, v);
+        };
+        put(regs + 0x10, 0xA0000), put(regs + 0x20, 0x720000006C00), put(regs + 0x30, 0x1BF0000027F0000);
         pen_registers(ram, regs + 0x10, 6);
     }
     p.send(ram);

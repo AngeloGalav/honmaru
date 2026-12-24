@@ -6822,4 +6822,8 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
   23 KB of new texels a frame; **inferred** to be the slow part on the Vita, for which `backdrop.bin` was made). The story's painting before a fight is drawn natively, but its picture is still sent to the simulated memory in
   every frame, 276 KB each. The first frame of a fight takes far longer than the rest (87 ms on a busy PC, 7 on average): the stage's and fighters' meshes and textures are made in it.
 
+- **Drawing on another thread** (2026-12-24): the thread checker (GCC's `-fsanitize=thread`) never ran on a program with `Gs` before: it stops at `shade`'s two versions, now left out for it. It then found the list's reader
+  sharing memory with the next frame's writer in two places, both older than the native drawing: the frame's registers (the same values each time) and a shadow's strength. Mended; seven games of 1,100 frames without a report.
+- The Vita port is being worked on again (Angelo, 2026-12-24).
+
 **Next step:** what the last lines name: do not send the painting again, make the fight's meshes and textures while loading; Practice's 1,202 pieces; then the other registers and textures nothing reads.

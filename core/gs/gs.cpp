@@ -1539,7 +1539,7 @@ template <class Fetch> void sample(const DrawState& d, Span& s, Fetch fetch) {
 }
 
 // One run of up to kSpan covered pixels of a row.
-#if defined(__x86_64__) && defined(__GNUC__) && !defined(__clang__) && !defined(T4R_NO_CLONES)
+#if defined(__x86_64__) && defined(__GNUC__) && !defined(__clang__) && !defined(T4R_NO_CLONES) && !defined(__SANITIZE_THREAD__) // the thread checker is not ready when the version is picked
 __attribute__((target_clones("avx2", "default")))
 #endif
 void shade(const DrawState& d, const Setup& st, bool flat, const u8* flat_rgba, int x, int y, int n) {
