@@ -353,6 +353,12 @@ bool Game::story_scene() const {
     return mode() == 4 ? rd32(ram_, kState) == 28 : mode() == 13 && rd32(ram_, 0x2D6C1C) != 0 && rd32(ram_, 0x2D6C40) != 0;
 }
 
+void Game::prepare_scene(const Canvas& cv) {
+    if (!picture_)
+        picture_ = std::make_unique<GamePicture>(on_.workers(), cv.painter());
+    picture_->prepare(ram_, cv);
+}
+
 void Game::draw_scene(const Canvas& cv) {
     if (!picture_)
         picture_ = std::make_unique<GamePicture>(on_.workers(), cv.painter());
@@ -368,6 +374,8 @@ void Game::draw(const Canvas& cv) {
     bool saves = false; // the options' page of the saves
     const bool story = story_scene(); // drawing it takes its flag away
     const u32 now = mode(), state = rd32(ram_, kState), kind = rd32(ram_, kKind);
+    if (picture_ && (now != 4 || state < 6)) // no fight came of a VS screen
+        picture_->prepare_none();
     const auto texts = [&] {
         if (have_text_)
             draw_panels(ram_, cv), draw_text_queue(ram_, text_, cv, rd32(ram_, kTextsEnd), story && on_.wide_stories());
@@ -417,6 +425,7 @@ void Game::draw(const Canvas& cv) {
         } else if ((state >= 6 && state <= 8) || state == 0x17) {
             texts(); // the heading, which 0x22B6A0 draws before the lists: the backdrop darkens it
             lists_.draw_vs_and_reset(ram_, cv);
+            prepare_scene(cv);
         } else if (state >= 10) {
             draw_scene(cv);
             hud_.draw_and_reset(ram_, cv);

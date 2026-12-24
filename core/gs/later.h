@@ -21,6 +21,9 @@ class Later final : public Painter {
         steps_.push_back({{}, 0, 0, std::move(work)});
         return true;
     }
+    void prepare(const std::shared_ptr<const Texture>& tex, const std::shared_ptr<const std::array<u32, 256>>& pal) override {
+        steps_.push_back({{}, 0, 0, [to = &to_, tex, pal] { to->prepare(tex, pal); }});
+    }
     Painter* direct() override { return &to_; }
     // All of it to the painter behind, on whatever thread; nobody else may touch this meanwhile.
     void play() {

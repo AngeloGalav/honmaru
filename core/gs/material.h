@@ -35,6 +35,9 @@ constexpr u32 kKeptFrames = 1800;
 class Images {
   public:
     void clear();
+    // What lies where, kept aside while something else is made of other images, and put back: what was made stays, the places are as they were.
+    void keep_places();
+    void put_back();
     void tidy(u32 frame); // lets go of what was not used for long; now and then, with the number of frames so far
     // The images at `at` of the RAM, one after another in at most so many bytes. False: something else is there too.
     bool put(ByteSpan ram, u32 at, u32 bytes);
@@ -81,7 +84,7 @@ class Images {
         u32 turn = 0;
     };
     std::unordered_map<u64, There> there_; // by where; goes whenever something of known_ does
-    std::vector<Tile> tiles_{std::vector<Tile>(16384)};
+    std::vector<Tile> tiles_{std::vector<Tile>(16384)}, aside_; // aside_: empty, or keep_places()'s
     std::array<u32, 512> page_changed_{}; // 32 tiles each
     std::unordered_map<u64, std::shared_ptr<const Texture>> textures_;
     std::unordered_map<u64, std::shared_ptr<const std::array<u32, 256>>> colours_;

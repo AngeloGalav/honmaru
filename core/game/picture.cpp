@@ -12,9 +12,13 @@
 
 namespace t4r {
 
+constexpr u32 kPreparedAFrame = 4; // models: a stage and two fighters have some 160, the VS screen is up for as many frames
+
 bool GamePicture::Models::look(Known& k) {
     gs::Images& images = now_->images;
     if (!k.looks || images.changed(k.pages, k.made)) {
+        if (!k.mesh->moving)
+            made++;
         k.pages.clear();
         auto looks = std::make_shared<std::vector<std::shared_ptr<const gs::Material>>>();
         for (const gs::MeshPart& p : k.mesh->parts) {
@@ -115,6 +119,49 @@ void GamePicture::Stock::frame_done() {
     }
 }
 
+void GamePicture::prepare(ByteSpan ram, const Canvas& cv) {
+    if (!models)
+        return;
+    std::vector<gs::Geometry::Model> none; // nothing is drawn
+    stage_.to = &none, stock_.shared = false;
+    // The sink's materials are looked at after each model.
+    struct Told final : gs::ModelSink {
+        GamePicture& of;
+        gs::Painter* const painter;
+        u32 who = 0;
+        Told(GamePicture& p, gs::Painter* to) : of(p), painter(to) {}
+        void tell() {
+            const auto looks = of.stage_.take_looks();
+            for (u32 k = 0; painter && looks && k < looks->size(); k++)
+                if (const auto& m = (*looks)[k]; m && m->tex && of.told_.insert(m.get()).second)
+                    painter->prepare(m->tex, m->colours);
+        }
+        void owner(u32 o) override { of.stage_.owner(who = o); }
+        void textures_anew() override { of.stock_.ready = false, of.told_.clear(), of.stage_.textures_anew(), of.stock_.ready = true; }
+        void textures(ByteSpan r, u32 at, u32 bytes) override {
+            if (who) // a fighter's: of both costumes, and the picture is to find the places as they would be without this
+                of.stage_.keep_places();
+            of.stage_.textures(r, at, bytes);
+        }
+        void image(ByteSpan, u32, u32, u32, u32, u32, u32, u32, u32, u32) override {}
+        u32 add_flat(const gs::FlatLook&, std::span<const gs::FlatCorner>) override { return ~0u; }
+        bool has(ByteSpan r, u32 model, bool moving) override { const bool is = of.stage_.has(r, model, moving); return tell(), is; }
+        bool lit() const override { return false; }
+        u32 add(const gs::ModelAt&) override { return ~0u; }
+        bool has_posed(ByteSpan r, u32 at, u32 bytes, u32 base, u32 offset) override { const bool is = of.stage_.has_posed(r, at, bytes, base, offset); return tell(), is; }
+        u32 add_posed(const gs::ModelAt&, const gs::MeshSkin&) override { return ~0u; }
+        u32 add_shadow_start() override { return ~0u; }
+        u32 add_keep(u32) override { return ~0u; }
+        u32 add_shadow_end(u32) override { return ~0u; }
+        u32 add_jointed(const gs::ModelAt&, const gs::MeshJoints&) override { return ~0u; }
+        u32 add_group(u32) override { return ~0u; }
+        void group(u32) override {}
+    } sink(*this, cv.painter());
+    prepare_.step(ram, sink, kPreparedAFrame, [&] { return stage_.made; });
+    stock_.frame_done(); // the next look at a model reads it again
+    stage_.to = nullptr;
+}
+
 size_t GamePicture::send(ByteSpan ram) {
     size_t tags = 0;
     for (const u32 list : {fight::kDrawList, fight::kDrawFrame}) {
@@ -130,6 +177,7 @@ size_t GamePicture::send(ByteSpan ram) {
 void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     const auto now = [] { return std::chrono::steady_clock::now(); };
     const auto t0 = now();
+    stock_.put_back();
     fight::dispatch_set_sp(0x01FFFF00);
     fight::dispatch(ram, 0x1FFA70, nullptr, 0);
     Lists& l = lists_[turn_];
@@ -145,6 +193,7 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     fight::draw_list_open(false);
     fight::draw_models_to(nullptr), fight::draw_beside(nullptr, nullptr);
     stock_.frame_done();
+    prepare_none();
     const auto t1 = now();
     if (cv.painter()) {
         l.size = fight::draw_list_most() + 16 - fight::kDrawList;

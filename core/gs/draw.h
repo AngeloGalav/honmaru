@@ -108,6 +108,9 @@ class Painter {
     virtual bool silhouettes() { return false; }
     virtual bool blocks() { return false; } // whether it takes Texture::blocks
     virtual void mesh(const DrawState& state, const Mesh& mesh, const MeshPart& part, const MeshPlace& place) { (void)state, (void)mesh, (void)part, (void)place; }
+    // A texture and its palette that a later picture will draw with, told while there is time (a fight's, during the VS screen): the same objects as
+    // DrawState::tex and pal will be. Each pair once a fight; it may still turn out not to be drawn.
+    virtual void prepare(const std::shared_ptr<const Texture>& tex, const std::shared_ptr<const std::array<u32, 256>>& pal) { (void)tex, (void)pal; }
     // Work of this picture's that can wait for its turn among what is painted (gs/later.h); false: do it now. What it draws goes to direct().
     virtual bool later(std::function<void()> work) { return (void)work, false; }
     virtual Painter* direct() { return this; }

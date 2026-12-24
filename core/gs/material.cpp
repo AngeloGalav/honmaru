@@ -4,6 +4,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 #include "gs/vram.h"
 
@@ -24,10 +25,20 @@ size_t bytes_of(u32 psm, size_t pixels) { return psm == kColours ? 4 * pixels : 
 
 void Images::clear() {
     there_.clear(), known_.clear(), textures_.clear(), colours_.clear(), materials_.clear();
-    std::fill(tiles_.begin(), tiles_.end(), Tile{});
+    std::fill(tiles_.begin(), tiles_.end(), Tile{}), aside_.clear();
     page_changed_.fill(++now_);
 }
 
+void Images::keep_places() {
+    if (aside_.empty())
+        aside_ = tiles_;
+}
+void Images::put_back() {
+    if (aside_.empty())
+        return;
+    tiles_ = std::exchange(aside_, {});
+    page_changed_.fill(++now_);
+}
 void Images::tidy(u32 frame) {
     frame_ = frame;
     if (std::erase_if(known_, [&](const auto& e) { return frame - e.second.seen > kKeptFrames; })) // the tiles keep theirs

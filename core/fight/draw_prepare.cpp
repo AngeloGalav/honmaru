@@ -1,0 +1,130 @@
+#include "fight/draw_prepare.h"
+
+#include <algorithm>
+
+#include "fight/draw_nodes.h"
+
+namespace t4r::fight {
+
+namespace {
+// Nobody has drawn from these places yet: each is looked at before it is used.
+bool there(ByteSpan ram, u32 at, u32 bytes) { return at >= 0x1000 && at % 4 == 0 && at < ram.size() && bytes <= ram.size() - at; }
+
+// list_textures, if the tag and what it refers to are there.
+void textures(ByteSpan ram, gs::ModelSink& to, u32 owner, u32 tag) {
+    if (!there(ram, tag, 16))
+        return;
+    const u32 word = rd32(ram, tag), id = word >> 28 & 7, n = word & 0xFFFF;
+    const u32 list = id == 0 || id == 3 || id == 4 ? rd32(ram, tag + 4) & 0x1FFFFFFF : tag + 16;
+    if (!there(ram, list, 16 * n))
+        return;
+    to.owner(owner);
+    for (u32 at = list; at < list + 16 * n; at += 16)
+        if (const u32 w = rd32(ram, at); (w >> 28 & 7) == 3 && (w & 0xFFFF) > 6)
+            to.textures(ram, rd32(ram, at + 4), 16 * (w & 0xFFFF)); // which looks where it lies
+    to.owner(0);
+}
+} // namespace
+
+bool DrawPrepare::stage(ByteSpan ram, gs::ModelSink& to) {
+    if (rd32(ram, 0x356C0C) == 0) // no stage that has not been drawn
+        return false;
+    begun_ = true;
+    to.owner(0), to.textures_anew();
+    for (u32 k = 0; k < 3; k++) {
+        const u32 part = rd32(ram, 0x1B348D0 + 4 * k);
+        if (!part || !there(ram, part, 0x400))
+            continue;
+        textures(ram, to, 0, part + 0x240);
+        u32 left = 4096;
+        for (u32 node = rd32(ram, part + 0x90 + 0x8C); left > 0 && there(ram, node, 0xB0); node = rd32(ram, node + 0x8C), left--)
+            if (const u32 model = rd32(ram, node + 0x98) & 0x1FFFFFFF; there(ram, model, 0x40))
+                items_.push_back({0, model, 0, 0, 0});
+    }
+    return true;
+}
+
+void DrawPrepare::fighter(ByteSpan ram, u32 rig) {
+    // The shadow's silhouette, as has_jointed goes through it.
+    if (const u32 mesh = rd32(ram, rig + 0x1D4); there(ram, mesh, 20))
+        if (const u32 n = rd32(ram, mesh + 16); n <= 256 && there(ram, mesh + 20, 8 * n)) {
+            u32 from = ((mesh + 15) & ~15u) + (rd32(ram, mesh + 12) & ~3u);
+            for (u32 k = 0; k < n; k++) {
+                const u32 bytes = 16 * (rd32(ram, mesh + 20 + 8 * k) & 0xFFFF);
+                if (!there(ram, from, bytes))
+                    break;
+                items_.push_back({gs::ModelSink::kPeople, from, bytes, 0x7E, 0x1C1}), from += bytes;
+            }
+        }
+    // Two models, and either may be the one a picture shows; the one that is chosen now comes last, so that its textures stay.
+    const u32 now = rd32(ram, rig + 0x1EC) & 1;
+    clothes(ram, rig, now ^ 1), clothes(ram, rig, now);
+}
+
+// As draw_rig_plain goes through it.
+void DrawPrepare::clothes(ByteSpan ram, u32 rig, u32 which) {
+    const u32 slot = rig + 0xB0 * which;
+    if (!there(ram, slot, 0x220))
+        return;
+    const u32 model = rd32(ram, slot + 0x200);
+    if (!there(ram, model, 0x88 + 2 * 0x28))
+        return;
+    items_.push_back({rig, slot + 0x210, kTextures, 0, 0});
+    u32 base = 0, offset = 0;
+    for (u32 list = 0; list < 20; list++) { // ten a pass
+        if (list == 10)
+            base = offset = 0;
+        const u32 mesh = rd32(ram, model + 0x88 + 4 * list);
+        if (!there(ram, mesh, 8))
+            continue;
+        const u32 n = rd32(ram, mesh);
+        u32 entry = rd32(ram, mesh + 4);
+        if (n > 4096 || !there(ram, entry, 16 * n))
+            continue;
+        for (const u32 end = entry + 16 * n; entry < end; entry += 16) {
+            const u32 word = rd32(ram, entry), from = rd32(ram, entry + 4) & 0x1FFFFFFF, bytes = 16 * (word & 0xFFFF);
+            if ((word >> 28 & 7) != 3)
+                break;
+            if ((rd32(ram, entry + 8) & 0xFFFFFF) == 0 && bytes == 0) { // so many bones follow
+                if (from > n)
+                    break;
+                entry += 16 * from;
+            } else if (!there(ram, from, bytes)) {
+                break;
+            } else if (bytes == 16) { // the double buffer
+                for (u32 k = 0; k < 4; k++)
+                    if (const u32 code = rd32(ram, from + 4 * k); code >> 24 == 3)
+                        base = code & 0x3FF;
+                    else if (code >> 24 == 2)
+                        offset = code & 0x3FF;
+            } else {
+                items_.push_back({rig, from, bytes, base, offset});
+            }
+        }
+    }
+}
+
+bool DrawPrepare::one(ByteSpan ram, gs::ModelSink& to) {
+    while (next_ == items_.size()) {
+        if (fighters_ == 2)
+            return false;
+        items_.clear(), next_ = 0;
+        const u32 who = rd32(ram, 0x2A9420 + 4 * fighters_++);
+        if (!there(ram, who, 0xF10))
+            continue;
+        if (const u32 rig = rd32(ram, who + 0xF08); there(ram, rig, 0x200))
+            fighter(ram, rig);
+    }
+    const Item i = items_[next_++];
+    if (i.bytes == kTextures)
+        return textures(ram, to, i.owner, i.at), true;
+    to.owner(i.owner);
+    if (i.bytes)
+        to.has_posed(ram, i.at, i.bytes, i.base, i.offset);
+    else
+        to.has(ram, i.at);
+    to.owner(0);
+    return true;
+}
+
+} // namespace t4r::fight

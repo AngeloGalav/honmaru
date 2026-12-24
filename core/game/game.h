@@ -71,6 +71,7 @@ private:
     Shown film_frame(); // a field of the film, and its captions
     void collect(std::vector<fight::LayoutGsCmd>& gs, std::initializer_list<u32> draws); // the 2D of a mode, by its draw routines
     void draw(const Canvas& cv);
+    void prepare_scene(const Canvas& cv); // the next fight's, during the VS screen
     void draw_scene(const Canvas& cv);
     bool story_scene() const;
 

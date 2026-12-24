@@ -61,3 +61,9 @@ To change:
 7. Copies in place of pointers into the game's RAM.
 
 Why it matters, by the same agent's counts: stage 6 draws each pixel 15.5 times, 12.6 of them seen through, 0.36 with an alpha test (fog layers marked as a group could be cheaper); stage 3 has 6.15 draws a pixel with an alpha test.
+
+## A fight's textures beforehand
+
+While the VS screen is up, the core makes the coming fight's meshes and materials, about four models a frame, and calls `Painter::prepare(tex, pal)` once for each new material that has a texture. They are the objects that `DrawState::tex` and `pal` hold later. The default
+does nothing. The call comes on the thread that plays the picture (`gs::Later` keeps it in its place among the picture's steps), and a painter behind another queue has to pass it on. What was told may never be drawn, and what was not told may still come: the flat things (the panels, the
+effects, the screen's images), the cloth's texture, moving textures' later images, and all that is left when the VS screen is cut short.

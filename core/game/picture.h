@@ -12,9 +12,12 @@
 #include <mutex>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "base/bytes.h"
+#include "fight/draw_prepare.h"
 #include "gs/draw.h"
 #include "gs/geometry.h"
 #include "gs/gs.h"
@@ -29,6 +32,9 @@ public:
     GamePicture(Workers& workers, gs::Painter* painter) : gs_(&workers, painter ? painter->direct() : nullptr), geometry_(gs_) {}
     // One frame, 640 by 448, from the RAM the ported code runs on. The caller has set the dispatcher's outside.
     void draw(std::span<u8> ram, const Canvas& cv);
+    // Some of the next fight's models and textures, a frame of the VS screen; and that no such fight comes.
+    void prepare(ByteSpan ram, const Canvas& cv);
+    void prepare_none() { if (prepare_.begun()) prepare_.reset(), told_.clear(), stock_.ready = false, stock_.put_back(); }
     bool restore(ByteSpan gs_bin) { return gs_.restore(gs_bin); } // developer aid: the GS of the capture the RAM comes from
     bool timed = false; // developer aid: where the time goes, on stderr
     struct {
@@ -88,8 +94,12 @@ private:
         void group(u32 k) override { to = &groups[k]; }
         u32 add_flat(const gs::FlatLook& look, std::span<const gs::FlatCorner> corners) override;
         void owner(u32 of) override { now_ = &stock_.sets[of]; }
-        void textures_anew() override { const auto held = hold(); now_->images.clear(); }
+        void textures_anew() override { const auto held = hold(); if (!std::exchange(stock_.ready, false)) now_->images.clear(); }
         void textures(ByteSpan ram, u32 at, u32 bytes) override { const auto held = hold(); now_->images.put(ram, at, bytes); }
+        // The materials of the one asked about last, once.
+        std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> take_looks() { return std::exchange(looks_, nullptr); }
+        void keep_places() { now_->images.keep_places(); }
+        u32 made = 0; // lists of materials so far
         std::vector<gs::Geometry::Model>* to = nullptr;
         std::vector<gs::Geometry::Model>* groups = nullptr;
 
@@ -124,9 +134,13 @@ private:
         std::unordered_map<u32, Models::Set> sets;
         u32 frames = 1;
         bool shared = false; // there is a helper
+        bool ready = false; // the stage's textures were made anew already, by prepare()
+        void put_back() { for (auto& [of, set] : sets) set.images.put_back(); }
         void frame_done(); // lets go of what was not drawn for long
     } stock_;
     Models stage_{stock_}, beside_{stock_};
+    fight::DrawPrepare prepare_;
+    std::unordered_set<const gs::Material*> told_; // of this fight's
     gs::Gs gs_;
     gs::Geometry geometry_;
 };
