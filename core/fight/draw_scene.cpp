@@ -663,23 +663,40 @@ Spot project(const Mat& m, const V4& v) {
     return {dots(0), dots(1), ee::fast::to_int(ee::mul(p.v[2], q)), u32(ee::fast::to_int(p.v[3]))};
 }
 
+// A sprite's place in the world by the camera. Those of one splash follow each other with the same turn and mostly the same place, and each row of
+// the product is its own: only the rows that are new are worked out.
+struct SpritePlace {
+    const Mat& camera;
+    Mat m;
+    u32 turn = 0, at[3] = {};
+    bool any = false;
+
+    explicit SpritePlace(const Mat& c) : camera(c) {}
+    const Mat& of(ByteSpan ram, u32 e) {
+        const u32 angle = rd32(ram, e + 0x34), x = rd32(ram, e + 0x20), y = rd32(ram, e + 0x24), z = rd32(ram, e + 0x28);
+        const V4 place{{ee::add(0, x), ee::add(0, y), ee::add(0, z), kOne}};
+        if (!any || angle != turn) {
+            const auto [s, c] = sdk::vu0_sincos(angle);
+            m = mat_mul({{{{ee::add(0, c), 0, ee::sub(0, s), 0}}, {{0, kOne, 0, 0}}, {{ee::add(0, s), 0, ee::add(0, c), 0}}, place}}, camera);
+        } else if (x != at[0] || y != at[1] || z != at[2]) {
+            m[3] = vec_mat(camera, place);
+        }
+        any = true, turn = angle, at[0] = x, at[1] = y, at[2] = z;
+        return m;
+    }
+};
+
 // One sprite, facing the camera or lying in the world. False when it is out of sight.
-bool sprite(std::span<u8> ram, u32 e, u64 tex0, const Mat& camera) {
+bool sprite(std::span<u8> ram, u32 e, u64 tex0, SpritePlace& places) {
     const u32 flags = rd32(ram, e + 0x18);
     const bool lies = flags & 0x2000000, flat = flags & 0x80;
     const F size = ee::int_to_f(s16(rd16(ram, e + 0x6E))) * f(ram, e + 0x60);
-    Spot at, corner[4]{};
+    Spot at, corner[4]; // the corners: of one that lies
     if (flat && !lies) {
         const V4 v = load(ram, e + 0x20);
         at = {s32(v.v[0]), s32(v.v[1]), s32(v.v[2]), v.v[3]};
     } else {
-        const auto [s, c] = sdk::vu0_sincos(rd32(ram, e + 0x34));
-        Mat m = identity();
-        m[0] = {{ee::add(0, c), 0, ee::sub(0, s), 0}};
-        m[2] = {{ee::add(0, s), 0, ee::add(0, c), 0}};
-        for (u32 k = 0; k < 3; k++)
-            m[3].v[k] = ee::add(0, rd32(ram, e + 0x20 + 4 * k));
-        m = mat_mul(m, camera);
+        const Mat& m = places.of(ram, e);
         const V4 mid = load(ram, e + 0x50);
         at = project(m, mid);
         if (lies)
@@ -783,8 +800,8 @@ bool sprite(std::span<u8> ram, u32 e, u64 tex0, const Mat& camera) {
     return true;
 }
 
-void sprite_or_older(std::span<u8> ram, StepCall call, u32 e, u64 tex0, const Mat& camera) {
-    if (f(ram, e + 0x60) == F::raw(0) || f(ram, e + 0x64) == F::raw(kOne) || sprite(ram, e, tex0, camera))
+void sprite_or_older(std::span<u8> ram, StepCall call, u32 e, u64 tex0, SpritePlace& places) {
+    if (f(ram, e + 0x60) == F::raw(0) || f(ram, e + 0x64) == F::raw(kOne) || sprite(ram, e, tex0, places))
         return;
     const s32 life = s16(rd16(ram, e + 0x8E)); // out of sight it does not last
     if (Out{ram, call}(0x1A8F70) != 0 || life == 0)
@@ -804,7 +821,8 @@ void draw_sprite_item(std::span<u8> ram, StepCall call, u32 item) {
         wr32(ram, 0x1CDE590, texture);
         wr64(ram, 0x1CDE598, draw_texture(ram, texture));
     }
-    sprite_or_older(ram, call, e, rd64(ram, 0x1CDE598), camera);
+    SpritePlace places(camera);
+    sprite_or_older(ram, call, e, rd64(ram, 0x1CDE598), places);
 }
 
 void draw_sprites(std::span<u8> ram, StepCall call) {
@@ -815,6 +833,7 @@ void draw_sprites(std::span<u8> ram, StepCall call) {
         draw_model_state(ram, 1);
         camera = load_m(ram, out(0x216670, {0}));
     }
+    SpritePlace places(camera);
     for (u32 bank = 0x1CDAFA0; bank < 0x1CDAFA0 + 16 * 0x27; bank += 16) {
         if (rd32(ram, bank + 12) != 1)
             continue;
@@ -827,7 +846,7 @@ void draw_sprites(std::span<u8> ram, StepCall call) {
             const u64 tex0 = fighting ? draw_texture_whole(ram, texture) : 0;
             while (e) {
                 if (fighting)
-                    sprite_or_older(ram, call, e, tex0, camera);
+                    sprite_or_older(ram, call, e, tex0, places);
                 const u32 next = rd32(ram, e + 12);
                 wr32(ram, e + 12, 0);
                 e = next;
