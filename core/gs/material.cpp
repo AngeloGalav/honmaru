@@ -102,13 +102,15 @@ u64 Images::lies(u32 place, u32 width, u32 psm, const Rect& r, std::vector<u16>&
     return all ? sum | 1 : 0;
 }
 
+// to(n, image, p, count): the rectangle's texels from n on are the image's from p on. Tile by tile.
 template <class F> void Images::read(u32 place, u32 width, u32 psm, const Rect& r, F to) const {
     const int tw = tile_w(psm), th = tile_h(psm);
-    for (int y = r.y; y < r.y + r.h; y++)
-        for (int x = r.x; x < r.x + r.w;) {
-            const Tile& t = tiles_[tile_at(psm, place, width, u32(x), u32(y))];
-            for (const int end = std::min(r.x + r.w, (x / tw + 1) * tw); x < end; x++)
-                to(size_t(y - r.y) * size_t(r.w) + size_t(x - r.x), *t.image, size_t(t.y + y % th) * size_t(t.image->w) + size_t(t.x + x % tw));
+    for (int ty = r.y / th * th; ty < r.y + r.h; ty += th)
+        for (int tx = r.x / tw * tw; tx < r.x + r.w; tx += tw) {
+            const Tile& t = tiles_[tile_at(psm, place, width, u32(tx), u32(ty))];
+            const int from = std::max(tx, r.x), n = std::min(tx + tw, r.x + r.w) - from;
+            for (int y = std::max(ty, r.y); y < std::min(ty + th, r.y + r.h); y++)
+                to(size_t(y - r.y) * size_t(r.w) + size_t(from - r.x), *t.image, size_t(t.y + y - ty) * size_t(t.image->w) + size_t(t.x + from - tx), size_t(n));
         }
 }
 
@@ -183,14 +185,22 @@ std::shared_ptr<const Material> Images::material(const MeshPart& part, std::vect
         auto cut = std::make_shared<Texture>();
         cut->x0 = r.x, cut->y0 = r.y, cut->w = r.w, cut->h = r.h;
         cut->idx.resize(size_t(r.w) * size_t(r.h));
-        read(place, width, psm, r, [&](size_t n, const Image& image, size_t p) { cut->idx[n] = psm == kEight ? image.px[p] : u8(image.px[p / 2] >> (p & 1 ? 4 : 0) & 15); });
+        read(place, width, psm, r, [&](size_t n, const Image& image, size_t p, size_t count) {
+            u8* const to = cut->idx.data() + n;
+            const u8* const px = image.px.data();
+            if (psm == kEight)
+                std::memcpy(to, px + p, count);
+            else
+                for (size_t k = 0; k < count; k++)
+                    to[k] = u8(px[(p + k) / 2] >> ((p + k) & 1 ? 4 : 0) & 15);
+        });
         t = std::move(cut);
     }
     m->tex = t;
     auto& c = colours_[colours];
     if (!c) {
         u32 raw[256]{};
-        read(table, 1, kColours, palette, [&](size_t n, const Image& image, size_t p) { std::memcpy(&raw[n], &image.px[4 * p], 4); });
+        read(table, 1, kColours, palette, [&](size_t n, const Image& image, size_t p, size_t count) { std::memcpy(&raw[n], &image.px[4 * p], 4 * count); });
         auto all = std::make_shared<std::array<u32, 256>>();
         all->fill(0);
         for (u32 i = 0; i < (psm == kEight ? 256u : 16u); i++) // of 256 the second and third eight of every 32 change places
