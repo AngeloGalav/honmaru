@@ -23,6 +23,8 @@ class Geometry : public Vif1 {
     struct Model { // of the scene's, in place of its packets
         std::shared_ptr<const Mesh> mesh;
         ModelAt at;
+        std::shared_ptr<const MeshSkin> skin; // of a fighter's
+        std::shared_ptr<const MeshJoints> joints; // of a thing of two bones
         std::shared_ptr<const std::vector<std::shared_ptr<const Material>>> looks; // of its parts; null among them: by its header
     };
     std::span<const Model> models; // the frame's

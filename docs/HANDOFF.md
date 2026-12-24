@@ -6801,4 +6801,6 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 - **Done, fourth step:** the stage's materials and textures: images straight from the file's packets, decoded once, no GS memory (`core/gs/material.*`). The pictures are the same bytes as before.
 - **Decision (Angelo, 2026-12-24):** do all of it: stages, the people in the background, the fighters.
 
-**Next step:** the fighters, then the bystanders (0x318, 0x3B9); then shadows, effects, 2D.
+- **Done, fifth step:** the fighters, their cloth and the people in the background, with their own textures, no packets, VU1 or GS memory. The game's RAM and sound are the same as before in three fights.
+
+**Next step:** the shadows' own picture (0x3B9, 0x3B60), then effects, then 2D.

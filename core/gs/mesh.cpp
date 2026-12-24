@@ -11,15 +11,20 @@
 namespace t4r::gs {
 
 namespace {
-constexpr u32 kPlain = 0x295, kScroll = 0x456, kLit = 0x65, kMirror = 0x3ED, kThrown = 0x37D, kThrownFront = 0x780, kSkin = 0x58D, kSegment = 0x654, kWait = 0;
+constexpr u32 kPlain = 0x295, kScroll = 0x456, kLit = 0x65, kMirror = 0x3ED, kThrown = 0x37D, kThrownFront = 0x780, kSkin = 0x58D, kSegment = 0x654, kPair = 0x318, kShade = 0x3B9, kWait = 0;
 constexpr u32 kPlaces = 0x5E, kBonesAt = 0x0E;
 
 // The strip's triangles, their fronts all to one side; with the part before when nothing changes between them.
 void add(Mesh& mesh, MeshPart& p, u32 base, u32 n, u32 turn, u32 step) {
+    const auto bones_of = [&](u32 pair) {
+        MeshPair c;
+        std::memcpy(static_cast<void*>(&c), &mesh.corners[2 * pair], sizeof c);
+        return c.bone[0] | u32(c.bone[1]) << 8;
+    };
     p.first = u32(mesh.order.size());
     for (u32 k = 2; k < n; k++) {
         const u32 a = base + k - 2, b = a + 1, c = a + 2;
-        const auto same = [&](u32 i, u32 j) { return std::memcmp(&mesh.corners[i * step], &mesh.corners[j * step], 12) == 0; };
+        const auto same = [&](u32 i, u32 j) { return std::memcmp(&mesh.corners[i * step], &mesh.corners[j * step], mesh.pairs ? 32 : 12) == 0 && (!mesh.pairs || bones_of(i) == bones_of(j)); };
         if (same(a, b) || same(b, c) || same(a, c))
             continue; // the strip turns here
         const bool odd = (turn & 0x20) ^ (k & 1 ? 0 : 0x20); // the side test's bit, which changes before every place
@@ -45,6 +50,7 @@ class Baker final : public Vif1 {
     explicit Baker(Gs& nowhere) : Vif1(nowhere) {}
     Mesh mesh;
     bool good = true;
+    bool whole() const { return ended_ && !mesh.bones && !only_; } // all of two bones, and nothing left to send
 
   protected:
     void xgkick(u32) override {}
@@ -57,6 +63,9 @@ class Baker final : public Vif1 {
             return segment();
         if (pc == kWait)
             return;
+        if (pc == kPair || pc == kShade)
+            return pairs(pc == kPair ? 1 : 2);
+        only_ = true;
         if (pc != kPlain && pc != kScroll) {
             good = false;
             return;
@@ -87,6 +96,7 @@ class Baker final : public Vif1 {
         std::memcpy(&v, mem + (q & 1023) * 16 + 4 * k, 4);
         return v;
     }
+    float real(u32 q, u32 k, bool& whole) const { return whole &= std::fabs(real(q, k)) <= 1, real(q, k); }
     // One tag of four registers; and the strip's: PRIM, and three registers a place.
     bool header(u32 q) const { return (word(q, 0) & 0x7FFF) == 1 && word(q, 1) >> 28 == 4 && (word(q, 1) >> 26 & 3) == 0; }
     bool strip_tag(u32 q) const {
@@ -100,6 +110,7 @@ class Baker final : public Vif1 {
         MeshHold hold;
     };
     std::vector<Held> held_;
+    bool only_ = false; // a strip of the stage's
     u32 header_ = 0;
     void places() {
         for (u32 q = kPlaces; good; q += 4) {
@@ -160,6 +171,56 @@ class Baker final : public Vif1 {
             }
             add(mesh, p, base, n, turn, 2);
             in += 1 + n;
+            if (flags & 0x8000)
+                break;
+        }
+    }
+
+    // Things of two bones, and their silhouettes. Each call sends the packet of the one before: a block ends with an empty one.
+    bool ended_ = false;
+    void pairs(u8 kind) {
+        good &= (mesh.pairs == kind || (mesh.parts.empty() && mesh.corners.empty())) && !ended_;
+        mesh.pairs = kind;
+        for (u32 in = top; good;) {
+            const u32 flags = word(in + 5, 0), n = flags & 0x7FFF, turn = u16(word(in + 2, 3)), base = u32(mesh.corners.size() / 2);
+            if (n == 0) {
+                ended_ = in == top;
+                break;
+            }
+            if (in - top + 6 + 5 * n > 1024 || (word(in + 1, 0) & 0x7FFF) != 1 || word(in + 1, 1) != 0x30000000 || word(in + 1, 2) != 0x68E || !strip_tag(in + 5) || turn & ~0x20u ||
+                mesh.corners.size() + 2 * n > 65534) {
+                good = false;
+                return;
+            }
+            MeshPart p;
+            for (u32 k = 0; k < 4; k++)
+                for (u32 j = 0; j < 3; j++)
+                    p.head[k][j] = word(in + 1 + k, j);
+            p.prim = word(in + 5, 1) >> 15 & 0x7FF, p.low = p.high = 128, p.both_sides = kind == 2;
+            for (u32 k = 0; k < n; k++) {
+                const u32 v = in + 6 + 5 * k, one = u16(word(v, 2)), two = u16(word(v, 3));
+                MeshPair c{};
+                for (u32 j = 0; j < 4; j++)
+                    c.a[j] = real(v + 3, j), c.b[j] = real(v + 4, j);
+                for (u32 j = 0; j < 3; j++)
+                    c.na[j] = s16(std::lround(real(v + 1, j, good) * 32767)), c.nb[j] = s16(std::lround(real(v + 2, j, good) * 32767));
+                c.s = real(v, 0), c.t = real(v, 1);
+                const auto bone = [&](u32 slot) { return good &= slot % MeshJoints::kRows == 1 && slot / MeshJoints::kRows < MeshJoints::kBones, u8(slot / MeshJoints::kRows); };
+                c.bone[0] = bone(one);
+                if (two)
+                    c.bone[1] = bone(two);
+                else // the program would read what is before the first bone
+                    good &= c.b[0] == 0 && c.b[1] == 0 && c.b[2] == 0 && c.b[3] == 0 && !c.nb[0] && !c.nb[1] && !c.nb[2];
+                good &= std::fabs(c.a[3] + c.b[3] - 1) < 0.001f;
+                mesh.corners.resize(mesh.corners.size() + 2);
+                std::memcpy(static_cast<void*>(&mesh.corners[mesh.corners.size() - 2]), &c, sizeof c);
+            }
+            if (kind == 1) { // the test the people are drawn with (0x311A20), which their headers leave out
+                p.head[0][1] = p.head[0][1] + 0x10000000, p.head[0][2] = 0xE68E;
+                p.head[4][0] = 0x5180B, p.head[4][2] = 0x47;
+            }
+            add(mesh, p, base, n, turn, 2);
+            in += 6 + 5 * n;
             if (flags & 0x8000)
                 break;
         }
@@ -364,7 +425,111 @@ u32 stage_model_sum(ByteSpan ram, u32 at) {
     return sum | 1;
 }
 
+// A fighter's part: every corner hangs on up to four bones (docs/specs/character_render.md §3, §4); or one of a thing of two bones. What leaves the GS's plane is left out, as in the game.
+static void place_posed(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, const std::function<void(const Placed (&)[3])>& to) {
+    struct Corner {
+        Placed p;
+        bool made = false, off = false;
+    };
+    u32 low = ~0u, high = 0;
+    for (u32 k = part.first; k < part.first + part.count; k++)
+        low = std::min(low, u32(mesh.order[k])), high = std::max(high, u32(mesh.order[k]));
+    std::vector<Corner> made(part.count ? high - low + 1 : 0);
+    const auto corner = [&](u32 i) -> const Corner& {
+        Corner& r = made[i - low];
+        if (r.made)
+            return r;
+        r.made = true;
+        const auto edge = [&] { r.off = r.p.x < 0 || r.p.x > 4096 || r.p.y < 0 || r.p.y > 4096 || r.p.z < 0 || r.p.z > 65536; };
+        if (mesh.pairs) {
+            const MeshJoints& joints = *at.joints;
+            MeshPair c;
+            std::memcpy(static_cast<void*>(&c), &mesh.corners[2 * i], sizeof c);
+            const float(*const one)[4] = &joints.row[c.bone[0] * MeshJoints::kRows], (*const two)[4] = &joints.row[c.bone[1] * MeshJoints::kRows];
+            float s[4], lamp[3];
+            for (u32 k = 0; k < 4; k++)
+                s[k] = one[0][k] * c.a[0] + one[1][k] * c.a[1] + one[2][k] * c.a[2] + one[3][k] * c.a[3] + two[0][k] * c.b[0] + two[1][k] * c.b[1] + two[2][k] * c.b[2] + two[3][k] * c.b[3];
+            if (!(s[3] > 0)) {
+                r.off = true;
+                return r;
+            }
+            const float q = 1 / s[3];
+            r.p = {s[0] * q, s[1] * q, s[2] * q, {128, 128, 128, 128}, std::clamp(at.fog + at.fog_by_w * s[3], 0.0f, 255.0f), c.s * q, c.t * q, q};
+            if (mesh.pairs == 1) {
+                for (u32 k = 0; k < 3; k++) {
+                    lamp[k] = 0;
+                    for (u32 j = 0; j < 3; j++)
+                        lamp[k] += (one[4 + j][k] * float(c.na[j]) + two[4 + j][k] * float(c.nb[j])) * (1 / 32767.0f);
+                    lamp[k] = std::max(lamp[k], 0.0f);
+                }
+                for (u32 k = 0; k < 3; k++)
+                    r.p.rgba[k] = std::clamp(joints.ambient[k] + (joints.colour[0][k] * lamp[0] + joints.colour[1][k] * lamp[1] + joints.colour[2][k] * lamp[2]) * 128, 0.0f, 255.0f);
+                r.p.rgba[3] = std::clamp(joints.ambient[3] * 128, 0.0f, 255.0f);
+            }
+            edge();
+            return r;
+        }
+        const MeshSkin& skin = *at.skin;
+        const MeshCorner& c = mesh.corners[2 * i];
+        MeshHold h;
+        std::memcpy(&h, &mesh.corners[2 * i + 1], sizeof h);
+        float p[3]{}, n[3]{};
+        for (u32 b = 0; b < 4 && (b == 0 || h.weight[b] != 0); b++) {
+            const float(*const m)[4] = skin.bone[h.bone[b]];
+            for (u32 k = 0; k < 3; k++) {
+                p[k] += (m[0][k] * c.x + m[1][k] * c.y + m[2][k] * c.z + m[3][k]) * h.weight[b];
+                n[k] += (m[0][k] * h.normal[0] + m[1][k] * h.normal[1] + m[2][k] * h.normal[2]) * h.weight[b];
+            }
+        }
+        float s[4];
+        for (u32 k = 0; k < 4; k++)
+            s[k] = at.clip[0][k] * p[0] + at.clip[1][k] * p[1] + at.clip[2][k] * p[2] + at.clip[3][k];
+        if (!(s[3] > 0) || !(s[3] - c.bias > 0)) {
+            r.off = true;
+            return r;
+        }
+        const float q = 1 / s[3], near = 1 / (s[3] - c.bias), size = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        for (float& v : n)
+            v = size > 0 ? v / size : v;
+        float lamp[3], colour[4]{};
+        for (u32 k = 0; k < 3; k++)
+            lamp[k] = skin.lights[0][k] * n[0] + skin.lights[1][k] * n[1] + skin.lights[2][k] * n[2];
+        for (u32 k = 0; k < 4; k++)
+            colour[k] = float(c.rgba >> (8 * k) & 0xFF);
+        float rgb[3];
+        for (u32 k = 0; k < 3; k++)
+            rgb[k] = part.shine == 2 ? 0 : skin.ambient[k] + (skin.colour[0][k] * std::max(lamp[0], 0.0f) + skin.colour[1][k] * std::max(lamp[1], 0.0f) + skin.colour[2][k] * std::max(lamp[2], 0.0f)) * colour[k];
+        float u = c.s, v = c.t;
+        if (part.shine && !std::signbit(lamp[0])) {
+            float x = skin.towards[0] * (-2 * n[2] * n[0]) + skin.towards[1] * (-2 * n[2] * n[1]) + skin.towards[2] * (1 - 2 * n[2] * n[2]);
+            if (!std::signbit(x)) {
+                for (u32 e = part.shine_doubled; e > 0; e--)
+                    x *= x;
+                for (u32 k = 0; k < 3; k++)
+                    rgb[k] = std::min(rgb[k], 255.0f) + skin.colour[0][k] * part.shine_by * colour[k] * x;
+            }
+        } else if (part.mirror) {
+            u = (1 + n[0] + skin.offset[0]) / 2, v = (1 + n[1] + skin.offset[1]) / 2;
+        }
+        r.p = {s[0] * q, s[1] * q, s[2] * near, {std::clamp(rgb[0], 0.0f, 255.0f), std::clamp(rgb[1], 0.0f, 255.0f), std::clamp(rgb[2], 0.0f, 255.0f), colour[3]},
+               std::clamp(at.fog + at.fog_by_w * s[3], 0.0f, 255.0f), u * near, v * near, near};
+        edge();
+        return r;
+    };
+    for (u32 k = part.first; k + 2 < part.first + part.count; k += 3) {
+        const Corner &a = corner(mesh.order[k]), &b = corner(mesh.order[k + 1]), &c = corner(mesh.order[k + 2]);
+        if (a.off || b.off || c.off)
+            continue;
+        const float area = (b.p.x - a.p.x) * (c.p.y - a.p.y) - (c.p.x - a.p.x) * (b.p.y - a.p.y);
+        if (!part.both_sides && (area == 0 || (area < 0) != kFrontIsNegative))
+            continue;
+        to({a.p, b.p, c.p});
+    }
+}
+
 void place_part(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, const ModelAt& lit, const std::function<void(const Placed (&)[3])>& to) {
+    if ((mesh.bones && at.skin) || (mesh.pairs && at.joints))
+        return place_posed(mesh, part, at, to);
     struct Corner {
         float v[17]; // the place times w, the colour, the texture's place, the depth's shift; to be shaded: the model's place and normal too
     };
@@ -465,9 +630,9 @@ std::shared_ptr<const Mesh> bake(ByteSpan block, u32 base, u32 offset) {
     const u32 buffer[2] = {0x03000000 | base, 0x02000000 | offset};
     b.feed(reinterpret_cast<const u8*>(buffer), sizeof buffer);
     b.feed(block.data(), block.size());
-    if (!b.good || b.mesh.parts.empty())
+    if (!b.good || b.mesh.parts.empty() || (b.mesh.pairs && !b.whole()))
         return nullptr;
-    b.mesh.id = ++g_ids;
+    b.mesh.id = ++g_ids, b.mesh.base = base, b.mesh.offset = offset;
     return std::make_shared<Mesh>(std::move(b.mesh));
 }
 

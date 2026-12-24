@@ -1,5 +1,6 @@
 #include "game/picture.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -10,23 +11,55 @@
 
 namespace t4r {
 
-bool GamePicture::Models::has(ByteSpan ram, u32 model) {
+bool GamePicture::Models::look(Known& k) {
+    gs::Images& images = now_->images;
+    if (!k.looks || images.changed(k.pages, k.made)) {
+        k.pages.clear();
+        auto looks = std::make_shared<std::vector<std::shared_ptr<const gs::Material>>>();
+        for (const gs::MeshPart& p : k.mesh->parts) {
+            float used[2][2] = {{1e9f, -1e9f}, {1e9f, -1e9f}};
+            for (u32 c = p.first; k.mesh->moving && c < p.first + p.count; c++) {
+                const gs::MeshCorner& at = k.mesh->corners[k.mesh->order[c]];
+                used[0][0] = std::min(used[0][0], at.s), used[0][1] = std::max(used[0][1], at.s);
+                used[1][0] = std::min(used[1][0], at.t), used[1][1] = std::max(used[1][1], at.t);
+            }
+            looks->push_back(images.material(p, k.pages, k.mesh->moving && p.count && !p.scrolls ? used : nullptr));
+        }
+        k.looks = std::move(looks), k.made = images.now();
+    }
+    last_ = k.mesh, looks_ = k.looks;
+    return std::find(looks_->begin(), looks_->end(), nullptr) == looks_->end();
+}
+
+bool GamePicture::Models::has(ByteSpan ram, u32 model, bool moving) {
     model &= 0x1FFFFFFF;
     const u32 sum = gs::stage_model_sum(ram, model);
     if (sum == 0 || to->size() >= 0xFFFF)
         return false;
-    Known& k = known_[model];
+    if (moving) {
+        Known k{sum, gs::stage_model(ram, model), 0, {}, nullptr};
+        return k.mesh && (const_cast<gs::Mesh&>(*k.mesh).moving = true) && look(k);
+    }
+    Known& k = now_->known[model];
     if (k.sum != sum)
         k = {sum, gs::stage_model(ram, model), 0, {}, nullptr};
-    if (k.mesh && (!k.looks || images_.changed(k.pages, k.made))) {
-        k.pages.clear();
-        auto looks = std::make_shared<std::vector<std::shared_ptr<const gs::Material>>>();
-        for (const gs::MeshPart& p : k.mesh->parts)
-            looks->push_back(images_.material(p, k.pages));
-        k.looks = std::move(looks), k.made = images_.now();
-    }
-    last_ = k.mesh, looks_ = k.looks;
-    return last_ != nullptr;
+    if (!k.mesh)
+        return false;
+    look(k); // the shadows' picture has no material yet
+    return true;
+}
+
+bool GamePicture::Models::has_posed(ByteSpan ram, u32 at, u32 bytes, u32 base, u32 offset) {
+    at &= 0x1FFFFFFF;
+    if (at > ram.size() || bytes > ram.size() - at || bytes < 64 || to->size() >= 0xFFF0)
+        return false;
+    u32 sum = bytes ^ base << 16 ^ offset;
+    for (u32 k = 0; k < 8; k++)
+        sum = (sum ^ rd32(ram, at + (u32(u64(bytes - 4) * k / 7) & ~3u))) * 0x9E3779B1u, sum ^= sum >> 15;
+    Known& k = now_->known[at];
+    if (k.sum != sum)
+        k = {sum, gs::bake(ram.subspan(at, bytes), base, offset), 0, {}, nullptr};
+    return k.mesh && (k.mesh->bones || k.mesh->pairs) && look(k);
 }
 
 size_t GamePicture::send(ByteSpan ram) {
@@ -47,7 +80,7 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     fight::dispatch(ram, 0x1FFA70, nullptr, 0);
     Lists& l = lists_[turn_];
     l.models.clear();
-    stage_.to = &l.models;
+    stage_.to = &l.models, stage_.owner(0);
     fight::draw_models_to(models ? &stage_ : nullptr);
     fight::draw_list_open(true);
     fight::draw_frame(ram, fight::hook_call_f);

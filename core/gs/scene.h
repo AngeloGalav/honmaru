@@ -20,16 +20,37 @@ struct ModelAt { // rows as in MeshPlace
     float world[4][4], view[4][4], lamps[3][4], lights[4][4];
 };
 
+// A fighter's batch in a frame: rows as the game has them.
+struct MeshSkin {
+    static constexpr u32 kBones = 20;
+    float bone[kBones][4][4];
+    float lights[3][4], colour[3][4], ambient[4], towards[4], offset[4];
+};
+
+// The bones of a thing of two: of each four rows to the GS's coordinates, then three of its lights.
+struct MeshJoints {
+    static constexpr u32 kBones = 18, kRows = 7;
+    float row[kBones * kRows][4];
+    float colour[3][4], ambient[4]; // of one; ambient's fourth is how much of it shows
+};
+
 class ModelSink {
   public:
     virtual ~ModelSink() = default;
-    // The stage's textures: all of them are to come anew; and so many bytes of images at `at`.
+    static constexpr u32 kPeople = 1;
+    // Whose textures and models come next: 0 the stage's, the people's behind the fight, or an address of the owner's.
+    virtual void owner(u32 of) = 0;
+    // The owner's textures: all of them are to come anew; and so many bytes of images at `at`.
     virtual void textures_anew() = 0;
     virtual void textures(ByteSpan ram, u32 at, u32 bytes) = 0;
-    // Whether the model at `model` can be drawn so.
-    virtual bool has(ByteSpan ram, u32 model) = 0;
+    // Whether the model at `model` can be drawn so. `moving`: its corners are other ones each frame.
+    virtual bool has(ByteSpan ram, u32 model, bool moving = false) = 0;
     // The one `has` was asked about last: its number in the frame, for the mark.
     virtual u32 add(const ModelAt& at) = 0;
+    // The same of a fighter's block of so many bytes, `base` and `offset` being its double buffer's.
+    virtual bool has_posed(ByteSpan ram, u32 at, u32 bytes, u32 base, u32 offset) = 0;
+    virtual u32 add_posed(const ModelAt& at, const MeshSkin& skin) = 0;
+    virtual u32 add_jointed(const ModelAt& at, const MeshJoints& joints) = 0; // when it is one of two bones a corner
 };
 constexpr u32 kModelMark = 0x0A000000; // a VIF code the console has not, with the number
 

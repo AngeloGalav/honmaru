@@ -510,11 +510,43 @@ void draw_seen_through(std::span<u8> ram, StepCall call, u32 root, u32 fighter, 
 void draw_fighter_item(std::span<u8> ram, StepCall call, u32 item) {
     const u32 rig = rd32(ram, item + 0x94);
     draw_blur(ram, call, 0);
-    draw_send_tag(ram, rig + 0xB0 * rd32(ram, rig + 0x1EC) + 0x210);
     if (rd32(ram, 0x1CC9600 + 8 * rd32(ram, rig + 0x174)) != 0)
-        draw_rig(ram, rig, 1);
+        draw_rig_whole(ram, rig, 1);
+    else
+        draw_send_tag(ram, rig + 0xB0 * rd32(ram, rig + 0x1EC) + 0x210);
     wr32(ram, 0x1CDE590, 0);
     wr64(ram, 0x1CDE598, 0);
+}
+
+// The person without packets; false: something of it needs them, and nothing has been drawn.
+static bool draw_person_plain(std::span<u8> ram, u32 mesh, u32 bones, const Mat& light) {
+    gs::ModelSink* const to = draw_models();
+    if (!to)
+        return false;
+    gs::MeshJoints joints{};
+    for (u32 r = 0; r < 0x77; r++)
+        for (u32 k = 0; k < 4; k++)
+            joints.row[r][k] = f(ram, bones + 16 * r + 4 * k).host();
+    for (u32 r = 0; r < 4; r++)
+        for (u32 k = 0; k < 4; k++)
+            (r < 3 ? joints.colour[r] : joints.ambient)[k] = F::raw(light[r].v[k]).host();
+    gs::ModelAt at{};
+    at.fog = joints.colour[1][3], at.fog_by_w = joints.colour[0][3];
+    for (u32 turn = 0; turn < 2; turn++) {
+        u32 from = ((mesh + 15) & ~15u) + (rd32(ram, mesh + 12) & ~3u);
+        for (s32 k = 0; k < s32(rd32(ram, mesh + 16)); k++) {
+            const u32 n = rd32(ram, mesh + 20 + 8 * u32(k));
+            to->owner(gs::ModelSink::kPeople);
+            const bool good = to->has_posed(ram, from, 16 * n, 0x7E, 0x1C1);
+            to->owner(0);
+            if (!good)
+                return false;
+            if (turn == 1)
+                draw_model_mark(ram, to->add_jointed(at, joints));
+            from += 16 * n;
+        }
+    }
+    return true;
 }
 
 void draw_bystander_item(std::span<u8> ram, StepCall call, u32 item, u32 sp) {
@@ -531,12 +563,14 @@ void draw_bystander_item(std::span<u8> ram, StepCall call, u32 item, u32 sp) {
     light[0].v[3] = rd32(ram, 0x35741C); // fn @ 0x256D88
     light[1].v[3] = rd32(ram, 0x357420);
     light[3].v[3] = shows;
+    if (!draw_person_plain(ram, mesh, rd32(ram, pose + 0x28) + 0x70, light)) {
     Packet p;
     p.w(0x10000087, 0, 0, 0x11000000).w(0x11000000, 0, 0x01000404, 0x6C850000).ram(ram, rd32(ram, pose + 0x28) + 0x70, 0x77);
     for (u32 k = 0; k < 7; k++)
         p.w(0, 0, 0, 0);
     p.m(light).w(0, 0, 0, 0).w(0, 0, 0, 0).w(0, 0, 0, 0).w(0x14000312, 0, 0, 0).send(ram);
     draw_shadow_mesh(ram, mesh);
+    }
     if (out(0x197A98) == 8 || !(F::raw(shows) == F::raw(kOne)))
         return;
     const bool demo = out(0x25C028) != 0; // its shadow, a sprite

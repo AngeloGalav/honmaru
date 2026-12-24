@@ -36,6 +36,18 @@ the blend, the test. A moving texture is an image that takes over some tiles; wh
 The stage's textures are no longer sent to the simulated memory. Left to the registers: the frame's and depth's buffers, the scissor, the fog's colour and the filter, and the shadows' picture (0x3B60,
 drawn while the game runs), which the floor's shadow strips read. The order is still kept by marks in the display list.
 
+## Fighters, cloth and the people behind
+
+- **Fighters** (`draw_rig_plain`, `core/fight/draw_fighters.cpp`): the rig's mesh lists are walked for the bones' matrices, the double buffer's setting and the blocks; `gs::bake` makes a mesh of a
+  block once, and the frame's bones and lamps go along as a `gs::MeshSkin`. `place_posed` (`core/gs/mesh.cpp`) hangs every corner on up to four bones and lights it, with ordinary floats.
+- **Cloth**: a model of the stage's kind whose corners are other ones each frame (`moving`), so it is read anew. The lining's header names a texture of 256 by 256 where the file has 128 by 64: there only
+  what the corners use has to be there.
+- **People behind the fight** (program 0x318): two bones a corner (`gs::MeshPair`, `gs::MeshJoints`). Their headers have no test; it is the one of the state sent before them (0x311A20).
+- Each owner has its own `gs::Images`: a fighter, a cloth, the stage, the people (whose textures are queued at 0x1D42C70). Their places in the GS's memory overlap.
+- What cannot be drawn so goes by packets as before, whole. The people's textures are still sent to the simulated memory as well.
+
+Still the old way: the shadows' picture, effects, sprites, everything flat.
+
 ## Checked (2026-12-24)
 
 - Pictures at frames 1000 to 1300 of three fights, old way against new, both placed by the processor: at most 110 of 522,240 pixels differ by more than 24 of 255, ten of the twelve
@@ -43,4 +55,6 @@ drawn while the game runs), which the floor's shadow strips read. The order is s
 - Nodes in frames 1 to 1,200 of six fights (three or four stages): none goes through packets, of 48,159 in the airport and 10,407 or 12,097 in the others.
 - With the textures from `gs::Images` the twelve pictures are the same bytes as with those from the simulated memory. 1,013 of 1,017 parts of the airport and 277 of 279 on the beach have a material; the others are the shadow strips.
 - The game's RAM without the list's room (0x100000 to 0x17FFFF) and the sound: the same sums at 150 points of each of the three fights (1,500 frames each).
+- Fighters, cloth and people against the packets' way (same frames and limit): the three fights at most 114 pixels, a fourth with cloth at most 86. By packets: none of 2,058 rigs in the three
+  fights, of 2,971 people, and of 352 sides of the cloth. Cloth has been seen in one fight only.
 - Not checked: stages other than the ones those fights load, the story's scenes, Tekken Force, speed.

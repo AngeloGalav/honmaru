@@ -10,6 +10,13 @@ namespace t4r::fight {
 
 // Where the models that can be drawn without packets go, on this thread; null: all of them as the original does.
 void draw_models_to(gs::ModelSink* sink);
+gs::ModelSink* draw_models();
+// The images the data of the DMA tag at `tag` refers to, to the sink.
+void list_textures(ByteSpan ram, u32 tag);
+// The mark of the sink's model `number`, for the list.
+void draw_model_mark(std::span<u8> ram, u32 number);
+// What the sink needs to know of a model's place: the matrices as draw_node sends them.
+gs::ModelAt model_at(const vec::Mat& world, const vec::Mat& screen, const vec::Mat& lamps, const vec::Mat& lights, const vec::Mat& view);
 
 struct NodeMatrices { // the original's 0x150-byte block
     vec::Mat world, screen, lamps, lights, view;

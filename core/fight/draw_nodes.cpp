@@ -280,6 +280,29 @@ namespace {
 T4R_THREAD_LOCAL gs::ModelSink* s_models = nullptr;
 }
 void draw_models_to(gs::ModelSink* sink) { s_models = sink; }
+gs::ModelSink* draw_models() { return s_models; }
+
+void list_textures(ByteSpan ram, u32 tag) {
+    const u32 word = rd32(ram, tag), id = word >> 28 & 7;
+    u32 at = id == 0 || id == 3 || id == 4 ? rd32(ram, tag + 4) : tag + 16;
+    for (const u32 end = at + 16 * (word & 0xFFFF); at < end; at += 16)
+        if (const u32 w = rd32(ram, at); (w >> 28 & 7) == 3 && (w & 0xFFFF) > 6)
+            s_models->textures(ram, rd32(ram, at + 4), 16 * (w & 0xFFFF));
+}
+
+void draw_model_mark(std::span<u8> ram, u32 number) { Packet().w(0x10000000, 0, gs::kModelMark | number, 0).send(ram); }
+
+gs::ModelAt model_at(const Mat& world, const Mat& screen, const Mat& lamps, const Mat& lights, const Mat& view) {
+    gs::ModelAt at;
+    const auto rows = [&](float (*to)[4], const Mat& from, u32 n) {
+        for (u32 r = 0; r < n; r++)
+            for (u32 k = 0; k < 4; k++)
+                to[r][k] = F::raw(from[r].v[k]).host();
+    };
+    rows(at.clip, screen, 4), rows(at.world, world, 4), rows(at.view, view, 4), rows(at.lamps, lamps, 3), rows(at.lights, lights, 4);
+    at.fog = at.lights[1][3], at.fog_by_w = at.lights[0][3], at.alpha = at.lights[3][3];
+    return at;
+}
 
 NodeMatrices node_matrices(std::span<u8> ram, StepCall call, u32 node, u32 fighter, u32 sp) {
     NodeMatrices m;
@@ -327,21 +350,14 @@ void draw_node(std::span<u8> ram, StepCall call, u32 node, NodeMatrices& m) {
     back[3] = {};
     m.lamps = transpose(mat_mul(load_m(ram, 0x2C67B0), back));
     if (s_models && s_models->has(ram, rd32(ram, node + 0x98))) {
-        const auto f = [](u32 v) { return F::raw(v).host(); };
-        gs::ModelAt at;
-        const auto rows = [&](float (*to)[4], const Mat& from, u32 n) {
-            for (u32 r = 0; r < n; r++)
-                for (u32 k = 0; k < 4; k++)
-                    to[r][k] = f(from[r].v[k]);
-        };
-        const Mat guard = load_m(ram, kGuard), sides = load_m(ram, kPlanes); // the picture's half and the cut's over the same distance
-        at.across = 320 * f(guard[0].v[0]) / f(sides[0].v[0]), at.down = 224 * f(guard[1].v[1]) / f(sides[1].v[1]);
-        at.near = -f(sides[3].v[2]) / (f(sides[2].v[2]) + 1);
-        rows(at.clip, m.screen, 4), rows(at.world, m.world, 4), rows(at.view, m.view, 4), rows(at.lamps, m.lamps, 3), rows(at.lights, m.lights, 4);
-        at.scroll[0] = f(rd32(ram, node + 0x78)), at.scroll[1] = f(rd32(ram, node + 0x7C)), at.alpha = f(rd32(ram, node + 0x74));
-        at.fog = f(m.lights[1].v[3]), at.fog_by_w = f(m.lights[0].v[3]);
-        at.turned = rd32(ram, rd32(ram, node + 0x84) + 0x50) & 0x1000;
-        Packet().w(0x10000000, 0, gs::kModelMark | s_models->add(at), 0).send(ram);
+        const auto f = [&](u32 at) { return F::raw(rd32(ram, at)).host(); };
+        Mat light = m.lights;
+        light[3].v[3] = rd32(ram, node + 0x74);
+        gs::ModelAt at = model_at(m.world, m.screen, m.lamps, light, m.view);
+        // The picture's half and the cut's over the same distance.
+        at.across = 320 * f(kGuard) / f(kPlanes), at.down = 224 * f(kGuard + 0x14) / f(kPlanes + 0x14), at.near = -f(kPlanes + 0x38) / (f(kPlanes + 0x28) + 1);
+        at.scroll[0] = f(node + 0x78), at.scroll[1] = f(node + 0x7C), at.turned = rd32(ram, rd32(ram, node + 0x84) + 0x50) & 0x1000;
+        draw_model_mark(ram, s_models->add(at));
         return;
     }
     const u32 material = rd32(ram, rd32(ram, node + 0x84) + 0x50);
@@ -627,17 +643,6 @@ void draw_flocks(std::span<u8> ram, StepCall call, u32 sp) {
         draw_nodes(ram, call, flock + 0x60, 0, 0, sp);
     }
 }
-
-namespace {
-// The images a list of references brings.
-void list_textures(ByteSpan ram, u32 tag) {
-    const u32 word = rd32(ram, tag), id = word >> 28 & 7;
-    u32 at = id == 0 || id == 3 || id == 4 ? rd32(ram, tag + 4) : tag + 16;
-    for (const u32 end = at + 16 * (word & 0xFFFF); at < end; at += 16)
-        if (const u32 w = rd32(ram, at); (w >> 28 & 7) == 3 && (w & 0xFFFF) > 6)
-            s_models->textures(ram, rd32(ram, at + 4), 16 * (w & 0xFFFF));
-}
-} // namespace
 
 void draw_stage(std::span<u8> ram, StepCall call, u32 pass, u32 fighter, u32 sp) {
     const bool fresh = rd32(ram, 0x356C0C) != 0; // the textures have to go again

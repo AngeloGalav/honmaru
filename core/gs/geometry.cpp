@@ -175,7 +175,7 @@ bool Geometry::block(u32 at, ByteSpan data) {
         }
     }
     const Known& e = *found;
-    if (!e.mesh || !gs_.takes(e.mesh))
+    if (!e.mesh || e.mesh->pairs || !gs_.takes(e.mesh))
         return false;
     MeshPlace p;
     p.id = instance_;
@@ -202,14 +202,14 @@ bool Geometry::block(u32 at, ByteSpan data) {
 void Geometry::marked(u32 number) {
     if (number >= models.size())
         return;
-    static constexpr u32 kDouble[2] = {0x03000010, 0x020001F8}; // the double buffer as a model's packets leave it
-    feed(reinterpret_cast<const u8*>(kDouble), sizeof kDouble);
     const Model& m = models[number];
+    const u32 buffer[2] = {0x03000000 | m.mesh->base, 0x02000000 | m.mesh->offset}; // the double buffer as a model's packets leave it
+    feed(reinterpret_cast<const u8*>(buffer), sizeof buffer);
     MeshPlace p;
     p.id = ++instance_;
     std::memcpy(p.clip, m.at.clip, sizeof p.clip);
-    p.scroll[0] = m.at.scroll[0], p.scroll[1] = m.at.scroll[1], p.fog = m.at.fog, p.fog_by_w = m.at.fog_by_w, p.alpha = m.at.alpha, p.turned = m.at.turned;
-    const bool taken = gs_.takes(m.mesh);
+    p.scroll[0] = m.at.scroll[0], p.scroll[1] = m.at.scroll[1], p.fog = m.at.fog, p.fog_by_w = m.at.fog_by_w, p.alpha = m.at.alpha, p.turned = m.at.turned, p.skin = m.skin.get(), p.joints = m.joints.get();
+    const bool taken = !m.mesh->moving && !m.mesh->pairs && gs_.takes(m.mesh);
     for (const MeshPart& part : m.mesh->parts)
         if (const auto look = m.looks ? (*m.looks)[size_t(&part - m.mesh->parts.data())] : nullptr)
             gs_.mesh(look, *m.mesh, part, p, m.at, taken && part.shade < 0);

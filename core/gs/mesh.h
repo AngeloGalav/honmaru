@@ -29,6 +29,15 @@ struct MeshHold {
     float weight[4]; // none: 0
 };
 static_assert(sizeof(MeshHold) == 32);
+// A corner of a thing of two bones (programs 0x318 and 0x3B9), in the room of the two above: a place and a normal in each bone's own space.
+struct MeshPair {
+    float a[4], b[4]; // the fourth: the bone's share
+    s16 na[4], nb[4]; // 32767 is one
+    float s, t;
+    u8 bone[4]; // two
+    u32 spare;
+};
+static_assert(sizeof(MeshPair) == 64);
 
 // Triangles of one state, all with the same side to the front.
 struct MeshPart {
@@ -58,19 +67,15 @@ struct Mesh {
     u64 id = 0; // never used twice
     std::vector<MeshCorner> corners;
     u32 bones = 0; // of a fighter: a MeshHold follows each corner, and `order` counts the pairs
+    u8 pairs = 0; // of a thing of two bones: the corners are MeshPairs, and `order` counts them; 1 lit, 2 its silhouette
     std::vector<u16> order; // three a triangle
     std::vector<MeshPart> parts;
     u32 calls = 0; // of programs: each turns VIF1's double buffer over
     u32 last_pc = 0;
+    u32 base = 0x10, offset = 0x1F8; // the double buffer's
+    bool moving = false; // of one frame only
     std::vector<MeshShade> shades;
     std::vector<std::array<float, 3>> normals; // of every corner, when there are shades
-};
-
-// A fighter's batch in a frame: rows as VU1 has them.
-struct MeshSkin {
-    static constexpr u32 kBones = 20;
-    float bone[kBones][4][4];
-    float lights[3][4], colour[3][4], ambient[4], towards[4], offset[4];
 };
 
 // Where a model is and how it is lit: an instance's constants.
@@ -82,6 +87,7 @@ struct MeshPlace {
     float alpha = 1;
     bool turned = false; // the front is the back
     const MeshSkin* skin = nullptr; // of a fighter
+    const MeshJoints* joints = nullptr; // of a thing of two bones
 };
 
 // The mesh of a block, or null: it has something that is not made into one.

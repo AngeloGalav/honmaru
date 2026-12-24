@@ -3,6 +3,10 @@
 #include "fight/draw_fighters.h"
 
 #include <initializer_list>
+#include <vector>
+
+#include "base/ee_float.h"
+#include "fight/draw_nodes.h"
 
 namespace t4r::fight {
 
@@ -65,8 +69,11 @@ void draw_queued(std::span<u8> ram) {
         return;
     wr32(ram, 0x357434, 0);
     const u32 end = rd32(ram, 0x1D43670);
-    for (u32 p = 0x1D42C70; p != end; p += 0x50)
+    for (u32 p = 0x1D42C70; p != end; p += 0x50) {
+        if (gs::ModelSink* const to = draw_models())
+            to->owner(gs::ModelSink::kPeople), list_textures(ram, p), to->owner(0);
         draw_send_tag(ram, p);
+    }
 }
 
 void draw_model_state(std::span<u8> ram, u32 which) {
@@ -83,6 +90,68 @@ void draw_mesh_list(std::span<u8> ram, u32 count, u32 list) {
         for (s32 k = 0; k < matrices; k++, left--, list += 16)
             Packet().ram(ram, list, 1).ram(ram, rd32(ram, list + 4), 4).send(ram);
     }
+}
+
+// The rig without packets, its textures those of the list at `textures`. False: something of it needs them, and nothing has been drawn.
+static bool draw_rig_plain(std::span<u8> ram, u32 rig, u32 pass, u32 textures) {
+    gs::ModelSink* const to = draw_models();
+    if (!to)
+        return false;
+    to->owner(rig);
+    list_textures(ram, textures);
+    const auto real = [&](u32 a) { return ee::to_host(rd32(ram, a)); };
+    const auto rows = [&](float (*m)[4], u32 at, u32 n, float by) {
+        for (u32 r = 0; r < n; r++)
+            for (u32 k = 0; k < 4; k++)
+                m[r][k] = real(at + 16 * r + 4 * k) * (k < 3 ? by : 1);
+    };
+    const u32 model = rd32(ram, rig + 0xB0 * rd32(ram, rig + 0x1EC) + 0x200);
+    bool good = true;
+    // Once to see that all of it can be drawn so, once to draw it.
+    for (u32 turn = 0; turn < 2; turn++) {
+        gs::MeshSkin skin{};
+        gs::ModelAt at{};
+        rows(&skin.offset, rig, 1, 1), rows(&skin.towards, rig + 0x10, 1, 1), rows(at.clip, rig + 0x20, 4, 1), rows(skin.lights, rig + 0x60, 3, 1);
+        rows(skin.colour, rig + 0xA0, 3, 1.0f / 128), rows(&skin.ambient, rig + 0xD0, 1, 1);
+        at.fog = skin.colour[1][3], at.fog_by_w = skin.colour[0][3];
+        u32 base = 0, offset = 0;
+        for (u32 list = 0; list < 10; list++) {
+            if (rd32(ram, 0x356988) == 1 && list >= 5)
+                break;
+            const u32 mesh = rd32(ram, model + 0x88 + 4 * list + 0x28 * pass);
+            if (!mesh)
+                continue;
+            u32 entry = rd32(ram, mesh + 4);
+            for (s32 left = s32(rd32(ram, mesh)); left > 0; left--, entry += 16) {
+                const u32 word = rd32(ram, entry), from = rd32(ram, entry + 4) & 0x1FFFFFFF, qwords = word & 0xFFFF;
+                if ((word >> 28 & 7) != 3)
+                    return false;
+                if ((rd32(ram, entry + 8) & 0xFFFFFF) == 0 && qwords == 0) { // bones follow
+                    for (s32 bones = s32(from); bones > 0; bones--) {
+                        left--, entry += 16;
+                        const u32 code = rd32(ram, entry + 12), slot = (code & 0x3FF) - 0x0E;
+                        if (code >> 16 != 0x6C04 || slot % 4 || slot / 4 >= gs::MeshSkin::kBones)
+                            return false;
+                        rows(skin.bone[slot / 4], rd32(ram, entry + 4) & 0x1FFFFFFF, 4, 1);
+                    }
+                } else if (qwords == 1) { // the double buffer
+                    for (u32 k = 0; k < 4; k++)
+                        if (const u32 code = rd32(ram, from + 4 * k); code >> 24 == 3)
+                            base = code & 0x3FF;
+                        else if (code >> 24 == 2)
+                            offset = code & 0x3FF;
+                } else if (!to->has_posed(ram, from, 16 * qwords, base, offset)) {
+                    good = false;
+                } else if (turn == 1) {
+                    draw_model_mark(ram, to->add_posed(at, skin));
+                }
+            }
+        }
+        if (!good)
+            break;
+    }
+    to->owner(0);
+    return good;
 }
 
 void draw_rig(std::span<u8> ram, u32 rig, u32 pass) {
@@ -102,12 +171,19 @@ void draw_rig(std::span<u8> ram, u32 rig, u32 pass) {
     }
 }
 
+void draw_rig_whole(std::span<u8> ram, u32 rig, u32 pass) {
+    const u32 textures = rig + 0xB0 * rd32(ram, rig + 0x1EC) + 0x210;
+    if (draw_rig_plain(ram, rig, pass, textures))
+        return;
+    draw_send_tag(ram, textures);
+    draw_rig(ram, rig, pass);
+}
+
 void draw_rig_layer(std::span<u8> ram, u32 rig, u32 layer, u32 pass) {
     const u32 slot = rig + 0xB0 * rd32(ram, rig + 0x1EC);
     if (rd32(ram, slot + 0x208) != layer)
         return;
-    draw_send_tag(ram, slot + 0x210);
-    draw_rig(ram, rig, pass);
+    draw_rig_whole(ram, rig, pass);
 }
 
 void draw_fighters(std::span<u8> ram, u32 layer, u32 pass) {
@@ -133,25 +209,41 @@ void draw_cloth(std::span<u8> ram, StepCall call, u32 rig) {
     light[0].v[3] = rd32(ram, 0x35741C); // the fog's two factors
     light[1].v[3] = rd32(ram, 0x357420);
     light[3].v[3] = rd32(ram, cloth + 0x74);
+    gs::ModelSink* const to = draw_models();
+    bool textured = false; // the packets' way: its texture is there
     for (u32 side = 0; side < 2; side++) {
+        const u32 set = 2 * costume + side, images = 0x1CDFDB0 + 0x140 * who + 0x50 * set;
         if (side == 0 || rd32(ram, 0x357AD8 + 4 * who) != 0) {
-            const u32 set = 2 * costume + side, tex0 = 0x1CE0430 + 32 * who + 8 * set;
-            draw_send_tag(ram, 0x1CDFDB0 + 0x140 * who + 0x50 * set);
+            const u32 tex0 = 0x1CE0430 + 32 * who + 8 * set;
             for (u32 user = 0x1CE0030 + 0x200 * who; rd32(ram, user) != 0; user += 4) {
                 const u32 at = rd32(ram, user);
                 wr32(ram, at, rd32(ram, tex0));
                 wr32(ram, at + 4, rd32(ram, tex0 + 4));
             }
+            if (to)
+                to->owner(cloth), list_textures(ram, images);
+            textured = false;
         }
-        Packet p;
-        p.w(0x10000017, 0, 0x11000000, 0x1400002B).w(0, 0, 0x01000404, 0x6C15000B);
-        p.m(place).v(eye).m(screen).m(lamps).m(light).m(view).w(0x14000053, 0, 0, 0).send(ram);
         const u32 mesh = rd32(ram, cloth + 0x98), n = rd32(ram, mesh + 0x10);
-        for (u32 k = 0, piece = rd32(ram, mesh + 0x14); s32(k) < s32(n); k++, piece += 16) {
-            const u32 qwords = rd16(ram, piece);
-            Packet().w(qwords | 0x10000000, rd32(ram, piece + 4), rd32(ram, piece + 8), rd32(ram, piece + 12)).send(ram);
-            draw_send_ram(ram, rd32(ram, piece + 4), qwords);
+        const bool plain = to && (to->owner(cloth), to->has(ram, mesh, true));
+        if (plain) {
+            gs::ModelAt at = model_at(place, screen, lamps, light, view);
+            at.scroll[0] = ee::to_host(eye.v[0]), at.scroll[1] = ee::to_host(eye.v[1]), at.turned = u16(eye.v[3]) != 0;
+            draw_model_mark(ram, to->add(at));
+        } else {
+            if (!textured)
+                draw_send_tag(ram, side == 1 && rd32(ram, 0x357AD8 + 4 * who) == 0 ? images - 0x50 : images), textured = true;
+            Packet p;
+            p.w(0x10000017, 0, 0x11000000, 0x1400002B).w(0, 0, 0x01000404, 0x6C15000B);
+            p.m(place).v(eye).m(screen).m(lamps).m(light).m(view).w(0x14000053, 0, 0, 0).send(ram);
+            for (u32 k = 0, piece = rd32(ram, mesh + 0x14); s32(k) < s32(n); k++, piece += 16) {
+                const u32 qwords = rd16(ram, piece);
+                Packet().w(qwords | 0x10000000, rd32(ram, piece + 4), rd32(ram, piece + 8), rd32(ram, piece + 12)).send(ram);
+                draw_send_ram(ram, rd32(ram, piece + 4), qwords);
+            }
         }
+        if (to)
+            to->owner(0);
         if (side == 0) { // then the inside
             lamps = scaled_rows(lamps, load(ram, 0x329250));
             eye.v[3] = 1;

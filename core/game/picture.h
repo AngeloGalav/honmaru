@@ -45,10 +45,18 @@ private:
     // The stage's models, by where the loader put them (gs/scene.h).
     class Models final : public gs::ModelSink {
       public:
-        bool has(ByteSpan ram, u32 model) override;
-        u32 add(const gs::ModelAt& at) override { return to->push_back({last_, at, looks_}), u32(to->size() - 1); }
-        void textures_anew() override { images_.clear(); }
-        void textures(ByteSpan ram, u32 at, u32 bytes) override { images_.put(ram, at, bytes); }
+        bool has(ByteSpan ram, u32 model, bool moving) override;
+        u32 add(const gs::ModelAt& at) override { return to->push_back({last_, at, nullptr, nullptr, looks_}), u32(to->size() - 1); }
+        bool has_posed(ByteSpan ram, u32 at, u32 bytes, u32 base, u32 offset) override;
+        u32 add_posed(const gs::ModelAt& at, const gs::MeshSkin& skin) override {
+            return to->push_back({last_, at, std::make_shared<gs::MeshSkin>(skin), nullptr, looks_}), u32(to->size() - 1);
+        }
+        u32 add_jointed(const gs::ModelAt& at, const gs::MeshJoints& joints) override {
+            return to->push_back({last_, at, nullptr, std::make_shared<gs::MeshJoints>(joints), looks_}), u32(to->size() - 1);
+        }
+        void owner(u32 of) override { now_ = &sets_[of]; }
+        void textures_anew() override { now_->images.clear(); }
+        void textures(ByteSpan ram, u32 at, u32 bytes) override { now_->images.put(ram, at, bytes); }
         std::vector<gs::Geometry::Model>* to = nullptr;
 
       private:
@@ -59,10 +67,15 @@ private:
             std::vector<u16> pages; // of the images its looks are made of
             std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks;
         };
-        std::unordered_map<u32, Known> known_;
+        struct Set { // an owner's
+            gs::Images images;
+            std::unordered_map<u32, Known> known;
+        };
+        bool look(Known& k); // its materials; whether it has them all
+        std::unordered_map<u32, Set> sets_;
+        Set* now_ = &sets_[0];
         std::shared_ptr<const gs::Mesh> last_;
         std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks_;
-        gs::Images images_;
     } stage_;
     gs::Gs gs_;
     gs::Geometry geometry_;

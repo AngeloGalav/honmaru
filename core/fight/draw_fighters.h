@@ -19,6 +19,8 @@ void draw_model_state(std::span<u8> ram, u32 which);
 void draw_mesh_list(std::span<u8> ram, u32 count, u32 list);
 // fn @ 0x1FF4D8(rig, pass), 0x1FF7E0(rig, layer, pass), 0x1FF888(layer, pass).
 void draw_rig(std::span<u8> ram, u32 rig, u32 pass);
+// The rig with the textures of its costume, the way that can be (ours).
+void draw_rig_whole(std::span<u8> ram, u32 rig, u32 pass);
 void draw_rig_layer(std::span<u8> ram, u32 rig, u32 layer, u32 pass);
 void draw_fighters(std::span<u8> ram, u32 layer, u32 pass);
 // fn @ 0x244648(rig): the fighter's cloth.

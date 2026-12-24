@@ -1,6 +1,7 @@
 #include "gs/material.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 #include "gs/vram.h"
@@ -48,8 +49,8 @@ bool Images::put(ByteSpan ram, u32 at, u32 bytes) {
         const u32 words = n / 4, step = n <= 1024 ? 1 : words / 61;
         for (u32 k = 0; k < words; k += step)
             sum = mix(sum, rd32(ram, data + 4 * k));
-        if (known_.size() > 4096)
-            clear();
+        if (known_.size() > 4096) // the tiles keep theirs
+            known_.clear(), textures_.clear(), colours_.clear(), materials_.clear();
         Ref& e = known_[sum];
         if (!e) {
             auto image = std::make_shared<Image>();
@@ -100,7 +101,7 @@ template <class F> void Images::read(u32 place, u32 width, u32 psm, const Rect& 
         }
 }
 
-std::shared_ptr<const Material> Images::material(const MeshPart& part, std::vector<u16>& pages) {
+std::shared_ptr<const Material> Images::material(const MeshPart& part, std::vector<u16>& pages, const float (*used)[2]) {
     const auto reg = [&](u32 k) { return part.head[k][0] | u64(part.head[k][1]) << 32; };
     // The usual header: the blend, the texture's edges, the texture and the test, in this order.
     if ((part.head[0][2] & 0xFFFF) != 0xE68E || (part.head[1][2] & 0x7F) != 0x42 || (part.head[4][2] & 0x7F) != 0x47 || part.prim >> 9 & 1)
@@ -108,8 +109,8 @@ std::shared_ptr<const Material> Images::material(const MeshPart& part, std::vect
     const u64 mix_of = reg(1), clamp = reg(2), tex = reg(3), test = reg(4);
     const bool textured = part.prim & 0x10;
     const u32 psm = bits(tex, 20, 6), place = bits(tex, 0, 14), width = bits(tex, 14, 6), table = bits(tex, 37, 14);
-    const Axis u{bits(clamp, 0, 2), 1 << std::min(10u, bits(tex, 26, 4)), int(bits(clamp, 4, 10)), int(bits(clamp, 14, 10))};
-    const Axis v{bits(clamp, 2, 2), 1 << std::min(10u, bits(tex, 30, 4)), int(bits(clamp, 24, 10)), int(bits(clamp, 34, 10))};
+    Axis u{bits(clamp, 0, 2), 1 << std::min(10u, bits(tex, 26, 4)), int(bits(clamp, 4, 10)), int(bits(clamp, 14, 10))};
+    Axis v{bits(clamp, 2, 2), 1 << std::min(10u, bits(tex, 30, 4)), int(bits(clamp, 24, 10)), int(bits(clamp, 34, 10))};
     const auto reach = [](const Axis& a, int& from, int& n) {
         int to = a.size - 1;
         from = 0;
@@ -126,7 +127,19 @@ std::shared_ptr<const Material> Images::material(const MeshPart& part, std::vect
     if (textured) {
         if ((psm != kFour && psm != kEight) || bits(tex, 51, 4) || bits(tex, 55, 1) || bits(tex, 56, 5) || bits(tex, 61, 3) != 1)
             return nullptr;
-        texels = lies(place, width, psm, r, pages), colours = lies(table, 1, kColours, palette, pages);
+        texels = lies(place, width, psm, r, pages);
+        if (!texels && used && u.mode == 2 && v.mode == 2) { // then only what the corners use has to be there
+            const auto cut = [](Axis& a, int& from, int& n, const float (&of)[2]) {
+                const int lo = std::max(from, int(std::floor(of[0] * float(a.size)))), hi = std::min(from + n, int(std::ceil(of[1] * float(a.size)))) - 1;
+                if (hi < lo)
+                    return false;
+                from = lo, n = hi - lo + 1, a.lo = lo, a.hi = hi;
+                return true;
+            };
+            if (cut(u, r.x, r.w, used[0]) && cut(v, r.y, r.h, used[1]))
+                texels = lies(place, width, psm, r, pages);
+        }
+        colours = lies(table, 1, kColours, palette, pages);
         if (!texels || !colours)
             return nullptr;
     }
