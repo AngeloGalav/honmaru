@@ -33,8 +33,7 @@ its texture by a place in the GS's memory, often inside a larger image, so every
 the place it would go to. The numbers are names only: nothing is written to a memory. `Images::material` makes a `gs::Material` of a part's header once: the cut out texture with its colours, the wrap,
 the blend, the test. A moving texture is an image that takes over some tiles; what is made of those is looked up again.
 
-The stage's textures are no longer sent to the simulated memory. Left to the registers: the frame's and depth's buffers, the scissor, the fog's colour and the filter, and the shadows' picture (0x3B60,
-drawn while the game runs), which the floor's shadow strips read. The order is still kept by marks in the display list.
+The stage's textures are no longer sent to the simulated memory. Left to the registers: the frame's and depth's buffers, the scissor, the fog's colour and the filter. The order is still kept by marks in the display list.
 
 ## Fighters, cloth and the people behind
 
@@ -46,10 +45,12 @@ drawn while the game runs), which the floor's shadow strips read. The order is s
 - Each owner has its own `gs::Images`: a fighter, a cloth, the stage, the people (whose textures are queued at 0x1D42C70). Their places in the GS's memory overlap.
 - What cannot be drawn so goes by packets as before, whole. The people's textures are still sent to the simulated memory as well.
 
-- **Shadows' silhouettes** (program 0x3B9, `cast_shadow` in `core/fight/draw_scene.cpp`): the same with 18 bones, flat: no divide, no lamps, no test of the sides. They have no texture and are drawn
-  with their header's registers.
+- **Shadows' silhouettes** (program 0x3B9, `cast_shadow` in `core/fight/draw_scene.cpp`): the same with 18 bones, flat: no divide, no lamps, no test of the sides. They have no texture: the
+  picture they go into is a mask, 256 by 512 with an empty edge of one pixel (`Gs::shadow_starts`, `shadow_ends`), one a fighter. The floor's strips name it by 0x3B60 and take the stage's share of the light
+  where it is set (`Material::shadow`; the share is the word at 0x2DAF04, 0x40 further for the second fighter; 128 is all). The mask still stands among the simulated GS's buffers under its page, so that a
+  strip that goes by packets finds it, and the registers' packet after it is still sent.
 
-Still the old way: the buffer the silhouettes are drawn into and the floor's reading of it (0x3B60), effects, sprites, everything flat.
+Still the old way: effects, sprites, everything flat.
 
 ## Checked (2026-12-24)
 
@@ -61,4 +62,5 @@ Still the old way: the buffer the silhouettes are drawn into and the floor's rea
 - Fighters, cloth and people against the packets' way (same frames and limit): the three fights at most 114 pixels, a fourth with cloth at most 86. By packets: none of 2,058 rigs in the three
   fights, of 2,971 people, and of 352 sides of the cloth. Cloth has been seen in one fight only.
 - Silhouettes: none of 1,029 in the three fights by packets; the numbers of differing pixels are those from before that step.
+- The core's own rasteriser, without a painter (640 by 448): the same twelve frames, at most 19 of 286,720 pixels differ by more than 24. It keeps 16-bit buffers raw, unlike a painter: check both.
 - Not checked: stages other than the ones those fights load, the story's scenes, Tekken Force, speed.

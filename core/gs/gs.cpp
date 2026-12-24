@@ -335,7 +335,57 @@ void Gs::place(const Mesh& m, const MeshPart& part, const MeshPlace& place, cons
     });
 }
 
+// ---- The shadow's mask: 256 by 512, one grey with an alpha where a fighter is -------------------------
+
+namespace {
+constexpr u32 kShadowPage = 0x1DB, kShadowWide = 4; // the buffer's name among the others
+constexpr u64 kShadowOffset = 0x700000007800;       // the picture's middle is 2048, 2048
+}
+
+void Gs::shadow_starts() {
+    const auto d = std::make_shared<DrawState>();
+    d->fb = surface(kShadowPage, kShadowWide, kCT16, 512);
+    d->x1 = 255, d->y1 = 511, d->fb16 = true;
+    const auto inner = std::make_shared<DrawState>(*d);
+    inner->x0 = inner->y0 = 1, inner->x1 = 254, inner->y1 = 510; // the edge stays empty: the floor reads it beyond
+    Vertex v[2]{};
+    v[1].x = 256 * 16, v[1].y = 512 * 16;
+    const u32 st = u32(fill_->states.size());
+    fill_->states.push_back(d), state_dirty_ = true;
+    emit(v, 2, st, 6, true);
+    shadow_state_ = inner;
+}
+
+void Gs::shadow_ends(u32 strength) {
+    if (!shadow_state_)
+        return;
+    const Surface& s = *shadow_state_->fb;
+    shadow_state_ = nullptr;
+    const auto t = std::make_shared<Texture>();
+    t->w = 256, t->h = 512;
+    if (painter_) {
+        t->drawn = true, t->page = s.page, t->psm = s.psm, t->ta1 = strength & 0xFF, t->aem = true;
+    } else {
+        flush();
+        t->rgba.resize(256 * 512);
+        for (size_t k = 0; k < t->rgba.size(); k++)
+            t->rgba[k] = s.px[k] & 0x8000 ? 0x808080 | strength << 24 : 0;
+    }
+    shadow_ = t;
+    std::erase_if(looks_, [](const auto& e) { return e.first->shadow; });
+}
+
 void Gs::mesh(const Mesh& m, const MeshPart& part, const MeshPlace& at, const ModelAt& lit) {
+    if (shadow_state_) { // a silhouette
+        const std::shared_ptr<DrawState> s = shadow_state_;
+        u32 st = ~0u;
+        place(m, part, at, lit, kShadowOffset, [&](const Vertex* v) {
+            if (st == ~0u || st >= fill_->states.size() || fill_->states[st] != s)
+                st = u32(fill_->states.size()), fill_->states.push_back(s), state_dirty_ = true;
+            emit(v, 3, st, 4, true);
+        });
+        return;
+    }
     gif(reinterpret_cast<const u8*>(part.head), 5, 1);
     path_[1] = {};
     write(0x00, part.prim);
@@ -357,7 +407,7 @@ void Gs::mesh(const std::shared_ptr<const Material>& made, const Mesh& m, const 
         d->x1 = std::min(d->x1, int(fbw) * 64 - 1);
         if (!fbw || d->x1 < d->x0 || d->y1 < d->y0)
             return;
-        d->tex = look.tex, d->pal = look.colours, d->tme = look.tex != nullptr, d->tcc = look.own_alpha, d->tfx = look.how;
+        d->tex = look.shadow ? shadow_ : look.tex, d->pal = look.colours, d->tme = d->tex != nullptr, d->tcc = look.own_alpha, d->tfx = look.how;
         d->u = look.u, d->v = look.v, d->tw = float(look.u.size), d->th = float(look.v.size), d->linear = bits(c.tex1, 5, 1);
         d->fge = look.fog, d->abe = look.blend, d->ba = look.a, d->bb = look.b, d->bc = look.c, d->bd = look.d, d->fix = look.fix;
         d->ate = look.tested, d->atst = look.test, d->aref = look.least, d->afail = look.failed, d->ztst = look.depth, d->zwrite = !bits(c.zbuf, 32, 1);

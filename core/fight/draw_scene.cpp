@@ -334,6 +334,22 @@ Mat shadow_matrix(std::span<u8> ram, const Out& out, u32 fighter, const V4& off,
     return m;
 }
 
+// Whether a mesh of two bones a corner can go to the sink.
+bool has_jointed(ByteSpan ram, u32 mesh) {
+    gs::ModelSink* const to = draw_models();
+    bool good = to != nullptr;
+    if (good)
+        to->owner(gs::ModelSink::kPeople);
+    u32 from = ((mesh + 15) & ~15u) + (rd32(ram, mesh + 12) & ~3u);
+    for (s32 k = 0; good && k < s32(rd32(ram, mesh + 16)); k++) {
+        const u32 n = rd32(ram, mesh + 20 + 8 * u32(k));
+        good = to->has_posed(ram, from, 16 * n, 0x7E, 0x1C1), from += 16 * n;
+    }
+    if (to)
+        to->owner(0);
+    return good;
+}
+
 // A mesh of two bones a corner to the sink; false: something of it needs packets, and nothing has been drawn.
 bool draw_jointed(std::span<u8> ram, u32 mesh, const gs::MeshJoints& joints) {
     gs::ModelSink* const to = draw_models();
@@ -408,7 +424,15 @@ void draw_shadow(std::span<u8> ram, StepCall call, u32 fighter, u32 sp) {
     if (mesh_of(fighter) == 0)
         return;
     shadow_strength(ram, out, s32(out(0x197A98)), fighter);
-    Packet().ref(0x2DAE30, 12, 0x10000000, 0x5000000C).send(ram);
+    gs::ModelSink* const to = draw_models();
+    bool plain = to != nullptr; // both fighters' silhouettes can go to a mask of their own
+    for (u32 k = 0; k < 2 && plain; k++)
+        if (const u32 who = rd32(ram, 0x2A9420 + 4 * k); who && mesh_of(who))
+            plain = has_jointed(ram, mesh_of(who));
+    if (plain)
+        draw_model_mark(ram, to->add_shadow_start());
+    else
+        Packet().ref(0x2DAE30, 12, 0x10000000, 0x5000000C).send(ram);
     wr32(ram, kShadowAt + 12, rd32(ram, 0x35743C));
     Mat shadow = shadow_matrix(ram, out, fighter, {}, sp);
     store_m(ram, kShadowAt + 16, shadow);
@@ -428,7 +452,9 @@ void draw_shadow(std::span<u8> ram, StepCall call, u32 fighter, u32 sp) {
             }
         }
     }
-    Packet p;
+    if (plain)
+        draw_model_mark(ram, to->add_shadow_end(rd32(ram, 0x2DAF04 + 0x40 * u32(s32(s16(rd16(ram, fighter + 0x3C)))))));
+    Packet p; // the registers as the packets' way leaves them
     p.ram(ram, 0x2CDDC0, 1);
     p[0] = (p[0] & 0xFFFF) | 0x30000000;
     p.ref(0x2DAEF0 + 0x40 * u32(s32(s16(rd16(ram, fighter + 0x3C)))), 4, 0x10000000, 0x50000004).send(ram);

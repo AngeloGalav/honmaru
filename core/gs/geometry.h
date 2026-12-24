@@ -26,6 +26,8 @@ class Geometry : public Vif1 {
         std::shared_ptr<const MeshSkin> skin; // of a fighter's
         std::shared_ptr<const MeshJoints> joints; // of a thing of two bones
         std::shared_ptr<const std::vector<std::shared_ptr<const Material>>> looks; // of its parts; null among them: by its header
+        enum { kDraw, kShadowStarts, kShadowEnds } what = kDraw;
+        u32 strength = 0; // of the shadow
     };
     std::span<const Model> models; // the frame's
 

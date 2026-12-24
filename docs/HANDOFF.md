@@ -6803,6 +6803,6 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 
 - **Done, fifth step:** the fighters, their cloth and the people in the background, with their own textures, no packets, VU1 or GS memory. The game's RAM and sound are the same as before in three fights.
 
-- **Done, sixth step:** the shadows' silhouettes without packets or VU1. The small buffer they go into (0x3B60) is still the simulated GS's.
+- **Done, sixth step:** the shadows' silhouettes without packets or VU1. They go into a mask that the floor reads directly, not through the GS's memory.
 
-**Next step:** that buffer as a picture of its own, then effects, then 2D.
+**Next step:** effects, then 2D.

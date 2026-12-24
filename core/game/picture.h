@@ -54,6 +54,15 @@ private:
         u32 add_jointed(const gs::ModelAt& at, const gs::MeshJoints& joints) override {
             return to->push_back({last_, at, nullptr, std::make_shared<gs::MeshJoints>(joints), looks_}), u32(to->size() - 1);
         }
+        u32 add_shadow_start() override {
+            to->emplace_back().what = gs::Geometry::Model::kShadowStarts;
+            return u32(to->size() - 1);
+        }
+        u32 add_shadow_end(u32 strength) override {
+            auto& m = to->emplace_back();
+            m.what = gs::Geometry::Model::kShadowEnds, m.strength = strength;
+            return u32(to->size() - 1);
+        }
         void owner(u32 of) override { now_ = &sets_[of]; }
         void textures_anew() override { now_->images.clear(); }
         void textures(ByteSpan ram, u32 at, u32 bytes) override { now_->images.put(ram, at, bytes); }

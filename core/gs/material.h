@@ -18,6 +18,7 @@ struct Material {
     std::shared_ptr<const std::array<u32, 256>> colours;
     Axis u, v;
     u32 how = 0; // of the texture and the colour: times, the texture's alone, times and more light, the same with its own alpha
+    bool shadow = false; // in place of a texture: the shadow's mask
     bool own_alpha = false, fog = false, blend = false;
     u32 a = 0, b = 0, c = 0, d = 0, fix = 0; // (a - b) * c + d
     bool tested = false; // the alpha

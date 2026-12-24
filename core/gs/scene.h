@@ -50,6 +50,9 @@ class ModelSink {
     // The same of a fighter's block of so many bytes, `base` and `offset` being its double buffer's.
     virtual bool has_posed(ByteSpan ram, u32 at, u32 bytes, u32 base, u32 offset) = 0;
     virtual u32 add_posed(const ModelAt& at, const MeshSkin& skin) = 0;
+    // The shadow's mask starts, empty: the silhouettes after it go there. It ends: the floor takes so much (128 is one) of its light where the mask is.
+    virtual u32 add_shadow_start() = 0;
+    virtual u32 add_shadow_end(u32 strength) = 0;
     virtual u32 add_jointed(const ModelAt& at, const MeshJoints& joints) = 0; // when it is one of two bones a corner
 };
 constexpr u32 kModelMark = 0x0A000000; // a VIF code the console has not, with the number
