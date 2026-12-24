@@ -41,6 +41,7 @@ struct Texture {
     u32 page = 0, psm = 0, ta0 = 0, ta1 = 0;
     bool aem = false;
     bool opaque = false; // the alphas of `rgba` are all 255
+    const u64* blocks = nullptr; // in place of `rgba`, only for a painter that takes them (Painter::blocks): 4 by 4 pixels in each (BC1). They last.
     static u64 next_id();
 };
 
@@ -105,6 +106,7 @@ class Painter {
     // Whether it lights and mirrors such a part of a mesh it takes by itself, and draws the shadow's silhouettes.
     virtual bool shades(const MeshShade& shade) { return (void)shade, false; }
     virtual bool silhouettes() { return false; }
+    virtual bool blocks() { return false; } // whether it takes Texture::blocks
     virtual void mesh(const DrawState& state, const Mesh& mesh, const MeshPart& part, const MeshPlace& place) { (void)state, (void)mesh, (void)part, (void)place; }
     // Work of this picture's that can wait for its turn among what is painted (gs/later.h); false: do it now. What it draws goes to direct().
     virtual bool later(std::function<void()> work) { return (void)work, false; }

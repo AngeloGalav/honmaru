@@ -15,7 +15,12 @@ constexpr u32 kFileTable = 0x1B213C0; // the loaded-file pointers (0x205CE8)
 struct DrawArgs {
     u32 flags, w, h, cx, cy;
 };
-std::atomic<const BackdropPictures*> g_known{nullptr};
+struct Known {
+    BackdropPictures all;
+    const Known* next;
+};
+std::atomic<u64> g_last{0};
+std::atomic<const Known*> g_known{nullptr}; // never freed: a picture may be on its way to the screen
 DrawArgs draw_args(u32 mode) { return mode == 6 ? DrawArgs{0x20, 0xF0, 0xB0, 0x140, 0xE0} : DrawArgs{0, 0x280, 0x1C0, 0x140, 0xE0}; }
 } // namespace
 
@@ -60,6 +65,7 @@ bool BackdropVideo::read(std::span<const u8> ram, u32 file, std::string& err) {
     sum_ = stream_.size();
     for (size_t k = 0; k + 4 <= stream_.size(); k += 4)
         sum_ = (sum_ ^ rd32(stream_, u32(k))) * 0x100000001B3ull, sum_ ^= sum_ >> 32;
+    g_last = sum_;
     start();
     return true;
 }
@@ -72,12 +78,24 @@ void BackdropVideo::tick() {
 }
 
 void BackdropVideo::know(BackdropPictures all) {
-    if (all.px.size() == size_t(all.frames) * all.w * all.h) // never freed: a picture may be on its way to the screen
-        g_known = new BackdropPictures(std::move(all));
+    const size_t pixels = size_t(all.frames) * all.w * all.h;
+    if (all.px.size() != pixels && (all.blocks.size() != pixels / 16 || all.w % 4 || all.h % 4))
+        return;
+    auto* const k = new Known{std::move(all), g_known.load()};
+    while (!g_known.compare_exchange_weak(k->next, k)) {}
+}
+
+u64 BackdropVideo::last() { return g_last; }
+
+const BackdropPictures* BackdropVideo::known() const {
+    for (const Known* k = g_known; k; k = k->next)
+        if (k->all.sum == sum_ && k->all.frames == frames_ && k->all.w == mbw_ * 16 && k->all.h == mbh_ * 16)
+            return &k->all;
+    return nullptr;
 }
 
 BackdropPictures BackdropVideo::decoded() {
-    BackdropPictures all{sum_, frames_, mbw_ * 16, mbh_ * 16, {}};
+    BackdropPictures all{sum_, frames_, mbw_ * 16, mbh_ * 16, {}, {}};
     for (u32 k = 0; k < frames_; k++) {
         const u32* const px = frame(k);
         all.px.insert(all.px.end(), px, px + size_t(all.w) * all.h);
@@ -89,7 +107,7 @@ const u32* BackdropVideo::frame(u32 k) {
     const u32 w = mbw_ * 16, h = mbh_ * 16;
     if (k != held_)
         kept_.reset();
-    if (const BackdropPictures* const all = g_known; all && all->sum == sum_ && all->frames == frames_ && all->w == w && all->h == h) {
+    if (const BackdropPictures* const all = known(); all && !all->px.empty()) {
         held_ = k, picture_.clear();
         return all->px.data() + size_t(k) * w * h;
     }
@@ -120,7 +138,17 @@ void BackdropVideo::draw(std::span<const u8> ram, const Canvas& cv) {
         return;
     const DrawArgs a = draw_args(mode_);
     const u32 now = std::min(pos_ >> 8, frames_ - 1);
-    const u32* const tex = frame(now);
+    const u32 w = mbw_ * 16, h = mbh_ * 16;
+    const u32* tex = nullptr;
+    if (const BackdropPictures* const all = known(); all && !all->blocks.empty() && cv.painter() && cv.painter()->direct()->blocks()) {
+        if (now != held_ || !kept_) {
+            auto t = std::make_shared<gs::Texture>();
+            t->w = int(w), t->h = int(h), t->opaque = true, t->blocks = all->blocks.data() + size_t(now) * w * h / 16;
+            kept_ = std::move(t), held_ = now, picture_.clear();
+        }
+    } else {
+        tex = frame(now);
+    }
     const s32 gx = s32(rd32(ram, 0x39B118)), gy = s32(rd32(ram, 0x39B11C)), lv = s32(rd32(ram, 0x39B120));
     const s32 hw = s32(u32(a.w * 16 * gx) >> 9), hh = s32(u32(a.h * 16 * gy) >> 9); // srl: unsigned
     const s32 cx = s32(a.cx << 4), cy = s32(a.cy << 4), tu = s32(a.w * 16 - 8), tv = s32(a.h * 16 - 8);
@@ -137,7 +165,7 @@ void BackdropVideo::draw(std::span<const u8> ram, const Canvas& cv) {
     sp.rgbaq = l | l << 8 | l << 16 | 0x80ull << 24;
     sp.bilinear = a.flags & 0x20;
     sp.blend = false; // flags & 3 = 0 for both modes: PRIM 0x316
-    gs_draw_rgba_sprite(tex, int(mbw_ * 16), int(mbh_ * 16), kept_, sp, cv);
+    gs_draw_rgba_sprite(tex, int(w), int(h), kept_, sp, cv);
 }
 
 } // namespace t4r

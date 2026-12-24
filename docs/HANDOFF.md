@@ -2,6 +2,17 @@
 
 Current state of the Tekken 4 matching decomp. Update after every significant result; keep earlier entries.
 
+## 2026-12-24: the freeze as a fight starts, and the title's film
+
+- **The first poses are sampled when they are read** (`first_pose`, `docs/specs/round_start.md`): the original samples them all in one frame, up to 3,805 in the states looked at. Each is only marked now; the mark holds the mode, and the pose hangs on nothing else but motion and frame.
+  **Verified**: test `first_poses`, the whole table against the original, 0 of 1.4 million words off (practice_mode, story_battle, mid_fight, ko_match1). Four fights played both ways (`play --poses-now`, 2,216 to 2,562 frames compared): picture, sound and count of primitives the same in every frame;
+  at the end only marked poses, the decoder's work area (0x2D96A0) and the stack differ. In the story's fight 3,473 of 3,805 were never read.
+- **Materials read their texels tile by tile** (`Images::read`): 30 million instructions of that frame were divisions. 42 pictures of six stages are the same to the byte.
+- That frame, ARM instructions counted: about 670 million, then 147, now 80. **Left** in it: the stage's meshes and materials, made at once. **Unknown**: the time on a real Vita.
+- **A painter may take pictures in blocks** (`Painter::blocks`, `gs::Texture::blocks`, BC1), and `BackdropVideo::know` keeps one set for each stream: the title's film is 640 by 448 and was decoded in the game's thread, 33 of the title's 37 million instructions a frame; with the packer's blocks 1.5 in all.
+  A little off the original, 37.6 to 37.9 dB. The PC's painter takes none and draws as before.
+- The full suite on the reads beside the game (the entry below): 1,591 of 1,593 pass, the two that fail are the known ones.
+
 ## 2026-12-24: the game's reads can go on beside it
 
 - `Platform::reader()` and `core/game/disc_loads.*` (`docs/specs/loader.md` §4.4): a port with a `Reader` reads the disc on another thread while the game goes on. The PC gives none and is as before.
@@ -10,7 +21,6 @@ Current state of the Tekken 4 matching decomp. Update after every significant re
 - **Verified** (PC, honmaru-vita's `view` and `play` with `LOADS=n`, reads n polls late): the select with quick moves, the VS screen and the fight come up right with reads 5, 12 and 40 polls late;
   quick moves that take reads back never make the game wait for one. With reads over at once, eleven pictures are the same to the byte as without a `Reader`.
 - **Unknown**: the gain on a real Vita, not tried yet.
-- **Next**: one frame at the fight's start takes 658 million instructions (PC, counted), 82 % of them in `first_poses_cache` (0x2598F8), the first poses of up to 64 motions at once. On the Vita that is probably the frame of 2.1 s (inferred).
 
 ## 2026-12-24: the cheaper exact maths of `speed/core` merged
 

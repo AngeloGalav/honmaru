@@ -19,7 +19,8 @@ namespace t4r {
 struct BackdropPictures {
     u64 sum = 0;
     u32 frames = 0, w = 0, h = 0;
-    std::vector<u32> px; // one picture after the other
+    std::vector<u32> px;     // one picture after the other
+    std::vector<u64> blocks; // or in blocks of 4 by 4 pixels (gs::Texture::blocks), for a big one: a little off, and only for a painter that takes them
 };
 
 class BackdropVideo {
@@ -29,10 +30,11 @@ public:
     bool read(std::span<const u8> ram, u32 file, std::string& err); // the same of a file at that place
     bool loaded() const { return frames_ > 0; }
 
-    // Decoded beforehand, from any thread, for the rest of the program's life. Another stream's are not used.
+    // Decoded beforehand, from any thread, for the rest of the program's life; one for each stream.
     static void know(BackdropPictures all);
     BackdropPictures decoded(); // all of them now, for know()
     u64 sum() const { return sum_; }
+    static u64 last(); // the sum of the stream read last, by whichever: what a port may have the pictures of; 0: none yet
 
     // The player's position (8.8 frames). start() is where 0x226E88 leaves it: the first tick shows frame 0.
     void start() { pos_ = limit_; }
@@ -45,6 +47,7 @@ public:
     void draw(std::span<const u8> ram, const Canvas& cv);
 
 private:
+    const BackdropPictures* known() const;
     const u32* frame(u32 k); // decoded, row-major w x h RGBA
 
     Bytes stream_; // the stream's entry (from its header to the end of its last frame)
