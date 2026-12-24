@@ -28,6 +28,8 @@ NodeMatrices node_matrices(std::span<u8> ram, StepCall call, u32 node, u32 fight
 vec::V4 shadow_lamp(ByteSpan ram);
 // fn @ 0x1808E8(node, matrices): its meshes, the pieces across the view's edge clipped.
 void draw_node(std::span<u8> ram, StepCall call, u32 node, NodeMatrices& m);
+// The same without packets, in ordinary floats; false: it has to go by the two above, and nothing has been drawn.
+bool draw_node_plain(std::span<u8> ram, u32 node);
 // fn @ 0x181E08(root, pass, fighter): what the pass shows of a list of nodes.
 void draw_nodes(std::span<u8> ram, StepCall call, u32 root, u32 pass, u32 fighter, u32 sp);
 // fn @ 0x2344D8(k, all): the stage's moving textures.

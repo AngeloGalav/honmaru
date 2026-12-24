@@ -6837,4 +6837,27 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
   sharing memory with the next frame's writer in two places, both older than the native drawing: the frame's registers (the same values each time) and a shadow's strength. Mended; seven games of 1,100 frames without a report.
 - The Vita port is being worked on again (Angelo, 2026-12-24).
 
+## 2026-12-24 — J9: a lighter core (branch `speed/core`)
+
+Instructions a frame on the ARM build, counted by qemu (`tools/arm_cost.sh` of the Vita repository, frames 800 to 820 of the demo's fight on stage 0; frames 1100 to 1120 of the story's first fight). They are not
+times. Nothing was measured on the console.
+
+| | demo: all | demo: the game's step | demo: lists | story: all | story: step | story: lists |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `b50b301` | 29.08 M | 11.78 M | 6.29 M | 16.07 M | 4.10 M | 6.16 M |
+| `b2c3d59`, exact as before | 24.25 M | 8.85 M | 5.12 M | 13.76 M | 3.57 M | 4.74 M |
+| the stage's nodes in floats | | 8.83 M | 3.06 M | | 3.56 M | 2.92 M |
+
+(The last line has no total: it was counted with a newer Vita repository, and the merge of `a06a3fd` made the meshes' part cheaper too.)
+
+- **Exact, cheaper:** the product, the divider and the root; the rig builder without the flags nobody reads; roots and sums left out whose outcome is certain; the bind pose's inverses kept. **Verified:** 1,591 of 1,593
+  differential jobs (the two known failures, `record_scan` and `mode4_challenger`); the arithmetic against the slow version on ARM and x86, 8 runs of a million rounds; nine scripted runs of 1,500 frames with the same
+  memory, picture and sound in every frame against `b50b301` (two of the nine, meant for stages 11 and 14, showed another stage).
+- **In ordinary floats, for the picture alone:** the stage's nodes from their place to the sink, and `stage_object_update`. [dev/PICTURE_FLOATS.md](dev/PICTURE_FLOATS.md) has the callers of the exact arithmetic, sorted, and
+  the places of the memory that may differ. New tool `t4r_picture_diff`: two games side by side, all memory, sound and picture after every frame. **Verified** on stages 0, 3, 6, 9 and 11, the story's fight and one with
+  scripted moves, 1,500 frames each: no other byte of the memory and no sound differs. The picture (640 by 448, 286,720 pixels): 200 to 2,300 pixels a frame differ at all, 0.6 to 3.4 by more than 16 of 255, at most
+  517 in one frame, speckles in the floor's texture; the two worst frames were looked at, nothing is torn or missing.
+- **Not verified:** stage 14. Stages 12 to 15 are Tekken Force's, and an ordinary fight there stops with "read past end of buffer", before this work too.
+- **For whoever has `core/gs/`:** `Images::put_one` with `Vram::row` and `psm_info` is now the dearest thing in the lists: 0.81 M of 3.06 M instructions, for 92 images a frame that did not change.
+
 **Next step:** what the last lines name: do not send the painting again, make the fight's meshes and textures while loading; Practice's 1,202 pieces; then the other registers and textures nothing reads.
