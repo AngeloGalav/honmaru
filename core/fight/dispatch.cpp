@@ -3,6 +3,7 @@
 #include "fight/dispatch.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <cstdio>
 #include <utility>
@@ -43,7 +44,7 @@ struct Known {
 };
 struct Table {
     static constexpr u32 kBits = 13;
-    std::vector<Known> at{std::vector<Known>(1u << kBits)};
+    Known at[1u << kBits];
     static u32 slot(u32 addr) { return (addr >> 2) * 0x9E3779B1u >> (32 - kBits); }
     Known& find(u32 addr) {
         u32 k = slot(addr);
@@ -55,7 +56,7 @@ struct Table {
 };
 Table::Table() {
     const auto t = port_table();
-    if (t.size() + std::size(kFloatResults) > at.size() / 2)
+    if (t.size() + std::size(kFloatResults) > std::size(at) / 2)
         std::abort();
     for (size_t i = 1; i < t.size(); i++)
         if (t[i].addr <= t[i - 1].addr) { // in order, so none is there twice
@@ -69,9 +70,19 @@ Table::Table() {
         k.addr = addr, k.real = true;
     }
 }
+const Table& table() {
+    static const Table all;
+    return all;
+}
 const Known& known(u32 addr) {
-    static Table all;
-    return all.find(addr);
+    static const Known* s_at = nullptr; // so that thousands of calls a frame need not ask whether the table is made
+    const Known* at = std::atomic_ref(s_at).load(std::memory_order_acquire);
+    if (!at) [[unlikely]]
+        std::atomic_ref(s_at).store(at = table().at, std::memory_order_release);
+    u32 k = Table::slot(addr);
+    while (at[k].addr && at[k].addr != addr)
+        k = (k + 1) & ((1u << Table::kBits) - 1);
+    return at[k];
 }
 } // namespace
 
@@ -86,24 +97,29 @@ void dispatch_watch(std::span<u8> ram, u32 word) {
     t_seen = word ? rd32(ram, word) : 0;
 }
 
-Ret run_port(const Port& p, std::span<u8> ram, const u32 a[8], const u32 f[8], const u32 t[8], u32 frame_base) {
-    const u32 saved = t_sp, port = t_port;
-    t_sp = frame_base;
-    t_port = p.addr;
-    Frame fr{ram, a, f, t, frame_base};
-    if (t_watch != 0) [[unlikely]]
-        t_chain.push_back({p.addr, frame_base});
+namespace {
+[[gnu::noinline]] Ret run_watched(const Port& p, Frame& fr) {
+    t_chain.push_back({p.addr, fr.sp});
     const Ret r = p.fn(fr);
-    if (t_watch != 0) [[unlikely]]
-        if (const u32 v = rd32(ram, t_watch); v != t_seen) {
-            std::fprintf(stderr, "  %X: %08X -> %08X in %X %s(%X, %X, %X)\n", t_watch, t_seen, v, p.addr, p.name, a[0], a[1], a[2]);
+    if (t_watch != 0)
+        if (const u32 v = rd32(fr.ram, t_watch); v != t_seen) {
+            std::fprintf(stderr, "  %X: %08X -> %08X in %X %s(%X, %X, %X)\n", t_watch, t_seen, v, p.addr, p.name, fr.a[0], fr.a[1], fr.a[2]);
             for (const auto& [at, sp] : t_chain)
                 std::fprintf(stderr, " %X@%X", at, sp);
             std::fprintf(stderr, "\n");
             t_seen = v;
         }
-    if (!t_chain.empty()) [[unlikely]]
-        t_chain.pop_back();
+    t_chain.pop_back();
+    return r;
+}
+} // namespace
+
+Ret run_port(const Port& p, std::span<u8> ram, const u32 a[8], const u32 f[8], const u32 t[8], u32 frame_base) {
+    const u32 saved = t_sp, port = t_port;
+    t_sp = frame_base;
+    t_port = p.addr;
+    Frame fr{ram, a, f, t, frame_base};
+    const Ret r = t_watch ? run_watched(p, fr) : p.fn(fr);
     t_sp = saved;
     t_port = port;
     return r;
@@ -112,9 +128,9 @@ Ret run_port(const Port& p, std::span<u8> ram, const u32 a[8], const u32 f[8], c
 namespace {
 Ret run_known(const Known& to, std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf, const u32 t[8]) {
     static constexpr u32 kNone[8] = {};
-    u32 aa[8], ff[8]; // filled by hand: thousands of calls a frame, most with a few of the first and none of the second
-    for (u32 i = 0; i < 8; i++)
-        aa[i] = i < n ? a[i] : 0;
+    u32 aa[8] = {}, ff[8]; // filled by hand: thousands of calls a frame, most with a few of the first and none of the second
+    for (u32 i = 0; i < n && i < 8; i++)
+        aa[i] = a[i];
     if (nf)
         for (u32 i = 0; i < 8; i++)
             ff[i] = i < nf ? f[i] : 0;
