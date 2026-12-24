@@ -2,6 +2,11 @@
 
 Current state of the Tekken 4 matching decomp. Update after every significant result; keep earlier entries.
 
+## 2026-12-24: timers for the models' way through the GS
+
+- `T4R_PROBES` has four more parts: whole meshes, what is placed here, shapes, and the end's rest. On the Vita some 45 of the GS thread's 57 ms were in no part. Without `T4R_PROBES` nothing changes; eight pictures of two fights are the same (**verified**, PC).
+- Another agent works on the game thread's speed on `speed/core` (`../tekken4-decomp-speed`).
+
 ## 2026-12-02 — environment ready, decompilation not started
 
 - Toolchain image `tekken4-dd:local` (decompdecomp `v1.0.14-rr.1`) builds. `decomp setup` installed m2c,

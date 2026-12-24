@@ -1,3 +1,4 @@
+#include "base/probe.h"
 #include "game/picture.h"
 
 #include <algorithm>
@@ -121,7 +122,10 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
             geometry_.copy_of = {fight::kDrawList, {l.bytes.get(), l.size}};
             geometry_.models = l.models;
             send(ram);
-            gs_.sync();
+            {
+                T4R_PROBE(kSync);
+                gs_.sync();
+            }
             spent.geometry += u32(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t).count());
         };
         if (cv.painter()->later(work)) {
