@@ -19,8 +19,10 @@ constexpr u32 kOne = 0x3F800000;
 bool in_circle(ByteSpan ram, const StagePoint& pt, u32 circle) {
     const u32 dx = ee::sub(pt.x, rd32(ram, circle + 0));
     const u32 dz = ee::sub(pt.z, rd32(ram, circle + 8));
-    const u32 d2 = ee::madd(ee::mul(dx, dx), dz, dz);
-    return ee::compare(d2, rd32(ram, circle + 0x0C)) <= 0;
+    const u32 r2 = rd32(ram, circle + 0x0C), x2 = ee::mul(dx, dx);
+    if (ee::compare(x2, r2) > 0) // nearly always: a square more never makes the sum smaller
+        return false;
+    return ee::compare(ee::madd(x2, dz, dz), r2) <= 0;
 }
 
 // |(b - a) x (c - a)| in x-z, accumulated as the original does: (bx - ax)(cz - az) first, then the

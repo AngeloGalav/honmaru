@@ -257,9 +257,11 @@ void stage_object_update(std::span<u8> ram, u32 obj, s32 pass, const StageFadeHo
                         near_fighter = true;
                     } else {
                         const u32 end = rd32(ram, kTableEnd);
+                        // The same for each fighter: the original works both out again every time.
+                        const u32 x = kTable != end ? ee::div(pp[0], pp[3]) : 0;
+                        const u32 lim = kTable != end ? ee::mul(rd32(ram, inst + 0x70), ee::div(rd32(ram, kNear), pv[2])) : 0;
                         for (u32 e = kTable; e != end && !near_fighter; e += 0x30) {
-                            u32 dx = ee::sub(ee::div(pp[0], pp[3]), ee::from_int(s32(rd32(ram, e + 0x20))));
-                            const u32 lim = ee::mul(rd32(ram, inst + 0x70), ee::div(rd32(ram, kNear), pv[2]));
+                            u32 dx = ee::sub(x, ee::from_int(s32(rd32(ram, e + 0x20))));
                             if (lt(dx, kZero))
                                 dx = ee::neg(dx);
                             near_fighter = lt(dx, lim);
