@@ -126,8 +126,7 @@ struct Ctx {
     u32 f[32]{}; // the FPU registers, as bits
     u32 facc = 0;
     V scr[5]{}; // sp+0x00, +0x10, +0x20, +0x30, +0x40
-    vec::Mat frame{}, inverse{}; // at u32 block+0x34: the matrix at +0x00, its rigid inverse at +0x40
-    u32 cam = 0;   // the builder's a1: the camera
+    RigGiven given{};
 
     u32 sf(int off) const { return scr[off >> 4][(off >> 2) & 3]; } // lwc1 $fX, off($sp)
     void stf(int off, u32 v) { scr[off >> 4][(off >> 2) & 3] = v; } // swc1 $fX, off($sp)
@@ -1524,7 +1523,7 @@ void stage4(Ctx& c, u32 t4) {
             put(c, b, along(at, d, vec::fmul(ee::div(vec::fsub(len, rest), len), pull)));
     });
     // 0x19168C: the wind (the builder's second argument) by [set+0x38], and every +0x40 starts at nothing.
-    const V4 wind = vec::scale3(quad(c, c.cam), rd32(ram, set + 0x38));
+    const V4 wind = vec::scale3(c.given.wind, rd32(ram, set + 0x38));
     each([&](u32 b) { put(c, b + 0x40, V4{}); });
     // 0x1916CC: the pairs. What the two do along the line between them is levelled out, and those too near or too far are pushed.
     const u32 stiff = rd32(ram, set + 0x08), level = rd32(ram, set + 0x0C);
@@ -1566,7 +1565,7 @@ void stage4(Ctx& c, u32 t4) {
     for (s32 n = s32(rd32(ram, t4 + 0x0C)); n > 0; n--, first += 0x60)
         put(c, first + 0x40, quad(c, first));
     // 0x1919F4: nothing goes through the floor: the frame at [block+0x34], y up, and its inverse at +0x40 (§7 of the spec).
-    const vec::Mat &frame = c.frame, &inverse = c.inverse;
+    const vec::Mat &frame = c.given.frame, &inverse = c.given.inverse;
     const u32 grip = rd32(ram, set + 0x18), bounce = rd32(ram, set + 0x1C);
     each([&](u32 b) {
         const V4 to = vec::vec_mat(inverse, quad(c, b + 0x40));
@@ -3013,9 +3012,8 @@ void tail(Ctx& c, u32 t4) {
     // 0x19379C: the second source list into the first list's +0x10.
     {
         u32 a1 = rd32(c.ram, t4 + 0x18), v1 = rd32(c.ram, t4 + 0x14);
-        const u32 m = rd32(c.ram, t4 + 0x08);
         for (u32 i = 0; i < 4; i++)
-            c.vu.vf[4 + i] = c.ldq(m + 0x10 * i);
+            c.vu.vf[4 + i] = std::to_array(c.given.bone[u32(i)].v);
         for (s32 n = s32(rd32(c.ram, t4 + 0x0C)); n > 0; n--, a1 += 0x60, v1 += 0x10) {
             c.vu.vf[16] = c.ldq(v1);
             xform(c.vu, 4, 16, 16);
@@ -3032,9 +3030,8 @@ void rig_builder_body(Ctx& c, u32 t4) {
     // 0x18FD38: the first source list through the block's matrix.
     v1 = rd32(c.ram, t4 + 0x18);
     a2 = rd32(c.ram, t4 + 0x10);
-    u32 m = rd32(c.ram, t4 + 0x08);
     for (int i = 0; i < 4; i++)
-        c.vu.vf[4 + i] = c.ldq(m + 0x10 * u32(i));
+        c.vu.vf[4 + i] = std::to_array(c.given.bone[u32(i)].v);
     a0 = rd32(c.ram, t4 + 0x0C);
     if (s32(a0) > 0) {
     L18FD60:
@@ -3057,9 +3054,8 @@ void rig_builder_body(Ctx& c, u32 t4) {
         // 0x18FDA8: the second source list, and nothing else: the tail still runs.
         v1 = rd32(c.ram, t4 + 0x24);
         a1 = rd32(c.ram, t4 + 0x20);
-        m = rd32(c.ram, t4 + 0x08);
         for (int i = 0; i < 4; i++)
-            c.vu.vf[4 + i] = c.ldq(m + 0x10 * u32(i));
+            c.vu.vf[4 + i] = std::to_array(c.given.bone[u32(i)].v);
         a0 = rd32(c.ram, t4 + 0x1C);
         if (s32(a0) > 0) {
         L18FDD0:
@@ -3150,10 +3146,10 @@ L1915EC:
 
 void rig_builder(std::span<u8> ram, u32 block, u32 a1) {
     const u32 at = rd32(ram, block + 0x34) & ~15u;
-    rig_builder(ram, block, a1, vec::load_m(ByteSpan(ram), at), vec::load_m(ByteSpan(ram), at + 0x40));
+    rig_builder(ram, block, RigGiven::of(ram, block, a1, vec::load_m(ByteSpan(ram), at), vec::load_m(ByteSpan(ram), at + 0x40)));
 }
-void rig_builder(std::span<u8> ram, u32 block, u32 a1, const vec::Mat& frame, const vec::Mat& inverse) {
-    Ctx c{ram, {}, {}, 0, {}, frame, inverse, a1};
+void rig_builder(std::span<u8> ram, u32 block, const RigGiven& given) {
+    Ctx c{ram, {}, {}, 0, {}, given};
     rig_builder_body(c, block);
 }
 

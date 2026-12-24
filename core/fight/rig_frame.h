@@ -20,7 +20,7 @@ bool rig_frame_step(std::span<u8> ram, u32 rig, u32 a1, u32 sp, StepCall call);
 // The fighters' cloth (all that the builder and the copy table write) reaches nothing but the picture, so with a helper (Platform::helper) the
 // motion step's two calls are worked out beside the game: they are gathered from cloth_gather to cloth_start and over at cloth_over, which
 // waits. Only from fight_frame's cloth_may on: the entrances call the motion step too, and nobody waits there. fight_frame's end waits
-// (cloth_done) unless it was said that somebody does later: the game, before the drawing of the cloth ends and before its next step.
+// (cloth_done) unless it was said that somebody does later: the game, before the drawing of the cloth ends and before its next step's cloth.
 // No helper, or calls that are not the table's: all at once, as the original.
 // `read`: what the helper reads the cloth's model with once it is worked out (gs::MovingModel::read; the graphics are not this library's).
 using ClothRead = void (*)(gs::MovingModel& to, ByteSpan ram, u32 at);
@@ -33,6 +33,10 @@ void cloth_start(std::span<u8> ram);
 void cloth_done();
 void cloth_over();
 bool cloth_going();
+// The last frame's may go on into a step, up to the motion step's own cloth (cloth_older_over). A step that never gets there: cloth_older before
+// it, and the wait after it.
+void cloth_older();
+void cloth_older_over();
 // The model of the rig's cloth, read by the helper; null: it was not at it in this frame. After cloth_over, in the drawing.
 gs::MovingModel* cloth_model(u32 rig);
 

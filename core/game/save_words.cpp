@@ -33,7 +33,17 @@ std::string reworded(std::string s) {
 
 } // namespace
 
-void reword_saves(std::span<u8> ram) {
+void reword_saves(std::span<u8> ram, SaveWords& seen, u32 reads) {
+    static_assert(kLast - kFirst + 1 == SaveWords::kFiles);
+    SaveWords now;
+    now.reads = reads;
+    for (u32 k = 0; k < SaveWords::kFiles; k++) {
+        const u32 r = kSlots + 0x54 * (kFirst + k);
+        now.files[k] = {rd32(ram, r + 0x1C), rd32(ram, r + 0x30), rd32(ram, r + 0x3C)};
+    }
+    if (now.reads == seen.reads && now.files == seen.files)
+        return;
+    seen = now;
     static constexpr std::string_view kNames[] = {"(PS2)", "MEMORY CARD slot 1"};
     for (u32 slot = kFirst; slot <= kLast; slot++) {
         const u32 r = kSlots + 0x54 * slot, at = rd32(ram, r + 0x30), size = rd32(ram, r + 0x3C);

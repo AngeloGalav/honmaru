@@ -149,6 +149,8 @@ void draw_trail(std::span<u8> ram, StepCall call, u32 trails, u32 k) {
     const u64 tex0 = effect_texture(ram, rd32(ram, look + 0x28), 0);
     const u32 n = thinned(ram, s32(k) < rs32(ram, trails + 4) ? path : 0, 16);
     mat_project_to(ram, kDots, out(0x216670, {0}), kThin, s32(n), false);
+    if (draw_unseen()) // the rest is only drawn
+        return;
     draw_register(ram, 0x43, 0x48);
     draw_register(ram, 7, tex0);
 

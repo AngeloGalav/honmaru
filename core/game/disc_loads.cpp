@@ -19,8 +19,10 @@ void DiscLoads::start(std::span<u8> ram, const Disc& disc, GameSound* sound, u32
         return;
     }
     const u64 at = (u64(disc.data_bin().lba) + sector) * Disc::kSector;
-    if (!reader_ && mode == 0)
+    if (!reader_ && mode == 0) {
+        reads_++;
         return disc.iso().read_at(at, ram.data() + to, bytes);
+    }
     if (on_) { // the game waits for one before the next
         reader_->wait();
         deliver(ram, sound);
@@ -69,7 +71,7 @@ void DiscLoads::deliver(std::span<u8> ram, GameSound* sound) {
     if (!wanted_)
         return;
     if (mode_ == 0)
-        std::memcpy(ram.data() + to_, data_.data(), data_.size());
+        reads_++, std::memcpy(ram.data() + to_, data_.data(), data_.size());
     else if (sound)
         sound->load_bank(to_, data_);
 }

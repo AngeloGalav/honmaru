@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "game/save_words.h"
 #include "game/disc_loads.h"
 #include "game/film.h"
 #include "game/picture.h"
@@ -86,6 +87,7 @@ private:
     PortMenu menu_; // the options' hub and the port's own pages
     GameSound sound_;
     DiscLoads loads_;
+    SaveWords save_words_;
     Bytes ram_;
     Spent spent_;
     int frame_ = 0;

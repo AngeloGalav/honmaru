@@ -51,14 +51,14 @@ V4 neg3(const V4& v) {
 u32 zero_w(u32 w) { return ee::sub(w, w); }
 
 struct Cloth {
-    u32 s1 = 0, s2 = 0, a1 = 0, rig = 0, record = 0; // the place of the replay's sample
+    u32 s1 = 0, s2 = 0, rig = 0, record = 0; // the place of the replay's sample
     bool build = false;
-    vec::Mat frame, inverse;
+    RigGiven given;
 };
 void work(std::span<u8> ram, const Cloth& it) {
     const u32 s1 = it.s1;
     if (it.build) {
-        rig_builder(ram, it.s2, it.a1, it.frame, it.inverse);
+        rig_builder(ram, it.s2, it.given);
         ram[it.s2 + 1] = 0;
     }
     // The bone copy table (spec §4), a2 = u32 s1+0x14 on every path.
@@ -86,7 +86,7 @@ void work(std::span<u8> ram, const Cloth& it) {
 
 struct Cloths {
     ClothRead later = nullptr;
-    bool may = false, gathering = false, going = false;
+    bool may = false, gathering = false, going = false, older = false; // older: the last frame's
     u32 n = 0;
     Cloth of[2];
     gs::MovingModel models[2];
@@ -96,8 +96,19 @@ T4R_THREAD_LOCAL Cloths s_cloths; // the game's thread's; the helper is handed a
 
 } // namespace
 
-void cloth_later(ClothRead read) { s_cloths.later = read; }
+void cloth_later(ClothRead read) {
+    if (s_cloths.later != read) // a helper may be reading it
+        s_cloths.later = read;
+}
 bool cloth_going() { return s_cloths.going; }
+void cloth_older() { s_cloths.older = s_cloths.going; }
+void cloth_older_over() {
+    if (!s_cloths.older)
+        return;
+    const bool may = s_cloths.may;
+    cloth_over();
+    s_cloths.may = may;
+}
 void cloth_may() { s_cloths.may = true; }
 void cloth_gather(StepCall call) {
     s_cloths.gathering = s_cloths.may && !s_cloths.going && side().any() && call == hook_call_f && !exact_picture;
@@ -141,7 +152,7 @@ void cloth_over() {
     if (!s_cloths.going)
         return;
     side().over(Side::kCloth);
-    s_cloths.going = false;
+    s_cloths.going = s_cloths.older = false;
     s_cloths.n = 0;
 }
 
@@ -196,9 +207,11 @@ bool rig_frame_step(std::span<u8> ram, u32 rig, u32 a1, u32 sp, StepCall call) {
     vec::store_m(ram, (sp + 0x40) & ~15u, vec::rigid_inverse(vec::load_m(ByteSpan(ram), sp & ~15u)));
 
     // Hand the frame over and run the builder (spec §3).
-    Cloth it{s1, s2, a1, rig, 0, out(kPadActiveP2, {}) != 0 || ram[s2 + 1] != 0, vec::load_m(ByteSpan(ram), sp & ~15u), vec::load_m(ByteSpan(ram), (sp + 0x40) & ~15u)};
-    if (it.build)
+    Cloth it{s1, s2, rig, 0, out(kPadActiveP2, {}) != 0 || ram[s2 + 1] != 0, {}};
+    if (it.build) {
         wr32(ram, s2 + 0x34, sp);
+        it.given = RigGiven::of(ram, s2, a1, vec::load_m(ByteSpan(ram), sp & ~15u), vec::load_m(ByteSpan(ram), (sp + 0x40) & ~15u));
+    }
     if (s_cloths.gathering && s_cloths.n < std::size(s_cloths.of)) {
         s_cloths.of[s_cloths.n++] = it;
         return true;

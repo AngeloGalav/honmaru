@@ -22,6 +22,7 @@ public:
     void start(std::span<u8> ram, const Disc& disc, GameSound* sound, u32 sector, u32 to, u32 bytes, u32 mode);
     bool over(std::span<u8> ram, GameSound* sound); // and what was read is there
     void take_back(u32 sector, u32 mode);           // it is let run out, and leaves nothing
+    u32 reads() const { return reads_; }            // how many came into the RAM
     void forget();                                  // the same for whatever runs, and waits for it
 
 private:
@@ -29,6 +30,7 @@ private:
 
     Reader* const reader_;
     bool on_ = false, wanted_ = false;
+    u32 reads_ = 0;
     u32 sector_ = 0, to_ = 0, mode_ = 0;
     Bytes data_;
     std::string failed_;

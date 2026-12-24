@@ -431,6 +431,7 @@ void fighters_motion_tick(std::span<u8> ram, u32 all, MotionCall call) {
         vcall(0x2DFE78);
     }
     const bool on[2] = {active(0), active(1)};
+    cloth_older_over(); // the bones it hangs on come now
     const bool beside = on[0] && on[1] && second_pose_start(ram, p[1], dispatch_sp(), call);
     cloth_gather(call);
     for (u32 i = 0; i < 2; i++) {

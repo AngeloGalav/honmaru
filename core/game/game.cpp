@@ -77,6 +77,7 @@ bool Game::start(std::string& err, u32 mode) {
     if (std::string serr; !sound_.ok() && !sound_.load(disc_, serr))
         std::fprintf(stderr, "game: no sound (%s)\n", serr.c_str());
     loads_.forget(); // of the RAM before
+    save_words_ = {};
     ram_.assign(0x2000000, 0);
     reach = {&disc_, &sound_, &card_, nullptr, &loads_};
     fight::dispatch_set_outside(main_menu_outside);
@@ -102,6 +103,7 @@ bool Game::start_from(Bytes ram, ByteSpan gs, std::string& err) {
     if (std::string serr; !sound_.ok() && !sound_.load(disc_, serr))
         std::fprintf(stderr, "game: no sound (%s)\n", serr.c_str());
     loads_.forget(); // of the RAM before
+    save_words_ = {};
     ram_ = std::move(ram);
     picture_ = std::make_unique<GamePicture>(on_.workers(), on_.painter());
     if (!picture_->restore(gs)) // its textures were sent long ago
@@ -132,7 +134,9 @@ void Game::settle() { fight::cloth_over(); }
 // One frame of the original's loop: the pads, the mode's handler, then the loop's tail.
 void Game::step(u32 pad, std::optional<u32> second) {
     const ee::Chopping chopping;
-    settle();
+    // In a fight the cloth of a frame that was not drawn may still be at a helper; the frame's own steps wait where they need it.
+    if (mode() != 4 || rd32(ram_, kState) != 13)
+        settle();
     side().helpers(on_.helper(), on_.second_helper());
     fight::cloth_later([](gs::MovingModel& to, ByteSpan ram, u32 at) { to.read(ram, at); });
     // The pad driver's records of the two ports (input.md): a DualShock 2, or zeros on an empty port.
@@ -160,7 +164,7 @@ void Game::step(u32 pad, std::optional<u32> second) {
     fight::dispatch_set_sp(kStack);
     fight::dispatch_set_outside(main_menu_outside);
     fight::main_loop_head(ram_, fight::hook_call_f, pad, second.value_or(0));
-    reword_saves(ram_);
+    reword_saves(ram_, save_words_, loads_.reads());
     fight::endless_select = on_.endless_select();
     if (constexpr u32 kSelectTime = 0x36C410 + 8; fight::endless_select && (now == 6 || now == 7) && rd32(ram_, kSelectTime) != 0)
         wr32(ram_, kSelectTime, 0x708); // both selects count it down
@@ -189,7 +193,11 @@ void Game::step(u32 pad, std::optional<u32> second) {
             break;
         }
         waited_ = 0;
+        if (state != 13)
+            settle();
+        fight::cloth_older();
         fight::main_loop_mode(ram_, fight::hook_call_f);
+        fight::cloth_older_over();
         if (after_fight)
             after_fight(*this, state);
         break;

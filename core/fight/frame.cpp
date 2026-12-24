@@ -6039,7 +6039,12 @@ void frame_hits(std::span<u8> ram, u32 play, const FrameHooks& h) {
 }
 
 s32 fight_frame(std::span<u8> ram, const FrameHooks& h) {
+    constexpr u32 kRoundState = 0x357830, kRoundPending = 0x357834, kLive = 5; // round_flow.md
+    if (rd32(ram, kRoundState) != kLive || rd32(ram, kRoundPending) != kLive)
+        cloth_older_over(); // the last frame's cloth: the round's other states set the fighters anew
     const u32 play = frame_head(ram, h);
+    if (play == 0 || round_closing(ram))
+        cloth_older_over(); // here others than the motion step may set the fighters
     cloth_may();
     frame_movement(ram, play, h);
     call(ram, h, 0x19A790, 0x216BB8); // 0x19A790 is only this call
