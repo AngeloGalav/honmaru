@@ -15,6 +15,7 @@
 #include "fight/stage_fade.h"
 #include "fight/stage_walk.h"
 #include "platform/platform.h"
+#include "platform/side.h"
 #include "sdk/rand.h"
 #include "sdk/trig.h"
 #include "sdk/vu0.h"
@@ -761,14 +762,17 @@ struct Beside {
     u32 roots[gs::ModelSink::kGroups] = {};
     StageWalk* walks[gs::ModelSink::kGroups] = {};
     std::vector<u32> missed;
+    std::span<u8> ram;
+    Side side;
 
     bool can() const { return thread && s_models && !exact_picture && !never && !going; }
     bool start(std::span<u8> ram);
-    void work(std::span<u8> ram);
+    void work();
 };
 T4R_THREAD_LOCAL Beside s_beside;
 
-bool Beside::start(std::span<u8> ram) {
+bool Beside::start(std::span<u8> all) {
+    ram = all;
     for (u32 k = 0; k < 3; k++) {
         const u32 part = rd32(ram, 0x1B348D0 + 4 * k);
         roots[k] = part ? part + 0x90 : 0;
@@ -780,11 +784,11 @@ bool Beside::start(std::span<u8> ram) {
     }
     missed.clear();
     going = true;
-    thread->start([this, ram] { work(ram); });
+    side.start(thread, 1, [this](u32) { work(); }); // one part: the sink takes the groups in turn
     return true;
 }
 
-void Beside::work(std::span<u8> ram) {
+void Beside::work() {
     const ee::Chopping chopping; // as in draw_frame
     PlainView view;
     for (u32 k = 0; k < 3; k++) {
@@ -813,7 +817,7 @@ void draw_beside(Reader* thread, gs::ModelSink* sink) { s_beside.thread = thread
 void draw_beside_over(std::span<u8> ram, StepCall call) {
     if (!s_beside.going)
         return;
-    s_beside.thread->wait();
+    s_beside.side.over();
     s_beside.going = false;
     for (const u32 node : s_beside.missed) { // out of their order, in one frame: from the next on this thread does it all
         s_beside.never = true;

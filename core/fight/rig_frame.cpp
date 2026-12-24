@@ -12,6 +12,7 @@
 #include "fight/real.h"
 #include "fight/rig_builder.h"
 #include "fight/vec4.h"
+#include "platform/side.h"
 
 namespace t4r::fight {
 
@@ -88,6 +89,7 @@ struct Cloths {
     u32 n = 0;
     Cloth of[2];
     std::span<u8> ram;
+    Side side;
 };
 T4R_THREAD_LOCAL Cloths s_cloths; // the game's thread's; the helper is handed a pointer to it
 
@@ -105,17 +107,16 @@ void cloth_start(std::span<u8> ram) {
         return;
     all.ram = ram;
     all.going = true;
-    all.thread->start([&all] {
+    all.side.start(all.thread, all.n, [&all](u32 k) {
         const ee::Chopping chopping;
-        for (u32 k = 0; k < all.n; k++)
-            work(all.ram, all.of[k]);
+        work(all.ram, all.of[k]);
     });
 }
 void cloth_over() {
     s_cloths.may = false;
     if (!s_cloths.going)
         return;
-    s_cloths.thread->wait();
+    s_cloths.side.over();
     s_cloths.going = false;
     s_cloths.n = 0;
 }

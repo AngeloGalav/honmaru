@@ -39,7 +39,9 @@ The core's drawing, stages first, is worked on in `speed/core` from that day (An
 
 `Platform::helper()` gives a `Reader` (one job at a time on a thread of its own). With one, the stage's own objects are tested and placed there while the game's thread prepares the rest; `draw_frame` waits for it before it returns.
 Null, as it is unless a port says otherwise: all as before, on the game's thread. In a fight there is a second job, earlier in the frame: the fighters' cloth, from the motion step to the end of `fight_frame` (`fight/rig_frame.h`). One job at a time; each
-sets its thread's float mode and puts it back, and none overlaps the next `Game::step`. The painter sees the same calls in the same
+sets its thread's float mode and puts it back, and none overlaps the next `Game::step`.
+The game never waits for a job the helper has not begun: it does the work itself (`platform/side.h`), so a helper below another thread of its core costs next to nothing when that one is busy. It does wait for a part the helper is in the middle of, so the helper
+should not be held up for long once it runs. `start` may be called with a job whose work is already done; `done()` must answer without waiting. The painter sees the same calls in the same
 order either way. `ports/common/threads.h` has one for the C++ library's threads (`OneThread`).
 
 Used besides: `Platform` with `reader()`; `Game::frame`, `film`, `sound`, `spent`; `BackdropVideo::know` and `last`; `waves_beforehand`; `Disc`, `ByteSource`; the `T4R_PROBES` timers.
