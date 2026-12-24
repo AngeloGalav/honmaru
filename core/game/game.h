@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "game/disc_loads.h"
 #include "game/film.h"
 #include "game/picture.h"
 #include "game/port_menu.h"
@@ -30,7 +31,7 @@ public:
     static constexpr u32 kStart = 0, kMainMenu = 2;
 
     // `disc` and `on` outlive the game.
-    Game(Platform& on, const Disc& disc) : on_(on), disc_(disc), card_(on.saves()), menu_(on) {}
+    Game(Platform& on, const Disc& disc) : on_(on), disc_(disc), card_(on.saves()), menu_(on), loads_(on.reader()) {}
     ~Game();
     bool start(std::string& err, u32 mode = kStart);
     bool start_from(Bytes ram, ByteSpan gs, std::string& err); // developer aid: a capture's RAM and GS state
@@ -78,6 +79,7 @@ private:
     MemoryCard card_;
     PortMenu menu_; // the options' hub and the port's own pages
     GameSound sound_;
+    DiscLoads loads_;
     Bytes ram_;
     Spent spent_;
     int frame_ = 0;

@@ -2,6 +2,7 @@
 
 #include <initializer_list>
 #include <utility>
+#include <cstring>
 #include <vector>
 
 #include "base/ee_float.h"
@@ -871,9 +872,19 @@ bool verify(std::span<u8> ram, u32 r) {
     }
     if (s32(size) <= 0)
         return true;
+    const u32 words = size >> 2;
     u32 sum = 0;
-    for (u32 i = 0; i < (size >> 2); i++)
-        sum += rd32(ram, p + 4 * i);
+    if (p <= ram.size() && size <= ram.size() - p) { // a megabyte or two at a time: looked at once whether it is all there
+        const u8* const from = ram.data() + p;
+        for (u32 i = 0; i < words; i++) {
+            u32 v;
+            std::memcpy(&v, from + 4 * size_t(i), 4);
+            sum += v;
+        }
+    } else {
+        for (u32 i = 0; i < words; i++)
+            sum += rd32(ram, p + 4 * i);
+    }
     return (sum ^ index_check(ram, row)) == 0;
 }
 

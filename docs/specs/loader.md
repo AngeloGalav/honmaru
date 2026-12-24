@@ -240,6 +240,10 @@ decodes and checks them as the original does. Mode 6 writes to the sound chip's 
 therefore takes two pump frames instead of the disc's many; screens wait on the slot status, so only their
 waiting time changes.
 
+A port may give the game a `Reader` (`Platform::reader`): then the read goes on beside the game (`core/game/disc_loads.*`), `0x228E50`
+answers 0 until it is over, as on the console, and the bytes go into RAM on the game's thread when it is asked and it is over. A read taken
+back (`0x223400`) runs out and leaves nothing. Without a `Reader` (the PC, the tests) a read is over at once, as before.
+
 ## 5. The front end's setup after a load
 
 ### 5.1 The 2D layout record `0x248298(S, data)` (kinds 0x28, 0x3F–0x41)

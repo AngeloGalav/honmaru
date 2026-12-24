@@ -2,6 +2,16 @@
 
 Current state of the Tekken 4 matching decomp. Update after every significant result; keep earlier entries.
 
+## 2026-12-24: the game's reads can go on beside it
+
+- `Platform::reader()` and `core/game/disc_loads.*` (`docs/specs/loader.md` §4.4): a port with a `Reader` reads the disc on another thread while the game goes on. The PC gives none and is as before.
+- Why: on the character select each move of the cursor reads 1.35 to 1.6 MB, which stood in the way of the game thread (150 to 280 ms on the Vita, from its log); the VS screen loads through the same routine.
+- `verify`'s sum over a loaded file looks at the bounds once instead of at every word.
+- **Verified** (PC, honmaru-vita's `view` and `play` with `LOADS=n`, reads n polls late): the select with quick moves, the VS screen and the fight come up right with reads 5, 12 and 40 polls late;
+  quick moves that take reads back never make the game wait for one. With reads over at once, eleven pictures are the same to the byte as without a `Reader`.
+- **Unknown**: the gain on a real Vita, not tried yet.
+- **Next**: one frame at the fight's start takes 658 million instructions (PC, counted), 82 % of them in `first_poses_cache` (0x2598F8), the first poses of up to 64 motions at once. On the Vita that is probably the frame of 2.1 s (inferred).
+
 ## 2026-12-24: the cheaper exact maths of `speed/core` merged
 
 - `speed/core` up to `8140b1d`: `core/base/{certain,memo}.h`, `core/fight/real.h`, floats for the picture only (`docs/dev/PICTURE_FLOATS.md`).
