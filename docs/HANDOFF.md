@@ -6806,4 +6806,7 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
 - **Done, sixth step:** the shadows' silhouettes without packets or VU1. They go into a mask that the floor reads directly, not through the GS's memory.
 - **Done, seventh step:** effects and flat things (sprites, trails, shines, layouts in the scene) through `core/fight/draw_pen.*`.
 
-**Next step:** the sword's trail (it reads the picture behind it), the blur, the glow, the dust of program 0x560; then stop sending the registers and textures nothing reads any more.
+- **Done, eighth step:** the sword's trail, which reads the picture behind it.
+- The full original-against-port suite on `5b55cdc`'s program (fighters and people native, before the shadows): 1,591 of 1,593, the two known failures (`record_scan`, `mode4_challenger`).
+
+**Next step:** the blur, the glow, the dust of program 0x560; then stop sending the registers and textures nothing reads any more.

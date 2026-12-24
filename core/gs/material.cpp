@@ -136,7 +136,8 @@ std::shared_ptr<const Material> Images::material(const MeshPart& part, std::vect
     const Rect palette = psm == kEight ? Rect{0, 0, 16, 16} : Rect{0, 0, 8, 2};
     u64 texels = 0, colours = 0;
     const bool shadow = textured && psm == 0x02 && place == 0x3B60; // the only picture the game draws for its models
-    if (textured && !shadow) {
+    const bool screen = textured && psm == 0x01 && place == 0 && width == 10 && u.mode == 2 && v.mode == 2 && !bits(tex, 34, 1);
+    if (textured && !shadow && !screen) {
         if ((psm != kFour && psm != kEight) || bits(tex, 51, 4) || bits(tex, 55, 1) || bits(tex, 56, 5) || bits(tex, 61, 3) != 1)
             return nullptr;
         texels = lies(place, width, psm, r, pages);
@@ -172,8 +173,8 @@ std::shared_ptr<const Material> Images::material(const MeshPart& part, std::vect
         return made = m;
     m->how = bits(tex, 35, 2), m->own_alpha = bits(tex, 34, 1);
     m->u = u, m->v = v;
-    if (shadow) {
-        m->shadow = true;
+    if (shadow || screen) {
+        m->shadow = shadow, m->screen = screen;
         return made = m;
     }
     auto& t = textures_[texels];

@@ -143,7 +143,7 @@ size_t Gs::strip(const u8* d, size_t n) {
             submit();
             if (const u32 st = draw_state(); st != ~0u) {
                 const DrawState& s = *fill_->states[st];
-                taken = painter_->strip(s, {d, n, ox, oy, {drawn, count}});
+                drawn_++, taken = painter_->strip(s, {d, n, ox, oy, {drawn, count}});
                 if (taken) {
                     s.fb->dirty = true;
                     if (s.zb && s.zwrite)
@@ -418,14 +418,39 @@ std::shared_ptr<DrawState> Gs::look_state(const Material& look, const Context& c
     return d;
 }
 
+// What has been drawn into the state's own buffer, inside the texture's edges.
+std::shared_ptr<const Texture> Gs::picture_so_far(const DrawState& d) {
+    const Surface& s = *d.fb;
+    const auto t = std::make_shared<Texture>();
+    t->x0 = std::clamp(d.u.lo, 0, s.stride - 1), t->y0 = std::clamp(d.v.lo, 0, s.rows - 1);
+    t->w = std::min(d.u.hi, s.stride - 1) - t->x0 + 1, t->h = std::min(d.v.hi, s.rows - 1) - t->y0 + 1;
+    if (painter_) {
+        t->drawn = true, t->page = s.page, t->psm = kCT24;
+        return t;
+    }
+    flush();
+    t->rgba.resize(size_t(t->w) * size_t(t->h));
+    for (int y = 0; y < t->h; y++)
+        for (int x = 0; x < t->w; x++)
+            t->rgba[size_t(y) * size_t(t->w) + size_t(x)] = s.px[size_t(t->y0 + y) * size_t(s.stride) + size_t(t->x0 + x)] & 0xFFFFFF;
+    return t;
+}
+
 void Gs::flat(const std::shared_ptr<const Material>& look, u32 prim, bool linear, std::span<const FlatCorner> corners) {
     const Context& c = regs.ctx[1]; // the flat things' own
-    const auto d = look_state(*look, c);
-    if (!d)
-        return;
-    d->linear = linear, d->fst = prim & 0x100;
-    if (d->fst)
-        d->tw = d->th = 1;
+    const auto same = [&](const Context& o) { return o.frame == c.frame && o.zbuf == c.zbuf && o.scissor == c.scissor && o.fba == c.fba; };
+    if (flat_.look != look || flat_.prim != prim || flat_.linear != linear || flat_.drawn != drawn_ || flat_.around != around() || !same(flat_.in)) {
+        const auto made = look_state(*look, c);
+        if (!made)
+            return;
+        made->linear = linear, made->fst = prim & 0x100;
+        if (made->fst)
+            made->tw = made->th = 1;
+        if (look->screen)
+            made->tex = picture_so_far(*made), made->tme = true;
+        flat_ = {look, made, prim, linear, around(), drawn_, c};
+    }
+    const std::shared_ptr<DrawState> d = flat_.state;
     const u32 type = prim & 7;
     const int n = type == 6 ? 2 : 3;
     u32 st = ~0u;
@@ -444,6 +469,7 @@ void Gs::flat(const std::shared_ptr<const Material>& look, u32 prim, bool linear
             st = u32(fill_->states.size()), fill_->states.push_back(d), state_dirty_ = true;
         emit(v, n, st, type, !(prim & 8));
     }
+    flat_.drawn = drawn_;
 }
 
 void Gs::mesh(const std::shared_ptr<const Material>& made, const Mesh& m, const MeshPart& part, const MeshPlace& at, const ModelAt& lit, bool taken) {
@@ -475,7 +501,7 @@ void Gs::mesh(const std::shared_ptr<const Material>& made, const Mesh& m, const 
         const float ox = float(bits(c.xyoffset, 0, 16)) / 16, oy = float(bits(c.xyoffset, 32, 16)) / 16;
         for (auto& row : in.clip)
             row[0] -= ox * row[3], row[1] -= oy * row[3];
-        painter_->mesh(*s, m, part, in);
+        drawn_++, painter_->mesh(*s, m, part, in);
         return;
     }
     const std::shared_ptr<DrawState> s = state;
@@ -501,7 +527,7 @@ void Gs::mesh(const Mesh& m, const MeshPart& part, const MeshPlace& place) {
         for (auto& row : at.clip)
             row[0] -= ox * row[3], row[1] -= oy * row[3];
         T4R_PROBE(kPaint);
-        painter_->mesh(s, m, part, at);
+        drawn_++, painter_->mesh(s, m, part, at);
     };
     bool good = false;
     submit(); // what came before
@@ -1246,6 +1272,7 @@ void Gs::emit(const Vertex* v, int n) {
 }
 
 void Gs::emit(const Vertex* v, int n, u32 st, u32 type, bool flat) {
+    drawn_++;
     s32 lo_y = v[0].y, hi_y = v[0].y;
     for (int i = 1; i < n; i++)
         lo_y = std::min(lo_y, v[i].y), hi_y = std::max(hi_y, v[i].y);

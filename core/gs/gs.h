@@ -185,6 +185,17 @@ class Gs {
     Remembered* remember(const Mesh& m, const MeshPart& part, bool& good);
     void load_late_cluts();
     std::unordered_map<const Material*, std::pair<std::shared_ptr<const Material>, std::shared_ptr<DrawState>>> looks_; // while around() is the same
+    // The last flat thing's, for the next of the same look when nothing was drawn between them: they all see the same picture behind.
+    struct {
+        std::shared_ptr<const Material> look;
+        std::shared_ptr<DrawState> state;
+        u32 prim = 0;
+        bool linear = false;
+        u64 around = 0, drawn = 0;
+        Context in;
+    } flat_;
+    u64 drawn_ = 0; // things drawn so far
+    std::shared_ptr<const Texture> picture_so_far(const DrawState& d);
     std::shared_ptr<DrawState> look_state(const Material& look, const Context& c);
     std::shared_ptr<DrawState> shadow_state_;  // while the shadow's mask is drawn
     std::shared_ptr<const Texture> shadow_;    // the mask

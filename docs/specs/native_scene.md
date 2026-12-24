@@ -56,7 +56,8 @@ The game sets a texture, its edges, a blend and a test, then draws corners that 
 as triangles or sprites with a material; `Gs::flat` draws them. It stands behind the shared helpers: `draw_strip`, `draw_polygon`, the scene's sprites and the layout engine's shapes when they
 go to the display list. Their textures are an owner of their own (`kFlat`), noted when `draw_texture`, `draw_texture_whole` and `draw_picture` send them.
 
-- By packets: the sword's trail, whose texture is the picture behind it (the frame's buffer at tex0 0x2A8128000). Raw packets that do not pass the helpers: the blur (`draw_blur`), the glow (`draw_glow`),
+- The sword's trail has the picture behind it for a texture (the frame's buffer, tex0 0x2A8128000: `Material::screen`). All pieces of a trail see the picture as it was before the first (`Gs::picture_so_far`).
+- By packets: raw ones that do not pass the helpers: the blur (`draw_blur`), the glow (`draw_glow`),
   the dust of program 0x560.
 - For what still goes by packets, the registers and textures are still sent as well.
 
@@ -72,5 +73,5 @@ go to the display list. Their textures are an owner of their own (`kFlat`), note
   fights, of 2,971 people, and of 352 sides of the cloth. Cloth has been seen in one fight only.
 - Silhouettes: none of 1,029 in the three fights by packets; the numbers of differing pixels are those from before that step.
 - The core's own rasteriser, without a painter (640 by 448): the same twelve frames, at most 19 of 286,720 pixels differ by more than 24. It keeps 16-bit buffers raw, unlike a painter: check both.
-- Flat things of the three fights: 8,527 native, 29,054 by packets, all of these the sword's trail in the first.
+- Flat things of the three fights: all 37,581 native, 29,054 of them the sword's trail in the first. The blur, the glow and the dust of 0x560 were not looked for there.
 - Not checked: stages other than the ones those fights load, the story's scenes, Tekken Force, speed.
