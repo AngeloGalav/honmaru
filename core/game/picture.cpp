@@ -1,3 +1,4 @@
+#include "base/rounding.h"
 #include "base/probe.h"
 #include "game/picture.h"
 
@@ -12,7 +13,10 @@
 
 namespace t4r {
 
-constexpr u32 kPreparedAFrame = 4; // models: a stage and two fighters have some 160, the VS screen is up for as many frames
+// Of a fight's models, a frame of the VS screen: so many at least, and as many as begin within so long. There are up to some 250, and where the
+// disc's reads end late the screen is up for only some 30 frames after them.
+constexpr u32 kPreparedAFrame = 8;
+constexpr auto kPreparedTime = std::chrono::milliseconds(3);
 
 bool GamePicture::Models::look(Known& k) {
     gs::Images& images = now_->images;
@@ -122,6 +126,7 @@ void GamePicture::Stock::frame_done() {
 void GamePicture::prepare(ByteSpan ram, const Canvas& cv) {
     if (!models)
         return;
+    const ee::Chopping chopping; // as in draw_frame: the models' numbers are to be the same ones
     std::vector<gs::Geometry::Model> none; // nothing is drawn
     stage_.to = &none, stock_.shared = false;
     // The sink's materials are looked at after each model.
@@ -139,7 +144,7 @@ void GamePicture::prepare(ByteSpan ram, const Canvas& cv) {
         void owner(u32 o) override { of.stage_.owner(who = o); }
         void textures_anew() override { of.stock_.ready = false, of.told_.clear(), of.stage_.textures_anew(), of.stock_.ready = true; }
         void textures(ByteSpan r, u32 at, u32 bytes) override {
-            if (who) // a fighter's: of both costumes, and the picture is to find the places as they would be without this
+            if (who != 0 && who != kPeople) // a fighter's: of both costumes, and the picture is to find the places as they would be without this
                 of.stage_.keep_places();
             of.stage_.textures(r, at, bytes);
         }
@@ -157,7 +162,10 @@ void GamePicture::prepare(ByteSpan ram, const Canvas& cv) {
         u32 add_group(u32) override { return ~0u; }
         void group(u32) override {}
     } sink(*this, cv.painter());
-    prepare_.step(ram, sink, kPreparedAFrame, [&] { return stage_.made; });
+    const u32 made = stage_.made;
+    const auto began = std::chrono::steady_clock::now();
+    if (!prepare_.step(ram, sink, [&] { return stage_.made - made < kPreparedAFrame || std::chrono::steady_clock::now() - began < kPreparedTime; }))
+        stock_.put_back(); // all is made
     stock_.frame_done(); // the next look at a model reads it again
     stage_.to = nullptr;
 }

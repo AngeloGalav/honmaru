@@ -13,12 +13,11 @@ namespace t4r::fight {
 class DrawPrepare {
   public:
     void reset() { *this = {}; }
-    // Some more of it, until `spent()` (what the sink has made so far) grew by `most`. The sink sees each model at least once.
-    // False: there is nothing (more) to do now.
-    template <class Spent> bool step(ByteSpan ram, gs::ModelSink& to, u32 most, Spent spent) {
+    // Some more of it, while `more()`. The sink sees each model at least once. False: there is nothing (more) to do now.
+    template <class More> bool step(ByteSpan ram, gs::ModelSink& to, More more) {
         if (!begun_ && !stage(ram, to))
             return false;
-        for (const u32 from = spent(); spent() - from < most;)
+        while (more())
             if (!one(ram, to))
                 return false;
         return true;
@@ -32,11 +31,14 @@ class DrawPrepare {
     };
     bool stage(ByteSpan ram, gs::ModelSink& to);
     bool one(ByteSpan ram, gs::ModelSink& to);
+    void nodes(ByteSpan ram, u32 root);
     void fighter(ByteSpan ram, u32 rig);
+    void silhouette(ByteSpan ram, u32 mesh);
+    void rest(ByteSpan ram);
     void clothes(ByteSpan ram, u32 rig, u32 which);
     std::vector<Item> items_;
     size_t next_ = 0;
-    u32 fighters_ = 0;
+    u32 turn_ = 0; // the two fighters, then the rest
     bool begun_ = false;
 };
 

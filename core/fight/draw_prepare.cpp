@@ -36,26 +36,54 @@ bool DrawPrepare::stage(ByteSpan ram, gs::ModelSink& to) {
         if (!part || !there(ram, part, 0x400))
             continue;
         textures(ram, to, 0, part + 0x240);
-        u32 left = 4096;
-        for (u32 node = rd32(ram, part + 0x90 + 0x8C); left > 0 && there(ram, node, 0xB0); node = rd32(ram, node + 0x8C), left--)
-            if (const u32 model = rd32(ram, node + 0x98) & 0x1FFFFFFF; there(ram, model, 0x40))
-                items_.push_back({0, model, 0, 0, 0});
+        nodes(ram, part + 0x90);
     }
     return true;
 }
 
+// The models of the objects of the list at `root` (docs/specs/draw_nodes.md).
+void DrawPrepare::nodes(ByteSpan ram, u32 root) {
+    u32 left = 4096;
+    for (u32 node = rd32(ram, root + 0x8C); left > 0 && there(ram, node, 0xB0); node = rd32(ram, node + 0x8C), left--)
+        if (const u32 model = rd32(ram, node + 0x98) & 0x1FFFFFFF; there(ram, model, 0x40))
+            items_.push_back({0, model, 0, 0, 0});
+}
+
+// A mesh of two bones a corner, as has_jointed goes through it: a shadow's silhouette, or a bystander.
+void DrawPrepare::silhouette(ByteSpan ram, u32 mesh) {
+    if (!there(ram, mesh, 20))
+        return;
+    const u32 n = rd32(ram, mesh + 16);
+    if (n > 256 || !there(ram, mesh + 20, 8 * n))
+        return;
+    u32 from = ((mesh + 15) & ~15u) + (rd32(ram, mesh + 12) & ~3u);
+    for (u32 k = 0; k < n; k++) {
+        const u32 bytes = 16 * (rd32(ram, mesh + 20 + 8 * k) & 0xFFFF);
+        if (!there(ram, from, bytes))
+            return;
+        items_.push_back({gs::ModelSink::kPeople, from, bytes, 0x7E, 0x1C1}), from += bytes;
+    }
+}
+
+// What is seen through, the flocks, and the people around the fight.
+void DrawPrepare::rest(ByteSpan ram) {
+    nodes(ram, 0x1B34900);
+    const u32 flocks = rd32(ram, 0x357990), n = rd32(ram, 0x357994);
+    if (n <= 64 && there(ram, flocks, 0x140 * n))
+        for (u32 k = 0; k < n; k++)
+            nodes(ram, flocks + 0x140 * k + 0x60);
+    // Their images are still to be sent (draw_queued), so the first picture does the same once more; their meshes are the first words of the table's rows.
+    if (rd32(ram, 0x357434) == 0)
+        return;
+    const u32 end = rd32(ram, 0x1D43670);
+    for (u32 tag = 0x1D42C70; tag < end && tag < 0x1D43670; tag += 0x50)
+        items_.push_back({gs::ModelSink::kPeople, tag, kTextures, 0, 0});
+    for (u32 k = 0; k < 32 && k < rd32(ram, 0x357BD0); k++)
+        silhouette(ram, rd32(ram, 0x1D42AF0 + 12 * k));
+}
+
 void DrawPrepare::fighter(ByteSpan ram, u32 rig) {
-    // The shadow's silhouette, as has_jointed goes through it.
-    if (const u32 mesh = rd32(ram, rig + 0x1D4); there(ram, mesh, 20))
-        if (const u32 n = rd32(ram, mesh + 16); n <= 256 && there(ram, mesh + 20, 8 * n)) {
-            u32 from = ((mesh + 15) & ~15u) + (rd32(ram, mesh + 12) & ~3u);
-            for (u32 k = 0; k < n; k++) {
-                const u32 bytes = 16 * (rd32(ram, mesh + 20 + 8 * k) & 0xFFFF);
-                if (!there(ram, from, bytes))
-                    break;
-                items_.push_back({gs::ModelSink::kPeople, from, bytes, 0x7E, 0x1C1}), from += bytes;
-            }
-        }
+    silhouette(ram, rd32(ram, rig + 0x1D4));
     // Two models, and either may be the one a picture shows; the one that is chosen now comes last, so that its textures stay.
     const u32 now = rd32(ram, rig + 0x1EC) & 1;
     clothes(ram, rig, now ^ 1), clothes(ram, rig, now);
@@ -106,10 +134,14 @@ void DrawPrepare::clothes(ByteSpan ram, u32 rig, u32 which) {
 
 bool DrawPrepare::one(ByteSpan ram, gs::ModelSink& to) {
     while (next_ == items_.size()) {
-        if (fighters_ == 2)
+        if (turn_ == 3)
             return false;
         items_.clear(), next_ = 0;
-        const u32 who = rd32(ram, 0x2A9420 + 4 * fighters_++);
+        if (turn_++ == 2) {
+            rest(ram);
+            continue;
+        }
+        const u32 who = rd32(ram, 0x2A9420 + 4 * (turn_ - 1));
         if (!there(ram, who, 0xF10))
             continue;
         if (const u32 rig = rd32(ram, who + 0xF08); there(ram, rig, 0x200))
