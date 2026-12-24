@@ -213,6 +213,47 @@ u32 srt_root(u32 x, bool odd) {
     }
     return root >> 2 & 0xFFFFFFu;
 }
+
+// Which of the two the recurrence ends on, the chopped result or one above, often shows without its 25 digits. Its remainder is the chopped
+// result's own (`v` is that, doubled: what the next digit is chosen by) or that less the divisor, and the digit's rule is certain but for two
+// bands: from 1/2 up it is 1, under -1/2 it is -1, from 0 to 1/4 it is 0. So go back from the last digit: where both remainders lead to the
+// same one of the two, what came before does not matter. tools/ee_vec_test compares with the whole recurrence.
+enum : int { kChopped = 0, kAbove = 1, kUnsettled = -1 };
+struct Back {
+    int low = kChopped, high = kAbove; // where the chopped remainder leads from here, and where the other
+    // One digit back: the chopped result's bit, v, and how far the other lies below; `half` is 1/2. True: settled, or it never will be.
+    bool step(u32 bit, u32 v, u32 apart, u32 half) {
+        if (bit)
+            high = apart - v > half ? low : kUnsettled;
+        else if (v >= half)
+            low = high;
+        else if (v >= half / 2)
+            low = kUnsettled;
+        return low == high;
+    }
+};
+int quotient_ends(u32 q, u32 rem, u32 y) { // q of 25 digits, rem what is left of x 2^24
+    Back back;
+    const u32 d = 2 * y;
+    for (u32 j = 0, v = 2 * rem; j < 25; ++j, q >>= 1) {
+        v += d & (0 - (q & 1));
+        if (back.step(q & 1, v, 2 * d, 1u << 24)) return back.low;
+        v >>= 1;
+    }
+    return back.low; // the first remainder is the dividend itself
+}
+int root_ends(u32 g, u32 rem) { // g the root of 25 digits, rem what is left
+    Back back;
+    for (u32 j = 25, v = rem; j > 0; --j) {
+        const u32 bit = g & 1;
+        g >>= 1;
+        const u32 s = g << (27 - j);
+        v += (s + (1u << (25 - j))) & (0 - bit);
+        if (back.step(bit, v, 2 * s + (1u << (27 - j)), 1u << 25)) return back.low;
+        v >>= 1;
+    }
+    return back.low;
+}
 } // namespace
 
 namespace {
@@ -245,7 +286,12 @@ u32 quotient(u32 x, u32 y) { // (24-bit mantissas)
     // In doubles, which a processor without a division of whole numbers has: x 2^23 or 2^24 is exact, and the quotient, under 2^25, lies
     // 2^-24 or more from a whole number it isn't, so rounding never takes it to one. The remainder fits 32 bits.
     const u32 up = big ? 23 : 24, chop = u32(double(x) * double(1u << up) / double(y)), rem = (x << up) - chop * y;
-    r = rem == 0 || (big && 2 * rem < y) ? chop : srt_quotient(x, y);
+    if (rem == 0 || (big && 2 * rem < y)) {
+        r = chop;
+    } else {
+        const int end = big ? quotient_ends(2 * chop + 1, 2 * rem - y, y) : quotient_ends(chop, rem, y);
+        r = end == kUnsettled ? srt_quotient(x, y) : chop + u32(end);
+    }
     g_quotients.put(slot, key, r);
     return r;
 }
@@ -255,11 +301,16 @@ u32 root(u32 x, bool odd) {
     u32 r;
     if (g_roots.find(slot, key, r)) return r | 0x800000u;
     // Likewise the chopped root wherever the exact root's 25th bit (the guard) is 0 (checked on every mantissa and parity).
-    const u64 n = u64(x) << (27 + int(odd)); // X 2^50: its root is sqrt(X) 2^25
+    const u64 n = u64(x) << (25 + int(odd)); // X 2^48: its root is sqrt(X) 2^24
     u64 g = u64(std::sqrt(double(n)));       // (exact to within one; made the floor below)
     while (g * g > n) --g;
     while ((g + 1) * (g + 1) <= n) ++g;
-    r = (g & 2) == 0 ? u32(g >> 2) : srt_root(x, odd);
+    if ((g & 1) == 0) {
+        r = u32(g >> 1);
+    } else {
+        const int end = root_ends(u32(g), u32(n - g * g));
+        r = end == kUnsettled ? srt_root(x, odd) : (u32(g) + u32(end)) >> 1;
+    }
     g_roots.put(slot, key, r);
     return r;
 }

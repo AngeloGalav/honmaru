@@ -124,7 +124,12 @@ int main(int argc, char** argv) {
         slow[1] += (ee::sqrt((n & 1 ? 0x3F800000 : 0x40000000) | (x & 0x7FFFFF)) & 0x7FFFFF) != (root(x, !(n & 1)) & 0x7FFFFF);
     }
     std::printf("against the divider digit by digit: %llu quotients, %llu roots differ\n", (unsigned long long)slow[0], (unsigned long long)slow[1]);
-    bad += slow[0] + slow[1];
+    u64 all = 0;
+    const u32 part = argc > 2 ? u32(std::atoi(argv[2])) & 7 : 0; // every root there is, an eighth by the seed
+    for (u32 k = part; k < 1u << 24; k += 8)
+        all += (ee::sqrt(k + 0x3F800000) & 0x7FFFFF) != (root(0x800000 | (k & 0x7FFFFF), k >> 23 & 1) & 0x7FFFFF);
+    std::printf("every eighth root from %u: %llu differ\n", part, (unsigned long long)all);
+    bad += slow[0] + slow[1] + all;
 #if T4R_EE_VEC
     u64 wrong[4] = {};
     for (u32 n = 0; n < rounds; n++) {
