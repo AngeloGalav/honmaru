@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "base/ee_float.h"
+#include "fight/real.h"
 #include "fight/draw_fighters.h"
 #include "fight/draw_pen.h"
 #include "sdk/vu0.h"
@@ -380,9 +381,17 @@ bool draw_jointed(std::span<u8> ram, u32 mesh, const gs::MeshJoints& joints) {
 void cast_shadow(std::span<u8> ram, u32 fighter, const Mat& shadow, u32 mesh) {
     const u32 bones = rd32(ram, rd32(ram, fighter + 0xF08) + 0x18C), table = 0x2DAFA8 + 0x48 * u32(s32(s16(rd16(ram, fighter + 0x3C))));
     std::array<V4, 0x85> rows{};
+    const Rows4 lamp = Rows4::of(shadow);
     for (u32 i = 18; i-- > 0;) {
         const u32 bone = bones + 0x90 * rd32(ram, table + 4 * i);
-        const Mat m = mat_mul(load_m(ram, bone + 0x40), shadow);
+        Mat m;
+        if (exact_picture) {
+            m = mat_mul(load_m(ram, bone + 0x40), shadow);
+        } else {
+            const Rows4 place = Rows4::ram(ram, bone + 0x40);
+            for (u32 r = 0; r < 4; r++)
+                moved(lamp.r, place.r[r]).to(reinterpret_cast<u8*>(m[r].v));
+        }
         for (u32 r = 0; r < 4; r++)
             rows[7 * i + r] = m[r];
         if (i < 15 && lt(rd32(ram, kShadowAt + 12), m[3].v[2])) {

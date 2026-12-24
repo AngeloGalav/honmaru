@@ -46,13 +46,13 @@ private:
     class Models final : public gs::ModelSink {
       public:
         bool has(ByteSpan ram, u32 model, bool moving) override;
-        u32 add(const gs::ModelAt& at) override { return to->push_back({last_, at, nullptr, nullptr, looks_}), u32(to->size() - 1); }
+        u32 add(const gs::ModelAt& at) override { return to->emplace_back(last_, at, nullptr, nullptr, looks_), u32(to->size() - 1); }
         bool has_posed(ByteSpan ram, u32 at, u32 bytes, u32 base, u32 offset) override;
         u32 add_posed(const gs::ModelAt& at, const gs::MeshSkin& skin) override {
-            return to->push_back({last_, at, std::make_shared<gs::MeshSkin>(skin), nullptr, looks_}), u32(to->size() - 1);
+            return to->emplace_back(last_, at, std::make_shared<gs::MeshSkin>(skin), nullptr, looks_), u32(to->size() - 1);
         }
         u32 add_jointed(const gs::ModelAt& at, const gs::MeshJoints& joints) override {
-            return to->push_back({last_, at, nullptr, std::make_shared<gs::MeshJoints>(joints), looks_}), u32(to->size() - 1);
+            return to->emplace_back(last_, at, nullptr, std::make_shared<gs::MeshJoints>(joints), looks_), u32(to->size() - 1);
         }
         u32 add_shadow_start() override {
             to->emplace_back().what = gs::Geometry::Model::kShadowStarts;

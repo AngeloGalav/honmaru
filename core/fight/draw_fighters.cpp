@@ -8,6 +8,7 @@
 #include "base/ee_float.h"
 #include "fight/draw_nodes.h"
 #include "fight/draw_pen.h"
+#include "fight/real.h"
 
 namespace t4r::fight {
 
@@ -105,11 +106,10 @@ static bool draw_rig_plain(std::span<u8> ram, u32 rig, u32 pass, u32 textures) {
         return false;
     to->owner(rig);
     list_textures(ram, textures);
-    const auto real = [&](u32 a) { return ee::to_host(rd32(ram, a)); };
-    const auto rows = [&](float (*m)[4], u32 at, u32 n, float by) {
+    const auto rows = [&](float (*m)[4], u32 at, u32 n) {
+        const u8* const p = ram.subspan(at, 16 * n).data();
         for (u32 r = 0; r < n; r++)
-            for (u32 k = 0; k < 4; k++)
-                m[r][k] = real(at + 16 * r + 4 * k) * (k < 3 ? by : 1);
+            Real4::ram(p + 16 * r).to(m[r]);
     };
     const u32 model = rd32(ram, rig + 0xB0 * rd32(ram, rig + 0x1EC) + 0x200);
     bool good = true;
@@ -117,8 +117,11 @@ static bool draw_rig_plain(std::span<u8> ram, u32 rig, u32 pass, u32 textures) {
     for (u32 turn = 0; turn < 2; turn++) {
         gs::MeshSkin skin{};
         gs::ModelAt at{};
-        rows(&skin.offset, rig, 1, 1), rows(&skin.towards, rig + 0x10, 1, 1), rows(at.clip, rig + 0x20, 4, 1), rows(skin.lights, rig + 0x60, 3, 1);
-        rows(skin.colour, rig + 0xA0, 3, 1.0f / 128), rows(&skin.ambient, rig + 0xD0, 1, 1);
+        rows(&skin.offset, rig, 1), rows(&skin.towards, rig + 0x10, 1), rows(at.clip, rig + 0x20, 4), rows(skin.lights, rig + 0x60, 3);
+        rows(skin.colour, rig + 0xA0, 3), rows(&skin.ambient, rig + 0xD0, 1);
+        for (auto& c : skin.colour)
+            for (u32 k = 0; k < 3; k++)
+                c[k] *= 1.0f / 128;
         at.fog = skin.colour[1][3], at.fog_by_w = skin.colour[0][3];
         u32 base = 0, offset = 0;
         for (u32 list = 0; list < 10; list++) {
@@ -138,7 +141,8 @@ static bool draw_rig_plain(std::span<u8> ram, u32 rig, u32 pass, u32 textures) {
                         const u32 code = rd32(ram, entry + 12), slot = (code & 0x3FF) - 0x0E;
                         if (code >> 16 != 0x6C04 || slot % 4 || slot / 4 >= gs::MeshSkin::kBones)
                             return false;
-                        rows(skin.bone[slot / 4], rd32(ram, entry + 4) & 0x1FFFFFFF, 4, 1);
+                        if (turn == 1)
+                            rows(skin.bone[slot / 4], rd32(ram, entry + 4) & 0x1FFFFFFF, 4);
                     }
                 } else if (qwords == 1) { // the double buffer
                     for (u32 k = 0; k < 4; k++)

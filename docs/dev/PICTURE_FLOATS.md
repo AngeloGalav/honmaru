@@ -16,9 +16,9 @@ from there; the demo's fight on stage 0, frames 800 to 820, counted by qemu at `
 | `node_matrices`, `draw_node` | 775 | **A**, done | a local block, then `gs::ModelAt`. Not the nodes a fighter's shadow falls on: they write the shadow's matrix, and stay exact |
 | `stage_object_update` | 798 | **A**, done | writes the node's +0x40, +0x60, +0x74, +0x78, +0x7C, +0xA4: in the runs below nothing else in the memory ever changed with them |
 | `plane` (its own multiplications) | 216 | **A**, done | under `stage_object_update` |
-| `fighters_ready` | 640 | C | bones for the picture, but it also writes where the head is on the screen (fighter +0xDA8, +0xDAC) |
-| `cast_shadow` | 50 | C | not looked at yet |
-| `draw_sword_trail`, `mat_project_to` | none here; 319 in the story's fight | C | not looked at yet |
+| `fighters_ready` | 640 | split | the bones from their rest to the camera (rig +0x190): **A**, done. Where the head is on the screen (fighter +0xDA8, +0xDAC): **B**, `ai.cpp` and `frame.cpp` read it. The rig's place before the camera (+0x160), copied into the camera's record: C, exact |
+| `cast_shadow` | 50 | **A**, done | the bones for the silhouette, and the highest of them (0x1D436C0) |
+| `draw_sword_trail`, `mat_project_to` from there | none here; 319 in the story's fight | **A**, done | the trail's places on the screen (0x1CE15B0), which its strips take. Other callers of `mat_project_to` stay exact |
 | `skeleton_eval`, `world_matrices` and below (`chains`, `rebuild`, port 0x1D57C0's table entry) | 513 | B | bones that hits and pushes use |
 | `fighter_pose_frame` | 143 | B | read by the camera's weights and by later frames |
 | `body_collision` | 139 | B | pushes |
@@ -42,6 +42,8 @@ Places that may differ, because only the drawing reads them:
 - the display list, 0x100000 to 0x180000;
 - of a stage node: +0x40 to +0x4F and +0x60 to +0x6F (its places before the camera), +0x74 (how much of it shows), +0x78 and +0x7C (its texture's
   shift), +0x88 (the next one drawn), the byte +0xA4 (whether it is seen). The other bytes of that word are the game's and are compared.
+- 0x40 bytes a bone at rig +0x190 (its bones from their rest to the camera); 0x1D436C0 to 0x1D436CF (the highest bone that casts the shadow);
+  0x1CE15B0 and 75 times 0x60 bytes (the sword's trail on the screen).
 
 **Not every stage comes by the demo** (`--kind 1`): it leaves some out, and asked for 11 or 14 it shows another. The tool prints the stage it ended on.
 Stage 11 comes by the ladder: `--stage 11 --pad 230:cross,560:cross,760:start`. Stages 12 to 15 are Tekken Force's; an ordinary fight there stops with

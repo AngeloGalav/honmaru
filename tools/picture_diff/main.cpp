@@ -115,6 +115,11 @@ class Places {
                 for (u32 pass = 0; pass < 2; pass++)
                     list(ram, part + 0xD0 * pass + 0x90);
         list(ram, 0x1CDF5B0), list(ram, 0x1B34900);
+        for (u32 k = 0; k < 2; k++) // the fighters' rigs
+            if (const u32 fighter = rd32(ram, 0x2A9420 + 4 * k); fighter && fighter < kRam - 0x1000)
+                if (const u32 rig = rd32(ram, fighter + 0xF08); rig && rig < kRam - 0x1000)
+                    if (const u32 at = rd32(ram, rig + 0x190), n = rd32(ram, rig + 0x178); n < 256 && at && at < kRam - 0x4000 && !name(at))
+                        add(at, 16 * n, "the bones from their rest to the camera, for the skin (rig +0x190)");
         const u32 flocks = rd32(ram, 0x357990), n = rd32(ram, 0x357994);
         for (u32 k = 0; k < n && n < 64 && flocks && flocks < kRam - 0x10000; k++)
             if (const u32 at = flocks + 0x140 * k, first = rd32(ram, at + 0x10), count = rd32(ram, at + 0x130); s32(rd32(ram, at + 0x134)) > 9999 && count < 4096 && first < kRam - 0xC0 * 4096)
@@ -124,6 +129,10 @@ class Places {
     const char* name(u32 at) const {
         if (at >= fight::kDrawList && at < fight::kDrawListEnd)
             return "the display list";
+        if (at >= 0x1CE15B0 && at < 0x1CE15B0 + 75 * 0x60)
+            return "the sword's trail on the screen (0x1CE15B0)";
+        if (at >= 0x1D436C0 && at < 0x1D436D0)
+            return "the highest bone that casts the shadow (0x1D436C0)";
         const auto it = known_.find(at);
         return it == known_.end() ? nullptr : it->second;
     }

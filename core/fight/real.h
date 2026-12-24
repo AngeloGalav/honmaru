@@ -38,6 +38,11 @@ inline bool operator<(Real a, Real b) { return a.v < b.v; }
 inline bool operator<=(Real a, Real b) { return a.v <= b.v; }
 inline bool operator==(Real a, Real b) { return a.v == b.v; }
 inline Real madd(Real sum, Real a, Real b) { return {sum.v + a.v * b.v}; }
+// To an integer with so many bits below the point, as the console does it: what is over goes to the end.
+inline s32 fixed(Real a, float one) {
+    const float x = a.v * one;
+    return x >= 2147483648.0f ? 0x7FFFFFFF : x < -2147483648.0f ? s32(0x80000000) : s32(x);
+}
 inline Real sqrt(Real a) { return {std::sqrt(std::fabs(a.v))}; }
 
 // Four of them.
@@ -85,6 +90,12 @@ struct Rows4 {
     Real4 r[4];
     static Rows4 ram(ByteSpan ram, u32 at) {
         const u8* p = ram.subspan(at, 64).data();
+        return {{Real4::ram(p), Real4::ram(p + 16), Real4::ram(p + 32), Real4::ram(p + 48)}};
+    }
+    template <class M> static Rows4 of(const M& exact) { // of the console's numbers, 64 bytes
+        static_assert(sizeof(M) == 64);
+        u8 p[64];
+        std::memcpy(p, &exact, 64);
         return {{Real4::ram(p), Real4::ram(p + 16), Real4::ram(p + 32), Real4::ram(p + 48)}};
     }
 };

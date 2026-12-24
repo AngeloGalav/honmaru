@@ -8,6 +8,7 @@
 #include "fight/draw_fighters.h"
 #include "fight/draw_nodes.h"
 #include "fight/layout2d.h"
+#include "fight/real.h"
 #include "fight/select_draw.h"
 
 namespace t4r::fight {
@@ -273,7 +274,19 @@ void draw_sword_trail(std::span<u8> ram, StepCall call, u32 fighter) {
         if (moves())
             sword_newest(ram, sword, false);
         const u32 camera = out(0x216670, {0}); // fn @ 0x247160
-        for (u32 k = 0; k < 75; k++) {
+        const Rows4 seen = Rows4::ram(ram, camera);
+        for (u32 k = 0; !exact_picture && k < 225; k++) { // the same as below in ordinary floats: only the strips take these places
+            float p[4];
+            moved(seen.r, Real4::ram(ram.subspan(sword + 0x30 + 0x10 * k, 16).data())).to(p);
+            const Real by = Real{1} / Real{p[3]};
+            const u32 to = kSwordDots + 0x60 * (k / 3) + 16 * (k % 3), st = to + 0x30;
+            s32 at[3];
+            for (u32 j = 0; j < 3; j++)
+                wr32(ram, to + 4 * j, u32(at[j] = fixed(Real{p[j]} * by, 16)));
+            wr32(ram, to + 12, 0);
+            wr32(ram, st, Real{float(at[0]) * 0x1p-14f - 1.6875f}.bits()), wr32(ram, st + 4, Real{float(at[1]) * 0x1p-14f - 1.78125f}.bits()), wr32(ram, st + 8, kOne);
+        }
+        for (u32 k = 0; exact_picture && k < 75; k++) {
             const u32 to = kSwordDots + 0x60 * k;
             mat_project_to(ram, to, camera, sword + 0x30 + 0x30 * k, 3, false);
             for (u32 j = 0; j < 3; j++) { // the picture behind, seen through it

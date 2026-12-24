@@ -9,6 +9,7 @@
 #include "base/ee_float.h"
 #include "fight/camera_view.h"
 #include "fight/draw_fighters.h"
+#include "fight/real.h"
 #include "sdk/rand.h"
 #include "sdk/sqrt.h"
 
@@ -116,6 +117,7 @@ struct Back {
     bool whole = false;
     Mat root{}, inverse{};
     std::vector<Mat> bind, back;
+    std::vector<Rows4> plain; // `back` in ordinary floats
 };
 Back& back_of(u32 rig) {
     T4R_THREAD_LOCAL Back all[2]; // the two fighters'
@@ -133,15 +135,24 @@ void bones_ready(std::span<u8> ram, u32 rig, const Mat& view) {
     const u32 bones = rd32(ram, rig + 0x18C), bind = rd32(ram, rig + 0x194), to = rd32(ram, rig + 0x190), n = rd32(ram, rig + 0x178);
     Back& known = back_of(rig);
     if (known.bind.size() != n)
-        known.bind.assign(n, Mat{}), known.back.assign(n, Mat{}), known.whole = false;
+        known.bind.assign(n, Mat{}), known.back.assign(n, Mat{}), known.plain.assign(n, Rows4{}), known.whole = false;
     const Mat root = load_m(ram, bind);
+    const Rows4 seen = Rows4::of(view);
     if (n && std::memcmp(&root, &known.root, sizeof root) != 0)
         known.root = root, known.inverse = rigid_inverse(root), known.whole = false;
     for (u32 k = 0; k < n; k++) {
         const Mat own = load_m(ram, bind + 0x40 * k);
         if (!known.whole || std::memcmp(&own, &known.bind[k], sizeof own) != 0)
-            known.bind[k] = own, known.back[k] = rigid_inverse(mat_mul(own, known.inverse));
-        store_m(ram, to + 0x40 * k, mat_mul(mat_mul(known.back[k], load_m(ram, bones + 0x90 * k + 0x40)), view));
+            known.bind[k] = own, known.back[k] = rigid_inverse(mat_mul(own, known.inverse)), known.plain[k] = Rows4::of(known.back[k]);
+        if (exact_picture) {
+            store_m(ram, to + 0x40 * k, mat_mul(mat_mul(known.back[k], load_m(ram, bones + 0x90 * k + 0x40)), view));
+            continue;
+        }
+        // Only the picture has these: what hits and pushes goes by the bones themselves.
+        const Rows4 bone = Rows4::ram(ram, bones + 0x90 * k + 0x40);
+        u8* const out = ram.subspan(to + 0x40 * k, 0x40).data();
+        for (u32 r = 0; r < 4; r++)
+            moved(seen.r, moved(bone.r, known.plain[k].r[r])).to(out + 16 * r);
     }
     known.whole = n != 0;
     store(ram, rig + 0x160, vec_mat(view, load(ram, bones + 0x7C0)));
