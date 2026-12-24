@@ -73,6 +73,8 @@ class ModelSink {
     virtual u32 add_posed(const ModelAt& at, const MeshSkin& skin) = 0;
     // The shadow's mask starts, empty: the silhouettes after it go there. It ends: the floor takes so much (128 is one) of its light where the mask is.
     virtual u32 add_shadow_start() = 0;
+    // The picture so far is kept, 512 by 512, for the stage's screens in the next frame; `page` is what they call it.
+    virtual u32 add_keep(u32 page) = 0;
     virtual u32 add_shadow_end(u32 strength) = 0;
     virtual u32 add_jointed(const ModelAt& at, const MeshJoints& joints) = 0; // when it is one of two bones a corner
 };

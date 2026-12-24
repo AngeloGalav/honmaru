@@ -6,6 +6,7 @@
 
 #include "base/ee_float.h"
 #include "fight/draw_fighters.h"
+#include "fight/draw_nodes.h"
 #include "fight/layout2d.h"
 #include "fight/select_draw.h"
 
@@ -424,6 +425,10 @@ void draw_glow(std::span<u8> ram, StepCall call) {
     wr64(ram, kPacket + 0xC0, low << 4 | low << 36);
     wr64(ram, kPacket + 0xF0, high << 4 | high << 36);
     draw_model_state(ram, 0);
+    if (gs::ModelSink* const to = draw_models()) {
+        draw_model_mark(ram, to->add_keep(out(0x214308, {6})));
+        return;
+    }
     Packet().ref(kPacket, 16, 0x10000000, 0x50000010).send(ram);
 }
 

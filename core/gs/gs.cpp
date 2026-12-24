@@ -400,7 +400,12 @@ std::shared_ptr<DrawState> Gs::look_state(const Material& look, const Context& c
     d->x1 = std::min(d->x1, int(fbw) * 64 - 1);
     if (!fbw || d->x1 < d->x0 || d->y1 < d->y0)
         return nullptr;
-    d->tex = look.shadow ? shadow_ : look.tex, d->pal = look.colours, d->tme = d->tex != nullptr, d->tcc = look.own_alpha, d->tfx = look.how;
+    if (look.kept && !last_picture_) { // the first frame: nothing has been kept yet
+        const auto t = std::make_shared<Texture>();
+        t->w = t->h = 512, t->rgba.resize(512 * 512);
+        last_picture_ = t;
+    }
+    d->tex = look.shadow ? shadow_ : look.kept ? last_picture_ : look.tex, d->pal = look.colours, d->tme = d->tex != nullptr, d->tcc = look.own_alpha, d->tfx = look.how;
     d->u = look.u, d->v = look.v, d->tw = float(look.u.size), d->th = float(look.v.size), d->linear = bits(c.tex1, 5, 1);
     d->fge = look.fog, d->abe = look.blend, d->ba = look.a, d->bb = look.b, d->bc = look.c, d->bd = look.d, d->fix = look.fix;
     d->ate = look.tested, d->atst = look.test, d->aref = look.least, d->afail = look.failed, d->ztst = look.depth, d->zwrite = !bits(c.zbuf, 32, 1);
@@ -418,22 +423,38 @@ std::shared_ptr<DrawState> Gs::look_state(const Material& look, const Context& c
     return d;
 }
 
-// What has been drawn into the state's own buffer, inside the texture's edges.
-std::shared_ptr<const Texture> Gs::picture_so_far(const DrawState& d) {
-    const Surface& s = *d.fb;
+// What has been drawn into a buffer, that part of it.
+std::shared_ptr<const Texture> Gs::drawn_part(const Surface& s, int x0, int y0, int x1, int y1, u32 psm) {
     const auto t = std::make_shared<Texture>();
-    t->x0 = std::clamp(d.u.lo, 0, s.stride - 1), t->y0 = std::clamp(d.v.lo, 0, s.rows - 1);
-    t->w = std::min(d.u.hi, s.stride - 1) - t->x0 + 1, t->h = std::min(d.v.hi, s.rows - 1) - t->y0 + 1;
+    t->x0 = std::clamp(x0, 0, s.stride - 1), t->y0 = std::clamp(y0, 0, s.rows - 1);
+    t->w = std::min(x1, s.stride - 1) - t->x0 + 1, t->h = std::min(y1, s.rows - 1) - t->y0 + 1;
     if (painter_) {
-        t->drawn = true, t->page = s.page, t->psm = kCT24;
+        t->drawn = true, t->page = s.page, t->psm = psm;
         return t;
     }
     flush();
     t->rgba.resize(size_t(t->w) * size_t(t->h));
     for (int y = 0; y < t->h; y++)
         for (int x = 0; x < t->w; x++)
-            t->rgba[size_t(y) * size_t(t->w) + size_t(x)] = s.px[size_t(t->y0 + y) * size_t(s.stride) + size_t(t->x0 + x)] & 0xFFFFFF;
+            t->rgba[size_t(y) * size_t(t->w) + size_t(x)] = s.px[size_t(t->y0 + y) * size_t(s.stride) + size_t(t->x0 + x)] & (psm == kCT24 ? 0xFFFFFF : 0xFFFFFFFF);
     return t;
+}
+
+void Gs::keep(u32 page) {
+    const u64 frame = regs.ctx[1].frame;
+    const auto d = std::make_shared<DrawState>();
+    d->tex = drawn_part(*surface(bits(frame, 0, 9), bits(frame, 16, 6), bits(frame, 24, 6), 448), 0, 0, 639, 447, kCT32);
+    d->fb = surface(page, 8, kCT32, 512);
+    d->x1 = 511, d->y1 = 511, d->tme = d->fst = d->tcc = true, d->u = {0, 1024}, d->v = {0, 512};
+    Vertex v[2]{};
+    for (Vertex& a : v)
+        std::fill(a.rgba, a.rgba + 4, u8(128));
+    v[1].x = v[1].y = 512 * 16, v[1].s = 640, v[1].t = 448;
+    const u32 st = u32(fill_->states.size());
+    fill_->states.push_back(d), state_dirty_ = true;
+    emit(v, 2, st, 6, true);
+    last_picture_ = drawn_part(*d->fb, 0, 0, 511, 511, kCT32);
+    std::erase_if(looks_, [](const auto& e) { return e.first->kept; });
 }
 
 void Gs::flat(const std::shared_ptr<const Material>& look, u32 prim, bool linear, std::span<const FlatCorner> corners) {
@@ -447,7 +468,7 @@ void Gs::flat(const std::shared_ptr<const Material>& look, u32 prim, bool linear
         if (made->fst)
             made->tw = made->th = 1;
         if (look->screen)
-            made->tex = picture_so_far(*made), made->tme = true;
+            made->tex = drawn_part(*made->fb, made->u.lo, made->v.lo, made->u.hi, made->v.hi, kCT24), made->tme = true;
         flat_ = {look, made, prim, linear, around(), drawn_, c};
     }
     const std::shared_ptr<DrawState> d = flat_.state;

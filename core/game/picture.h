@@ -58,6 +58,11 @@ private:
             to->emplace_back().what = gs::Geometry::Model::kShadowStarts;
             return u32(to->size() - 1);
         }
+        u32 add_keep(u32 page) override {
+            auto& m = to->emplace_back();
+            m.what = gs::Geometry::Model::kKeep, m.strength = page;
+            return u32(to->size() - 1);
+        }
         u32 add_shadow_end(u32 strength) override {
             auto& m = to->emplace_back();
             m.what = gs::Geometry::Model::kShadowEnds, m.strength = strength;

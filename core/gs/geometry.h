@@ -26,12 +26,12 @@ class Geometry : public Vif1 {
         std::shared_ptr<const MeshSkin> skin; // of a fighter's
         std::shared_ptr<const MeshJoints> joints; // of a thing of two bones
         std::shared_ptr<const std::vector<std::shared_ptr<const Material>>> looks; // of its parts; null among them: by its header
-        enum { kDraw, kShadowStarts, kShadowEnds, kFlat } what = kDraw;
+        enum { kDraw, kShadowStarts, kShadowEnds, kFlat, kKeep } what = kDraw;
         std::shared_ptr<const Material> look; // of something flat
         std::vector<FlatCorner> corners;
         u32 prim = 0;
         bool linear = false;
-        u32 strength = 0; // of the shadow
+        u32 strength = 0; // of the shadow; or the kept picture's page
     };
     std::span<const Model> models; // the frame's
 

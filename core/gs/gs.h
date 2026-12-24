@@ -52,6 +52,7 @@ class Gs {
     // With a material made without the registers and the memory; the frame, the depth and what is seen of them are the registers'.
     // Something flat: triangles (prim 3, 4) or sprites (6), in the second context's buffers.
     void flat(const std::shared_ptr<const Material>& look, u32 prim, bool linear, std::span<const FlatCorner> corners);
+    void keep(u32 page); // the picture so far, for the stage's screens
     void shadow_starts();
     void shadow_ends(u32 strength);
     void mesh(const std::shared_ptr<const Material>& look, const Mesh& m, const MeshPart& part, const MeshPlace& place, const ModelAt& lit, bool taken);
@@ -195,7 +196,8 @@ class Gs {
         Context in;
     } flat_;
     u64 drawn_ = 0; // things drawn so far
-    std::shared_ptr<const Texture> picture_so_far(const DrawState& d);
+    std::shared_ptr<const Texture> drawn_part(const Surface& s, int x0, int y0, int x1, int y1, u32 psm);
+    std::shared_ptr<const Texture> last_picture_; // the picture at the last frame's end
     std::shared_ptr<DrawState> look_state(const Material& look, const Context& c);
     std::shared_ptr<DrawState> shadow_state_;  // while the shadow's mask is drawn
     std::shared_ptr<const Texture> shadow_;    // the mask

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <initializer_list>
+#include <cmath>
 #include <vector>
 
 #include "base/ee_float.h"
@@ -803,6 +804,81 @@ void draw_sprites(std::span<u8> ram, StepCall call) {
     }
 }
 
+// The puffs of the low fog (docs/specs/specks.md §2, vu1_programs.md §5) as sprites: `when` 0 those nearer than the fighters, 1 the others.
+static std::vector<gs::FlatCorner> fog_puffs(ByteSpan ram, const Mat& screen, s32 when) {
+    std::vector<gs::FlatCorner> out;
+    const auto real = [&](u32 a) { return ee::to_host(rd32(ram, a)); };
+    const auto half = [&](u32 a) { return s32(s16(rd16(ram, a))); };
+    float eye[4][4];
+    for (u32 r = 0; r < 4; r++)
+        for (u32 k = 0; k < 4; k++)
+            eye[r][k] = F::raw(screen[r].v[k]).host();
+    const float deep = real(0x355948), middle = real(0x357344);
+    const s32 now = s32(rd32(ram, 0x357A78));
+    const u32 block = rd32(ram, 0x357A80), shape = rd32(ram, 0x357AA4);
+    u32 look = block + 0x50, times = block + 0x90, places = block + 0x110, group = block + 0x1B8;
+    for (u32 kind = 0; kind < 2; kind++) {
+        const u32 groups = rd32(ram, shape + 0x70 * kind);
+        if (kind == 1) // its header follows the first kind's groups
+            look = group + 8, times = group + 0x2C, places = group + 0x70, group += 0x110;
+        const u32 rgb = (rd32(ram, look) & 255) | (rd32(ram, look + 4) & 255) << 8 | (rd32(ram, look + 8) & 255) << 16, fade = look + 16, mask = rd32(ram, times + 0x14);
+        float st[4] = {0, 0, 1, 1};
+        const auto turn = [&] {
+            const float first = st[0];
+            st[0] = st[1], st[1] = st[2], st[2] = st[3], st[3] = first;
+        };
+        for (u32 g = 0; g < groups; g++, group += 0x108)
+            for (u32 r = group + 4; r < group + 0x104; r += 0x20) {
+                const s32 time = s16(half(r + 4) + now);
+                s32 phase = s16(s16(time & s32(rd32(ram, times + 0x24))) - s32(rd32(ram, times + 0x28)));
+                phase = s16((phase < 0 ? -phase : phase) - s32(rd32(ram, times + 0x2C)));
+                const float swing = std::sin(float(phase) * real(times + 0x20));
+                float at[4], speed[4], moved[4]{}, sum[4];
+                for (u32 k = 0; k < 4; k++)
+                    at[k] = float(half(r + 8 + 2 * k)), speed[k] = float(half(r + 16 + 2 * k)) * 0.0625f;
+                s32 age = s16(time & s32(mask)), until = half(r + 6);
+                const float x = real(fade) - at[0], z = real(fade + 8) - at[2];
+                for (u32 leg = 0; leg < 3; leg++) { // each with its own drag and pull
+                    const s32 left = s16(age - until);
+                    if (left <= 0)
+                        break;
+                    for (u32 k = 0; k < 4; k++) {
+                        at[k] += moved[k], moved[k] = speed[k] * float(until);
+                        speed[k] = real(places + 0x50 + 0x20 * leg + 4 * k) + speed[k] * real(places + 0x40 + 0x20 * leg + 4 * k);
+                    }
+                    age = left, until = leg < 2 ? half(r + 2 * leg) : 0;
+                }
+                for (u32 k = 0; k < 4; k++)
+                    sum[k] = at[k] + moved[k];
+                const float ix = x * real(times + 4), iz = z * real(times + 12); // the box they repeat in goes along
+                if (std::signbit(iz))
+                    sum[2] -= real(times + 8);
+                sum[0] += float(s32(ix)) * real(times), sum[2] += float(s32(iz)) * real(times + 8);
+                const float scale = float(half(r + 30)), wide = float(half(r + 24)) * scale, high = float(half(r + 26)) * scale;
+                for (u32 k = 0; k < 4; k++)
+                    sum[k] += speed[k] * float(age);
+                turn();
+                for (u32 c = 0; c < 4; c++) {
+                    turn();
+                    float p[3], v[4];
+                    for (u32 k = 0; k < 3; k++)
+                        p[k] = sum[k] + real(times + 0x30 + 4 * k) * swing + real(places + 16 * c + 4 * k);
+                    for (u32 k = 0; k < 4; k++)
+                        v[k] = eye[0][k] * p[0] + eye[1][k] * p[1] + eye[2][k] * p[2] + eye[3][k];
+                    const float q = 1 / v[3], depth = v[2] * q, alpha = sum[3] - real(fade + 12) * v[3] - real(fade + 4) * q;
+                    const float a[2] = {(v[0] - wide) * q, (v[1] - high) * q}, b[2] = {(v[0] + wide) * q, (v[1] + high) * q};
+                    const auto on = [](float n) { return n >= 0 && n <= 4095; };
+                    if (std::signbit(alpha) || (when == 0) != std::signbit(depth - middle) || !on(a[0]) || !on(a[1]) || !on(b[0]) || !on(b[1]) || !(std::fabs(depth * deep - 1) <= 1))
+                        continue;
+                    const u32 rgba = rgb | (u32(s32(alpha)) & 255) << 24;
+                    out.push_back({s32(a[0] * 16), s32(a[1] * 16), u32(depth), rgba, st[2], st[3], 1});
+                    out.push_back({s32(b[0] * 16), s32(b[1] * 16), u32(depth), rgba, st[0], st[1], 1});
+                }
+            }
+    }
+    return out;
+}
+
 void draw_blur(std::span<u8> ram, StepCall call, s32 when) {
     if (rd32(ram, 0x35733C) == 0 || s32(rd32(ram, 0x357340)) > when)
         return;
@@ -810,6 +886,15 @@ void draw_blur(std::span<u8> ram, StepCall call, s32 when) {
     if (rd32(ram, bank + 12) != 1 || draw_texture(ram, rd32(ram, bank + 4) + 0x40 * rd32(ram, 0x357AA0)) == 0)
         return;
     const u32 screen = Out{ram, call}(0x216670, {0}), mesh = rd32(ram, 0x357A80);
+    if (draw_models()) {
+        const u32 block = rd32(ram, 0x357A80);
+        const gs::FlatLook look{rd64(ram, block + 0x10), 5, 0x44, 0x53005, 0x256, true};
+        const std::vector<gs::FlatCorner> puffs = fog_puffs(ram, load_m(ram, screen), when);
+        if (puffs.empty() || pen_draw_as(ram, look, puffs)) {
+            wr32(ram, 0x357340, u32(when + 1));
+            return;
+        }
+    }
     Packet p;
     p.w(0x10000009, 0, 0x11000000, 0x01000404);
     std::array<u32, 36> v{0, 0x6C080020};

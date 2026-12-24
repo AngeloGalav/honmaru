@@ -49,8 +49,15 @@ bool pen_draw(std::span<u8> ram, u32 prim, std::span<const gs::FlatCorner> corne
     }
     if (n == 0)
         return true;
+    return pen_draw_as(ram, s_pen.look, {out, n});
+}
+
+bool pen_draw_as(std::span<u8> ram, const gs::FlatLook& look, std::span<const gs::FlatCorner> corners) {
+    gs::ModelSink* const to = draw_models();
+    if (!to)
+        return false;
     to->owner(gs::ModelSink::kFlat);
-    const u32 number = to->add_flat(s_pen.look, {out, n});
+    const u32 number = to->add_flat(look, corners);
     to->owner(0);
     if (number == ~0u)
         return false;

@@ -6813,4 +6813,7 @@ the immediates at `0x216EA0` (the camera's horizontal factor) and `0x1F6BF8` (a 
   two small cut-outs (stage 4). The numbers are in `docs/specs/native_scene.md`.
 - The full original-against-port suite on `c6d7569`'s program: 1,591 of 1,593, the two known failures.
 
-**Next step:** the fog of stages 6 and 11 (`draw_blur`, program 0x560: they are one thing), the glow of stages 9 and 11; then stop sending the registers and textures nothing reads any more.
+- **Done, ninth step:** the low fog of stages 6 and 11 and the picture kept for the arena's screens (stages 9 and 11), without packets or VU1. With this, everything seen drawn in the scene of a normal fight is
+  native on stages 0 to 11 and 16. Numbers in `docs/specs/native_scene.md`.
+
+**Next step:** stop sending the registers and textures nothing reads any more (count first what still reads them); then the menus and the flat picture over the fight; Tekken Force and the story's scenes.

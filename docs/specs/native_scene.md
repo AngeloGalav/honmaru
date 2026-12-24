@@ -58,9 +58,12 @@ The game sets a texture, its edges, a blend and a test, then draws corners that 
 as triangles or sprites with a material; `Gs::flat` draws them. It stands behind the shared helpers: `draw_strip`, `draw_polygon`, the scene's sprites and the layout engine's shapes when they
 go to the display list. Their textures are an owner of their own (`kFlat`), noted when `draw_texture`, `draw_texture_whole` and `draw_picture` send them.
 
-- The sword's trail has the picture behind it for a texture (the frame's buffer, tex0 0x2A8128000: `Material::screen`). All pieces of a trail see the picture as it was before the first (`Gs::picture_so_far`).
-- By packets: raw ones that do not pass the helpers: the blur (`draw_blur`), the glow (`draw_glow`),
-  the dust of program 0x560.
+- The sword's trail has the picture behind it for a texture (the frame's buffer, tex0 0x2A8128000: `Material::screen`). All pieces of a trail see the picture as it was before the first (`Gs::drawn_part`).
+- The low fog of stages 6 and 11 (`draw_blur`; programs 0x4D5 and 0x560) is computed from the game's records (`fog_puffs` in `fight/draw_scene.cpp`, facts in `specks.md` and `vu1_programs.md` §5) and given as
+  sprites through `pen_draw_as`: once for the puffs nearer than the fighters, once for the others.
+- `draw_glow` (stages 9 and 11) keeps the picture, 640 by 448 shrunk into 512 by 512 at page 0x15B, at the end of the frame. Stage 9's screens show it in the next one: their tex0 is 0x264122B60, 24-bit, without
+  alpha of its own. `ModelSink::add_keep`, `Gs::keep` and `Material::kept` do the same without registers. In the first frame, with nothing kept yet, the screens are black. On stage 11 the picture is kept
+  but nothing was seen to read it.
 - For what still goes by packets, the registers and textures are still sent as well.
 
 
@@ -75,8 +78,11 @@ go to the display list. Their textures are an owner of their own (`kFlat`), note
   fights, of 2,971 people, and of 352 sides of the cloth. Cloth has been seen in one fight only.
 - Silhouettes: none of 1,029 in the three fights by packets; the numbers of differing pixels are those from before that step.
 - The core's own rasteriser, without a painter (640 by 448): the same twelve frames, at most 19 of 286,720 pixels differ by more than 24. It keeps 16-bit buffers raw, unlike a painter: check both.
-- Flat things of the three fights: all 37,581 native, 29,054 of them the sword's trail in the first. The blur, the glow and the dust of 0x560 were not looked for there.
+- Flat things of the three fights: all 37,581 native, 29,054 of them the sword's trail in the first. The fog and the kept picture are not on their stages.
 - Every stage of a normal fight, 0 to 11 and 16 (`view --stage`, frames 1000, 1100 and 1200 of the same story fight): at most 66 of 522,240 pixels differ by more than 24, but for 289 on stage 9
   (thin lines of the far floor). The game's RAM without the list's room and the sound: the same at 120 points of each. For this the packets' way had to be mended: its key of decoded textures took two
   cut-outs of 8 by 8 in one picture for the same one (stage 4's shop).
+- The fog and the kept picture (stages 6, 9 and 11, frames 1000, 1100 and 1200): the same numbers of strongly different pixels as with their packets, at most 66 and the 289 of stage 9. In 225 frames each the fog
+  never went by packets, and all 199 reads of the kept picture on stage 9 were native. That the comparison sees them was tried by leaving both out: up to 199,177 pixels on stage 6, 23,143 on stage 9 and
+  1,759 on stage 11. The fight's first frames (974 to 984) differ by at most 4 pixels, the core's own rasteriser (1000 and 1100) by at most 22; RAM and sound are the same at 120 points of each.
 - Not checked: stages 12 to 15 (Tekken Force's; the fight stops on them, before this work too, when the ladder is made to load them), the story's scenes, speed.
