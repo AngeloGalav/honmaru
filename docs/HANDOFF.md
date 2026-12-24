@@ -6848,6 +6848,7 @@ times. Nothing was measured on the console.
 | `b2c3d59`, exact as before | 24.25 M | 8.85 M | 5.12 M | 13.76 M | 3.57 M | 4.74 M |
 | the stage's nodes in floats | | 8.83 M | 3.06 M | | 3.56 M | 2.92 M |
 | the skin's bones, the shadow's, the sword's trail in floats | | 8.83 M | 2.76 M | | 3.56 M | 2.38 M |
+| the divider's ends, the last angles kept, exact | | 7.65 M | 2.68 M | | 3.02 M | 2.31 M |
 
 (The last lines have no total: they were counted with a newer Vita repository, and the merge of `a06a3fd` made the meshes' part cheaper too.)
 
@@ -6859,6 +6860,10 @@ times. Nothing was measured on the console.
   scripted moves, 1,500 frames each: no other byte of the memory and no sound differs. The picture (640 by 448, 286,720 pixels): 200 to 2,300 pixels a frame differ at all, 0.6 to 3.4 by more than 16 of 255, at most
   517 in one frame, speckles in the floor's texture; the two worst frames were looked at, nothing is torn or missing.
 - **The second lot** (the bones for the skin and the shadow, the sword's trail): the same seven runs, again no other byte and no sound. 290 to 2,350 pixels a frame differ at all, 1 to 5.4 by more than 16.
+- **The divider and the root, shorter:** which of its two possible results the unit ends on often shows from the last digits alone (`ee_float.cpp`, `Back`); about 43 of 100 quotients and 73 of 100 roots that needed the 25
+  digits no longer do. **Verified** against the digit-by-digit version: all 16.7 M roots, 10 M quotients, on ARM and x86. **The last angles kept** (`core/base/memo.h`): of the calls of `sinf`, `cosf`, `atanf`, `acosf` and
+  the two sines of VU0, 40 to 93 of 100 ask for one of the last 256. **Verified:** the differential tests of `sdk_`, `rig_builder`, `cpu_ai_tick` and the Euler matrices; nine runs of 1,500 frames with the picture exact:
+  memory, picture and sound the same as `b50b301`'s in every frame.
 - **Not verified:** stage 14. Stages 12 to 15 are Tekken Force's, and an ordinary fight there stops with "read past end of buffer", before this work too.
 - **For whoever has `core/gs/`:** `Images::put_one` with `Vram::row` and `psm_info` is now the dearest thing in the lists: 0.81 M of 3.06 M instructions, for 92 images a frame that did not change.
 

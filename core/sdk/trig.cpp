@@ -8,6 +8,7 @@
 #include <bit>
 
 #include "base/ee_float.h"
+#include "base/memo.h"
 
 namespace t4r::sdk {
 
@@ -420,7 +421,7 @@ RemPio2 rem_pio2f(u32 x) {
     return {-n, ee::neg(r), ee::neg(e)};
 }
 
-u32 cosf(u32 x) {
+static u32 cosf_of(u32 x) {
     const u32 ax = x & 0x7FFFFFFFu;
     if (!(0x3F490FD8u < ax))
         return kernel_cosf(x, 0u);
@@ -435,8 +436,14 @@ u32 cosf(u32 x) {
     }
     return 0; // unreachable
 }
+u32 cosf(u32 x) {
+    static constinit Memo32<> s_last;
+    u32 r[1];
+    s_last.get(x, r, [x](u32* to) { *to = cosf_of(x); });
+    return r[0];
+}
 
-u32 sinf(u32 x) {
+static u32 sinf_of(u32 x) {
     const u32 ax = x & 0x7FFFFFFFu;
     if (!(0x3F490FD8u < ax))
         return kernel_sinf(x, 0u, false);
@@ -450,6 +457,12 @@ u32 sinf(u32 x) {
     default: return ee::neg(kernel_cosf(q.r, q.c));
     }
     return 0; // unreachable
+}
+u32 sinf(u32 x) {
+    static constinit Memo32<> s_last;
+    u32 r[1];
+    s_last.get(x, r, [x](u32* to) { *to = sinf_of(x); });
+    return r[0];
 }
 
 u32 kernel_tanf(u32 x, u32 y, s32 n) {

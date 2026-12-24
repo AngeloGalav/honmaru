@@ -5,7 +5,10 @@
 
 #include "sdk/vu0.h"
 
+#include <tuple>
+
 #include "base/ee_float.h"
+#include "base/memo.h"
 
 namespace t4r::sdk {
 
@@ -22,7 +25,7 @@ constexpr u32 kSinC0 = 0x362E9C14u, kSinC1 = 0xB94FB21Fu, kSinC2 = 0x3C08873Eu,
 
 } // namespace
 
-std::pair<u32, u32> vu0_sincos(u32 x) {
+static std::pair<u32, u32> sincos_of(u32 x) {
     const bool neg = ee::compare(x, kZero) < 0; // c.lt.s against +0.0f
     const u32 a = neg ? ee::add(x, kPio2) : ee::sub(kPio2, x);
     const u32 a2 = ee::mul(a, a);
@@ -39,6 +42,12 @@ std::pair<u32, u32> vu0_sincos(u32 x) {
     const u32 q = ee::sqrt(ee::msub(kOne, y, y));
     const u32 s = neg ? ee::sub(kZero, q) : ee::add(kZero, q);
     return {s, y};
+}
+std::pair<u32, u32> vu0_sincos(u32 x) {
+    static constinit Memo32<2> s_last;
+    u32 r[2];
+    s_last.get(x, r, [x](u32* to) { std::tie(to[0], to[1]) = sincos_of(x); });
+    return {r[0], r[1]};
 }
 
 void rot_y_write(std::span<u8> ram, u32 dst, u32 A) {

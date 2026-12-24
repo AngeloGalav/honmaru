@@ -128,9 +128,30 @@ Ret run_port(const Port& p, std::span<u8> ram, const u32 a[8], const u32 f[8], c
 namespace {
 Ret run_known(const Known& to, std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf, const u32 t[8]) {
     static constexpr u32 kNone[8] = {};
-    u32 aa[8] = {}, ff[8]; // filled by hand: thousands of calls a frame, most with a few of the first and none of the second
-    for (u32 i = 0; i < n && i < 8; i++)
-        aa[i] = a[i];
+    // Filled by hand: thousands of calls a frame, most with a few of the first and none of the second.
+    u32 aa[8], ff[8];
+    switch (n) { // (a loop or `= {}` is a call of memset to the compiler)
+    default: aa[7] = a[7]; [[fallthrough]];
+    case 7: aa[6] = a[6]; [[fallthrough]];
+    case 6: aa[5] = a[5]; [[fallthrough]];
+    case 5: aa[4] = a[4]; [[fallthrough]];
+    case 4: aa[3] = a[3]; [[fallthrough]];
+    case 3: aa[2] = a[2]; [[fallthrough]];
+    case 2: aa[1] = a[1]; [[fallthrough]];
+    case 1: aa[0] = a[0]; [[fallthrough]];
+    case 0: break;
+    }
+    switch (n) {
+    case 0: aa[0] = 0; [[fallthrough]];
+    case 1: aa[1] = 0; [[fallthrough]];
+    case 2: aa[2] = 0; [[fallthrough]];
+    case 3: aa[3] = 0; [[fallthrough]];
+    case 4: aa[4] = 0; [[fallthrough]];
+    case 5: aa[5] = 0; [[fallthrough]];
+    case 6: aa[6] = 0; [[fallthrough]];
+    case 7: aa[7] = 0; [[fallthrough]];
+    default: break;
+    }
     if (nf)
         for (u32 i = 0; i < 8; i++)
             ff[i] = i < nf ? f[i] : 0;

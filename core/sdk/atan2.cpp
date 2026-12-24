@@ -1,6 +1,7 @@
 #include "sdk/atan2.h"
 
 #include "base/ee_float.h"
+#include "base/memo.h"
 
 namespace t4r::sdk {
 
@@ -74,7 +75,7 @@ u32 atan2_core(u32 y, u32 x) {
 
 } // namespace
 
-u32 atanf(u32 x) {
+static u32 atanf_of(u32 x) {
     const u32 ax = ee::abs(x);
     if (0x507fffffu < ax) { // infinity or NaN
         if (0x7f800000u < ax) return ee::add(x, x);
@@ -106,6 +107,12 @@ u32 atanf(u32 x) {
     if (!(0x30ffffffu < ax)) return x; // |x| tiny enough that atan(x) == x
     const u32 r = poly(x, ee::mul(x, x));
     return ee::sub(x, r);
+}
+u32 atanf(u32 x) {
+    static constinit Memo32<> s_last;
+    u32 r[1];
+    s_last.get(x, r, [x](u32* to) { *to = atanf_of(x); });
+    return r[0];
 }
 
 u32 atan2f(u32 y, u32 x) {
