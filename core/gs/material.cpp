@@ -40,29 +40,42 @@ bool Images::put_one(ByteSpan ram, u32 data, u32 n, u32 place, u32 width, u32 ps
     // The same as before? A palette is read whole, of a picture some words.
     u64 sum = mix(mix(data, u64(place) | u64(width) << 16 | u64(psm) << 24), u64(w) | u64(h) << 32);
     const u32 words = n / 4, step = n <= 1024 ? 1 : words / 61;
-    for (u32 k = 0; k < words; k += step)
-        sum = mix(sum, rd32(ram, data + 4 * k));
+    for (u32 i = 0; i < words; i += step)
+        sum = mix(sum, rd32(ram, data + 4 * i));
     if (known_.size() > 4096) // the tiles keep theirs
         known_.clear(), textures_.clear(), colours_.clear(), materials_.clear();
     if (materials_.size() > 4096)
         materials_.clear();
-    Ref& e = known_[sum];
-    if (!e) {
+    Known& k = known_[sum];
+    if (!k.image) {
         auto image = std::make_shared<Image>();
         image->id = ++ids_, image->psm = psm, image->w = int(w), image->h = int(h);
         image->px.assign(ram.begin() + data, ram.begin() + data + long(bytes_of(psm, size_t(w) * h)));
-        e = std::move(image);
+        k.image = std::move(image);
     }
     const int x0 = int(x_at), y0 = int(y_at), tw = tile_w(psm), th = tile_h(psm);
     if (x0 % tw || y0 % th)
         return false;
+    if (k.tiles.empty() || k.x != x_at || k.y != y_at) {
+        k.x = x_at, k.y = y_at, k.there = 0;
+        k.tiles.clear(), k.pages.clear();
+        for (int y = 0; y < int(h); y += th)
+            for (int x = 0; x < int(w); x += tw) {
+                const u32 t = tile_at(psm, place, width, u32(x0 + x), u32(y0 + y));
+                k.tiles.push_back(u16(t));
+                if (std::find(k.pages.begin(), k.pages.end(), u16(t >> 5)) == k.pages.end())
+                    k.pages.push_back(u16(t >> 5));
+            }
+    }
+    if (k.there && !changed(k.pages, k.there)) // nothing came to its pages since
+        return true;
+    bool came = false;
+    const u16* t = k.tiles.data();
     for (int y = 0; y < int(h); y += th)
-        for (int x = 0; x < int(w); x += tw) {
-            const u32 t = tile_at(psm, place, width, u32(x0 + x), u32(y0 + y));
-            Tile& tile = tiles_[t];
-            if (tile.image != e || tile.x != x || tile.y != y)
-                tile = {e, u16(x), u16(y)}, page_changed_[t >> 5] = ++now_;
-        }
+        for (int x = 0; x < int(w); x += tw, t++)
+            if (Tile& tile = tiles_[*t]; tile.image != k.image || tile.x != x || tile.y != y)
+                tile = {k.image, u16(x), u16(y)}, page_changed_[*t >> 5] = ++now_, came = true;
+    k.there = came ? 0 : now_;
     return true;
 }
 

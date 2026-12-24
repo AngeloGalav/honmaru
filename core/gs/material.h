@@ -58,7 +58,14 @@ class Images {
     };
     u64 lies(u32 place, u32 width, u32 psm, const Rect& r, std::vector<u16>& pages) const; // a sum of the tiles there, or 0: not all of them are
     template <class F> void read(u32 place, u32 width, u32 psm, const Rect& r, F to) const; // to(n, image, pixel)
-    std::unordered_map<u64, Ref> known_; // by where in the RAM and what
+    struct Known {
+        Ref image;
+        // Where its tiles lie, since it comes there again every frame.
+        u32 x = 0, y = 0;
+        std::vector<u16> tiles, pages;
+        u32 there = 0; // now(), when all of them were found as they should be
+    };
+    std::unordered_map<u64, Known> known_; // by where in the RAM and what
     std::vector<Tile> tiles_{std::vector<Tile>(16384)};
     std::array<u32, 512> page_changed_{}; // 32 tiles each
     std::unordered_map<u64, std::shared_ptr<const Texture>> textures_;

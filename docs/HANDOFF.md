@@ -6920,7 +6920,7 @@ times. Nothing was measured on the console.
 - **Verified:** 78 million pairs, half on ARM: every sum, product, quotient and root the PS2's (`t4r_float_test`). 35 plays of 2,400 frames, every kind of game: all the same as the exact build's
   (`tools/fight_diff/compare.py`), no sum without an answer. The game's build with the picture's numbers exact and in floats, stages 0, 9 and 14: no other word of memory, no sound; looked at, nothing torn or missing.
   The exact build is `8140b1d` in 8,000 frames but for the picture's floats, which chop now. The harness's self-tests pass.
-- **Still running at this commit:** the whole differential suite on the exact build, 379 of 1,593 done, 0 failed.
+- **The whole differential suite** on the exact build of `06dedf4`: 1,591 of 1,593 pass; `record_scan` and `mode4_challenger` fail, as before.
 - **Not verified:** the console: neither built for nor tried there, and moving numbers between its two sets of registers may cost more than the counts show. Replays from a real PS2 save. VS with two pads.
 - **For the Vita repository:** nothing to set, the default is the game's build. Its packed waves may be made again with `honmaru-waves`, not needed.
 
@@ -6930,5 +6930,7 @@ times. Nothing was measured on the console.
 - `integrate/qwen` (`64530df`) is merged in. **Verified:** the 35 plays of `tools/fight_diff/compare.py` the same as the exact build's; `t4r_picture_diff`, stages 0 and 9, 900 frames: no other word of memory, no sound.
 - **Instructions a frame** (ARM build under qemu, a stand-in painter that takes what the Vita's takes): the demo's fight 10.95 M: step 5.55, the lists 2.66, reading them back 1.34, sound 1.23; the story's 7.25: 2.46, 2.23, 1.05, 1.23.
   The totals of the entry above were counted with a painter that lit and mirrored nothing: `Gs::place` was 4.0 M of its 14.77 M, and is 0.23 here.
+- **Textures that come to the same place again** (`Images::put_one`) keep the list of their tiles; nothing is looked at while nothing else came to their pages. The demo's fight 10.95 M to 10.52, the story's 7.25 to 6.99.
+  **Verified:** memory, picture and sound sums of 8,000 frames in eight runs, the same.
 
 **Next step:** what the last lines name: do not send the painting again, make the fight's meshes and textures while loading; Practice's 1,202 pieces; then the other registers and textures nothing reads.
