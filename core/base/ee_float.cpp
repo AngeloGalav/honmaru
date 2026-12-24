@@ -78,15 +78,6 @@ u32 from_host(float v) {
     return b;
 }
 
-float to_host(u32 bits) {
-    u32 e = (bits >> 23) & 0xFF;
-    if (e == 0) return (bits & 0x80000000u) ? -0.0f : 0.0f;
-    if (e == 255) return (bits & 0x80000000u) ? -FLT_MAX : FLT_MAX;
-    float v;
-    std::memcpy(&v, &bits, 4);
-    return v;
-}
-
 // Drops the low bits of the smaller operand like the PS2 adder's alignment
 // (one guard bit, no sticky bit). Operands with exponent 0 are already zero.
 static void align_operands(u32& a, u32& b) {
@@ -194,12 +185,11 @@ u32 srt_quotient(u32 x, u32 y) {
     for (int j = 0; j < 25; ++j) {
         const u32 s2 = s << 1, c2 = c << 1, x2 = s2 ^ c2, a2 = s2 & c2;
         const u32 top = ((vs >> 23) + (vc >> 23)) & 7, low = ((vs | vc) >> 22) & 1;
-        const u32 zero = 0 - ((0xC001u >> (top * 2 + low)) & 1), neg = 0 - (top >> 2); // 0: top 0 with low 0, or top 7
-        const u32 plus = ~zero & ~neg, minus = ~zero & neg;
-        s = (x2 & zero) | ((x2 ^ nd) & plus) | ((x2 ^ d) & minus);
-        c = ((a2 << 1) & zero) | ((((a2 | (x2 & nd)) << 1) | 1) & plus) | (((a2 | (x2 & d)) << 1) & minus);
-        vs = (s2 & zero) | (s & ~zero), vc = (c2 & zero) | (c & ~zero);
-        q = q * 2 + (plus & 1) - (minus & 1);
+        const u32 some = ((0xC001u >> (top * 2 + low)) & 1) - 1, neg = 0 - (top >> 2); // digit 0: top 0 with low 0, or top 7
+        const u32 m = (nd ^ neg) & some, plus = some & ~neg & 1; // -d, d (which is ~nd) or nothing goes in
+        s = x2 ^ m, c = ((a2 | (x2 & m)) << 1) | plus;
+        vs = s2 ^ ((s2 ^ s) & some), vc = c2 ^ ((c2 ^ c) & some);
+        q = q * 2 + plus - (some & neg & 1);
     }
     return q >> (q >> 24 ? 1 : 0) & 0xFFFFFFu;
 }
@@ -214,14 +204,12 @@ u32 srt_root(u32 x, bool odd) {
     for (int j = 0; j < 25; ++j) {
         const u32 s2 = s << 1, c2 = c << 1, x2 = s2 ^ c2, a2 = s2 & c2;
         const u32 step = 1u << (24 - j); // 2^-(j+2)
-        const u32 mp = ~(root + step) & kAdder, mn = (root - step) & kAdder; // -(s + step): complement plus a carry-in
         const u32 top = ((vs >> 24) + (vc >> 24)) & 7, low = ((vs | vc) >> 23) & 1;
-        const u32 zero = 0 - ((0xC001u >> (top * 2 + low)) & 1), neg = 0 - (top >> 2);
-        const u32 plus = ~zero & ~neg, minus = ~zero & neg;
-        s = (x2 & zero) | ((x2 ^ mp) & plus) | ((x2 ^ mn) & minus);
-        c = ((a2 << 1) & zero) | ((((a2 | (x2 & mp)) << 1) | 2) & plus) | (((a2 | (x2 & mn)) << 1) & minus);
-        vs = (s2 & zero) | (s & ~zero), vc = (c2 & zero) | (c & ~zero);
-        root += (2 * step) & plus, root -= (2 * step) & minus;
+        const u32 some = ((0xC001u >> (top * 2 + low)) & 1) - 1, neg = 0 - (top >> 2), plus = some & ~neg;
+        const u32 m = (neg ? root - step : ~(root + step)) & kAdder & some; // -(s + step): complement plus a carry-in
+        s = x2 ^ m, c = ((a2 | (x2 & m)) << 1) | (plus & 2);
+        vs = s2 ^ ((s2 ^ s) & some), vc = c2 ^ ((c2 ^ c) & some);
+        root += (((2 * step) ^ neg) - neg) & some;
     }
     return root >> 2 & 0xFFFFFFu;
 }
@@ -310,11 +298,9 @@ u32 rsqrt(u32 a, u32 b, Flags* f) { return div(a, sqrt(b, f), f); }
 
 u32 from_int(s32 v, Round r) { return from_double(double(v), r); }
 
-s32 to_fixed(u32 a, int frac_bits) {
-    double v = std::trunc(std::ldexp(to_double(a), frac_bits));
-    if (v >= 2147483647.0) return 0x7FFFFFFF;
-    if (v <= -2147483648.0) return s32(0x80000000u);
-    return s32(v);
+s32 to_fixed(u32 a, int frac_bits) { // the point moved, then as to_int
+    const s32 e = s32((a >> 23) & 0xFF);
+    return e ? fast::to_int_of(a, e + frac_bits) : 0;
 }
 
 u32 from_fixed(s32 v, int frac_bits) { return from_double(std::ldexp(double(v), -frac_bits), Round::Chop); }
