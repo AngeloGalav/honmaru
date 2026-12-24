@@ -3,6 +3,7 @@
 // The stage's and the props' models in the display list (J8.6), ported from docs/specs/draw_pass.md §5.
 
 #include "fight/draw_list.h"
+#include "fight/real.h"
 #include "fight/skeleton_steps.h"
 #include "gs/scene.h"
 
@@ -29,7 +30,13 @@ vec::V4 shadow_lamp(ByteSpan ram);
 // fn @ 0x1808E8(node, matrices): its meshes, the pieces across the view's edge clipped.
 void draw_node(std::span<u8> ram, StepCall call, u32 node, NodeMatrices& m);
 // The same without packets, in ordinary floats; false: it has to go by the two above, and nothing has been drawn.
-bool draw_node_plain(std::span<u8> ram, u32 node);
+struct PlainView { // what is the same for all nodes of a list
+    bool made = false;
+    Rows4 screen, view;
+    Real4 lamps[3];
+    float lights[4][4], eye[3], across, down, near;
+};
+bool draw_node_plain(std::span<u8> ram, u32 node, PlainView& view);
 // fn @ 0x181E08(root, pass, fighter): what the pass shows of a list of nodes.
 void draw_nodes(std::span<u8> ram, StepCall call, u32 root, u32 pass, u32 fighter, u32 sp);
 // fn @ 0x2344D8(k, all): the stage's moving textures.

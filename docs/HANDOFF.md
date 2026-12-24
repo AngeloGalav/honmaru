@@ -6932,5 +6932,10 @@ times. Nothing was measured on the console.
   The totals of the entry above were counted with a painter that lit and mirrored nothing: `Gs::place` was 4.0 M of its 14.77 M, and is 0.23 here.
 - **Textures that come to the same place again** (`Images::put_one`) keep the list of their tiles; nothing is looked at while nothing else came to their pages. The demo's fight 10.95 M to 10.52, the story's 7.25 to 6.99.
   **Verified:** memory, picture and sound sums of 8,000 frames in eight runs, the same.
+- **Calls by address** without a barrier at each look-up (the count does not show what that costs), **matrices** without the products with nothing, **the images' sums** in 32 bits: 10.52 M to 10.34 (6.99 to 6.90).
+  **Verified:** 4.5 M random matrices, on ARM and x86, both builds; the eight runs the same but for nine words before the demo's fight, where the new ones are the exact build's and the old ones were no numbers.
+- **What a material is drawn with is kept from frame to frame** (`Gs::look_of`), a set for each arrangement of buffers and registers, and found by a place in the material; **the view is read once for a list of nodes**
+  (`PlainView`): 10.34 M to 9.84 (6.90 to 6.50). A `DrawState` lives longer now, so a painter's `noted` holds longer too. **Verified:** the eight runs the same, every draw's state with them, by a painter that takes no meshes.
+- **Both:** 60 tests of the harness on matrices, rigs, poses and nodes pass; the 35 plays are the same as the exact build's. **Still running:** the whole suite. **Not verified:** the console.
 
 **Next step:** what the last lines name: do not send the painting again, make the fight's meshes and textures while loading; Practice's 1,202 pieces; then the other registers and textures nothing reads.

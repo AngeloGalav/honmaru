@@ -372,7 +372,7 @@ void Gs::shadow_ends(u32 strength) {
             t->rgba[k] = s.px[k] & 0x8000 ? 0x808080 | strength << 24 : 0;
     }
     shadow_ = t;
-    std::erase_if(looks_, [](const auto& e) { return e.first->shadow; });
+    looks_forget(&Material::shadow);
 }
 
 void Gs::silhouette(const Mesh& m, const MeshPart& part, const MeshPlace& at) {
@@ -465,7 +465,7 @@ void Gs::keep(u32 page) {
     fill_->states.push_back(d), state_dirty_ = true;
     emit(v, 2, st, 6, true);
     last_picture_ = drawn_part(*d->fb, 0, 0, 511, 511, kCT32);
-    std::erase_if(looks_, [](const auto& e) { return e.first->kept; });
+    looks_forget(&Material::kept);
 }
 
 void Gs::flat(const std::shared_ptr<const Material>& look, u32 prim, bool linear, std::span<const FlatCorner> corners) {
@@ -504,24 +504,68 @@ void Gs::flat(const std::shared_ptr<const Material>& look, u32 prim, bool linear
     flat_.drawn = drawn_;
 }
 
+std::shared_ptr<DrawState>& Gs::look_of(const std::shared_ptr<const Material>& made) {
+    if (const u64 now = around(); now != looks_[looks_now_].around || !looks_[looks_now_].seen) {
+        u32 to = 0;
+        for (u32 k = 0; k < std::size(looks_); k++) {
+            if (looks_[k].seen && looks_[k].around == now) {
+                to = k;
+                break;
+            }
+            if (looks_[k].seen < looks_[to].seen)
+                to = k;
+        }
+        looks_now_ = to;
+        if (!looks_[to].seen || looks_[to].around != now)
+            looks_[to].all.clear(), looks_[to].changing.clear(), looks_[to].around = now;
+    }
+    Looks& l = looks_[looks_now_];
+    l.seen = syncs_;
+    u16& slot = made->slot[looks_now_];
+    if (slot >= l.all.size() || l.all[slot].of != made) {
+        if (l.all.size() >= 4096)
+            l.all.clear(), l.changing.clear();
+        slot = u16(l.all.size());
+        if (made->shadow || made->kept)
+            l.changing.push_back(slot);
+        l.all.push_back({made, nullptr, 0});
+    }
+    l.all[slot].seen = syncs_;
+    return l.all[slot].state;
+}
+
+void Gs::looks_forget(bool Material::*of) {
+    for (Looks& l : looks_)
+        for (const u16 k : l.changing)
+            if ((*l.all[k].of).*of)
+                l.all[k].state = nullptr;
+}
+
+void Gs::looks_tidy() {
+    for (u32 set = 0; set < std::size(looks_); set++) {
+        Looks& l = looks_[set];
+        if (std::erase_if(l.all, [&](const Look& e) { return syncs_ - e.seen > 60; }) == 0)
+            continue;
+        l.changing.clear();
+        for (u32 k = 0; k < l.all.size(); k++) {
+            l.all[k].of->slot[set] = u16(k);
+            if (l.all[k].of->shadow || l.all[k].of->kept)
+                l.changing.push_back(u16(k));
+        }
+    }
+}
+
 void Gs::mesh(const std::shared_ptr<const Material>& made, const Mesh& m, const MeshPart& part, const MeshPlace& at, const ModelAt& lit, bool taken) {
     const Material& look = *made;
     const Context& c = regs.ctx[0];
     if (taken)
         submit(); // what came before
-    if (const u64 now = around(); now != looks_around_ || looks_.size() > 4096)
-        looks_.clear(), looks_around_ = now;
-    auto& [keep, state] = looks_[&look];
+    std::shared_ptr<DrawState> state = look_of(made);
     if (!state) {
-        const auto d = look_state(look, c);
-        if (!d)
+        state = look_state(look, c);
+        if (!state)
             return;
-        if (const u64 now = around(); now != looks_around_) { // the buffers were not there yet
-            looks_.clear(), looks_around_ = now;
-            mesh(made, m, part, at, lit, taken);
-            return;
-        }
-        state = d, keep = made;
+        look_of(made) = state; // asked again: the buffers may not have been there yet
     }
     if (taken) {
         const std::shared_ptr<DrawState> s = state;
@@ -1441,6 +1485,8 @@ void Gs::flush() {
 
 void Gs::sync() {
     flush();
+    if (++syncs_ % 32 == 0)
+        looks_tidy();
     // What was only noted, and the caller's data may go: where the memory has the same already, there is nothing to do.
     bool same = true;
     for (const u16 b : noted_blocks_)

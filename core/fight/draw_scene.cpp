@@ -568,7 +568,9 @@ void draw_seen_through(std::span<u8> ram, StepCall call, u32 root, u32 fighter, 
     for (u32 node = rd32(ram, root + 0x88); node; node = rd32(ram, node + 0x88)) {
         switch (rd32(ram, node + 0x90)) {
         case 0x1820E8: {
-            if (draw_node_plain(ram, node))
+            // The view again for each: the items between them may set another.
+            PlainView view;
+            if (draw_node_plain(ram, node, view))
                 break;
             NodeMatrices m = node_matrices(ram, call, node, fighter, sp);
             draw_node(ram, call, node, m);

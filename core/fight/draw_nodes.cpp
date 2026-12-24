@@ -350,10 +350,27 @@ V4 shadow_lamp(ByteSpan ram) {
 
 // A node without packets, in ordinary floats from its place to the sink: nothing of this goes back into the game's memory. False: it is
 // one that must go the other way.
-bool draw_node_plain(std::span<u8> ram, u32 node) {
+bool draw_node_plain(std::span<u8> ram, u32 node, PlainView& v) {
     if (!s_models || exact_picture || ram[node + 0xA5] == 1 || !s_models->has(ram, rd32(ram, node + 0x98)))
         return false;
     const auto f = [&](u32 at) { return ee::to_host(rd32(ram, at)); };
+    if (!v.made) {
+        v.made = true;
+        v.screen = Rows4::ram(ram, kView + 0x40), v.view = Rows4::ram(ram, kView);
+        const Rows4 lights = Rows4::ram(ram, 0x2C6770);
+        for (u32 k = 0; k < 4; k++)
+            lights.r[k].to(v.lights[k]);
+        // The lamps as a node sees them: by its turn's transpose, which a transposed product spares.
+        for (u32 k = 0; k < 3; k++) {
+            float lamp[4];
+            for (u32 j = 0; j < 4; j++)
+                lamp[j] = f(0x2C67B0 + 16 * j + 4 * k);
+            v.lamps[k] = Real4::at(lamp);
+            v.eye[k] = f(kView + 0x80 + 4 * k);
+        }
+        // The picture's half and the cut's over the same distance.
+        v.across = 320 * f(kGuard) / f(kPlanes), v.down = 224 * f(kGuard + 0x14) / f(kPlanes + 0x14), v.near = -f(kPlanes + 0x38) / (f(kPlanes + 0x28) + 1);
+    }
     const u32 material = rd32(ram, rd32(ram, node + 0x84) + 0x50);
     gs::ModelAt at;
     Rows4 world = Rows4::ram(ram, node);
@@ -365,27 +382,19 @@ bool draw_node_plain(std::span<u8> ram, u32 node) {
         for (u32 k = 0; k < 3; k++)
             world.r[k] = Real4::at(turn[k]);
     }
-    const Rows4 screen = Rows4::ram(ram, kView + 0x40), view = Rows4::ram(ram, kView), lights = Rows4::ram(ram, 0x2C6770);
     for (u32 k = 0; k < 4; k++) {
         world.r[k].to(at.world[k]);
-        moved(screen.r, world.r[k]).to(at.clip[k]);
-        moved(view.r, world.r[k]).to(at.view[k]);
-        lights.r[k].to(at.lights[k]);
+        moved(v.screen.r, world.r[k]).to(at.clip[k]);
+        moved(v.view.r, world.r[k]).to(at.view[k]);
     }
+    std::memcpy(at.lights, v.lights, sizeof at.lights);
     for (u32 k = 0; k < 3; k++)
-        at.view[3][k] = f(kView + 0x80 + 4 * k);
-    // The lamps as the node sees them: by its turn's transpose, which a transposed product spares.
-    float lamp[3][4];
+        at.view[3][k] = v.eye[k];
     for (u32 k = 0; k < 3; k++)
-        for (u32 j = 0; j < 4; j++)
-            lamp[k][j] = f(0x2C67B0 + 16 * j + 4 * k);
-    const Real4 lamps[3] = {Real4::at(lamp[0]), Real4::at(lamp[1]), Real4::at(lamp[2])};
-    for (u32 k = 0; k < 3; k++)
-        turned(lamps, world.r[k]).to(at.lamps[k]);
+        turned(v.lamps, world.r[k]).to(at.lamps[k]);
     at.lights[3][3] = f(node + 0x74); // how much of it shows
     at.fog = at.lights[1][3], at.fog_by_w = at.lights[0][3], at.alpha = at.lights[3][3];
-    // The picture's half and the cut's over the same distance.
-    at.across = 320 * f(kGuard) / f(kPlanes), at.down = 224 * f(kGuard + 0x14) / f(kPlanes + 0x14), at.near = -f(kPlanes + 0x38) / (f(kPlanes + 0x28) + 1);
+    at.across = v.across, at.down = v.down, at.near = v.near;
     at.scroll[0] = f(node + 0x78), at.scroll[1] = f(node + 0x7C), at.turned = material & 0x1000;
     at.cut = ram[node + 0xA4] == 2;
     draw_model_mark(ram, s_models->add(at));
@@ -450,8 +459,9 @@ void draw_nodes(std::span<u8> ram, StepCall call, u32 root, u32 pass, u32 fighte
         wr32(ram, root + 0xC4, node);
         wr32(ram, node + 0x88, 0);
     }
+    PlainView view;
     for (u32 node = rd32(ram, root + 0x88); node; node = rd32(ram, node + 0x88)) {
-        if (draw_node_plain(ram, node))
+        if (draw_node_plain(ram, node, view))
             continue;
         NodeMatrices m = node_matrices(ram, call, node, fighter, sp);
         draw_node(ram, call, node, m);

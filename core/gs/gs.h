@@ -188,7 +188,22 @@ class Gs {
     u64 around();
     Remembered* remember(const Mesh& m, const MeshPart& part, bool& good);
     void load_late_cluts();
-    std::unordered_map<const Material*, std::pair<std::shared_ptr<const Material>, std::shared_ptr<DrawState>>> looks_; // while around() is the same
+    // What materials are drawn with, a set for each around() there was lately: the two frames in turn, and the shadows' between them.
+    struct Look {
+        std::shared_ptr<const Material> of;
+        std::shared_ptr<DrawState> state; // null: to be made
+        u32 seen = 0; // syncs_, when it was drawn with last
+    };
+    struct Looks {
+        u64 around = 0;
+        u32 seen = 0; // 0: nothing is there
+        std::vector<Look> all; // Material::slot has the place
+        std::vector<u16> changing; // those of the shadow's mask and of the kept picture
+    } looks_[std::tuple_size_v<decltype(Material::slot)>];
+    u32 looks_now_ = 0, syncs_ = 1;
+    std::shared_ptr<DrawState>& look_of(const std::shared_ptr<const Material>& made);
+    void looks_forget(bool Material::*of);
+    void looks_tidy(); // without what was not drawn with lately: it holds on to textures
     // The last flat thing's, for the next of the same look when nothing was drawn between them: they all see the same picture behind.
     struct {
         std::shared_ptr<const Material> look;
@@ -204,7 +219,6 @@ class Gs {
     std::shared_ptr<DrawState> look_state(const Material& look, const Context& c);
     std::shared_ptr<DrawState> shadow_state_;  // while the shadow's mask is drawn
     std::shared_ptr<const Texture> shadow_;    // the mask
-    u64 looks_around_ = 0;
 
     Painter* painter_ = nullptr;
     static void raster_band(const Batch& b, int band);
