@@ -60,12 +60,13 @@ bool GamePicture::Models::has(ByteSpan ram, u32 model, bool moving) {
     if (sum == 0 || to->size() >= 0xFFFF)
         return false;
     if (moving) {
-        Known k{sum, gs::stage_model(ram, model), 0, {}, nullptr};
+        Known k{sum, gs::stage_model(ram, model), 0, 0, {}, nullptr};
         return k.mesh && (const_cast<gs::Mesh&>(*k.mesh).moving = true) && look(k);
     }
     Known& k = now_->known[model];
     if (k.sum != sum)
-        k = {sum, gs::stage_model(ram, model), 0, {}, nullptr};
+        k = {sum, gs::stage_model(ram, model), 0, 0, {}, nullptr};
+    k.seen = frames_;
     if (!k.mesh)
         return false;
     look(k); // the shadows' picture has no material yet
@@ -81,10 +82,23 @@ bool GamePicture::Models::has_posed(ByteSpan ram, u32 at, u32 bytes, u32 base, u
         sum = (sum ^ rd32(ram, at + (u32(u64(bytes - 4) * k / 7) & ~3u))) * 0x9E3779B1u, sum ^= sum >> 15;
     Known& k = now_->known[at];
     if (k.sum != sum)
-        k = {sum, gs::bake(ram.subspan(at, bytes), base, offset), 0, {}, nullptr};
+        k = {sum, gs::bake(ram.subspan(at, bytes), base, offset), 0, 0, {}, nullptr};
+    k.seen = frames_;
     if (!k.mesh || !(k.mesh->bones || k.mesh->pairs))
         return false;
     return look(k) || k.mesh->pairs == 2; // a silhouette has no material: its header's registers do
+}
+
+void GamePicture::Models::frame_done() {
+    frames_++;
+    u32 turn = 0; // an owner's at a time, its models and its images in frames of their own
+    for (auto& [of, set] : sets_) {
+        if (frames_ % 256 == turn)
+            std::erase_if(set.known, [&](const auto& e) { return frames_ - e.second.seen > gs::kKeptFrames; });
+        if (frames_ % 256 == turn + 1)
+            set.images.tidy(frames_);
+        turn += 2;
+    }
 }
 
 size_t GamePicture::send(ByteSpan ram) {
@@ -95,6 +109,7 @@ size_t GamePicture::send(ByteSpan ram) {
             std::fprintf(stderr, "picture: the display list at 0x%X is broken\n", list);
         tags += n;
     }
+    geometry_.frame_done();
     return tags;
 }
 
@@ -111,6 +126,7 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     fight::draw_frame(ram, fight::hook_call_f);
     fight::draw_list_open(false);
     fight::draw_models_to(nullptr);
+    stage_.frame_done();
     const auto t1 = now();
     if (cv.painter()) {
         l.size = fight::draw_list_most() + 16 - fight::kDrawList;

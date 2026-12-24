@@ -150,6 +150,11 @@ void Geometry::run(u32 pc) {
     }
 }
 
+void Geometry::frame_done() {
+    if (++frames_ % 256 == 0)
+        known_.erase_if([&](const Known& e) { return frames_ - e.seen > kKeptFrames; });
+}
+
 // The models' static blocks, for a painter that places meshes itself (gs/mesh.h).
 bool Geometry::block(u32 at, ByteSpan data) {
     if (!gs_.takes(nullptr))
@@ -173,6 +178,7 @@ bool Geometry::block(u32 at, ByteSpan data) {
             T4R_PROBE(kBake);
             e = {u32(data.size()), sum, bake(data, buffer_base(), buffer_offset())};
         }
+        e.seen = frames_;
     }
     const Known& e = *found;
     if (!e.mesh || e.mesh->pairs || !gs_.takes(e.mesh))

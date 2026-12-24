@@ -6936,6 +6936,10 @@ times. Nothing was measured on the console.
   **Verified:** 4.5 M random matrices, on ARM and x86, both builds; the eight runs the same but for nine words before the demo's fight, where the new ones are the exact build's and the old ones were no numbers.
 - **What a material is drawn with is kept from frame to frame** (`Gs::look_of`), a set for each arrangement of buffers and registers, and found by a place in the material; **the view is read once for a list of nodes**
   (`PlainView`): 10.34 M to 9.84 (6.90 to 6.50). A `DrawState` lives longer now, so a painter's `noted` holds longer too. **Verified:** the eight runs the same, every draw's state with them, by a painter that takes no meshes.
+- **Memory no longer only grows** (honmaru-vita's `docs/CORE-REQUESTS.md`, item 1: it crashed the Vita as films started). `Geometry::known_`, `GamePicture::Models::Set::known` and the caches of `Images` kept every mesh, image and material by its
+  address for good. Now what was not drawn for `gs::kKeptFrames` (1,800 frames of the 3D picture, half a minute) goes, a cache at a time every 256 frames; what comes back is made again with a new id. The fault is older than `64530df`.
+  **Verified** on the PC with that file's run (the demos by themselves, `--meshes`, 60,000 frames): 142 MB at the end before, 68 now, at most 75 at any of the 60 points; its sums the same at all 60 points. With things let go after 20 frames, to try it hard: the
+  eight runs the same in all 8,000 frames, and 8,000 more with meshes. **Not verified:** the console.
 - **The sound chip works in runs** (`Spu2::run_reverb`): the reverb's filters take a run at once, four samples at a time on ARM, its taps are placed once a run, and a block's end is worked out rather than walked to. Sound 1.23 M to
   0.84, the whole frame 9.84 M to 9.46 (6.50 to 6.12). **Verified:** against the chip as it was, 3.2 M samples of random voices and presets on x86 and 1.0 M on ARM, the sound RAM too, 0 differences; the eight runs the same;
   the 27 sound tests of the harness and the 35 plays pass. The whole suite below has the build before this one. Counts are instructions under qemu, not times.

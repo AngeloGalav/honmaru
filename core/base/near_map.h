@@ -1,7 +1,7 @@
 #pragma once
 
 // An unordered_map with the places found last in front of it, by some of the key's bits: the map alone divides at every look, which some
-// processors do by a program. A value stays where it is until clear(), as the map's do.
+// processors do by a program. A value stays where it is until it is taken out, as the map's do.
 
 #include <array>
 #include <cstddef>
@@ -19,6 +19,10 @@ template <class K, class V, unsigned kBits> class NearMap { // 1 << kBits places
         return *s.at;
     }
     size_t size() const { return all_.size(); }
+    template <class F> void erase_if(F gone) { // gone(value)
+        if (std::erase_if(all_, [&](const auto& e) { return gone(e.second); }))
+            front_.fill({});
+    }
     void clear() { all_.clear(), front_.fill({}); }
 
   private:

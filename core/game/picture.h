@@ -73,6 +73,7 @@ private:
         void owner(u32 of) override { now_ = &sets_[of]; }
         void textures_anew() override { now_->images.clear(); }
         void textures(ByteSpan ram, u32 at, u32 bytes) override { now_->images.put(ram, at, bytes); }
+        void frame_done(); // lets go of what was not drawn for long
         std::vector<gs::Geometry::Model>* to = nullptr;
 
       private:
@@ -80,6 +81,7 @@ private:
             u32 sum = 0;
             std::shared_ptr<const gs::Mesh> mesh;
             u32 made = 0; // when, by the images
+            u32 seen = 0; // frames_, when it was drawn last
             std::vector<u16> pages; // of the images its looks are made of
             std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks;
         };
@@ -90,6 +92,7 @@ private:
         bool look(Known& k); // its materials; whether it has them all
         std::unordered_map<u32, Set> sets_;
         Set* now_ = &sets_[0];
+        u32 frames_ = 0;
         std::vector<u16> pages_;
         std::shared_ptr<const gs::Mesh> last_;
         std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks_;

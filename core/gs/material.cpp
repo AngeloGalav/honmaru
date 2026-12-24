@@ -28,6 +28,19 @@ void Images::clear() {
     page_changed_.fill(++now_);
 }
 
+void Images::tidy(u32 frame) {
+    frame_ = frame;
+    std::erase_if(known_, [&](const auto& e) { return frame - e.second.seen > kKeptFrames; }); // the tiles keep theirs
+    std::erase_if(materials_, [&](auto& e) {
+        if (e.second.it.use_count() > 1)
+            e.second.seen = frame;
+        return !e.second.it || frame - e.second.seen > kKeptFrames;
+    });
+    // These are their materials'.
+    std::erase_if(textures_, [](const auto& e) { return e.second.use_count() <= 1; });
+    std::erase_if(colours_, [](const auto& e) { return e.second.use_count() <= 1; });
+}
+
 bool Images::changed(const std::vector<u16>& pages, u32 since) const {
     return std::any_of(pages.begin(), pages.end(), [&](u16 p) { return page_changed_[p] > since; });
 }
@@ -54,6 +67,7 @@ bool Images::put_one(ByteSpan ram, u32 data, u32 n, u32 place, u32 width, u32 ps
     if (materials_.size() > 4096)
         materials_.clear();
     Known& k = known_[sum];
+    k.seen = frame_;
     if (!k.image) {
         auto image = std::make_shared<Image>();
         image->id = ++ids_, image->psm = psm, image->w = int(w), image->h = int(h);
@@ -182,7 +196,9 @@ std::shared_ptr<const Material> Images::material(const MeshPart& part, std::vect
             return nullptr;
     }
     const u64 key = mix(mix(mix(mix(mix(mix(part.prim & 0x7FF, mix_of), test), texels), colours), clamp), tex);
-    auto& made = materials_[key];
+    Made& entry = materials_[key];
+    entry.seen = frame_;
+    auto& made = entry.it;
     if (made)
         return made;
     auto m = std::make_shared<Material>();

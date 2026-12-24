@@ -28,9 +28,14 @@ struct Material {
     mutable std::array<u16, 4> slot{}; // the GS's own: where each of its sets of looks may have this one
 };
 
+// What is made of the game's data (meshes, images, materials) goes when it was not drawn for so many frames, half a minute: the game loads
+// other data in its place at each fight, and what comes back is made again.
+constexpr u32 kKeptFrames = 1800;
+
 class Images {
   public:
     void clear();
+    void tidy(u32 frame); // lets go of what was not used for long; now and then, with the number of frames so far
     // The images at `at` of the RAM, one after another in at most so many bytes. False: something else is there too.
     bool put(ByteSpan ram, u32 at, u32 bytes);
     // One of them: rows of so many pixels; the place, the buffer's width and the format are the GS's names for where it would go.
@@ -65,14 +70,19 @@ class Images {
         u32 x = 0, y = 0;
         std::vector<u16> tiles, pages;
         u32 there = 0; // now(), when all of them were found as they should be
+        u32 seen = 0; // frame_
     };
     std::unordered_map<u64, Known> known_; // by where in the RAM and what
     std::vector<Tile> tiles_{std::vector<Tile>(16384)};
     std::array<u32, 512> page_changed_{}; // 32 tiles each
     std::unordered_map<u64, std::shared_ptr<const Texture>> textures_;
     std::unordered_map<u64, std::shared_ptr<const std::array<u32, 256>>> colours_;
-    std::unordered_map<u64, std::shared_ptr<const Material>> materials_;
-    u32 ids_ = 0, now_ = 1;
+    struct Made {
+        std::shared_ptr<const Material> it;
+        u32 seen = 0; // frame_, when it was asked for or somebody else still had it
+    };
+    std::unordered_map<u64, Made> materials_;
+    u32 ids_ = 0, now_ = 1, frame_ = 0;
 };
 
 } // namespace t4r::gs

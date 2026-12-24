@@ -34,6 +34,7 @@ class Geometry : public Vif1 {
         u32 strength = 0; // of the shadow; or the kept picture's page
     };
     std::span<const Model> models; // the frame's
+    void frame_done(); // lets go of the blocks that were not drawn for long
 
   protected:
     void run(u32 pc) override;
@@ -66,8 +67,10 @@ class Geometry : public Vif1 {
     struct Known { // a static block of the lists, by its address
         u32 size = 0, sum = 0; // the sum of some of its words: another model may have been loaded there
         std::shared_ptr<const Mesh> mesh;
+        u32 seen = 0; // frames_, when it was drawn last
     };
     NearMap<u32, Known, 12> known_;
+    u32 frames_ = 0;
     u32 instance_ = 0; // counts them
     F4 clip_from_model_[4]{}, lights_[3]{}, colours_[4]{}, view_[4]{}, light0_{};
     F4 last_[2]{};       // the previous two places (stage and two-bone strips)
