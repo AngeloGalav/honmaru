@@ -14,6 +14,7 @@ namespace t4r::audio {
 class Spu2 {
 public:
     static constexpr u32 kRamSize = 0x200000;
+    static constexpr u32 kRun = 64; // samples at a time
     static constexpr int kRate = 48000, kCores = 2, kVoices = 24;
 
     // A reverb preset (the sound library's: §8.3): sizes and gains, then the work area's offsets, as on the chip.
@@ -68,7 +69,8 @@ private:
         Reverb rv;
         s16 depth[2] = {};
         u32 base = 0, end = 0, cursor = 0;
-        s16 down[2][2][64] = {}, up[2][64] = {}; // rings of the reverb's filters: by side, and by the sample's being even or odd
+        // The reverb's filters' last samples, by side and by the sample's being even or odd: kPast before tick / 2, and that one.
+        s16 down[2][2][33] = {}, up[2][33] = {};
         u32 tick = 0;
     };
     void load_block(int core, int v);
