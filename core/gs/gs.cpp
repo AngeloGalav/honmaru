@@ -522,6 +522,7 @@ void Gs::mesh(const std::shared_ptr<const Material>& made, const Mesh& m, const 
         const float ox = float(bits(c.xyoffset, 0, 16)) / 16, oy = float(bits(c.xyoffset, 32, 16)) / 16;
         for (auto& row : in.clip)
             row[0] -= ox * row[3], row[1] -= oy * row[3];
+        T4R_PROBE(kPaint);
         drawn_++, painter_->mesh(*s, m, part, in);
         return;
     }
