@@ -217,7 +217,13 @@ void Geometry::marked(u32 number) {
     p.id = ++instance_;
     std::memcpy(p.clip, m.at.clip, sizeof p.clip);
     p.scroll[0] = m.at.scroll[0], p.scroll[1] = m.at.scroll[1], p.fog = m.at.fog, p.fog_by_w = m.at.fog_by_w, p.alpha = m.at.alpha, p.turned = m.at.turned, p.skin = m.skin.get(), p.joints = m.joints.get();
-    const bool taken = !m.mesh->moving && !m.mesh->pairs && gs_.takes(m.mesh);
+    if (p.joints) { // its bones go to the GS's coordinates by themselves
+        for (u32 k = 0; k < 4; k++)
+            for (u32 j = 0; j < 4; j++)
+                p.clip[k][j] = k == j;
+        p.turned = false, p.alpha = 1;
+    }
+    const bool taken = !m.mesh->moving && m.mesh->pairs != 2 && gs_.takes(m.mesh);
     for (const MeshPart& part : m.mesh->parts)
     {
         T4R_PROBE_AS(taken && part.shade < 0 ? Probe::kWhole : Probe::kPlaced);

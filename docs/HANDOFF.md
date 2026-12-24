@@ -2,6 +2,12 @@
 
 Current state of the Tekken 4 matching decomp. Update after every significant result; keep earlier entries.
 
+## 2026-12-24: things of two bones can go to a chip as meshes
+
+- `Geometry::marked` offers a painter the lit things of two bones a corner (`Mesh::pairs` 1); their bones are in `MeshPlace::joints` and go to the GS's coordinates by themselves, so `clip` is the identity. Silhouettes (2) are still placed here.
+  The PC's painter takes no meshes and draws as before.
+- **For the game thread's speed**: the demo's fight on stage 0 (`--kind 1 --files 9,65`, frames 800 to 820) has 29 million ARM instructions a frame, `ee::v4::rows` 4.4 of them; the story's fight measured before has 16.
+
 ## 2026-12-24: timers for the models' way through the GS
 
 - `T4R_PROBES` has four more parts: whole meshes, what is placed here, shapes, and the end's rest. On the Vita some 45 of the GS thread's 57 ms were in no part. Without `T4R_PROBES` nothing changes; eight pictures of two fights are the same (**verified**, PC).
