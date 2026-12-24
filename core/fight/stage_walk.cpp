@@ -18,15 +18,17 @@ constexpr u32 kView = 0x2C66A0, kPlanes = kView + 0x150, kNear = kView + 0x1D0; 
 constexpr u32 kScrolls = 0x400;                                                 // of the instance's flags: it goes on while out of view
 constexpr u32 kCheckedAFrame = 16;
 
-u32 s_made = 1;            // counts the stages
-std::vector<u32> s_loose;  // the objects that were touched in this one
-StageWalk s_walks[4];
-u32 s_uses = 0;
+T4R_THREAD_LOCAL u32 s_made = 1;           // counts the stages
+T4R_THREAD_LOCAL std::vector<u32> s_loose; // the objects that were touched in this one
+T4R_THREAD_LOCAL StageWalk s_walks[4];
+T4R_THREAD_LOCAL u32 s_uses = 0;
 } // namespace
 
 void stage_objects_anew() { s_made++, s_loose.clear(); }
 
 void stage_object_touched(ByteSpan, u32 node) {
+    if (exact_picture) // which walks the objects themselves
+        return;
     if (std::find(s_loose.begin(), s_loose.end(), node) == s_loose.end())
         s_loose.push_back(node), s_made++;
 }

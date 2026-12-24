@@ -6944,6 +6944,9 @@ times. Nothing was measured on the console.
   and the walk over the stage's nodes asks for the next one ahead. Simulated reads from main memory in `draw_frame` 21,680 to 20,870, cycles 5.88 M to 5.77 (whole frame 20.71). Asking ahead does not show in the simulation: **its worth is
   unknown** until the console says. **Verified:** the eight runs the same; again, and 8,500 frames with meshes, with rubbish in the bones that are not there and everything let go after 20 frames; the harness's 60 tests, the 35 plays.
   What is left: 4,000 reads for 783 stage nodes, 2,600 for textures (mostly 78 palettes), 2,100 for the fighters' bones, 1,640 to see that models are still the same.
+- The full suite on `37081ef` (before the list of the stage's objects): 1,592 of 1,594 pass; `record_scan` and `mode4_challenger` fail as before.
+- The list of touched objects in `stage_walk.cpp` was one for all threads in `69fcf34`; it is now one a thread, as the ports' other state, and the exact build doesn't keep it. 60 tests, 35 fights and the eight runs are the same. **Not yet
+  run:** the full suite on this version.
 - **The stage's objects out of view are no longer touched** (`fight/stage_walk.h`): their middles and sizes stand in a list of their own, four are tested at a time, and what is surely out of view is skipped. The rest goes the game's way, as do
   objects that scroll, and those the game has moved, shown or hidden since the stage was loaded (`stage_object_touched` where they are written; 16 a frame are compared as well). Birds and debris have lists of their own and stay as they
   were. A skipped object keeps its old place in the view (+0x40, +0x60), which nothing reads then: the RAM differs from before by these words. `draw_frame`, heavy fight, simulated: 5.77 M cycles to 5.36, 2.04 M instructions to 1.85, 20,870
