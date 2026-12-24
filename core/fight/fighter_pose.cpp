@@ -72,9 +72,11 @@ void motion_pose_sample(std::span<u8> ram, StepCall call, u32 id, u32 out_at, u3
     if (at >= count)
         at = count - 1;
     const u32 rec = cache + 4 + u32(at) * 0x170;
+    first_pose(ram, call, id, cache + 4, u32(at));
     if (stepped(ram)) {
         const u32 part = sdk::modff(frame).first;
         if (!(F::raw(part) < real(ram, 0x355DC4)) && at < count - 1) {
+            first_pose(ram, call, id, cache + 4, u32(at) + 1);
             // The quads 1, 7, 8.. are rotations; 0, 1, 6 and 22 (from the end) are plain vectors.
             for (u32 k = 0; k < 23; k++) {
                 const u32 a = rec + 0x10 * k, b = a + 0x170, to = out_at + 0x10 * k;

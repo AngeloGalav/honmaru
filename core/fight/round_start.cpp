@@ -561,7 +561,12 @@ void trails_start(std::span<u8> ram, StepCall call, u32 f0, u32 f1) {
     }
 }
 
-// ---- the crowd's poses, sampled once ---------------------------------------------------------------------
+// ---- the first poses, sampled once -----------------------------------------------------------------------
+
+// The original samples all of them here, some thousand in one frame. A pose hangs on nothing but its motion, its frame and the motion's
+// mode (at a whole frame the fighter's state makes no difference), so here each gets a mark, with the mode, and is sampled when it is first
+// read. The mark stands in the pose's first word, which is a 16-bit number made a float: never this.
+constexpr u32 kPoseWaits = 0x7FC0DEA0;
 
 void first_poses_cache(std::span<u8> ram, StepCall call) {
     const Out out{ram, call};
@@ -607,9 +612,24 @@ u32 first_poses_add(std::span<u8> ram, StepCall call, u32 to, u32 end, u32 recor
     wr32(ram, at + 0xC, frames);
     to = at + 0x10;
     for (u32 i = 0; i < frames; i++, to += 0x170)
-        Out{ram, call}(0x1852E0, {rd32(ram, record), to, f, rd32(ram, record + 0x28) >> 31}, {num(s32(i)).bits});
+        wr32(ram, to, kPoseWaits | rd32(ram, record + 0x28) >> 31);
     wr32(ram, kCount, rd32(ram, kCount) + 1);
     return to;
+}
+
+void first_pose(std::span<u8> ram, StepCall call, u32 motion, u32 first, u32 i) {
+    const u32 to = first + 0x170 * i, mark = rd32(ram, to);
+    if ((mark & ~1u) == kPoseWaits)
+        Out{ram, call}(0x1852E0, {motion, to, fighter(ram, 0), mark & 1}, {num(s32(i)).bits});
+}
+
+void first_poses_finish(std::span<u8> ram, StepCall call) {
+    const u32 table = rd32(ram, 0x357BF8), n = rd32(ram, 0x357464);
+    for (u32 k = 0; k < n; k++) {
+        const u32 motion = rd32(ram, table + 8 * k), at = rd32(ram, table + 8 * k + 4);
+        for (u32 i = 0; i < rd32(ram, at); i++)
+            first_pose(ram, call, motion, at + 4, i);
+    }
 }
 
 void motion_pose_world(std::span<u8> ram, StepCall call, u32 f, u32 t) {
