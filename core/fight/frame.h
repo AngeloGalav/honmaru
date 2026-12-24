@@ -446,6 +446,9 @@ void flow_fill_39b128_records(std::span<u8> ram, u32 p);
 // Then, while s32@u32@(t3+0x1C) > 0, that many 12-byte records copy from u32@(t3+0x24) with
 // stride 0x60 to the destination with stride 0xC.
 void flow_record_sample_write(std::span<u8> ram, u32 f);
+// Its two halves: the next record's place (0: the fighter has no cloth), and the cloth's points, of the rig's block, into it.
+u32 flow_record_sample_next(std::span<u8> ram, u32 f);
+void flow_record_sample_copy(std::span<u8> ram, u32 block, u32 to);
 // fn @ 0x25DAB0(a, p): sets u32@(u32@0x357468 + 8) = p (the demo recorder block), then, when
 // signed u32@(a+0x3C) < 3, sets u16@p = 0, else u16@(p+2) = 0x40 (meaning unknown).
 void flow_set_357468_8_flag(std::span<u8> ram, u32 a, u32 p);

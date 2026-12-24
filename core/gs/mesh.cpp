@@ -349,7 +349,7 @@ std::atomic<u64> g_ids{0};
 constexpr bool kFrontIsNegative = true; // of add()'s triangles, y down
 } // namespace
 
-std::shared_ptr<const Mesh> stage_model(ByteSpan ram, u32 at) {
+static std::shared_ptr<Mesh> read_model(ByteSpan ram, u32 at, std::vector<MovingModel::Piece>* where) {
     const auto word = [&](u32 a) { return a <= ram.size() - 4 ? rd32(ram, a) : 0; };
     const auto real = [&](u32 a) { return a <= ram.size() - 4 ? rdf(ram, a) : 0.0f; };
     const u32 pieces = word(at + 0x08), tags = word(at + 0x14);
@@ -404,6 +404,8 @@ std::shared_ptr<const Mesh> stage_model(ByteSpan ram, u32 at) {
                 all.push_back(how);
         }
         add(*mesh, part, base, n, turn, 1);
+        if (where)
+            where->push_back({head, part.count ? s32(mesh->parts.size()) - 1 : -1});
     }
     if (mesh->parts.empty())
         return nullptr;
@@ -411,6 +413,44 @@ std::shared_ptr<const Mesh> stage_model(ByteSpan ram, u32 at) {
         mesh->normals.clear();
     mesh->id = ++g_ids, mesh->calls = pieces;
     return mesh;
+}
+
+std::shared_ptr<const Mesh> stage_model(ByteSpan ram, u32 at) { return read_model(ram, at, nullptr); }
+
+void MovingModel::read(ByteSpan ram, u32 at) {
+    pieces.clear();
+    if ((mesh = read_model(ram, at, &pieces)))
+        mesh->moving = true;
+}
+std::shared_ptr<const Mesh> MovingModel::drawn(ByteSpan ram, u32 at, bool last) {
+    if (!mesh)
+        return nullptr;
+    std::shared_ptr<Mesh> it = last ? std::move(mesh) : std::make_shared<Mesh>(*mesh);
+    if (!last)
+        it->id = ++g_ids;
+    s32 before = -1;
+    for (const Piece& p : pieces) {
+        if (p.part < 0)
+            continue;
+        MeshPart& part = it->parts[size_t(p.part)];
+        bool same = true;
+        for (u32 k = 0; k < 5; k++)
+            for (u32 j = 0; j < 3; j++) {
+                const u32 v = rd32(ram, p.head + 16 * k + 4 * j);
+                if (p.part != before)
+                    part.head[k][j] = v;
+                same &= part.head[k][j] == v;
+            }
+        // Pieces that were alike are not any more, or two parts are now: another set of parts.
+        if (!same || (p.part != before && p.part > 0 && std::memcmp(it->parts[size_t(p.part) - 1].head, part.head, sizeof part.head) == 0)) {
+            const auto anew = read_model(ram, at, nullptr);
+            if (anew)
+                anew->moving = true;
+            return anew;
+        }
+        before = p.part;
+    }
+    return it;
 }
 
 u32 stage_model_sum(ByteSpan ram, u32 at) {

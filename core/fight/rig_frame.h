@@ -7,6 +7,7 @@
 
 #include "base/bytes.h"
 #include "fight/skeleton_steps.h"
+#include "gs/mesh.h"
 #include "platform/platform.h"
 
 namespace t4r::fight {
@@ -21,12 +22,18 @@ bool rig_frame_step(std::span<u8> ram, u32 rig, u32 a1, u32 sp, StepCall call);
 // waits. Only from fight_frame's cloth_may on: the entrances call the motion step too, and nobody waits there. fight_frame's end waits
 // (cloth_done) unless it was said that somebody does later: the game, before the drawing of the cloth ends and before its next step.
 // No helper, or calls that are not the table's: all at once, as the original.
-void cloth_later(bool later);
+// `read`: what the helper reads the cloth's model with once it is worked out (gs::MovingModel::read; the graphics are not this library's).
+using ClothRead = void (*)(gs::MovingModel& to, ByteSpan ram, u32 at);
+void cloth_later(ClothRead read);
 void cloth_may();
 void cloth_gather(StepCall call);
+// Whether the fighter's cloth was gathered: then its sample for the replay (0x26AA50) is taken by the helper too, when the cloth is worked out.
+bool cloth_record(std::span<u8> ram, u32 fighter);
 void cloth_start(std::span<u8> ram);
 void cloth_done();
 void cloth_over();
 bool cloth_going();
+// The model of the rig's cloth, read by the helper; null: it was not at it in this frame. After cloth_over, in the drawing.
+gs::MovingModel* cloth_model(u32 rig);
 
 } // namespace t4r::fight

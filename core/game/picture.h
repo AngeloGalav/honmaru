@@ -59,7 +59,8 @@ private:
     class Models final : public gs::ModelSink {
       public:
         explicit Models(Stock& stock) : stock_(stock), stage_(&stock.sets[0]), now_(stage_) {}
-        bool has(ByteSpan ram, u32 model, bool moving) override;
+        bool has(ByteSpan ram, u32 model) override;
+        bool has_moving(ByteSpan ram, u32 model, gs::MovingModel& from, u32 which, bool last) override;
         bool lit() const override { return !last_->shades.empty(); }
         u32 add(const gs::ModelAt& at) override { return drawn(at), u32(to->size() - 1); }
         u32 add_later(const gs::ModelAt& at) override {
@@ -120,9 +121,16 @@ private:
             std::vector<u16> pages; // of the images its looks are made of
             std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks;
         };
+        struct Moving { // its materials the last time, which hold as long as its headers and the images do
+            std::vector<gs::MeshPart> parts;
+            u32 made = 0;
+            std::vector<u16> pages;
+            std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks;
+        };
         struct Set { // an owner's
             gs::Images images;
             std::unordered_map<u32, Known> known;
+            std::unordered_map<u64, Moving> moving; // by the model and which
             std::mutex lock;
         };
 

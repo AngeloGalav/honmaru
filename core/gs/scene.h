@@ -53,6 +53,7 @@ struct FlatLook {
     bool linear = false;
 };
 
+struct MovingModel; // gs/mesh.h
 class ModelSink {
   public:
     virtual ~ModelSink() = default;
@@ -66,8 +67,10 @@ class ModelSink {
     virtual void image(ByteSpan ram, u32 data, u32 bytes, u32 place, u32 width, u32 format, u32 w, u32 h, u32 x, u32 y) = 0;
     // Triangles, three corners each, or sprites, two; the number for the list, or ~0: the texture is none of the owner's.
     virtual u32 add_flat(const FlatLook& look, std::span<const FlatCorner> corners) = 0;
-    // Whether the model at `model` can be drawn so. `moving`: its corners are other ones each frame.
-    virtual bool has(ByteSpan ram, u32 model, bool moving = false) = 0;
+    // Whether the model at `model` can be drawn so.
+    virtual bool has(ByteSpan ram, u32 model) = 0;
+    // The same of one that moves; `which` of the times it is drawn in a frame, and whether that is the last. For the first, `from` is read if it is empty.
+    virtual bool has_moving(ByteSpan ram, u32 model, MovingModel& from, u32 which, bool last) = 0;
     // Whether the one `has` was asked about last is lit or mirrors: else nobody reads ModelAt's world, view, lamps and lights.
     virtual bool lit() const = 0;
     // That one's number in the frame, for the mark.

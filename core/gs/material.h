@@ -45,7 +45,7 @@ class Images {
     bool put_one(ByteSpan ram, u32 data, u32 bytes, u32 place, u32 width, u32 psm, u32 w, u32 h, u32 x, u32 y);
     // What a part is drawn with, or null: its texture is none of these images. `pages`: where its tiles lie, added to what is there.
     // `used`: the least and the greatest s and t of the part's corners, where a header may name more than the images there are.
-    std::shared_ptr<const Material> material(const MeshPart& part, std::vector<u16>& pages, const float (*used)[2] = nullptr);
+    std::shared_ptr<const Material> material(const MeshPart& part, std::vector<u16>& pages, const float (*used)[2] = nullptr, bool* cut = nullptr);
     u32 now() const { return now_; }
     bool changed(const std::vector<u16>& pages, u32 since) const; // whether another image came to one of them
 

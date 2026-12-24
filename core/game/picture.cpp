@@ -21,19 +21,11 @@ constexpr auto kPreparedTime = std::chrono::milliseconds(3);
 bool GamePicture::Models::look(Known& k) {
     gs::Images& images = now_->images;
     if (!k.looks || images.changed(k.pages, k.made)) {
-        if (!k.mesh->moving)
-            made++;
+        made++;
         k.pages.clear();
         auto looks = std::make_shared<std::vector<std::shared_ptr<const gs::Material>>>();
-        for (const gs::MeshPart& p : k.mesh->parts) {
-            float used[2][2] = {{1e9f, -1e9f}, {1e9f, -1e9f}};
-            for (u32 c = p.first; k.mesh->moving && c < p.first + p.count; c++) {
-                const gs::MeshCorner& at = k.mesh->corners[k.mesh->order[c]];
-                used[0][0] = std::min(used[0][0], at.s), used[0][1] = std::max(used[0][1], at.s);
-                used[1][0] = std::min(used[1][0], at.t), used[1][1] = std::max(used[1][1], at.t);
-            }
-            looks->push_back(images.material(p, k.pages, k.mesh->moving && p.count && !p.scrolls ? used : nullptr));
-        }
+        for (const gs::MeshPart& p : k.mesh->parts)
+            looks->push_back(images.material(p, k.pages));
         k.looks = std::move(looks), k.made = images.now();
     }
     last_ = k.mesh, looks_ = k.looks;
@@ -71,19 +63,15 @@ gs::Geometry::Model& GamePicture::Models::drawn(const gs::ModelAt& at) {
     return m;
 }
 
-bool GamePicture::Models::has(ByteSpan ram, u32 model, bool moving) {
+bool GamePicture::Models::has(ByteSpan ram, u32 model) {
     model &= 0x1FFFFFFF;
     const auto held = hold();
-    if (!moving && to->size() < 0xFFFF) // the stage has many a model more than once
+    if (to->size() < 0xFFFF) // the stage has many a model more than once
         if (const auto e = now_->known.find(model); e != now_->known.end() && e->second.seen == stock_.frames && e->second.mesh)
             return look(e->second), true;
     const u32 sum = gs::stage_model_sum(ram, model);
     if (sum == 0 || to->size() >= 0xFFFF)
         return false;
-    if (moving) {
-        Known k{sum, gs::stage_model(ram, model), 0, 0, {}, nullptr};
-        return k.mesh && (const_cast<gs::Mesh&>(*k.mesh).moving = true) && look(k);
-    }
     Known& k = now_->known[model];
     if (k.sum != sum)
         k = {sum, gs::stage_model(ram, model), 0, 0, {}, nullptr};
@@ -91,6 +79,40 @@ bool GamePicture::Models::has(ByteSpan ram, u32 model, bool moving) {
     if (!k.mesh)
         return false;
     look(k); // the shadows' picture has no material yet
+    return true;
+}
+
+bool GamePicture::Models::has_moving(ByteSpan ram, u32 model, gs::MovingModel& from, u32 which, bool last) {
+    model &= 0x1FFFFFFF;
+    if (to->size() >= 0xFFFF)
+        return false;
+    if (!from.mesh && which == 0)
+        from.read(ram, model);
+    const auto mesh = from.drawn(ram, model, last);
+    if (!mesh)
+        return false;
+    const auto held = hold();
+    Moving& m = now_->moving[u64(model) << 8 | which];
+    const auto alike = [](const gs::MeshPart& a, const gs::MeshPart& b) { return std::memcmp(a.head, b.head, sizeof a.head) == 0 && a.prim == b.prim; };
+    if (!m.looks || now_->images.changed(m.pages, m.made) || !std::equal(m.parts.begin(), m.parts.end(), mesh->parts.begin(), mesh->parts.end(), alike)) {
+        m.pages.clear(), m.parts = mesh->parts;
+        auto looks = std::make_shared<std::vector<std::shared_ptr<const gs::Material>>>();
+        bool cut = false; // by the corners' places, which may be others in the next frame
+        for (const gs::MeshPart& p : mesh->parts) {
+            float used[2][2] = {{1e9f, -1e9f}, {1e9f, -1e9f}};
+            for (u32 c = p.first; c < p.first + p.count; c++) {
+                const gs::MeshCorner& at = mesh->corners[mesh->order[c]];
+                used[0][0] = std::min(used[0][0], at.s), used[0][1] = std::max(used[0][1], at.s);
+                used[1][0] = std::min(used[1][0], at.t), used[1][1] = std::max(used[1][1], at.t);
+            }
+            looks->push_back(now_->images.material(p, m.pages, p.count && !p.scrolls ? used : nullptr, &cut));
+        }
+        last_ = mesh, looks_ = std::move(looks), m.made = now_->images.now();
+        const bool all = std::find(looks_->begin(), looks_->end(), nullptr) == looks_->end();
+        m.looks = all && !cut ? looks_ : nullptr;
+        return all;
+    }
+    last_ = mesh, looks_ = m.looks;
     return true;
 }
 
@@ -150,7 +172,8 @@ void GamePicture::prepare(ByteSpan ram, const Canvas& cv) {
         }
         void image(ByteSpan, u32, u32, u32, u32, u32, u32, u32, u32, u32) override {}
         u32 add_flat(const gs::FlatLook&, std::span<const gs::FlatCorner>) override { return ~0u; }
-        bool has(ByteSpan r, u32 model, bool moving) override { const bool is = of.stage_.has(r, model, moving); return tell(), is; }
+        bool has(ByteSpan r, u32 model) override { const bool is = of.stage_.has(r, model); return tell(), is; }
+        bool has_moving(ByteSpan, u32, gs::MovingModel&, u32, bool) override { return false; }
         bool lit() const override { return false; }
         u32 add(const gs::ModelAt&) override { return ~0u; }
         u32 add_later(const gs::ModelAt&) override { return ~0u; }

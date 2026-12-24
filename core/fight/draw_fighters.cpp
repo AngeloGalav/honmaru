@@ -224,7 +224,7 @@ struct ClothSide {
         if (to)
             to->owner(cloth), list_textures(ram, images);
     }
-    bool model(ByteSpan ram, gs::ModelSink* to) const { return to && (to->owner(cloth), to->has(ram, rd32(ram, cloth + 0x98), true)); }
+    bool model(ByteSpan ram, gs::ModelSink* to, gs::MovingModel& from) const { return to->owner(cloth), to->has_moving(ram, rd32(ram, cloth + 0x98), from, set % 2, set % 2); }
 };
 struct ClothsLater { // those whose place in the list is kept, and whose corners a helper is still at
     u32 n = 0;
@@ -256,12 +256,13 @@ void draw_cloth(std::span<u8> ram, StepCall call, u32 rig) {
     light[3].v[3] = rd32(ram, cloth + 0x74);
     if (later)
         s_later.of[s_later.n].rig = rig;
+    gs::MovingModel here;
     bool textured = false; // the packets' way: its texture is there
     for (u32 side = 0; side < 2; side++) {
         const ClothSide it(ram, rig, side);
         if (!later && it.own(ram))
             it.textures(ram, to), textured = false;
-        if (later || it.model(ram, to)) {
+        if (later || (to && it.model(ram, to, here))) {
             gs::ModelAt at = model_at(place, screen, lamps, light, view);
             at.scroll[0] = ee::to_host(eye.v[0]), at.scroll[1] = ee::to_host(eye.v[1]), at.turned = u16(eye.v[3]) != 0, at.cut = false;
             const u32 number = later ? to->add_later(at) : to->add(at);
@@ -299,11 +300,14 @@ void draw_cloth_over(std::span<u8> ram, StepCall call) {
     for (u32 k = 0, n = std::exchange(s_later.n, 0); k < n; k++) {
         const auto& one = s_later.of[k];
         bool all = true;
+        gs::MovingModel here, *from = cloth_model(one.rig);
+        if (!from)
+            from = &here;
         for (u32 side = 0; side < 2; side++) { // both with the textures as they are at its turn
             const ClothSide it(ram, one.rig, side);
             if (it.own(ram))
                 it.textures(ram, to);
-            const bool is = it.model(ram, to);
+            const bool is = it.model(ram, to, *from);
             to->came(one.number[side], is), all &= is;
         }
         to->owner(0);

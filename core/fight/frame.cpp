@@ -1134,18 +1134,20 @@ void flow_fill_39b128_records(std::span<u8> ram, u32 p) {    const s32 n = s32(r
 }
 
 void flow_record_sample_write(std::span<u8> ram, u32 f) {
+    if (const u32 to = flow_record_sample_next(ram, f))
+        flow_record_sample_copy(ram, rd32(ram, rd32(ram, rd32(ram, f + 0xF08) + 0x1BC) + 0x1C), to);
+}
+u32 flow_record_sample_next(std::span<u8> ram, u32 f) {
     const u32 obj = rd32(ram, f + 0xF08);
-    if (obj == 0)
-        return;
-    const u32 hdr = rd32(ram, obj + 0x1BC);
-    if (hdr == 0)
-        return;
-    const u32 t3 = rd32(ram, hdr + 0x1C);
+    if (obj == 0 || rd32(ram, obj + 0x1BC) == 0)
+        return 0;
     const u32 side = u32(s32(s16(rd16(ram, f + 0x3C))));
     const u32 slot_addr = 0x2E0748 + 4 * side;
     const u32 slot = (rd32(ram, slot_addr) + 1) % 0x12C;  // the divu keeps the remainder
     wr32(ram, slot_addr, slot);
-    const u32 dest = 0x1D840C0 + 0x57E40 * side + 0x4B0 * slot;  // the two mults, low 32 bits
+    return 0x1D840C0 + 0x57E40 * side + 0x4B0 * slot;  // the two mults, low 32 bits
+}
+void flow_record_sample_copy(std::span<u8> ram, u32 t3, u32 dest) {
     const s32 count = s32(rd32(ram, t3 + 0x1C));
     if (count <= 0)  // the blez; the destination addu rides its delay slot
         return;

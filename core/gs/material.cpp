@@ -170,7 +170,7 @@ template <class F> void Images::read(u32 place, u32 width, u32 psm, const Rect& 
         }
 }
 
-std::shared_ptr<const Material> Images::material(const MeshPart& part, std::vector<u16>& pages, const float (*used)[2]) {
+std::shared_ptr<const Material> Images::material(const MeshPart& part, std::vector<u16>& pages, const float (*used)[2], bool* cut_to) {
     const auto reg = [&](u32 k) { return part.head[k][0] | u64(part.head[k][1]) << 32; };
     // The usual header: the blend, the texture's edges, the texture and the test, in this order.
     if ((part.head[0][2] & 0xFFFF) != 0xE68E || (part.head[1][2] & 0x7F) != 0x42 || (part.head[4][2] & 0x7F) != 0x47 || part.prim >> 9 & 1)
@@ -201,6 +201,8 @@ std::shared_ptr<const Material> Images::material(const MeshPart& part, std::vect
             return nullptr;
         texels = lies(place, width, psm, r, pages);
         if (!texels && used && u.mode < 3 && v.mode < 3) { // then only what the corners use has to be there
+            if (cut_to)
+                *cut_to = true;
             const auto cut = [](Axis& a, int& from, int& n, const float (&of)[2]) {
                 if (a.mode != 2 && (of[0] < -0.001f || of[1] > 1.001f)) // it repeats
                     return false;

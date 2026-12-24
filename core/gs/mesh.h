@@ -95,6 +95,19 @@ struct MeshPlace {
 std::shared_ptr<const Mesh> bake(ByteSpan block, u32 base, u32 offset); // VIF1's double buffer as it is
 // A model of a stage's file (docs/formats/stage_geometry.md §1.4) at `at` of the RAM, or null: it is lit, mirrors or is not such a model.
 std::shared_ptr<const Mesh> stage_model(ByteSpan ram, u32 at);
+// One whose corners are other ones each frame, drawn more than once in it with other headers (the cloth's two sides): the corners are read once,
+// maybe on another thread, the headers when it is drawn.
+struct MovingModel {
+    struct Piece {
+        u32 head = 0;  // its header's place
+        s32 part = -1; // in the mesh; none: it has no triangle
+    };
+    std::shared_ptr<Mesh> mesh; // none: it can't be read
+    std::vector<Piece> pieces;
+    void read(ByteSpan ram, u32 at);
+    // With the headers as they are now. `last`: nobody asks again, the corners go with it.
+    std::shared_ptr<const Mesh> drawn(ByteSpan ram, u32 at, bool last);
+};
 // Whether what lies at `at` is still what a mesh was made of: a sum of some of its words, 0 for no model.
 u32 stage_model_sum(ByteSpan ram, u32 at);
 

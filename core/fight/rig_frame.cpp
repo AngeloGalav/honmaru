@@ -9,6 +9,7 @@
 #include "base/ee_float.h"
 #include "base/rounding.h"
 #include "fight/dispatch.h"
+#include "fight/frame.h"
 #include "fight/real.h"
 #include "fight/rig_builder.h"
 #include "fight/vec4.h"
@@ -50,7 +51,7 @@ V4 neg3(const V4& v) {
 u32 zero_w(u32 w) { return ee::sub(w, w); }
 
 struct Cloth {
-    u32 s1 = 0, s2 = 0, a1 = 0;
+    u32 s1 = 0, s2 = 0, a1 = 0, rig = 0, record = 0; // the place of the replay's sample
     bool build = false;
     vec::Mat frame, inverse;
 };
@@ -84,20 +85,28 @@ void work(std::span<u8> ram, const Cloth& it) {
 }
 
 struct Cloths {
-    bool later = false, may = false, gathering = false, going = false;
+    ClothRead later = nullptr;
+    bool may = false, gathering = false, going = false;
     u32 n = 0;
     Cloth of[2];
+    gs::MovingModel models[2];
     std::span<u8> ram;
 };
 T4R_THREAD_LOCAL Cloths s_cloths; // the game's thread's; the helper is handed a pointer to it
 
 } // namespace
 
-void cloth_later(bool later) { s_cloths.later = later; }
+void cloth_later(ClothRead read) { s_cloths.later = read; }
 bool cloth_going() { return s_cloths.going; }
 void cloth_may() { s_cloths.may = true; }
 void cloth_gather(StepCall call) {
     s_cloths.gathering = s_cloths.may && !s_cloths.going && side().any() && call == hook_call_f && !exact_picture;
+}
+bool cloth_record(std::span<u8> ram, u32 fighter) {
+    if (!s_cloths.gathering || !s_cloths.n || s_cloths.of[s_cloths.n - 1].rig != rd32(ram, fighter + 0xF08))
+        return false;
+    s_cloths.of[s_cloths.n - 1].record = flow_record_sample_next(ram, fighter);
+    return true;
 }
 void cloth_start(std::span<u8> ram) {
     Cloths& all = s_cloths;
@@ -109,7 +118,18 @@ void cloth_start(std::span<u8> ram) {
     side().start(Side::kCloth, all.n, [&all](u32 k) {
         const ee::Chopping chopping;
         work(all.ram, all.of[k]);
+        if (all.of[k].record)
+            flow_record_sample_copy(all.ram, all.of[k].s2, all.of[k].record);
+        const u32 cloth = 0x1CDFAF0 + 0xC0 * rd32(all.ram, all.of[k].rig + 0x174);
+        if (all.models[k].mesh = nullptr; all.later && rd32(all.ram, cloth + 0x84) != 0)
+            all.later(all.models[k], all.ram, rd32(all.ram, cloth + 0x98) & 0x1FFFFFFF);
     });
+}
+gs::MovingModel* cloth_model(u32 rig) {
+    for (u32 k = 0; k < std::size(s_cloths.of); k++)
+        if (s_cloths.of[k].rig == rig && s_cloths.models[k].mesh)
+            return &s_cloths.models[k];
+    return nullptr;
 }
 void cloth_done() {
     s_cloths.may = false;
@@ -176,7 +196,7 @@ bool rig_frame_step(std::span<u8> ram, u32 rig, u32 a1, u32 sp, StepCall call) {
     vec::store_m(ram, (sp + 0x40) & ~15u, vec::rigid_inverse(vec::load_m(ByteSpan(ram), sp & ~15u)));
 
     // Hand the frame over and run the builder (spec §3).
-    Cloth it{s1, s2, a1, out(kPadActiveP2, {}) != 0 || ram[s2 + 1] != 0, vec::load_m(ByteSpan(ram), sp & ~15u), vec::load_m(ByteSpan(ram), (sp + 0x40) & ~15u)};
+    Cloth it{s1, s2, a1, rig, 0, out(kPadActiveP2, {}) != 0 || ram[s2 + 1] != 0, vec::load_m(ByteSpan(ram), sp & ~15u), vec::load_m(ByteSpan(ram), (sp + 0x40) & ~15u)};
     if (it.build)
         wr32(ram, s2 + 0x34, sp);
     if (s_cloths.gathering && s_cloths.n < std::size(s_cloths.of)) {
