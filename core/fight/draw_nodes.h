@@ -16,6 +16,10 @@ namespace t4r::fight {
 // Where the models that can be drawn without packets go, on this thread; null: all of them as the original does.
 void draw_models_to(gs::ModelSink* sink);
 gs::ModelSink* draw_models();
+// A frame nobody will see: the routines run for what they leave in the game's memory (docs/specs/native_scene.md), and what only makes the picture is
+// left out. The sink says yes to all it is asked.
+void draw_unseen(bool is);
+bool draw_unseen();
 // The sink for the stage's own objects when they are prepared beside this thread (platform/side.h); null: they are not. For a frame at a time.
 void draw_beside(gs::ModelSink* sink, gs::ModelSink* flocks);
 void draw_beside_over(std::span<u8> ram, StepCall call); // waits for it: before the frame's list ends

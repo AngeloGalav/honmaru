@@ -266,7 +266,7 @@ u32 Game::quit_chord(u32 pad, bool& held) {
     return now ? pad & ~kBoth : pad; // a frame without either, then both
 }
 
-Game::Shown Game::frame(u32 pad, std::optional<u32> second) {
+Game::Shown Game::frame(u32 pad, std::optional<u32> second, bool seen) {
     pad = quit_chord(pad, chord_[0]);
     if (second)
         second = quit_chord(*second, chord_[1]);
@@ -297,6 +297,12 @@ Game::Shown Game::frame(u32 pad, std::optional<u32> second) {
     if (mode() == 8) { // the film's own picture comes next
         ++frame_;
         return {.pixels = px_.data()};
+    }
+    if (!seen && pass()) {
+        spent_.draw += us(t1, Clock::now());
+        ++frame_;
+        wr32(ram_, 0x2D6C40, 0); // as below
+        return {.unseen = true};
     }
     gs::Painter* const painter = on_.painter();
     Canvas cv = painter ? Canvas(*painter) : Canvas(px_.data(), kWidth, kHeight);
@@ -372,6 +378,23 @@ void Game::draw_scene(const Canvas& cv) {
     picture_->wide = on_.wide_stories() || !story_scene();
     fight::dispatch_set_outside(main_menu_outside);
     picture_->draw(ram_, cv);
+}
+
+bool Game::pass() {
+    const u32 state = rd32(ram_, kState);
+    // A fight as it is drawn below: no story scene, no heading, no change of mode.
+    if (!on_.painter() || !picture_ || mode() != 4 || shown_mode_ != 4 || state < 10 || state == 0x17 || state == 28)
+        return false;
+    picture_->helped = on_.helper() || on_.second_helper();
+    fight::dispatch_set_outside(main_menu_outside);
+    if (!picture_->pass(ram_))
+        return false;
+    ++picture_frame;
+    HudLists::reset(ram_);
+    fight::icons_empty(ram_);
+    if (constexpr u32 kFontsSlot = 0x4B; fight::dispatch(ram_, 0x201A88, &kFontsSlot, 1).v0 != 0)
+        fight::dispatch(ram_, 0x1EF390, nullptr, 0);
+    return true;
 }
 
 void Game::draw(const Canvas& cv) {

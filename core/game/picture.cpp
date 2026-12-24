@@ -216,6 +216,26 @@ void GamePicture::prepare(ByteSpan ram, const Canvas& cv) {
     stage_.to = nullptr;
 }
 
+bool GamePicture::pass(std::span<u8> ram) {
+    constexpr u32 kFresh = 0x356C0C, kQueued = 0x357434; // the stage's textures, the people's: they are to come
+    if (!models || fight::exact_picture || stage_.to == nullptr || rd32(ram, kFresh) != 0 || rd32(ram, kQueued) != 0)
+        return false;
+    stock_.put_back();
+    fight::dispatch_set_sp(0x01FFFF00);
+    fight::dispatch(ram, 0x1FFA70, nullptr, 0);
+    Unseen none(stage_);
+    stock_.shared = helped;
+    fight::draw_unseen(true);
+    fight::draw_beside(helped ? &none : nullptr, helped ? &none : nullptr);
+    fight::draw_models_to(&none);
+    fight::draw_list_open(true);
+    fight::draw_frame(ram, fight::hook_call_f);
+    fight::draw_list_open(false);
+    fight::draw_models_to(nullptr), fight::draw_beside(nullptr, nullptr);
+    fight::draw_unseen(false);
+    return true;
+}
+
 size_t GamePicture::send(ByteSpan ram) {
     size_t tags = 0;
     for (const u32 list : {fight::kDrawList, fight::kDrawFrame}) {

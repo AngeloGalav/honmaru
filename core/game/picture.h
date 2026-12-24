@@ -32,6 +32,8 @@ public:
     GamePicture(Workers& workers, gs::Painter* painter) : gs_(&workers, painter ? painter->direct() : nullptr), geometry_(gs_) {}
     // One frame, 640 by 448, from the RAM the ported code runs on. The caller has set the dispatcher's outside.
     void draw(std::span<u8> ram, const Canvas& cv);
+    // The same for one nobody sees: what the drawing leaves in the RAM, and nothing for the painter. Not every frame can be: false, and nothing is done.
+    bool pass(std::span<u8> ram);
     // Some of the next fight's models and textures, a frame of the VS screen; and that no such fight comes.
     void prepare(ByteSpan ram, const Canvas& cv);
     void prepare_none() { if (prepare_.begun()) prepare_.reset(), told_.clear(), stock_.ready = false, stock_.put_back(); }
@@ -153,6 +155,35 @@ private:
         bool same_flat(const gs::FlatLook& look) const { return flat_.made && flat_.of == now_ && flat_.look == look && !now_->images.changed(flat_.pages, flat_.when); }
         std::shared_ptr<const gs::Mesh> last_;
         std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks_;
+    };
+    // Of a frame nobody sees: it says yes to all, and only takes the images that come to the stage and stay there.
+    class Unseen final : public gs::ModelSink {
+      public:
+        explicit Unseen(Models& images) : images_(images) {}
+        void owner(u32 of) override { of_ = of; }
+        void textures_anew() override { images_.owner(of_), images_.textures_anew(), images_.owner(0); }
+        void textures(ByteSpan ram, u32 at, u32 bytes) override { if (of_ == 0 || of_ == kPeople) images_.owner(of_), images_.textures(ram, at, bytes), images_.owner(0); }
+        void image(ByteSpan, u32, u32, u32, u32, u32, u32, u32, u32, u32) override {}
+        u32 add_flat(const gs::FlatLook&, std::span<const gs::FlatCorner>) override { return 0; }
+        bool more_flat(u32, const gs::FlatLook&, std::span<const gs::FlatCorner>) override { return true; }
+        bool has(ByteSpan, u32) override { return true; }
+        bool has_moving(ByteSpan, u32, gs::MovingModel&, u32, bool) override { return true; }
+        bool lit() const override { return false; }
+        u32 add(const gs::ModelAt&) override { return 0; }
+        u32 add_later(const gs::ModelAt&) override { return 0; }
+        void came(u32, bool) override {}
+        bool has_posed(ByteSpan, u32, u32, u32, u32) override { return true; }
+        u32 add_posed(const gs::ModelAt&, const gs::MeshSkin&) override { return 0; }
+        u32 add_shadow_start() override { return 0; }
+        u32 add_keep(u32) override { return 0; }
+        u32 add_shadow_end(u32) override { return 0; }
+        u32 add_jointed(const gs::ModelAt&, const gs::MeshJoints&) override { return 0; }
+        u32 add_group(u32) override { return 0; }
+        void group(u32) override {}
+
+      private:
+        Models& images_;
+        u32 of_ = 0; // set by the game's thread alone: a helper draws the stage's own
     };
     // What both sinks of a frame draw from. The one beside the game's thread keeps to the stage's set and never asks for a new one.
     struct Stock {

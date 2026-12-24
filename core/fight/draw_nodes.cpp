@@ -291,6 +291,12 @@ T4R_THREAD_LOCAL gs::ModelSink* s_models = nullptr;
 void draw_models_to(gs::ModelSink* sink) { s_models = sink, pen_reset(); }
 gs::ModelSink* draw_models() { return s_models; }
 
+namespace {
+T4R_THREAD_LOCAL bool s_unseen = false;
+}
+void draw_unseen(bool is) { s_unseen = is; }
+bool draw_unseen() { return s_unseen; }
+
 void list_textures(ByteSpan ram, u32 tag) {
     const u32 word = rd32(ram, tag), id = word >> 28 & 7;
     u32 at = id == 0 || id == 3 || id == 4 ? rd32(ram, tag + 4) : tag + 16;
@@ -360,6 +366,8 @@ static u32 plain_node(ByteSpan ram, u32 node, PlainView& v, gs::ModelSink& to);
 bool draw_node_plain(std::span<u8> ram, u32 node, PlainView& v) {
     if (!s_models || exact_picture)
         return false;
+    if (s_unseen)
+        return true;
     const u32 number = plain_node(ram, node, v, *s_models);
     if (number != ~0u)
         draw_model_mark(ram, number);
@@ -807,6 +815,7 @@ namespace {
 // the lamps, the table of the fighters' places) stays as it is from here to the frame's end, and what is written (their own words and links) nobody else reads.
 struct Beside {
     gs::ModelSink* to = nullptr;
+    bool unseen = false; // s_unseen, for the other thread
     bool going = false, never = false; // never: a model that needs packets was among them, in this program's run
     u32 roots[gs::ModelSink::kGroups] = {};
     StageWalk* walks[gs::ModelSink::kGroups] = {};
@@ -822,7 +831,7 @@ T4R_THREAD_LOCAL Beside s_beside;
 // The flocks the same way, as one group.
 struct FlocksBeside {
     gs::ModelSink* to = nullptr;
-    bool going = false;
+    bool unseen = false, going = false;
     std::span<u8> ram;
     std::vector<Ring> rings;
     std::vector<Field> fields;
@@ -831,7 +840,7 @@ struct FlocksBeside {
     void start(std::span<u8> all, const Out& out) { // in their turn
         ram = all, rings.clear(), fields.clear(), missed.clear();
         each_flock(ram, [&](u32 flock) { is_ring(ram, flock) ? rings.emplace_back(out, flock).begin(out) : fields.emplace_back(out, flock).begin(out); });
-        going = true;
+        unseen = s_unseen, going = true;
         t4r::side().start(Side::kFlocks, 1, [this](u32) { work(); });
     }
     void work() {
@@ -854,7 +863,7 @@ struct FlocksBeside {
                 continue;
             wr32(ram, last + 0x88, node), wr32(ram, node + 0x88, 0);
             last = node;
-            if (plain_node(ram, node, view, *to) == ~0u)
+            if (!unseen && plain_node(ram, node, view, *to) == ~0u)
                 missed.push_back(node);
         }
         wr32(ram, root + 0xC4, last);
@@ -874,7 +883,7 @@ bool Beside::start(std::span<u8> all) {
         }
     }
     missed.clear();
-    going = true;
+    unseen = s_unseen, going = true;
     t4r::side().start(Side::kStage, 1, [this](u32) { work(); }); // one part: the sink takes the groups in turn
     return true;
 }
@@ -895,7 +904,7 @@ void Beside::work() {
                 return;
             wr32(ram, last + 0x88, node), wr32(ram, node + 0x88, 0);
             last = node;
-            if (plain_node(ram, node, view, *to) == ~0u)
+            if (!unseen && plain_node(ram, node, view, *to) == ~0u)
                 missed.push_back(node);
         });
         wr32(ram, root + 0xC4, last);

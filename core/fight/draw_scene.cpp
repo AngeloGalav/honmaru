@@ -410,6 +410,8 @@ void cast_shadow(std::span<u8> ram, u32 fighter, const Mat& shadow, u32 mesh) {
             wr32(ram, kShadowAt + 12, m[3].v[2]);
         }
     }
+    if (draw_unseen())
+        return;
     if (draw_models()) {
         gs::MeshJoints joints{};
         for (u32 r = 0; r < gs::MeshJoints::kBones * gs::MeshJoints::kRows; r++)
@@ -909,7 +911,7 @@ void draw_sprites(std::span<u8> ram, StepCall call) {
         side().over(Side::kSprites);
     else
         it.begin(ram, call), it.work();
-    if (!it.fighting)
+    if (!it.fighting || draw_unseen())
         return;
     draw_model_state(ram, 1);
     u32 one = 0;

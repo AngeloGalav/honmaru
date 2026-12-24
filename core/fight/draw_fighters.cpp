@@ -106,6 +106,8 @@ static bool draw_rig_plain(std::span<u8> ram, u32 rig, u32 pass, u32 textures) {
     gs::ModelSink* const to = draw_models();
     if (!to)
         return false;
+    if (draw_unseen())
+        return true;
     to->owner(rig);
     list_textures(ram, textures);
     const auto rows = [&](float (*m)[4], u32 at, u32 n) {
@@ -237,6 +239,8 @@ T4R_THREAD_LOCAL ClothsLater s_later;
 void draw_cloth(std::span<u8> ram, StepCall call, u32 rig) {
     const auto out = [&](u32 addr, std::initializer_list<u32> a) { return call(ram, addr, a.begin(), u32(a.size()), nullptr, 0); };
     const u32 who = rd32(ram, rig + 0x174), cloth = 0x1CDFAF0 + 0xC0 * who;
+    if (draw_unseen()) // and a helper may stay at it until the next step
+        return;
     if (out(0x215E60, {0x200000, who}) == 0 || rd32(ram, rig + 0x1BC) == 0)
         return;
     draw_model_state(ram, 0);

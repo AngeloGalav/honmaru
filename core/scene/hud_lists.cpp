@@ -319,6 +319,11 @@ bool HudLists::has_bars(std::span<const u8> ram) {
     return false;
 }
 
+void HudLists::reset(std::span<u8> ram) {
+    for (const u32 at : {kFillGuard, kSpriteCount, kQuadCount, kPlateCount})
+        wr32(ram, at, 0);
+}
+
 void HudLists::draw_and_reset(std::span<u8> ram, const Canvas& cv) {
     wr32(ram, kFillGuard, 0);
     // 0x24F0B0: the pictures are uploaded (u32 0x357AFC == 2); otherwise the lists are dropped.

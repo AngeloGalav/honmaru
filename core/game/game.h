@@ -39,12 +39,14 @@ public:
     // How to show a frame. The picture is in the platform's painter, or in `pixels` (0xAABBGGRR), and what follows goes over it.
     struct Shown {
         bool painted = false;    // the painter has it
+        bool unseen = false;     // nothing was drawn, as asked: the picture before this one stays
         bool again = false;      // the picture before this one is shown instead; this one is dropped
         float fade[3] = {}, fade_amount = 0;
         const u32* pixels = nullptr; // with the fade in them already
     };
-    // One field, with the pads' words as the game reads them (docs/specs/input.md). Without `second`, port 1 is empty.
-    Shown frame(u32 pad, std::optional<u32> second = {});
+    // One field, with the pads' words as the game reads them (docs/specs/input.md). Without `second`, port 1 is empty. With `seen` false nothing is
+    // drawn where that can be, in a fight and its entrances, and Shown::unseen says so; the RAM is what it would have been, the display list apart.
+    Shown frame(u32 pad, std::optional<u32> second = {}, bool seen = true);
 
     GameSound& sound() { return sound_; }
     std::span<u8> ram() { return settle(), ram_; }
@@ -72,6 +74,7 @@ private:
     Shown film_frame(); // a field of the film, and its captions
     void collect(std::vector<fight::LayoutGsCmd>& gs, std::initializer_list<u32> draws); // the 2D of a mode, by its draw routines
     void draw(const Canvas& cv);
+    bool pass(); // what draw() leaves in the RAM, without it; false: this frame has to be drawn
     void prepare_scene(const Canvas& cv); // the next fight's, during the VS screen
     void draw_scene(const Canvas& cv);
     bool story_scene() const;
