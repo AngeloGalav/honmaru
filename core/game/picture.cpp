@@ -54,8 +54,19 @@ u32 GamePicture::Models::add_flat(const gs::FlatLook& look, std::span<const gs::
     return u32(to->size() - 1);
 }
 
+gs::Geometry::Model& GamePicture::Models::drawn(const gs::ModelAt& at) {
+    auto& m = to->emplace_back();
+    m.mesh = last_, m.looks = looks_;
+    constexpr size_t kPlain = offsetof(gs::ModelAt, world);
+    std::memcpy(static_cast<void*>(&m.at), &at, lit() ? sizeof at : kPlain);
+    return m;
+}
+
 bool GamePicture::Models::has(ByteSpan ram, u32 model, bool moving) {
     model &= 0x1FFFFFFF;
+    if (!moving && to->size() < 0xFFFF) // the stage has many a model more than once
+        if (const auto e = now_->known.find(model); e != now_->known.end() && e->second.seen == frames_ && e->second.mesh)
+            return look(e->second), true;
     const u32 sum = gs::stage_model_sum(ram, model);
     if (sum == 0 || to->size() >= 0xFFFF)
         return false;

@@ -20,18 +20,20 @@ typedef s32 I4 __attribute__((vector_size(16)));
 class Geometry : public Vif1 {
   public:
     using Vif1::Vif1;
-    struct Model { // of the scene's, in place of its packets
+    struct Model { // of the scene's, in place of its packets. What every one needs comes first, and the lit ones' matrices are last, in `at`: the
+                   // list is new to the caches each frame, so what is not touched costs nothing.
+        Model() {} // written out, or it would be cleared first
         std::shared_ptr<const Mesh> mesh;
-        ModelAt at;
+        std::shared_ptr<const std::vector<std::shared_ptr<const Material>>> looks; // of its parts; null among them: by its header
         std::shared_ptr<const MeshSkin> skin; // of a fighter's
         std::shared_ptr<const MeshJoints> joints; // of a thing of two bones
-        std::shared_ptr<const std::vector<std::shared_ptr<const Material>>> looks; // of its parts; null among them: by its header
         enum { kDraw, kShadowStarts, kShadowEnds, kFlat, kKeep } what = kDraw;
         std::shared_ptr<const Material> look; // of something flat
         std::vector<FlatCorner> corners;
         u32 prim = 0;
         bool linear = false;
         u32 strength = 0; // of the shadow; or the kept picture's page
+        ModelAt at;
     };
     std::span<const Model> models; // the frame's
     void frame_done(); // lets go of the blocks that were not drawn for long

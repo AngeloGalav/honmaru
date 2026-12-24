@@ -11,11 +11,12 @@
 namespace t4r::gs {
 
 struct ModelAt { // rows as in MeshPlace
+    ModelAt() {} // written out: the matrices stay as they are until somebody fills them
     float clip[4][4];
     float scroll[2] = {};
     float fog = 0, fog_by_w = 0, alpha = 1;
     bool turned = false;
-    // For models that are lit or mirror: the matrix to the world, the one to the view with the eye's place in its last row, the lamps'
+    // The four last are only there for models that are lit or mirror (ModelSink::lit): the matrix to the world, the one to the view with the eye's place in its last row, the lamps'
     // directions in the model's own space by its x, y, z, and their colours with what is there without them.
     // `cut`: the game cuts this model's triangles at the picture; of any other, one with a corner off the GS's plane isn't drawn at all.
     bool cut = true;
@@ -66,7 +67,9 @@ class ModelSink {
     virtual u32 add_flat(const FlatLook& look, std::span<const FlatCorner> corners) = 0;
     // Whether the model at `model` can be drawn so. `moving`: its corners are other ones each frame.
     virtual bool has(ByteSpan ram, u32 model, bool moving = false) = 0;
-    // The one `has` was asked about last: its number in the frame, for the mark.
+    // Whether the one `has` was asked about last is lit or mirrors: else nobody reads ModelAt's world, view, lamps and lights.
+    virtual bool lit() const = 0;
+    // That one's number in the frame, for the mark.
     virtual u32 add(const ModelAt& at) = 0;
     // The same of a fighter's block of so many bytes, `base` and `offset` being its double buffer's.
     virtual bool has_posed(ByteSpan ram, u32 at, u32 bytes, u32 base, u32 offset) = 0;

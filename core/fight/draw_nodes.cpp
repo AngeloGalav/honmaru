@@ -383,17 +383,17 @@ bool draw_node_plain(std::span<u8> ram, u32 node, PlainView& v) {
             world.r[k] = Real4::at(turn[k]);
     }
     for (u32 k = 0; k < 4; k++) {
-        world.r[k].to(at.world[k]);
         moved(v.screen.r, world.r[k]).to(at.clip[k]);
-        moved(v.view.r, world.r[k]).to(at.view[k]);
     }
-    std::memcpy(at.lights, v.lights, sizeof at.lights);
-    for (u32 k = 0; k < 3; k++)
-        at.view[3][k] = v.eye[k];
-    for (u32 k = 0; k < 3; k++)
-        turned(v.lamps, world.r[k]).to(at.lamps[k]);
-    at.lights[3][3] = f(node + 0x74); // how much of it shows
-    at.fog = at.lights[1][3], at.fog_by_w = at.lights[0][3], at.alpha = at.lights[3][3];
+    at.fog = v.lights[1][3], at.fog_by_w = v.lights[0][3], at.alpha = f(node + 0x74); // how much of it shows
+    if (s_models->lit()) {
+        for (u32 k = 0; k < 4; k++)
+            world.r[k].to(at.world[k]), moved(v.view.r, world.r[k]).to(at.view[k]);
+        for (u32 k = 0; k < 3; k++)
+            at.view[3][k] = v.eye[k], turned(v.lamps, world.r[k]).to(at.lamps[k]);
+        std::memcpy(at.lights, v.lights, sizeof at.lights);
+        at.lights[3][3] = at.alpha;
+    }
     at.across = v.across, at.down = v.down, at.near = v.near;
     at.scroll[0] = f(node + 0x78), at.scroll[1] = f(node + 0x7C), at.turned = material & 0x1000;
     at.cut = ram[node + 0xA4] == 2;
