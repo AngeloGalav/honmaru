@@ -20,7 +20,7 @@ void stage_object_touched(ByteSpan ram, u32 node);
 // which has to leave the object's word of whether it is seen. The others have it cleared.
 class StageWalk {
   public:
-    // Null: too many lists.
+    // Null: too many objects. On the game's thread; what is walked may then be walked on another one, while nobody touches an object.
     static StageWalk* of(std::span<u8> ram, u32 root);
     template <class Each> void run(std::span<u8> ram, Each each) {
         begin(ram);
@@ -49,6 +49,7 @@ class StageWalk {
     static Record record(ByteSpan ram, u32 node);
     void make(ByteSpan ram);
     void begin(ByteSpan ram); // for this frame's camera
+    bool always(u32 node) const;
     u32 hidden(u32 k) const;  // of the four from k on: a bit for each that is surely out of view
 #if defined(T4R_CHECK_WALK)
     void skipped(std::span<u8> ram, u32 k);
@@ -58,6 +59,8 @@ class StageWalk {
 
     const u8* ram_ = nullptr;
     u32 root_ = 0, first_ = 0, made_ = 0, used_ = 0, n_ = 0, checked_ = 0;
+    u32 written_ = 0; // one that was found to be written where nobody said so
+    const std::vector<u32>* loose_ = nullptr;
     std::vector<float> place_; // four x, four y, four z, four reaches, and so on
     std::vector<u32> node_;
     std::vector<u8> state_;

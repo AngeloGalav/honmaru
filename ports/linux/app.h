@@ -54,6 +54,7 @@ public:
 
     gs::Painter* painter() override { return gpu_.get(); }
     Workers& workers() override { return threads_; }
+    Reader* helper() override { return &helper_; }
     SaveStore& saves() override { return *saves_; }
     std::unique_ptr<FilmDecoder> film() override;
     void film_sound(const s16* pcm, size_t frames, int rate) override { film_sound_.queue(pcm, frames, rate); }
@@ -89,6 +90,7 @@ private:
     SDL_Window* window_ = nullptr;
     Disc disc_;
     Threads threads_;
+    OneThread helper_; // prepares the stage beside the game
     std::unique_ptr<FolderSaves> saves_;
     std::unique_ptr<GpuPainter> gpu_;
     AudioDevice film_sound_;

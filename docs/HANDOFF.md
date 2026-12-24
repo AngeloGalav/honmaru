@@ -6944,6 +6944,16 @@ times. Nothing was measured on the console.
   and the walk over the stage's nodes asks for the next one ahead. Simulated reads from main memory in `draw_frame` 21,680 to 20,870, cycles 5.88 M to 5.77 (whole frame 20.71). Asking ahead does not show in the simulation: **its worth is
   unknown** until the console says. **Verified:** the eight runs the same; again, and 8,500 frames with meshes, with rubbish in the bones that are not there and everything let go after 20 frames; the harness's 60 tests, the 35 plays.
   What is left: 4,000 reads for 783 stage nodes, 2,600 for textures (mostly 78 palettes), 2,100 for the fighters' bones, 1,640 to see that models are still the same.
+- **The stage can be prepared beside the rest of the drawing** (`Platform::helper`, `Beside` in `fight/draw_nodes.cpp`, `docs/dev/PAINTER_CONTRACT.md`). With a helper thread, the stage's own objects are tested and placed there while the
+  game's thread draws the flocks, the shadows, what is seen through, the fighters and the rest; the list has one mark for each of the stage's three parts, and `draw_frame` waits before it closes the list. Without one, as before. The Linux port has one.
+  The two threads share the stage's set of models and images, each use of it under a lock. The moving textures of all three parts now come before the first: no part was seen to draw with a later one's (ten stages, a ladder, 15,000 frames of
+  demos). A model that needs packets would be drawn last in one frame, and the split then stays off: never seen.
+  Heavy fight, simulated: `draw_frame` 5.39 M cycles without it; with it 3.32 on the game's thread and 1.84 on the helper's. **Not counted**: waking the thread, waiting for it, two cores at one memory.
+  **Verified** against `7d22a5d`: 32 runs of 1,000 frames with no helper, one at once, one as late as can be, and a real thread; then 14,800 frames with the thread (nine runs, ten stages in all, demos): picture and sound the same in every frame. RAM: only
+  the display list differs from the run without a helper (seven runs, every tenth frame from 400). The thread sanitizer finds no race (stages 0, 3, 9, 14, a ladder, demos). 60 tests, 35 fights. (The lock was another one in the 32 runs, the RAM comparison, the counts and the tests; the nine runs
+  and the sanitizer were repeated with this one.) **Not yet run**: the full suite. **Not verified**: the console.
+- **The console's times for `7d22a5d`** (the Vita's agent, its `docs/HANDOFF.md`; heavy fight, fields 800 to 1800): `Game::step` 21.8 ms, `draw_frame` 9.2, `chain` 16.0 on the GS's thread, sound 5.3, the picture thread 34.4 with 18.6 of waiting for the chip, the
+  field 35.3. The simulation's cycles at 444 MHz say 24.5, 12.1 and 4.5 (without a painter's work): fair for the game's thread, of no use for `chain`. **Next: `Game::step`**, over 16.7 ms by itself.
 - The full suite on `37081ef` (before the list of the stage's objects): 1,592 of 1,594 pass; `record_scan` and `mode4_challenger` fail as before.
 - The list of touched objects in `stage_walk.cpp` was one for all threads in `69fcf34`; it is now one a thread, as the ports' other state, and the exact build doesn't keep it. 60 tests and 35 fights are the same; for the eight runs see the next entry. The full
   suite on it (`a1e4694`): 1,592 of 1,594 pass, the two that fail are the known ones.

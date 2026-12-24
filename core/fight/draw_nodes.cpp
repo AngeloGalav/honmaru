@@ -9,10 +9,12 @@
 #include <vector>
 
 #include "base/ee_float.h"
+#include "base/rounding.h"
 #include "fight/draw_fighters.h"
 #include "fight/real.h"
 #include "fight/stage_fade.h"
 #include "fight/stage_walk.h"
+#include "platform/platform.h"
 #include "sdk/rand.h"
 #include "sdk/trig.h"
 #include "sdk/vu0.h"
@@ -349,11 +351,23 @@ V4 shadow_lamp(ByteSpan ram) {
     return lt(v.v[1], 0) ? scale3(v, 0xBF800000) : v;
 }
 
+static u32 plain_node(ByteSpan ram, u32 node, PlainView& v, gs::ModelSink& to);
+
 // A node without packets, in ordinary floats from its place to the sink: nothing of this goes back into the game's memory. False: it is
 // one that must go the other way.
 bool draw_node_plain(std::span<u8> ram, u32 node, PlainView& v) {
-    if (!s_models || exact_picture || ram[node + 0xA5] == 1 || !s_models->has(ram, rd32(ram, node + 0x98)))
+    if (!s_models || exact_picture)
         return false;
+    const u32 number = plain_node(ram, node, v, *s_models);
+    if (number != ~0u)
+        draw_model_mark(ram, number);
+    return number != ~0u;
+}
+
+// Its number in the sink, or ~0. Nothing of this thread's own is used, and nothing written but the sink.
+static u32 plain_node(ByteSpan ram, u32 node, PlainView& v, gs::ModelSink& to) {
+    if (ram[node + 0xA5] == 1 || !to.has(ram, rd32(ram, node + 0x98)))
+        return ~0u;
     const auto f = [&](u32 at) { return ee::to_host(rd32(ram, at)); };
     if (!v.made) {
         v.made = true;
@@ -387,7 +401,7 @@ bool draw_node_plain(std::span<u8> ram, u32 node, PlainView& v) {
         moved(v.screen.r, world.r[k]).to(at.clip[k]);
     }
     at.fog = v.lights[1][3], at.fog_by_w = v.lights[0][3], at.alpha = f(node + 0x74); // how much of it shows
-    if (s_models->lit()) {
+    if (to.lit()) {
         for (u32 k = 0; k < 4; k++)
             world.r[k].to(at.world[k]), moved(v.view.r, world.r[k]).to(at.view[k]);
         for (u32 k = 0; k < 3; k++)
@@ -398,8 +412,7 @@ bool draw_node_plain(std::span<u8> ram, u32 node, PlainView& v) {
     at.across = v.across, at.down = v.down, at.near = v.near;
     at.scroll[0] = f(node + 0x78), at.scroll[1] = f(node + 0x7C), at.turned = material & 0x1000;
     at.cut = ram[node + 0xA4] == 2;
-    draw_model_mark(ram, s_models->add(at));
-    return true;
+    return to.add(at);
 }
 
 void draw_node(std::span<u8> ram, StepCall call, u32 node, NodeMatrices& m) {
@@ -469,11 +482,20 @@ void draw_nodes(std::span<u8> ram, StepCall call, u32 root, u32 pass, u32 fighte
         wr32(ram, root + 0xC4, node);
         wr32(ram, node + 0x88, 0);
     };
-    if (StageWalk* const walk = still && pass == 0 && s_models && !exact_picture ? StageWalk::of(ram, root) : nullptr)
-        walk->run(ram, look);
-    else
+    if (StageWalk* const walk = still && pass == 0 && s_models && !exact_picture ? StageWalk::of(ram, root) : nullptr) {
+        PlainView view;
+        walk->run(ram, [&](u32 node) { // each drawn at once, while it is at hand
+            look(node);
+            if (ram[node + 0xA4] == 0 || draw_node_plain(ram, node, view))
+                return;
+            NodeMatrices m = node_matrices(ram, call, node, fighter, sp);
+            draw_node(ram, call, node, m);
+        });
+        return;
+    } else {
         for (u32 node = rd32(ram, root + 0x8C); node; node = rd32(ram, node + 0x8C))
             ahead(ram, rd32(ram, node + 0x8C)), look(node);
+    }
     PlainView view;
     for (u32 node = rd32(ram, root + 0x88); node; node = rd32(ram, node + 0x88)) {
         if (draw_node_plain(ram, node, view))
@@ -729,8 +751,87 @@ void draw_flocks(std::span<u8> ram, StepCall call, u32 sp) {
     }
 }
 
+namespace {
+// The stage's own objects, three lists, prepared beside the rest of the drawing (docs/specs/native_scene.md). What is read for them (the objects, the camera,
+// the lamps, the table of the fighters' places) stays as it is from here to the frame's end, and what is written (their own words and links) nobody else reads.
+struct Beside {
+    Reader* thread = nullptr;
+    gs::ModelSink* to = nullptr;
+    bool going = false, never = false; // never: a model that needs packets was among them, in this program's run
+    u32 roots[gs::ModelSink::kGroups] = {};
+    StageWalk* walks[gs::ModelSink::kGroups] = {};
+    std::vector<u32> missed;
+
+    bool can() const { return thread && s_models && !exact_picture && !never && !going; }
+    bool start(std::span<u8> ram);
+    void work(std::span<u8> ram);
+};
+T4R_THREAD_LOCAL Beside s_beside;
+
+bool Beside::start(std::span<u8> ram) {
+    for (u32 k = 0; k < 3; k++) {
+        const u32 part = rd32(ram, 0x1B348D0 + 4 * k);
+        roots[k] = part ? part + 0x90 : 0;
+        if (part) {
+            wr32(ram, rd32(ram, roots[k] + 0xC0) + 0x8C, 0);
+            if (!(walks[k] = StageWalk::of(ram, roots[k])))
+                return false;
+        }
+    }
+    missed.clear();
+    going = true;
+    thread->start([this, ram] { work(ram); });
+    return true;
+}
+
+void Beside::work(std::span<u8> ram) {
+    const ee::Chopping chopping; // as in draw_frame
+    PlainView view;
+    for (u32 k = 0; k < 3; k++) {
+        const u32 root = roots[k];
+        if (!root)
+            continue;
+        to->group(k);
+        u32 last = root;
+        wr32(ram, root + 0x88, 0);
+        walks[k]->run(ram, [&](u32 node) {
+            stage_object_update(ram, node, 0, {}); // pass 0 asks for nothing
+            if (ram[node + 0xA4] == 0)
+                return;
+            wr32(ram, last + 0x88, node), wr32(ram, node + 0x88, 0);
+            last = node;
+            if (plain_node(ram, node, view, *to) == ~0u)
+                missed.push_back(node);
+        });
+        wr32(ram, root + 0xC4, last);
+    }
+}
+} // namespace
+
+void draw_beside(Reader* thread, gs::ModelSink* sink) { s_beside.thread = thread, s_beside.to = sink; }
+
+void draw_beside_over(std::span<u8> ram, StepCall call) {
+    if (!s_beside.going)
+        return;
+    s_beside.thread->wait();
+    s_beside.going = false;
+    for (const u32 node : s_beside.missed) { // out of their order, in one frame: from the next on this thread does it all
+        s_beside.never = true;
+        NodeMatrices m = node_matrices(ram, call, node, 0, 0);
+        draw_node(ram, call, node, m);
+    }
+}
+
 void draw_stage(std::span<u8> ram, StepCall call, u32 pass, u32 fighter, u32 sp) {
     const bool fresh = rd32(ram, 0x356C0C) != 0; // the textures have to go again
+    bool beside = false;
+    const bool early = pass == 0 && !fresh && s_beside.can(); // the moving textures of all parts come first: no part draws with another one's
+    if (early) {
+        for (u32 k = 0; k < 3; k++)
+            if (rd32(ram, 0x1B348D0 + 4 * k))
+                draw_moving_textures(ram, call, k, false);
+        beside = s_beside.start(ram);
+    }
     if (fresh && pass != 1 && s_models)
         s_models->textures_anew();
     for (u32 k = 0; k < 3; k++) {
@@ -740,13 +841,18 @@ void draw_stage(std::span<u8> ram, StepCall call, u32 pass, u32 fighter, u32 sp)
                     list_textures(ram, part + 0x240);
                 else if (fresh)
                     draw_send_tag(ram, part + 0x240);
-                draw_moving_textures(ram, call, k, fresh);
+                if (!early)
+                    draw_moving_textures(ram, call, k, fresh);
             }
             const u32 root = part + 0xD0 * pass + 0x90;
-            wr32(ram, rd32(ram, root + 0xC0) + 0x8C, 0);
+            if (!beside)
+                wr32(ram, rd32(ram, root + 0xC0) + 0x8C, 0);
             if (pass != 1)
                 draw_model_state(ram, 0);
-            draw_nodes(ram, call, root, pass, fighter, sp, true);
+            if (beside)
+                draw_model_mark(ram, s_models->add_group(k));
+            else
+                draw_nodes(ram, call, root, pass, fighter, sp, true);
         }
         if (k == 1 && pass != 1)
             draw_flocks(ram, call, sp);

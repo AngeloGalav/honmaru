@@ -355,6 +355,7 @@ void Game::draw_scene(const Canvas& cv) {
     if (!picture_)
         picture_ = std::make_unique<GamePicture>(on_.workers(), cv.painter());
     picture_->timed = time_picture;
+    picture_->helper = on_.helper();
     picture_->wide = on_.wide_stories() || !story_scene();
     fight::dispatch_set_outside(main_menu_outside);
     picture_->draw(ram_, cv);

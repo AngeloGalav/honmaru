@@ -93,4 +93,52 @@ private:
     bool quit_ = false, running_ = false; // running_: the caller's alone
 };
 
+// One job at a time on a thread of its own.
+class OneThread final : public Reader {
+public:
+    ~OneThread() override {
+        {
+            std::lock_guard l(m_);
+            quit_ = true;
+        }
+        cv_.notify_all();
+        thread_.join();
+    }
+    void start(std::function<void()> job) override {
+        {
+            std::lock_guard l(m_);
+            job_ = std::move(job), busy_ = true;
+        }
+        cv_.notify_all();
+    }
+    bool done() override {
+        std::lock_guard l(m_);
+        return !busy_;
+    }
+    void wait() override {
+        std::unique_lock l(m_);
+        cv_.wait(l, [this] { return !busy_; });
+    }
+
+private:
+    void loop() {
+        std::unique_lock l(m_);
+        for (;;) {
+            cv_.wait(l, [this] { return busy_ || quit_; });
+            if (!busy_)
+                return;
+            l.unlock();
+            job_();
+            l.lock();
+            busy_ = false;
+            cv_.notify_all();
+        }
+    }
+    std::mutex m_;
+    std::condition_variable cv_;
+    std::function<void()> job_;
+    bool busy_ = false, quit_ = false;
+    std::thread thread_{[this] { loop(); }}; // last: the others are there when it begins
+};
+
 } // namespace t4r

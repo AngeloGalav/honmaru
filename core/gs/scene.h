@@ -81,6 +81,11 @@ class ModelSink {
     virtual u32 add_keep(u32 page) = 0;
     virtual u32 add_shadow_end(u32 strength) = 0;
     virtual u32 add_jointed(const ModelAt& at, const MeshJoints& joints) = 0; // when it is one of two bones a corner
+    // A group of models that another sink of the frame's fills, maybe on another thread and until the frame is over: one mark for all of them, in their order.
+    static constexpr u32 kGroups = 3;
+    virtual u32 add_group(u32 k) = 0;
+    // For that other sink: what is added from now on goes into group k.
+    virtual void group(u32 k) = 0;
 };
 constexpr u32 kModelMark = 0x0A000000; // a VIF code the console has not, with the number
 

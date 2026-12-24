@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <span>
 #include <unordered_map>
 #include <vector>
@@ -18,6 +19,7 @@
 #include "gs/geometry.h"
 #include "gs/gs.h"
 #include "gs/scene.h"
+#include "platform/platform.h"
 #include "scene/canvas.h"
 
 namespace t4r {
@@ -33,6 +35,7 @@ public:
         u32 lists = 0, rest = 0;
         std::atomic<u32> geometry{0}; // maybe on another thread
     } spent; // microseconds, added up for whoever clears them
+    Reader* helper = nullptr; // Platform::helper
     bool models = true; // the stage's models from its file; false: through the display list, to compare
     bool wide = true; // what is painted fills a wide screen (Canvas::scene)
 
@@ -42,12 +45,14 @@ private:
     struct Lists {
         std::unique_ptr<u8[]> bytes;
         u32 size = 0, room = 0;
-        std::vector<gs::Geometry::Model> models;
+        std::vector<gs::Geometry::Model> models, groups[gs::ModelSink::kGroups];
     } lists_[3];
     u32 turn_ = 0;
     // The stage's models, by where the loader put them (gs/scene.h).
+    struct Stock;
     class Models final : public gs::ModelSink {
       public:
+        explicit Models(Stock& stock) : stock_(stock), stage_(&stock.sets[0]), now_(stage_) {}
         bool has(ByteSpan ram, u32 model, bool moving) override;
         bool lit() const override { return !last_->shades.empty(); }
         u32 add(const gs::ModelAt& at) override { return drawn(at), u32(to->size() - 1); }
@@ -74,36 +79,54 @@ private:
             m.what = gs::Geometry::Model::kShadowEnds, m.strength = strength;
             return u32(to->size() - 1);
         }
-        void image(ByteSpan ram, u32 data, u32 bytes, u32 place, u32 width, u32 format, u32 w, u32 h, u32 x, u32 y) override { now_->images.put_one(ram, data, bytes, place, width, format, w, h, x, y); }
+        void image(ByteSpan ram, u32 data, u32 bytes, u32 place, u32 width, u32 format, u32 w, u32 h, u32 x, u32 y) override { const auto held = hold(); now_->images.put_one(ram, data, bytes, place, width, format, w, h, x, y); }
+        u32 add_group(u32 k) override {
+            auto& m = to->emplace_back();
+            m.what = gs::Geometry::Model::kGroup, m.strength = k;
+            return u32(to->size() - 1);
+        }
+        void group(u32 k) override { to = &groups[k]; }
         u32 add_flat(const gs::FlatLook& look, std::span<const gs::FlatCorner> corners) override;
-        void owner(u32 of) override { now_ = &sets_[of]; }
-        void textures_anew() override { now_->images.clear(); }
-        void textures(ByteSpan ram, u32 at, u32 bytes) override { now_->images.put(ram, at, bytes); }
-        void frame_done(); // lets go of what was not drawn for long
+        void owner(u32 of) override { now_ = &stock_.sets[of]; }
+        void textures_anew() override { const auto held = hold(); now_->images.clear(); }
+        void textures(ByteSpan ram, u32 at, u32 bytes) override { const auto held = hold(); now_->images.put(ram, at, bytes); }
         std::vector<gs::Geometry::Model>* to = nullptr;
+        std::vector<gs::Geometry::Model>* groups = nullptr;
 
-      private:
         struct Known {
             u32 sum = 0;
             std::shared_ptr<const gs::Mesh> mesh;
             u32 made = 0; // when, by the images
-            u32 seen = 0; // frames_, when it was drawn last, and found to be what lies there
+            u32 seen = 0; // Stock::frames, when it was drawn last, and found to be what lies there
             std::vector<u16> pages; // of the images its looks are made of
             std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks;
         };
         struct Set { // an owner's
             gs::Images images;
             std::unordered_map<u32, Known> known;
+            std::mutex lock;
         };
+
+      private:
+        // The stage's set has two users while there is a helper; the others have one.
+        std::unique_lock<std::mutex> hold() { return stock_.shared && now_ == stage_ ? std::unique_lock(now_->lock) : std::unique_lock<std::mutex>(); }
         gs::Geometry::Model& drawn(const gs::ModelAt& at); // the last one, once more
         bool look(Known& k); // its materials; whether it has them all
-        std::unordered_map<u32, Set> sets_;
-        Set* now_ = &sets_[0];
-        u32 frames_ = 1;
+        Stock& stock_;
+        Set* const stage_;
+        Set* now_;
         std::vector<u16> pages_;
         std::shared_ptr<const gs::Mesh> last_;
         std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks_;
-    } stage_;
+    };
+    // What both sinks of a frame draw from. The one beside the game's thread keeps to the stage's set and never asks for a new one.
+    struct Stock {
+        std::unordered_map<u32, Models::Set> sets;
+        u32 frames = 1;
+        bool shared = false; // there is a helper
+        void frame_done(); // lets go of what was not drawn for long
+    } stock_;
+    Models stage_{stock_}, beside_{stock_};
     gs::Gs gs_;
     gs::Geometry geometry_;
 };

@@ -208,7 +208,14 @@ bool Geometry::block(u32 at, ByteSpan data) {
 void Geometry::marked(u32 number) {
     if (number >= models.size())
         return;
-    const Model& m = models[number];
+    if (const Model& m = models[number]; m.what != Model::kGroup)
+        draw(m);
+    else
+        for (const Model& one : groups[m.strength])
+            draw(one);
+}
+
+void Geometry::draw(const Model& m) {
     if (m.what == Model::kFlat) {
         T4R_PROBE(kFlats);
         return gs_.flat(m.look, m.prim, m.linear, m.corners);

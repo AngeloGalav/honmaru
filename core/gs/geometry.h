@@ -27,15 +27,16 @@ class Geometry : public Vif1 {
         std::shared_ptr<const std::vector<std::shared_ptr<const Material>>> looks; // of its parts; null among them: by its header
         std::shared_ptr<const MeshSkin> skin; // of a fighter's
         std::shared_ptr<const MeshJoints> joints; // of a thing of two bones
-        enum { kDraw, kShadowStarts, kShadowEnds, kFlat, kKeep } what = kDraw;
+        enum { kDraw, kShadowStarts, kShadowEnds, kFlat, kKeep, kGroup } what = kDraw;
         std::shared_ptr<const Material> look; // of something flat
         std::vector<FlatCorner> corners;
         u32 prim = 0;
         bool linear = false;
-        u32 strength = 0; // of the shadow; or the kept picture's page
+        u32 strength = 0; // of the shadow; or the kept picture's page; or the group's number
         ModelAt at;
     };
     std::span<const Model> models; // the frame's
+    std::span<const Model> groups[ModelSink::kGroups]; // and those that stand for one mark
     void frame_done(); // lets go of the blocks that were not drawn for long
 
   protected:
@@ -44,6 +45,7 @@ class Geometry : public Vif1 {
     void marked(u32 number) override;
 
   private:
+    void draw(const Model& m);
     enum class Stage { plain, scroll, lit };
     void stage(Stage kind);              // 0x295, 0x456, 0x65
     void light_strip(u32 in, u32 out, u32 n); // the second pass of 0x65

@@ -45,6 +45,7 @@ u32 GamePicture::Models::add_flat(const gs::FlatLook& look, std::span<const gs::
         const float s = look.prim & 0x100 ? c.s / wide : c.s / c.q, t = look.prim & 0x100 ? c.t / high : c.t / c.q;
         used[0][0] = std::min(used[0][0], s), used[0][1] = std::max(used[0][1], s), used[1][0] = std::min(used[1][0], t), used[1][1] = std::max(used[1][1], t);
     }
+    const auto held = hold();
     pages_.clear();
     auto made = now_->images.material(part, pages_, used);
     if (!made || made->shadow)
@@ -64,8 +65,9 @@ gs::Geometry::Model& GamePicture::Models::drawn(const gs::ModelAt& at) {
 
 bool GamePicture::Models::has(ByteSpan ram, u32 model, bool moving) {
     model &= 0x1FFFFFFF;
+    const auto held = hold();
     if (!moving && to->size() < 0xFFFF) // the stage has many a model more than once
-        if (const auto e = now_->known.find(model); e != now_->known.end() && e->second.seen == frames_ && e->second.mesh)
+        if (const auto e = now_->known.find(model); e != now_->known.end() && e->second.seen == stock_.frames && e->second.mesh)
             return look(e->second), true;
     const u32 sum = gs::stage_model_sum(ram, model);
     if (sum == 0 || to->size() >= 0xFFFF)
@@ -77,7 +79,7 @@ bool GamePicture::Models::has(ByteSpan ram, u32 model, bool moving) {
     Known& k = now_->known[model];
     if (k.sum != sum)
         k = {sum, gs::stage_model(ram, model), 0, 0, {}, nullptr};
-    k.seen = frames_;
+    k.seen = stock_.frames;
     if (!k.mesh)
         return false;
     look(k); // the shadows' picture has no material yet
@@ -91,23 +93,24 @@ bool GamePicture::Models::has_posed(ByteSpan ram, u32 at, u32 bytes, u32 base, u
     u32 sum = bytes ^ base << 16 ^ offset;
     for (u32 k = 0; k < 8; k++)
         sum = (sum ^ rd32(ram, at + (u32(u64(bytes - 4) * k / 7) & ~3u))) * 0x9E3779B1u, sum ^= sum >> 15;
+    const auto held = hold();
     Known& k = now_->known[at];
     if (k.sum != sum)
         k = {sum, gs::bake(ram.subspan(at, bytes), base, offset), 0, 0, {}, nullptr};
-    k.seen = frames_;
+    k.seen = stock_.frames;
     if (!k.mesh || !(k.mesh->bones || k.mesh->pairs))
         return false;
     return look(k) || k.mesh->pairs == 2; // a silhouette has no material: its header's registers do
 }
 
-void GamePicture::Models::frame_done() {
-    frames_++;
+void GamePicture::Stock::frame_done() {
+    frames++;
     u32 turn = 0; // an owner's at a time, its models and its images in frames of their own
-    for (auto& [of, set] : sets_) {
-        if (frames_ % 256 == turn)
-            std::erase_if(set.known, [&](const auto& e) { return frames_ - e.second.seen > gs::kKeptFrames; });
-        if (frames_ % 256 == turn + 1)
-            set.images.tidy(frames_);
+    for (auto& [of, set] : sets) {
+        if (frames % 256 == turn)
+            std::erase_if(set.known, [&](const auto& e) { return frames - e.second.seen > gs::kKeptFrames; });
+        if (frames % 256 == turn + 1)
+            set.images.tidy(frames);
         turn += 2;
     }
 }
@@ -132,12 +135,16 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     Lists& l = lists_[turn_];
     l.models.clear();
     stage_.to = &l.models, stage_.owner(0);
+    for (auto& g : l.groups)
+        g.clear();
+    beside_.groups = l.groups, stock_.shared = helper != nullptr;
+    fight::draw_beside(models ? helper : nullptr, &beside_);
     fight::draw_models_to(models ? &stage_ : nullptr);
     fight::draw_list_open(true);
     fight::draw_frame(ram, fight::hook_call_f);
     fight::draw_list_open(false);
-    fight::draw_models_to(nullptr);
-    stage_.frame_done();
+    fight::draw_models_to(nullptr), fight::draw_beside(nullptr, nullptr);
+    stock_.frame_done();
     const auto t1 = now();
     if (cv.painter()) {
         l.size = fight::draw_list_most() + 16 - fight::kDrawList;
@@ -147,7 +154,7 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
         const auto work = [this, ram, &l] {
             const auto t = std::chrono::steady_clock::now();
             geometry_.copy_of = {fight::kDrawList, {l.bytes.get(), l.size}};
-            geometry_.models = l.models;
+            geometry_.models = l.models, std::copy(std::begin(l.groups), std::end(l.groups), geometry_.groups);
             send(ram);
             {
                 T4R_PROBE(kSync);
@@ -162,7 +169,7 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
             return;
         }
     }
-    geometry_.models = l.models;
+    geometry_.models = l.models, std::copy(std::begin(l.groups), std::end(l.groups), geometry_.groups);
     send(ram);
     const auto t2 = now();
     if (timed)

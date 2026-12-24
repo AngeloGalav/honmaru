@@ -35,6 +35,12 @@ The core's drawing, stages first, is worked on in `speed/core` from that day (An
 - Depth: larger is nearer; `ztst`, `zwrite`, `zmax` are read, and `ztst` 3 means a thrown shadow. Fog: 0 to 255, `fog` and `fog_by_w`, its colour in `DrawState`. Blending and the alpha test are the PS2's, 128 for one.
 - Buffers go by their page, `Canvas::kScreen` too; textures made of one use `drawn`, `page` and `copy`.
 
+## A helper thread (new, 2026-12-24)
+
+`Platform::helper()` gives a `Reader` (one job at a time on a thread of its own). With one, the stage's own objects are tested and placed there while the game's thread prepares the rest; `draw_frame` waits for it before it returns.
+Null, as it is unless a port says otherwise: all as before, on the game's thread. The job runs once a frame, sets its thread's float mode and puts it back, and never overlaps the next `Game::step`. The painter sees the same calls in the same
+order either way. `ports/common/threads.h` has one for the C++ library's threads (`OneThread`).
+
 Used besides: `Platform` with `reader()`; `Game::frame`, `film`, `sound`, `spent`; `BackdropVideo::know` and `last`; `waves_beforehand`; `Disc`, `ByteSource`; the `T4R_PROBES` timers.
 
 ## Asked for

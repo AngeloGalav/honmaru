@@ -10,6 +10,7 @@
 #include "base/rounding.h"
 #include "fight/camera_view.h"
 #include "fight/draw_fighters.h"
+#include "fight/draw_nodes.h"
 #include "fight/real.h"
 #include "sdk/rand.h"
 #include "sdk/sqrt.h"
@@ -282,6 +283,7 @@ void draw_frame(std::span<u8> ram, StepCall call) {
     out(0x248498);
     out(0x249A68);
     out(0x1FEFE0);
+    draw_beside_over(ram, call);
     end_list(ram, draw_list_at());
 }
 

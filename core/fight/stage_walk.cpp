@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 #include "base/ee_float.h"
 #include "fight/real.h"
@@ -42,7 +43,9 @@ StageWalk* StageWalk::of(std::span<u8> ram, u32 root) {
         for (StageWalk& w : s_walks)
             if (!to || w.used_ < to->used_)
                 to = &w;
-    to->used_ = ++s_uses;
+    to->used_ = ++s_uses, to->loose_ = &s_loose;
+    if (const u32 node = std::exchange(to->written_, 0))
+        stage_object_touched(ram, node);
     if (to->ram_ != ram.data() || to->root_ != root || to->made_ != s_made || to->first_ != rd32(ram, root + 0x8C)) {
         to->ram_ = ram.data(), to->root_ = root, to->made_ = s_made, to->first_ = rd32(ram, root + 0x8C);
         to->make(ram);
@@ -62,13 +65,15 @@ StageWalk::Record StageWalk::record(ByteSpan ram, u32 node) {
     return r;
 }
 
+bool StageWalk::always(u32 node) const { return node == written_ || std::find(loose_->begin(), loose_->end(), node) != loose_->end(); }
+
 void StageWalk::make(ByteSpan ram) {
     place_.clear(), node_.clear(), state_.clear(), n_ = 0, checked_ = 0;
     for (u32 node = first_; node; node = rd32(ram, node + 0x8C)) {
         if (++n_ > kMost)
             return;
         Record r = record(ram, node);
-        if (std::find(s_loose.begin(), s_loose.end(), node) != s_loose.end())
+        if (always(node))
             r.state = kAlways;
         if (node_.size() % 4 == 0)
             place_.resize(place_.size() + 16);
@@ -94,8 +99,7 @@ void StageWalk::begin(ByteSpan ram) {
 #if defined(T4R_CHECK_WALK)
         std::fprintf(stderr, "walk: %X of %X was written\n", node_[checked_], root_);
 #endif
-        stage_object_touched(ram, node_[checked_]);
-        made_ = s_made;
+        written_ = node_[checked_];
         make(ram);
         break;
     }

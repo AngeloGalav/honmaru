@@ -45,7 +45,7 @@ public:
     void wait() override {}
 };
 
-// One job at a time on a thread of its own, for the game's reads of the disc.
+// One job at a time on a thread of its own: the game's reads of the disc, or a part of a frame's drawing.
 class Reader {
 public:
     virtual ~Reader() = default;
@@ -122,6 +122,9 @@ public:
     virtual Workers& workers() = 0;
     // Reads the disc beside the game, as the console did; none: each read is over at once, and the game stands still for it.
     virtual Reader* reader() { return nullptr; }
+    // Prepares a part of the frame's drawing beside the game, once a frame and for some milliseconds. The game waits for it before the frame's
+    // drawing is over, so it wants a core with time to spare. None: the game's thread does all of it.
+    virtual Reader* helper() { return nullptr; }
     virtual SaveStore& saves() = 0;
     virtual std::unique_ptr<FilmDecoder> film() = 0; // none: films are passed over
     // A film's sound, interleaved stereo, played after what was given before. The game's own goes through GameSound (game/sound.h).
