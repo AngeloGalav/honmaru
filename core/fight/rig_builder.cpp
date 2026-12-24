@@ -23,13 +23,12 @@ constexpr u32 kHalf = 0x3F000000u;
 constexpr V kZeros = {0u, 0u, 0u, 0u}; // what `por $rt, $zero, $zero` puts in a quad
 
 // ---------------------------------------------------------------- the VU0 register file
-// The same model as the interpreter's: dest-masked lane arithmetic that sets the MAC flags from the
-// lanes it wrote, the 24-bit VCLIPw history, and the ACC. Only the forms the routine uses.
+// The same model as the interpreter's, without the MAC flags: dest-masked lane arithmetic,
+// the 24-bit VCLIPw history, and the ACC. Only the forms the routine uses.
 
 struct Vu {
     V vf[32]{};
     V acc{};
-    u32 mac = 0;
     u32 clip = 0;
     Vu() { vf[0][3] = 0x3F800000u; } // the interpreter's reset: vf0.w is 1.0, the clip threshold
 };
@@ -38,44 +37,7 @@ enum K { kAdd, kSub, kMul, kMadd, kMsub, kMax, kMini };
 
 V bc(const V& t, int lane) { return {t[lane], t[lane], t[lane], t[lane]}; }
 
-// The interpreter's arith(): every masked lane first, then the MAC flags, then the write-back. Two places read a flag, and only what comes
-// just before them needs this one; the rest goes by ar(), the same numbers without the flags.
-void ar_flags(Vu& u, K k, u32 d, const V& s, const V& t, bool to_acc, u32 fd) {
-    V res{};
-    u32 mac = 0;
-    for (int i = 0; i < 4; i++) {
-        if (!((d >> (3 - i)) & 1))
-            continue;
-        ee::Flags f;
-        u32 r = 0;
-        switch (k) {
-        case kAdd: r = ee::add(s[i], t[i], ee::Round::Chop, &f); break;
-        case kSub: r = ee::sub(s[i], t[i], ee::Round::Chop, &f); break;
-        case kMul: r = ee::mul(s[i], t[i], &f); break;
-        case kMadd: r = ee::madd(u.acc[i], s[i], t[i], &f); break;
-        case kMsub: r = ee::msub(u.acc[i], s[i], t[i], &f); break;
-        case kMax: r = ee::max(s[i], t[i]); break;
-        case kMini: r = ee::min(s[i], t[i]); break;
-        }
-        res[i] = r;
-        const int bit = 3 - i;
-        if ((r & 0x7FFFFFFFu) == 0) mac |= 1u << bit;
-        if (r & 0x80000000u) mac |= 1u << (4 + bit);
-        if (f.underflow) mac |= 1u << (8 + bit);
-        if (f.overflow) mac |= 1u << (12 + bit);
-    }
-    if (k != kMax && k != kMini)
-        u.mac = mac;
-    for (int i = 0; i < 4; i++) {
-        if (!((d >> (3 - i)) & 1))
-            continue;
-        if (to_acc)
-            u.acc[i] = res[i];
-        else if (fd)
-            u.vf[fd][i] = res[i];
-    }
-}
-
+// Dest-masked lane arithmetic. The MAC flags are read in one place only, and only y's sign, which the number itself has.
 template <K k>
 [[gnu::noinline]] void ar_of(Vu& u, u32 d, const V& s, const V& t, V& to) {
     V res;
@@ -134,13 +96,6 @@ void xform(Vu& u, u32 m, u32 p, u32 fd) { // nothing reads the ACC it would leav
     const vec::V4 r = vec::vec_mat(rows, at);
     std::memcpy(&u.vf[fd], &r, sizeof r);
 }
-void xform_flags(Vu& u, u32 m, u32 p, u32 fd) {
-    ar(u, kMul, 0xF, u.vf[m], bc(u.vf[p], 0), true, 0);
-    ar(u, kMadd, 0xF, u.vf[m + 1], bc(u.vf[p], 1), true, 0);
-    ar(u, kMadd, 0xF, u.vf[m + 2], bc(u.vf[p], 2), true, 0);
-    ar_flags(u, kMadd, 0xF, u.vf[m + 3], bc(u.vf[p], 3), false, fd);
-}
-
 // vclipw.xyz $fs, $ftw: the two out-of-range bits per lane, pushed into the 24-bit history.
 void clipw(Vu& u, const V& s, const V& t) {
     const u32 w = ee::abs(t[3]), nw = ee::neg(w);
@@ -1497,367 +1452,136 @@ void clone3(Ctx& c, u32 a2, u32 a1, u32 a3, u32& t3, u32& t5);
 // The camera stage. Every list bone gets the camera-relative push into +0x40, the pair list blends
 // that push between the two bones it joins, the frame matrix and its rigid inverse are applied, and
 // then the big list runs again with the clone handlers. The labels are the original's addresses.
+// Plain sums for its own loops: nothing they leave in the registers is read later (the handlers set their own), only the numbers count.
+using vec::V4;
+T4R_EE_INLINE V4 quad(const Ctx& c, u32 a) { return vec::load(ByteSpan(c.ram), a & ~15u); }
+T4R_EE_INLINE void put(Ctx& c, u32 a, const V4& x) { vec::store(c.ram, a & ~15u, x); }
+T4R_EE_INLINE u32 plus_zero(u32 a) { return a & 0x7F800000u ? a : 0; } // a + 0
+T4R_EE_INLINE V4 along(const V4& at, const V4& x, u32 k) {             // at + x k, w kept
+    return {{vec::fmadd(plus_zero(at.v[0]), x.v[0], k), vec::fmadd(plus_zero(at.v[1]), x.v[1], k), vec::fmadd(plus_zero(at.v[2]), x.v[2], k), at.v[3]}};
+}
+T4R_EE_INLINE V4 against(const V4& at, const V4& x, u32 k) { // at - x k, w kept
+    return {{vec::fmsub(plus_zero(at.v[0]), x.v[0], k), vec::fmsub(plus_zero(at.v[1]), x.v[1], k), vec::fmsub(plus_zero(at.v[2]), x.v[2], k), at.v[3]}};
+}
+// Whether sqrt(len2) is certainly not over rest, told without the root: it is at most one step above the true one.
+T4R_EE_INLINE bool surely_within(u32 len2, u32 rest) {
+    const float r = ee::fast::host(rest), most = r * r;
+    return r > 0 && most > 1e-30f && most < 1e30f && ee::fast::host(len2) < most * (1 - 0x1p-18f);
+}
+// Two bones pushed apart by p along d; one that is held (+0x5C) leaves all of it to the other.
+void push_apart(Ctx& c, u32 a, u32 b, u32 field, const V4& d, u32 p) {
+    const bool held_a = rd32(c.ram, a + 0x5C) != 0, held_b = rd32(c.ram, b + 0x5C) != 0;
+    if (held_a != held_b)
+        p = vec::fadd(p, p);
+    if (held_a == held_b || held_b)
+        put(c, a + field, along(quad(c, a + field), d, p));
+    if (held_a == held_b || held_a)
+        put(c, b + field, against(quad(c, b + field), d, p));
+}
+
+// 0x191A38: a point below the floor (the frame's y) goes back onto it; `from` is where it was.
+V4 off_the_floor(const V4& from, const V4& to, u32 grip, u32 bounce) {
+    const V4 d = vec::sub4(to, from);
+    const u32 dx = d.v[0], dy = d.v[1], dz = d.v[2];
+    const u32 side = vec::fmadd(vec::fmul(dx, dx), dz, dz), hold = vec::fmul(vec::fmul(dy, dy), grip);
+    V4 next{{0, vec::fmul(dy, bounce), 0, 0}};
+    if (vec::lt(hold, side)) {
+        const u32 slip = vec::fsub(kOne, ee::sqrt(ee::div(hold, side)));
+        next.v[2] = vec::fmul(dz, slip);
+        next.v[0] = vec::fmul(dx, slip);
+    }
+    if (vec::le(from.v[1], 0)) { // 0x191B34: it was not above the floor before either: up, and not below the floor
+        if (vec::lt(next.v[1], 0))
+            next.v[1] = ee::neg(next.v[1]);
+        V4 at = vec::add3(from, next);
+        if (at.v[1] >> 31)
+            at.v[1] = 0;
+        return at;
+    }
+    return along(to, vec::sub3(next, d), ee::div(to.v[1], dy)); // 0x191B78: back to where it met the floor, and on by `next`
+}
+
 void stage4(Ctx& c, u32 t4) {
-    u32 v0 = 0, v1 = 0, a0 = 0, a1 = 0, a2 = 0, a3 = 0, t0 = 0, t1 = 0, t2 = 0, t3 = 0, t5 = 0;
-    u32 fb = 0;
-    // 0x1915EC: every list-2 bone is pulled out to [bone+0x54] of its own length.
-    fb = rd32(c.ram, t4 + 0x04);
-    a2 = rd32(c.ram, t4 + 0x1C);
-    c.f[3] = rd32(c.ram, fb + 0x14);
-    if (s32(a2) <= 0)
-        goto L19168C;
-    a0 = rd32(c.ram, t4 + 0x24);
-L191600:
-    v1 = rd32(c.ram, a0 + 0x50);
-    c.stq(a0 + 0x30, c.ldq(a0));
-    c.vu.vf[16] = c.ldq(v1);
-    c.vu.vf[31] = c.ldq(a0);
-    ar(c.vu, kSub, 0xF, c.vu.vf[16], c.vu.vf[31], false, 16);
-    c.scr[0] = c.vu.vf[16];
-    c.f[1] = c.sf(0x00);
-    c.f[2] = c.sf(0x04);
-    c.f[0] = c.sf(0x08);
-    c.f[1] = dot3(c, c.f[1], c.f[1], c.f[2], c.f[2], c.f[0], c.f[0]);
-    c.f[1] = ee::sqrt(c.f[1]); // 0x191634
-    c.f[0] = rd32(c.ram, a0 + 0x54);
-    if (ee::compare(c.f[0], c.f[1]) < 0) {
-        c.f[0] = ee::sub(c.f[1], c.f[0]);
-        c.f[0] = ee::div(c.f[0], c.f[1]);
-        c.f[0] = ee::mul(c.f[0], c.f[3]);
-        c.vu.vf[16] = c.ldq(a0);
-        c.qmtc2(c.f[0]);
-        c.vu.vf[31] = c.scr[0];
-        ar(c.vu, kAdd, 0xE, c.vu.vf[16], bc(c.vu.vf[0], 0), true, 0);
-        ar(c.vu, kMadd, 0xE, c.vu.vf[31], bc(c.vu.vf[1], 0), false, 16);
-        c.stq(a0, c.vu.vf[16]);
-    }
-    a2 -= 1;
-    if (s32(a2) > 0) {
-        a0 += 0x60;
-        goto L191600;
-    }
-L19168C:
-    // 0x19168C: scr[0] = the camera position · float[block+0x38], and every +0x40 starts at zero.
-    fb = rd32(c.ram, t4 + 0x04);
-    c.f[0] = rd32(c.ram, fb + 0x38);
-    c.vu.vf[16] = c.ldq(c.cam);
-    c.qmtc2(c.f[0]);
-    ar(c.vu, kMul, 0xE, c.vu.vf[16], bc(c.vu.vf[1], 0), false, 16);
-    c.scr[0] = c.vu.vf[16];
-    a2 = rd32(c.ram, t4 + 0x1C);
-    if (s32(a2) > 0) {
-        a1 = rd32(c.ram, t4 + 0x24);
-    L1916B0:
-        a2 -= 1;
-        c.stq(a1 + 0x40, V{0, 0, 0, 0});
-        a1 += 0x60;
-        if (s32(a2) > 0)
-            goto L1916B0;
-    }
-L1916CC:
-    // 0x1916CC: the pair list. Each pair's two +0x40 quads move apart along their own difference.
-    fb = rd32(c.ram, t4 + 0x04);
-    a2 = rd32(c.ram, t4 + 0x28);
-    t3 = rd32(c.ram, t4 + 0x2C);
-    c.f[9] = rd32(c.ram, fb + 0x08);
-    c.f[10] = rd32(c.ram, fb + 0x0C); // 0x1916E0, the branch's delay slot
-    if (s32(a2) <= 0)
-        goto L1918D8;
-L1916E4:
-    a3 = 0x10; // scr[1]
-    t1 = rd32(c.ram, t3 + 0x00);
-    t2 = rd32(c.ram, t3 + 0x04);
-    c.vu.vf[16] = c.ldq(t2);
-    c.vu.vf[31] = c.ldq(t1);
-    ar(c.vu, kSub, 0xF, c.vu.vf[16], c.vu.vf[31], false, 16);
-    c.scr[1] = c.vu.vf[16];
-    c.f[7] = c.sf(0x10);
-    c.f[6] = c.sf(0x14);
-    c.f[5] = c.sf(0x18);
-    c.f[4] = dot3(c, c.f[7], c.f[7], c.f[6], c.f[6], c.f[5], c.f[5]); // |d|²
-    c.f[8] = 0;
-    if (ee::compare(c.f[8], c.f[4]) < 0) {
-        a0 = t2 + 0x10;
-        c.f[2] = rd32(c.ram, t2 + 0x10);
-        c.f[1] = rd32(c.ram, a0 + 0x04);
-        c.f[0] = rd32(c.ram, a0 + 0x08);
-        c.f[2] = dot3(c, c.f[2], c.f[7], c.f[1], c.f[6], c.f[0], c.f[5]);
-        v1 = t1 + 0x10;
-        c.f[1] = rd32(c.ram, t1 + 0x10);
-        c.f[3] = rd32(c.ram, v1 + 0x04);
-        c.f[0] = rd32(c.ram, v1 + 0x08);
-        c.f[1] = dot3(c, c.f[1], c.f[7], c.f[3], c.f[6], c.f[0], c.f[5]);
-        c.f[2] = ee::add(c.f[2], c.f[1]);
-        t0 = t1 + 0x40;
-        c.f[2] = ee::mul(c.f[2], c.f[10]);
-        c.f[2] = ee::div(c.f[2], c.f[4]);
-        c.vu.vf[16] = c.ldq(t0);
-        c.qmtc2(c.f[2]);
-        c.vu.vf[31] = c.ldq(v1);
-        ar(c.vu, kAdd, 0xE, c.vu.vf[16], bc(c.vu.vf[0], 0), true, 0);
-        ar(c.vu, kMadd, 0xE, c.vu.vf[31], bc(c.vu.vf[1], 0), false, 16);
-        c.stq(t0, c.vu.vf[16]);
-        a1 = t2 + 0x40;
-        c.vu.vf[16] = c.ldq(a1);
-        c.qmtc2(c.f[2]);
-        c.vu.vf[31] = c.ldq(a0);
-        ar(c.vu, kAdd, 0xE, c.vu.vf[16], bc(c.vu.vf[0], 0), true, 0);
-        ar(c.vu, kMsub, 0xE, c.vu.vf[31], bc(c.vu.vf[1], 0), false, 16);
-        c.stq(a1, c.vu.vf[16]);
-        c.f[0] = rd32(c.ram, t3 + 0x08);
-        c.f[4] = ee::rsqrt(c.f[0], c.f[4]);
-        c.f[0] = kOne;
-        if (ee::compare(c.f[0], c.f[4]) < 0) {
-            // 0x1917D8's bc1fl not taken: subtract from the global and test the sign.
-            c.f[0] = rd32(c.ram, 0x3557F4); // the gp-relative global
-            c.f[4] = ee::sub(c.f[0], c.f[4]);
-            if (ee::compare(c.f[8], c.f[4]) <= 0) { // 0x1917F0's bc1tl skips the push
-                a2 -= 1; // 0x1917F4, the bc1tl's delay slot
-                goto L1918CC;
-            }
+    const std::span<u8> ram = c.ram;
+    const u32 set = rd32(ram, t4 + 0x04), bones = rd32(ram, t4 + 0x24), pairs = rd32(ram, t4 + 0x2C);
+    const s32 count = s32(rd32(ram, t4 + 0x1C)), pair_count = s32(rd32(ram, t4 + 0x28));
+    const auto each = [&](auto&& f) {
+        u32 b = bones;
+        for (s32 n = count; n > 0; n--, b += 0x60)
+            f(b);
+    };
+    // 0x1915EC: every list-2 bone is pulled in to [bone+0x54] from the one it hangs on.
+    const u32 pull = rd32(ram, set + 0x14);
+    each([&](u32 b) {
+        const V4 at = quad(c, b);
+        put(c, b + 0x30, at);
+        const V4 d = vec::sub4(quad(c, rd32(ram, b + 0x50)), at);
+        const u32 len2 = vec::dot3(d, d), rest = rd32(ram, b + 0x54);
+        if (surely_within(len2, rest))
+            return;
+        const u32 len = ee::sqrt(len2); // 0x191634
+        if (vec::lt(rest, len))
+            put(c, b, along(at, d, vec::fmul(ee::div(vec::fsub(len, rest), len), pull)));
+    });
+    // 0x19168C: the wind (the builder's second argument) by [set+0x38], and every +0x40 starts at nothing.
+    const V4 wind = vec::scale3(quad(c, c.cam), rd32(ram, set + 0x38));
+    each([&](u32 b) { put(c, b + 0x40, V4{}); });
+    // 0x1916CC: the pairs. What the two do along the line between them is levelled out, and those too near or too far are pushed.
+    const u32 stiff = rd32(ram, set + 0x08), level = rd32(ram, set + 0x0C);
+    u32 pair = pairs;
+    for (s32 n = pair_count; n > 0; n--, pair += 0x10) {
+        const u32 a = rd32(ram, pair), b = rd32(ram, pair + 0x04);
+        const V4 d = vec::sub4(quad(c, b), quad(c, a));
+        const u32 len2 = vec::dot3(d, d);
+        if (!vec::lt(0, len2))
+            continue;
+        const V4 na = quad(c, a + 0x10), nb = quad(c, b + 0x10);
+        const u32 k = ee::div(vec::fmul(vec::fadd(vec::dot3(nb, d), vec::dot3(na, d)), level), len2);
+        put(c, a + 0x40, along(quad(c, a + 0x40), na, k));
+        put(c, b + 0x40, against(quad(c, b + 0x40), nb, k));
+        u32 r = ee::rsqrt(rd32(ram, pair + 0x08), len2);
+        if (vec::lt(kOne, r)) {
+            r = vec::fsub(rd32(ram, 0x3557F4), r);
+            if (vec::le(0, r))
+                continue;
         } else {
-            c.f[4] = ee::sub(c.f[0], c.f[4]); // 0x1917DC, the bc1fl's delay slot
+            r = vec::fsub(kOne, r);
         }
-        { // 0x1917F8: the push.
-            c.f[0] = kHalf;
-            a0 = rd32(c.ram, t2 + 0x5C);
-            c.f[0] = ee::mul(c.f[9], c.f[0]);
-            c.f[4] = ee::mul(c.f[4], c.f[0]); // 0x19180C, the beqz's delay slot
-            v0 = rd32(c.ram, t1 + 0x5C);
-            if (a0 == 0 && v0 != 0)
-                goto L19185C; // only the second bone of the pair moves
-            if (a0 != 0 && v0 == 0)
-                goto L19181C; // only the first one moves
-            // 0x191888: both or neither flagged, half the push on each.
-            c.vu.vf[16] = c.ldq(t0);
-            c.qmtc2(c.f[4]);
-            c.vu.vf[31] = c.scr[1];
-            ar(c.vu, kAdd, 0xE, c.vu.vf[16], bc(c.vu.vf[0], 0), true, 0);
-            ar(c.vu, kMadd, 0xE, c.vu.vf[31], bc(c.vu.vf[1], 0), false, 16);
-            c.stq(t0, c.vu.vf[16]);
-            c.vu.vf[16] = c.ldq(a1);
-            c.qmtc2(c.f[4]);
-            c.vu.vf[31] = c.scr[1];
-            ar(c.vu, kAdd, 0xE, c.vu.vf[16], bc(c.vu.vf[0], 0), true, 0);
-            ar(c.vu, kMsub, 0xE, c.vu.vf[31], bc(c.vu.vf[1], 0), false, 16);
-            c.stq(a1, c.vu.vf[16]);
-            goto L1918C8;
-        L19181C:
-            // 0x19181C: the whole push onto the first bone.
-            c.f[0] = ee::add(c.f[4], c.f[4]);
-            c.vu.vf[16] = c.ldq(t0);
-            c.qmtc2(c.f[0]);
-            c.vu.vf[31] = c.scr[1];
-            ar(c.vu, kAdd, 0xE, c.vu.vf[16], bc(c.vu.vf[0], 0), true, 0);
-            ar(c.vu, kMadd, 0xE, c.vu.vf[31], bc(c.vu.vf[1], 0), false, 16);
-            c.stq(t0, c.vu.vf[16]);
-            goto L1918C8;
-        L19185C:
-            // 0x19185C: the whole push onto the second bone.
-            c.f[0] = ee::add(c.f[4], c.f[4]);
-            c.vu.vf[16] = c.ldq(a1);
-            c.qmtc2(c.f[0]);
-            c.vu.vf[31] = c.scr[1];
-            ar(c.vu, kAdd, 0xE, c.vu.vf[16], bc(c.vu.vf[0], 0), true, 0);
-            ar(c.vu, kMsub, 0xE, c.vu.vf[31], bc(c.vu.vf[1], 0), false, 16);
-            c.stq(a1, c.vu.vf[16]);
-            goto L1918C8;
-        }
+        push_apart(c, a, b, 0x40, d, vec::fmul(r, vec::fmul(stiff, kHalf)));
     }
-L1918C8:
-    a2 -= 1;
-L1918CC:
-    if (s32(a2) > 0) {
-        t3 += 0x10;
-        goto L1916E4;
-    }
-L1918D4:
-    fb = rd32(c.ram, t4 + 0x04);
-L1918D8:
-    // 0x1918D8: the +0x10 vector scales the +0x20 and +0x40 quads and folds into +0x40.
-    c.f[0] = rd32(c.ram, fb + 0x04);
-    a2 = rd32(c.ram, t4 + 0x1C);
-    c.f[10] = ee::add(c.f[0], c.f[0]);
-    c.f[7] = rd32(c.ram, fb + 0x00);
-    a1 = rd32(c.ram, t4 + 0x24);
-    c.f[9] = rd32(c.ram, fb + 0x10); // 0x1918F0, the branch's delay slot
-    if (s32(a2) > 0) {
-        a3 = 0x10;
-    L1918F8:
-        v0 = a1 + 0x10; // 0x1918F8, the loop head: the +0x10 vector is re-read per bone
-        v1 = a3;
-    L191900:
-        c.f[6] = rd32(c.ram, v0 + 0x04);
-        c.f[5] = rd32(c.ram, v0 + 0x08);
-        c.f[4] = rd32(c.ram, a1 + 0x10);
-        c.f[3] = dot3(c, c.f[4], c.f[4], c.f[6], c.f[6], c.f[5], c.f[5]);
-        c.f[0] = 0;
-        if (ee::compare(c.f[3], c.f[0]) != 0) {
-            c.f[1] = c.sf(0x00); // 0x191928, the bc1f's delay slot
-            c.f[2] = c.sf(0x04);
-            c.f[0] = c.sf(0x08);
-            c.f[1] = dot3(c, c.f[1], c.f[4], c.f[2], c.f[6], c.f[0], c.f[5]);
-            c.f[3] = ee::div(c.f[1], c.f[3]);
-            c.vu.vf[16] = c.ldq(v0);
-            c.qmtc2(c.f[3]);
-            ar(c.vu, kMul, 0xE, c.vu.vf[16], bc(c.vu.vf[1], 0), false, 16);
-            c.scr[1] = c.vu.vf[16];
-        } else {
-            c.scr[1] = c.scr[0]; // 0x19192C: the copy through the GPR pair
-        }
-        v0 = a1 + 0x20;
-        c.vu.vf[16] = c.scr[1];
-        c.qmtc2(c.f[9]);
-        c.vu.vf[31] = c.ldq(v0);
-        ar(c.vu, kAdd, 0xE, c.vu.vf[16], bc(c.vu.vf[0], 0), true, 0);
-        ar(c.vu, kMadd, 0xE, c.vu.vf[31], bc(c.vu.vf[1], 0), false, 16);
-        c.stq(v0, c.vu.vf[16]);
-        a0 = a1 + 0x40;
-        c.vu.vf[16] = c.ldq(v0);
-        c.qmtc2(c.f[10]);
-        c.vu.vf[31] = c.ldq(a0);
-        ar(c.vu, kAdd, 0xE, c.vu.vf[16], bc(c.vu.vf[0], 0), true, 0);
-        ar(c.vu, kMadd, 0xE, c.vu.vf[31], bc(c.vu.vf[1], 0), false, 16);
-        c.stq(v0, c.vu.vf[16]); // 0x1919A0 stores into +0x20, not +0x40
-        c.f[0] = rd32(c.ram, a1 + 0x24);
-        c.f[0] = ee::add(c.f[0], c.f[7]);
-        wr32(c.ram, a1 + 0x24, c.f[0]);
-        c.vu.vf[16] = c.ldq(a1);
-        c.vu.vf[31] = c.ldq(v0);
-        ar(c.vu, kAdd, 0xF, c.vu.vf[16], c.vu.vf[31], false, 16);
-        c.stq(a0, c.vu.vf[16]);
-        a2 -= 1;
-        if (s32(a2) > 0) {
-            a1 += 0x60;
-            goto L1918F8;
-        }
-    }
-L1919CC:
+    // 0x1918D8: each bone's own speed: the wind's part along its +0x10, what it kept, the pairs' share and its weight.
+    const u32 share = vec::fadd(rd32(ram, set + 0x04), rd32(ram, set + 0x04)), weight = rd32(ram, set + 0x00), kept = rd32(ram, set + 0x10);
+    each([&](u32 b) {
+        const V4 n = quad(c, b + 0x10);
+        const u32 n2 = vec::dot3(n, n);
+        const V4 blown = ee::compare(n2, 0) != 0 ? vec::scale3(n, ee::div(vec::dot3(wind, n), n2)) : wind;
+        V4 go = along(blown, quad(c, b + 0x20), kept);
+        go = along(go, quad(c, b + 0x40), share);
+        go.v[1] = vec::fadd(go.v[1], weight);
+        put(c, b + 0x20, go);
+        put(c, b + 0x40, vec::add4(quad(c, b), go));
+    });
     // 0x1919CC: list 1 copies +0x00 onto +0x40.
-    a2 = rd32(c.ram, t4 + 0x0C);
-    if (s32(a2) > 0) {
-        a1 = rd32(c.ram, t4 + 0x18);
-    L1919D8:
-        c.stq(a1 + 0x40, c.ldq(a1));
-        a2 -= 1;
-        a1 += 0x60;
-        if (s32(a2) > 0)
-            goto L1919D8;
-    }
-L1919F4:
-    // 0x1919F4: the frame matrix at [block+0x34] and its rigid inverse at +0x40 (§7 of the spec).
-    a1 = rd32(c.ram, t4 + 0x24);
-    v0 = c.frame;
-    for (int i = 0; i < 4; i++)
-        c.vu.vf[4 + i] = c.ldq(v0 + 0x10 * u32(i));
-    v0 += 0x40;
-    for (int i = 0; i < 4; i++)
-        c.vu.vf[12 + i] = c.ldq(v0 + 0x10 * u32(i));
-    v0 = rd32(c.ram, t4 + 0x1C);
-    a2 = v0;
-    if (s32(v0) <= 0)
-        goto L191BD0;
-    a3 = 0x10;
-L191A38:
-    fb = rd32(c.ram, t4 + 0x04);
-    t0 = a1 + 0x40;
-    v0 = a1 + 0x30;
-    c.f[6] = rd32(c.ram, fb + 0x1C);
-    c.f[0] = rd32(c.ram, fb + 0x18);
-    c.vu.vf[17] = c.ldq(a1 + 0x30);
-    c.vu.vf[18] = c.ldq(a1 + 0x40);
-    xform(c.vu, 12, 17, 17);
-    xform_flags(c.vu, 12, 18, 18);
-    c.scr[1] = c.vu.vf[17];
-    c.scr[0] = c.vu.vf[18];
-    if (((c.vu.mac >> 6) & 1) == 0) // 0x191A80: cfc2 vi17, y's sign: a point that is not below the floor stays
-        goto L191BC0;
-    v1 = 0x20;
-    c.vu.vf[16] = c.scr[0];
-    c.vu.vf[31] = c.scr[1];
-    ar(c.vu, kSub, 0xF, c.vu.vf[16], c.vu.vf[31], false, 16);
-    c.scr[2] = c.vu.vf[16];
-    c.f[5] = c.sf(0x24);
-    c.f[4] = c.sf(0x20);
-    c.f[1] = ee::mul(c.f[5], c.f[5]);
-    c.facc = ee::mul(c.f[4], c.f[4]);
-    c.f[2] = c.sf(0x28);
-    c.f[3] = ee::madd(c.facc, c.f[2], c.f[2]); // x² + z²
-    c.f[1] = ee::mul(c.f[1], c.f[0]);          // y² · float[block+0x18]
-    c.stf(0x3C, 0);
-    c.f[0] = ee::mul(c.f[5], c.f[6]);
-    c.stf(0x34, c.f[0]); // 0x191AE0, the bc1f's delay slot
-    if (ee::compare(c.f[1], c.f[3]) < 0) {
-        c.f[0] = ee::sqrt(ee::div(c.f[1], c.f[3]));
-        c.f[1] = kOne;
-        c.f[1] = ee::sub(c.f[1], c.f[0]);
-        c.f[2] = ee::mul(c.f[2], c.f[1]);
-        c.f[0] = ee::mul(c.f[4], c.f[1]);
-        c.stf(0x38, c.f[2]);
-        c.stf(0x30, c.f[0]); // 0x191B10, the b's delay slot
-    } else {
-        c.stf(0x38, 0);
-        c.stf(0x30, 0);
-    }
-    c.f[0] = c.sf(0x14);
-    c.f[1] = 0;
-    if (ee::compare(c.f[0], c.f[1]) <= 0) {
-        // 0x191B34: the point was not above the floor before either: it moves by scr[3], up, and not below the floor.
-        c.f[0] = c.sf(0x34);
-        if (ee::compare(c.f[0], c.f[1]) < 0) {
-            c.f[0] = ee::neg(c.f[0]);
-            c.stf(0x34, c.f[0]);
-        }
-        c.vu.vf[16] = c.scr[1];
-        ar(c.vu, kAdd, 0xE, c.vu.vf[16], c.scr[3], false, 16);
-        if (c.vu.vf[16][1] >> 31) // 0x191B5C: cfc2 vi17, y's sign
-            c.vu.vf[16][1] = 0;
-        c.scr[0] = c.vu.vf[16];
-    } else {
-        // 0x191B78: it came through the floor: back to where it met it, and on from there by scr[3].
-        v0 = 0x30;
-        c.vu.vf[16] = c.scr[3];
-        c.vu.vf[31] = c.scr[2];
-        ar(c.vu, kSub, 0xE, c.vu.vf[16], c.vu.vf[31], false, 16);
-        c.f[0] = c.sf(0x04);
-        c.f[1] = ee::div(c.f[0], c.f[5]);
-        c.scr[3] = c.vu.vf[16];
-        c.vu.vf[16] = c.scr[0];
-        c.vu.vf[31] = c.scr[3];
-        c.qmtc2(c.f[1]);
-        ar(c.vu, kAdd, 0xE, c.vu.vf[16], bc(c.vu.vf[0], 0), true, 0);
-        ar(c.vu, kMadd, 0xE, c.vu.vf[31], bc(c.vu.vf[1], 0), false, 16);
-    }
-L191BAC:
-    xform(c.vu, 4, 16, 16);
-    c.stq(t0, c.vu.vf[16]);
-L191BC0:
-    a2 -= 1;
-    if (s32(a2) > 0) {
-        a1 += 0x60;
-        goto L191A38;
-    }
-L191BD0:
+    u32 first = rd32(ram, t4 + 0x18);
+    for (s32 n = s32(rd32(ram, t4 + 0x0C)); n > 0; n--, first += 0x60)
+        put(c, first + 0x40, quad(c, first));
+    // 0x1919F4: nothing goes through the floor: the frame at [block+0x34], y up, and its inverse at +0x40 (§7 of the spec).
+    const vec::Mat frame = vec::load_m(ByteSpan(ram), c.frame & ~15u), inverse = vec::load_m(ByteSpan(ram), (c.frame + 0x40) & ~15u);
+    const u32 grip = rd32(ram, set + 0x18), bounce = rd32(ram, set + 0x1C);
+    each([&](u32 b) {
+        const V4 to = vec::vec_mat(inverse, quad(c, b + 0x40));
+        if (to.v[1] >> 31) // 0x191A80: cfc2 vi17, y's sign
+            put(c, b + 0x40, vec::vec_mat(frame, off_the_floor(vec::vec_mat(inverse, quad(c, b + 0x30)), to, grip, bounce)));
+    });
     // 0x191BD0: every list-2 flag word starts over.
-    v1 = rd32(c.ram, t4 + 0x24); // 0x191BCC
-    v0 = rd32(c.ram, t4 + 0x1C);
-    if (s32(v0) > 0) {
-    L191BE0:
-        wr32(c.ram, v1 + 0x5C, 0);
-        v0 -= 1;
-        v1 += 0x60;
-        if (s32(v0) > 0)
-            goto L191BE0;
-    }
+    each([&](u32 b) { wr32(ram, b + 0x5C, 0); });
     // 0x191BFC: the big list again, with the clone handlers.
-    v0 = rd32(c.ram, t4 + 0x30);
-    fb = rd32(c.ram, t4 + 0x04);
-    a1 = rd32(c.ram, v0 + 0x00);
-    a3 = v0 + 0x04;
-    c.f[10] = rd32(c.ram, fb + 0x1C);
+    const u32 list = rd32(ram, t4 + 0x30);
+    u32 a1 = rd32(ram, list), a2 = 0, a3 = list + 0x04, a0 = 0, v1 = 0, t3 = 0, t5 = 0;
+    c.f[10] = bounce;
     if (s32(a1) <= 0)
         goto L1933B0;
-    c.f[11] = rd32(c.ram, fb + 0x18); // 0x191C14, the branch's delay slot
+    c.f[11] = grip; // 0x191C14, the branch's delay slot
 L191C18:
     c.f[12] = 0;
     c.f[13] = kOne;
@@ -1900,139 +1624,30 @@ L1933A4:
     if (s32(a1) > 0)
         goto L191C18;
 L1933B0:
-    // 0x1933B0: the +0x20 quads start over, then the pair list pushes them apart.
-    a2 = rd32(c.ram, t4 + 0x1C);
-    if (s32(a2) > 0) {
-        a1 = rd32(c.ram, t4 + 0x24);
-    L1933C0:
-        a2 -= 1;
-        c.stq(a1 + 0x20, V{0, 0, 0, 0});
-        a1 += 0x60;
-        if (s32(a2) > 0)
-            goto L1933C0;
+    // 0x1933B0: the +0x20 quads start over, then the pairs push each other to their length.
+    each([&](u32 b) { put(c, b + 0x20, V4{}); });
+    pair = pairs;
+    for (s32 n = pair_count; n > 0; n--, pair += 0x10) {
+        const u32 a = rd32(ram, pair), b = rd32(ram, pair + 0x04);
+        const V4 d = vec::sub4(quad(c, b + 0x40), quad(c, a + 0x40));
+        const u32 len2 = vec::dot3(d, d);
+        if (!vec::lt(0, len2))
+            continue;
+        const u32 off = vec::fsub(kOne, ee::rsqrt(rd32(ram, pair + 0x08), len2));
+        push_apart(c, a, b, 0x20, d, vec::fmul(vec::fmul(stiff, off), kHalf));
     }
-    fb = rd32(c.ram, t4 + 0x04);
-    a2 = rd32(c.ram, t4 + 0x28);
-    c.f[3] = rd32(c.ram, fb + 0x08);
-    if (s32(a2) <= 0)
-        goto L193534;
-    a3 = rd32(c.ram, t4 + 0x2C);
-    c.f[6] = 0;
-    c.f[5] = kOne;
-    c.f[4] = kHalf;
-L193408:
-    a1 = rd32(c.ram, a3 + 0x00);
-    a0 = rd32(c.ram, a3 + 0x04);
-    v1 = a1 + 0x40;
-    v0 = a0 + 0x40;
-    c.vu.vf[16] = c.ldq(v0);
-    c.vu.vf[31] = c.ldq(v1);
-    ar(c.vu, kSub, 0xF, c.vu.vf[16], c.vu.vf[31], false, 16);
-    c.scr[0] = c.vu.vf[16];
-    c.f[2] = c.sf(0x00);
-    c.f[1] = c.sf(0x04);
-    c.f[0] = c.sf(0x08);
-    c.f[1] = dot3(c, c.f[2], c.f[2], c.f[1], c.f[1], c.f[0], c.f[0]);
-    if (ee::compare(c.f[6], c.f[1]) < 0) {
-        c.f[0] = rd32(c.ram, a3 + 0x08);
-        c.f[0] = ee::rsqrt(c.f[0], c.f[1]);
-        c.f[0] = ee::sub(c.f[5], c.f[0]);
-        v1 = rd32(c.ram, a0 + 0x5C);
-        c.f[0] = ee::mul(c.f[3], c.f[0]);
-        c.f[1] = ee::mul(c.f[0], c.f[4]); // 0x193470, the beqz's delay slot
-        if (v1 == 0)
-            goto L1934AC; // 0x19346C
-        v0 = rd32(c.ram, a1 + 0x5C);
-        if (v0 != 0)
-            goto L1934B8; // 0x193478, both flagged: v1 stays the flag word
-        // 0x193480: the whole push onto the first bone.
-        c.f[0] = ee::add(c.f[1], c.f[1]);
-        v1 = a1 + 0x20;
-        c.vu.vf[16] = c.ldq(v1);
-        c.qmtc2(c.f[0]);
-        c.vu.vf[31] = c.scr[0];
-        ar(c.vu, kAdd, 0xE, c.vu.vf[16], bc(c.vu.vf[0], 0), true, 0);
-        ar(c.vu, kMadd, 0xE, c.vu.vf[31], bc(c.vu.vf[1], 0), false, 16);
-        c.stq(v1, c.vu.vf[16]);
-        a2 -= 1; // 0x1934A8, the b's delay slot
-        goto L19352C;
-    L1934AC:
-        v0 = rd32(c.ram, a1 + 0x5C);
-        if (v0 == 0) {
-            v1 = a1 + 0x20; // 0x1934B4, the beql's delay slot
-            goto L1934EC; // neither flagged: half the push on each bone
+    // 0x193534: every list-2 bone settles: a flagged bone takes +0x40 as it stands and clears +0x20, the others fold +0x20 into +0x00
+    // and keep the difference for the next frame.
+    each([&](u32 b) {
+        if (rd32(ram, b + 0x5C) != 0) {
+            put(c, b + 0x20, V4{});
+            put(c, b, quad(c, b + 0x40));
+            return;
         }
-    L1934B8:
-        if (v1 != 0) {
-            v1 = a1 + 0x20; // 0x1934BC, the bnez's delay slot
-            goto L1934EC;   // both flagged: half the push on each bone
-        }
-        // 0x1934C0: the whole push onto the second bone.
-        c.f[0] = ee::add(c.f[1], c.f[1]);
-        v1 = a0 + 0x20;
-        c.vu.vf[16] = c.ldq(v1);
-        c.qmtc2(c.f[0]);
-        c.vu.vf[31] = c.scr[0];
-        ar(c.vu, kAdd, 0xE, c.vu.vf[16], bc(c.vu.vf[0], 0), true, 0);
-        ar(c.vu, kMsub, 0xE, c.vu.vf[31], bc(c.vu.vf[1], 0), false, 16);
-        c.stq(v1, c.vu.vf[16]);
-        a2 -= 1; // 0x1934E8, the b's delay slot
-        goto L19352C;
-    L1934EC:
-        // 0x1934EC: half the push onto [v1], the opposite half onto the second bone's +0x20.
-        c.vu.vf[16] = c.ldq(v1);
-        c.qmtc2(c.f[1]);
-        c.vu.vf[31] = c.scr[0];
-        ar(c.vu, kAdd, 0xE, c.vu.vf[16], bc(c.vu.vf[0], 0), true, 0);
-        ar(c.vu, kMadd, 0xE, c.vu.vf[31], bc(c.vu.vf[1], 0), false, 16);
-        c.stq(v1, c.vu.vf[16]);
-        a0 += 0x20; // 0x193508
-        c.vu.vf[16] = c.ldq(a0);
-        c.qmtc2(c.f[1]);
-        c.vu.vf[31] = c.scr[0];
-        ar(c.vu, kAdd, 0xE, c.vu.vf[16], bc(c.vu.vf[0], 0), true, 0);
-        ar(c.vu, kMsub, 0xE, c.vu.vf[31], bc(c.vu.vf[1], 0), false, 16);
-        c.stq(a0, c.vu.vf[16]);
-        a2 -= 1; // 0x193528
-        goto L19352C;
-    }
-    a2 -= 1; // 0x193448's bc1fl delay slot
-L19352C:
-    if (s32(a2) > 0) {
-        a3 += 0x10;
-        goto L193408;
-    }
-L193534:
-    // 0x193534: every list-2 bone settles: a flagged bone takes +0x40 as it stands and clears +0x20,
-    // the unflagged ones fold +0x20 into +0x00 and keep the difference for the next frame.
-    a2 = rd32(c.ram, t4 + 0x1C);
-    if (s32(a2) > 0) {
-        a1 = rd32(c.ram, t4 + 0x24);
-    L193540:
-        if (rd32(c.ram, a1 + 0x5C) != 0) {
-            c.stq(a1 + 0x20, V{0, 0, 0, 0});
-            c.stq(a1 + 0x00, c.ldq(a1 + 0x40));
-            goto L193598;
-        }
-        c.f[0] = rd32(c.ram, a1 + 0x58);
-        c.vu.vf[16] = c.ldq(a1 + 0x40);
-        c.qmtc2(c.f[0]);
-        c.vu.vf[31] = c.ldq(a1 + 0x20);
-        ar(c.vu, kAdd, 0xE, c.vu.vf[16], bc(c.vu.vf[0], 0), true, 0);
-        ar(c.vu, kMadd, 0xE, c.vu.vf[31], bc(c.vu.vf[1], 0), false, 16);
-        c.scr[0] = c.vu.vf[16];
-        c.vu.vf[16] = c.scr[0];
-        c.vu.vf[31] = c.ldq(a1);
-        ar(c.vu, kSub, 0xF, c.vu.vf[16], c.vu.vf[31], false, 16);
-        c.stq(a1 + 0x20, c.vu.vf[16]);
-        c.stq(a1 + 0x00, c.scr[0]);
-    L193598:
-        a2 -= 1;
-        if (s32(a2) > 0) {
-            a1 += 0x60;
-            goto L193540;
-        }
-    }
+        const V4 to = along(quad(c, b + 0x40), quad(c, b + 0x20), rd32(ram, b + 0x58));
+        put(c, b + 0x20, vec::sub4(to, quad(c, b)));
+        put(c, b, to);
+    });
     tail(c, t4); // 0x1935A4
 }
 
