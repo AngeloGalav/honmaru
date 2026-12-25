@@ -6971,12 +6971,12 @@ times. Nothing was measured on the console.
 - **The undrawn frame put right**: `7d07d09` left out two things the drawing writes, found by more runs: the cloth's texture words in its model (`draw_cloth`, one frame at a cloth's first drawing) and the pause menu's steps (its 2D routines now run, their output is dropped).
   **Verified** since: all 15 stages, kinds 7 and 9, the demo, a story fight and its pause menu, one frame of two and one of three drawn, against all drawn: RAM (without the display list) and sound the same after every frame. Of the drawn pictures a few differ in fields that show nothing: the blend and the texture coordinates of the clearing draw, which has neither. Thread sanitizer, 2 runs: 0 races.
   An undrawn frame of files 56 and 28 is 1.91 M cycles beside the step's 8.4.
-- **Suite on `6defcd1`, `3a58837` and `7565853`**: 1,592 of 1,594 each, the two known ones.
+- **Suite on `6defcd1`, `3a58837`, `7565853` and `db73ee2`**: 1,592 of 1,594 each, the two known ones.
 - **2026-12-25, the game's memory without a look at its end, on the console only.** Every read and write of the ports compared its address with the end of the 32 MB: a seventh of the step, mostly for the code to fetch. The fight's and the SDK's code on a
   32-bit ARM goes without now (`T4R_TRUST_ADDRESSES`, `core/base/bytes.h`; `-DT4R_CHECK_ADDRESSES=ON` brings it back). The PC's builds, the exact ones, and whatever reads files keep it. **So a wrong address that threw "read past end of buffer" on the
   console before is now a crash there, or goes unseen; a PC still tells.** Also: the search for the nearest of forty others (`solver2_255318`) and the circle test before a floor's polygons (`in_circle`) keep what stays the same ready.
   - **Counted** as in the next entry: `Game::step` without the cloth 7.40 to **6.36 Mc** (7.91 in `7565853`: a fifth less), on the beach 7.06 to **6.07** (7.58); the cloth 4.06 to 3.74.
-  - **Verified** against `7565853`: the ARM builds, 9,200 frames of seven runs, RAM, sound and picture the same in all; 60 quick tests; the 35 fights the same to the end. **Not verified**: the whole suite (it runs on this version next), and the console.
+  - **Verified** against `7565853`: the ARM builds, 9,200 frames of seven runs, RAM, sound and picture the same in all; 60 quick tests; the 35 fights the same to the end. The whole suite on `db73ee2`: 1,592 of 1,594, the two known ones. **Not verified**: the console.
 - **2026-12-25, can a fight be drawn beside the next step?** (item 8 of honmaru-vita's `CORE-REQUESTS.md`.) Counted from the ARM build's own reads and writes, 60 frames each, lines of 32 bytes, KB a frame:
 
   | | 56/28 story | 57/64 beach | 9/65 stage 0 | demo |
