@@ -321,13 +321,8 @@ V4 project(const V4& n, const V4& k, const V4& p) {
     r.v[3] = kOne;
     return r;
 }
-// 0x1B7678(out, n, k, q, p): where the line from q along (q - p) meets the plane (n, k); n is
-// normalised in place first. A line parallel to the plane falls back to the projection of q.
-V4 intersect(V4& n, const V4& k, const V4& q, const V4& p) {
-    V4 D = sub4(q, p);
-    n = normalize3(n);
-    D = normalize3(D);
-    const u32 nk = ee::neg(dot3(n, k));
+// The end of 0x1B7678: n and D are of length 1, nk is -n.k.
+V4 meet(const V4& n, const V4& k, u32 nk, const V4& q, const V4& D) {
     const u32 nq = dot3(n, q);
     const u32 nd = dot3(n, D);
     if (ee::compare(nd, 0) == 0)
@@ -339,6 +334,14 @@ V4 intersect(V4& n, const V4& k, const V4& q, const V4& p) {
     r.v[3] = kOne;
     return r;
 }
+// 0x1B7678(out, n, k, q, p): where the line from q along (q - p) meets the plane (n, k); n is
+// normalised in place first. A line parallel to the plane falls back to the projection of q.
+V4 intersect(V4& n, const V4& k, const V4& q, const V4& p) {
+    V4 D = sub4(q, p);
+    n = normalize3(n);
+    D = normalize3(D);
+    return meet(n, k, ee::neg(dot3(n, k)), q, D);
+}
 // 0x1D6918(dst, a): (c,0,-s,0), (0,1,0,0), (s,0,c,0), (0,0,0,1) with (s,c) = vu0_sincos(a).
 Mat rot_y2(u32 a) {
     const auto [s, c] = sdk::vu0_sincos(a);
@@ -349,27 +352,37 @@ Mat rot_y2(u32 a) {
     m[3] = {{0, 0, 0, kOne}};
     return m;
 }
-// 0x1B74F8(E, n, x): x inside the quad E (all four edges turning the same way) in the wall's frame.
-bool inside_quad(const V4 (&E)[4], const V4& n, const V4& x) {
+// 0x1B74F8(E, n, x): x inside the quad E (all four edges turning the same way) in the wall's frame: the frame and its corners, then the point.
+struct QuadFrame {
+    Mat m;
+    V4 T[4];
+};
+void quad_frame(QuadFrame& to, const V4 (&E)[4], const V4& n) {
     u32 a = ee::sub(sdk::atan2f(n.v[2], n.v[0]), kHalfPi);
     if (lt(kPi, a))
         a = ee::sub(a, kTwoPi);
     else if (lt(a, kNegPi))
         a = ee::add(a, kTwoPi);
-    const Mat m = rot_y2(a);
-    V4 T[4];
+    to.m = rot_y2(a);
     for (u32 k = 0; k < 4; k++)
-        T[k] = vec_mat(m, E[k]);
-    const V4 X = vec_mat(m, x);
+        to.T[k] = vec_mat(to.m, E[k]);
+}
+bool inside(const QuadFrame& f, const V4& x) {
+    const V4 X = vec_mat(f.m, x);
     for (u32 i = 0; i < 4; i++) {
-        const V4& A = T[i];
-        const V4& B = T[(i + 1) % 4];
+        const V4& A = f.T[i];
+        const V4& B = f.T[(i + 1) % 4];
         const u32 c = ee::sub(ee::mul(ee::sub(A.v[0], B.v[0]), ee::sub(X.v[1], B.v[1])),
                               ee::mul(ee::sub(A.v[1], B.v[1]), ee::sub(X.v[0], B.v[0])));
         if (lt(c, 0))
             return false;
     }
     return true;
+}
+bool inside_quad(const V4 (&E)[4], const V4& n, const V4& x) {
+    QuadFrame f;
+    quad_frame(f, E, n);
+    return inside(f, x);
 }
 // An angle (radians) wrapped into [0, 2pi) and turned into 65535ths, truncated.
 s32 angle_units(u32 a) {
@@ -1046,23 +1059,46 @@ namespace {
 // opposite signs; a failing gate returns 0, and so does a line exactly square to the normal
 // (the branch to the return runs the $v0 = 0 delay slot). Then the line from the position
 // through the centre must meet the entry's plane inside the entry's quad.
-u32 entry_visible(std::span<u8> ram, V4 P, V4 Q, u32 entry) {
-    constexpr u32 kHeight = 0x42C80000; // 100.0
-    P.v[1] = kHeight;
-    Q.v[1] = kHeight;
-    const V4 E0 = load(ram, entry);
+// What needs only the entry and the position is worked out once for all the centres looked at from there.
+constexpr u32 kEyeHeight = 0x42C80000; // 100.0
+struct Wall {
+    V4 E0, N;
+    u32 from; // the position's half-space product
+    bool whole = false; // the rest is there: only for one that has passed the gate
+    V4 Nn; // N normalised a second time, as in the original
+    u32 nk;
+    QuadFrame quad;
+};
+struct Look { // from the position to one centre
+    V4 P, Q, Dn;
+    bool turned = false; // Dn is there
+};
+Look look(V4 P, V4 Q) {
+    P.v[1] = Q.v[1] = kEyeHeight;
+    return {P, Q, {}, false};
+}
+void wall_of(Wall& w, ByteSpan ram, const V4& P, u32 entry) {
+    w.E0 = load(ram, entry);
     const V4 nr = load(ram, entry + 0x40);
-    const V4 N = normalize3({{ee::neg(nr.v[0]), 0, ee::neg(nr.v[2]), kOne}});
-    const u32 f = ee::mul(dot3(N, sub4(E0, P)), dot3(N, sub4(E0, Q)));
-    if (!le(f, 0))
+    w.N = normalize3({{ee::neg(nr.v[0]), 0, ee::neg(nr.v[2]), kOne}});
+    w.from = dot3(w.N, sub4(w.E0, P));
+    w.whole = false;
+}
+u32 entry_visible(ByteSpan ram, Wall& w, Look& l, u32 entry) {
+    if (!le(ee::mul(w.from, dot3(w.N, sub4(w.E0, l.Q))), 0))
         return 0;
-    const V4 Dn = normalize3(sub4(Q, P));
-    if (ee::compare(dot3(N, Dn), 0) == 0)
+    if (!l.turned)
+        l.Dn = normalize3(sub4(l.Q, l.P)), l.turned = true;
+    if (ee::compare(dot3(w.N, l.Dn), 0) == 0)
         return 0;
-    V4 Nn = N;
-    const V4 X = intersect(Nn, E0, Q, P); // N is normalised a second time here, as in the original
-    const V4 E[4] = {E0, load(ram, entry + 0x10), load(ram, entry + 0x20), load(ram, entry + 0x30)};
-    return inside_quad(E, Nn, X) ? 1 : 0;
+    if (!w.whole) {
+        w.Nn = normalize3(w.N);
+        w.nk = ee::neg(dot3(w.Nn, w.E0));
+        const V4 E[4] = {w.E0, load(ram, entry + 0x10), load(ram, entry + 0x20), load(ram, entry + 0x30)};
+        quad_frame(w.quad, E, w.Nn);
+        w.whole = true;
+    }
+    return inside(w.quad, meet(w.Nn, w.E0, w.nk, l.Q, l.Dn)) ? 1 : 0;
 }
 
 // 0x1D5C60 on a matrix held by value: compose a Y rotation onto each row.
@@ -1080,7 +1116,10 @@ Mat rot_y_compose_m(const Mat& m, u32 A) {
 } // namespace
 
 u32 wall_entry_test(std::span<u8> ram, u32 pos, u32 center, u32 entry) {
-    return entry_visible(ram, load(ram, pos), load(ram, center), entry);
+    Look l = look(load(ram, pos), load(ram, center));
+    Wall w;
+    wall_of(w, ram, l.P, entry);
+    return entry_visible(ram, w, l, entry);
 }
 
 // The original's 0x1B9898(self, ai): the AI's wall scan.
@@ -1096,11 +1135,15 @@ u32 ai_wall_scan(std::span<u8> ram, u32 self, u32 ai) {
     const u32 facing = rd32(ram, self + 0x20);
     const u32 t[4] = {pos.v[0], 0, pos.v[2], kOne};
     scene_circle_query(ram, 0, t, kFar);
+    constexpr u32 kKept = 32;
+    u32 kept[kKept] = {}; // whose walls these are
+    Wall walls[kKept];
     for (u32 s7 = 0; s7 < 2; s7++) {
         const u32 rho = s7 == 0 ? kNear : kFar;
         Mat rot = rot_y2(facing);
         for (u32 s5 = 0; s5 < 8; s5++) {
             const V4 centre = add4(vec_mat(rot, {{0, 0, rho, kOne}}), pos);
+            Look l = look(pos, centre);
             const u32 slot = ai + 0x3CC + 0x20 * s7 + 4 * s5;
             for (u32 fp = kHitList;; fp += 8) {
                 if (fp == rd32(ram, kHitEnd))
@@ -1113,7 +1156,10 @@ u32 ai_wall_scan(std::span<u8> ram, u32 self, u32 ai) {
                     const s32 count = s32(rd32(ram, id == 3 ? sub + 0x10 : sub));
                     const u32 base = id == 3 ? sub + 0x20 : sub + 0x10;
                     for (s32 i = 0; i < count; i++) {
-                        const u32 hit = entry_visible(ram, pos, centre, base + 0x50 * u32(i));
+                        const u32 entry = base + 0x50 * u32(i), at = entry / 0x50 % kKept;
+                        if (kept[at] != entry)
+                            wall_of(walls[at], ram, l.P, entry), kept[at] = entry;
+                        const u32 hit = entry_visible(ram, walls[at], l, entry);
                         wr32(ram, slot, hit);
                         if (hit != 0)
                             break;

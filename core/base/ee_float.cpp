@@ -196,36 +196,44 @@ struct Digits {
     }
 };
 constexpr Digits kDigits;
-u32 srt_quotient(u32 x, u32 y) {
-    const u32 d = y << 1, in[3] = {d, 0, ~d}; // 25 fraction bits; -d as ~d plus a carry-in
-    u32 s = x, c = 0, vs = s, vc = 0; // x / 2
-    u32 q = 0;
-    for (int j = 25; j; --j) {
-        const s32 digit = kDigits.of[(vs >> 22 & 15) << 4 | (vc >> 22 & 15)];
-        const u32 s2 = s << 1, c2 = c << 1, x2 = s2 ^ c2, a2 = s2 & c2, m = in[digit + 1];
-        s = x2 ^ m, c = ((a2 | (x2 & m)) << 1) + (digit > 0);
-        vs = digit ? s : s2, vc = digit ? c : c2;
-        q = q * 2 + u32(digit);
+// Which of the two it ends on, by the recurrence itself: the digits are the chopped result's or add up to one more, and then what is left at
+// the end is under nothing. So only the remainder is carried on, and the first digit is 1 whatever the numbers.
+struct Picks {
+    u8 of[256];
+    constexpr Picks() : of{} {
+        for (u32 k = 0; k < 256; k++) of[k] = u8(kDigits.of[k] + 1);
     }
-    return q >> (q >> 24 ? 1 : 0) & 0xFFFFFFu;
+};
+constexpr Picks kPicks;
+u32 quotient_above(u32 x, u32 y) {
+    const u32 d = y << 1, in[3] = {d, 0, ~d};
+    u32 s = (x << 1) ^ ~d, c = ((x << 1) & ~d) << 1 | 1, vs = s, vc = c;
+    for (int j = 24; j; --j) {
+        const u32 pick = kPicks.of[(vs >> 22 & 15) << 4 | (vc >> 22 & 15)], m = in[pick];
+        const u32 s2 = s << 1, c2 = c << 1, x2 = s2 ^ c2, a2 = s2 & c2;
+        s = x2 ^ m, c = (a2 | (x2 & m)) << 1 | m >> 31;
+        vs = pick == 1 ? s2 : s, vc = pick == 1 ? c2 : c;
+    }
+    return (s + c) >> 31;
 }
 
 // The same unit's square root: the root s built from 0 by 25 digits (weights 2^-1 .. 2^-25) of the same selection, the
 // remainder (x' - s^2) 2^j / 2 with x' = X / 4 (X the mantissa in [1, 2), doubled for an odd power) in a register of 26
 // fraction bits; the root multiple s + q 2^-(j+2) enters the adder at 25 fraction bits (complemented there, its carry-in at
 // that last place). Uncorrected; the top 24 bits of s are the result.
-u32 srt_root(u32 x, bool odd) {
-    constexpr u32 kAdder = ~1u; // the multiple's bits at the adder (not its 26th fraction bit)
-    u32 s = x << int(odd), c = 0, vs = s, vc = 0, root = 0; // x' / 2 and s at 26 fraction bits
-    for (u32 step = 1u << 24; step; step >>= 1) { // 2^-(j+2)
+u32 root_above(u32 x, bool odd) {
+    constexpr u32 kAdder = ~1u;
+    const u32 x1 = x << int(odd) << 1, m1 = ~(1u << 24) & kAdder;
+    u32 s = x1 ^ m1, c = (x1 & m1) << 1 | 2, vs = s, vc = c, root = 1u << 25;
+    for (u32 step = 1u << 23; step; step >>= 1) {
         const s32 digit = kDigits.of[(vs >> 23 & 15) << 4 | (vc >> 23 & 15)];
         const u32 s2 = s << 1, c2 = c << 1, x2 = s2 ^ c2, a2 = s2 & c2;
-        const u32 m = digit == 0 ? 0 : (digit < 0 ? root - step : ~(root + step)) & kAdder; // -(s + step): complement plus a carry-in
-        s = x2 ^ m, c = ((a2 | (x2 & m)) << 1) + (digit > 0 ? 2 : 0);
+        const u32 m = (digit < 0 ? root - step : digit ? ~(root + step) : 0) & kAdder;
+        s = x2 ^ m, c = (a2 | (x2 & m)) << 1 | (m >> 31) << 1;
         vs = digit ? s : s2, vc = digit ? c : c2;
-        root += digit == 0 ? 0 : digit < 0 ? 0 - 2 * step : 2 * step;
+        root += u32(digit) * 2 * step;
     }
-    return root >> 2 & 0xFFFFFFu;
+    return (s + c) >> 31;
 }
 
 // Which of the two the recurrence ends on, the chopped result or one above, often shows without its 25 digits. Its remainder is the chopped
@@ -304,7 +312,7 @@ u32 quotient(u32 x, u32 y) { // (24-bit mantissas)
         r = chop;
     } else {
         const int end = big ? quotient_ends(2 * chop + 1, 2 * rem - y, y) : quotient_ends(chop, rem, y);
-        r = end == kUnsettled ? srt_quotient(x, y) : chop + u32(end);
+        r = chop + (end == kUnsettled ? quotient_above(x, y) : u32(end));
     }
     g_quotients.put(slot, key, r);
     return r;
@@ -322,7 +330,7 @@ u32 root(u32 x, bool odd) {
         r = g >> 1;
     } else {
         const int end = root_ends(g, (x << (odd ? 26 : 25)) - g * g);
-        r = end == kUnsettled ? srt_root(x, odd) : (g + u32(end)) >> 1;
+        r = (g + (end == kUnsettled ? root_above(x, odd) : u32(end))) >> 1;
     }
     g_roots.put(slot, key, r);
     return r;

@@ -89,7 +89,7 @@ endif()
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm")
   get_target_property(far t4r_fight${T4R_SET} SOURCES)
   list(REMOVE_ITEM far fight/rig_builder.cpp fight/second_pose.cpp fight/rig.cpp fight/direct.cpp fight/yaw.cpp fight/stage.cpp fight/hurtbox.cpp
-    fight/cpu_ai.cpp fight/draw_effects.cpp fight/draw_nodes.cpp fight/draw_scene.cpp fight/chains.cpp fight/facing.cpp fight/keyframe.cpp fight/view.cpp)
+    fight/cpu_ai.cpp fight/draw_effects.cpp fight/draw_nodes.cpp fight/draw_scene.cpp fight/chains.cpp fight/facing.cpp fight/keyframe.cpp fight/view.cpp fight/effect_nodes.cpp)
   set_property(SOURCE ${far} APPEND PROPERTY COMPILE_DEFINITIONS T4R_EE_FAR)
   # The game's memory without a look at its end at each read and write (base/bytes.h).
   option(T4R_CHECK_ADDRESSES "Look at every address of the game's memory, on a 32-bit ARM too" OFF)

@@ -108,15 +108,27 @@ void node_show_solid(std::span<u8> ram, StepCall call, u32 node) {
     if (real(ram, node + 0x60) == zero || real(ram, node + 0x64) == one || (rd32(ram, node + 0x18) & 0x2000080) != 0)
         return; // nothing to see: as far as the farthest
     const u32 view = Out{ram, call}(0x216640, {0});
-    const std::array<Row, 4> cam = {row(ram, view), row(ram, view + 16), row(ram, view + 32), row(ram, view + 48)};
+    const F far[4] = {real(ram, view + 8), real(ram, view + 24), real(ram, view + 40), real(ram, view + 56)};
     const auto [s, c] = sdk::vu0_sincos(rd32(ram, node + 0x34));
     const F sn = F::raw(s), cs = F::raw(c);
     const Row turned[4] = {{zero + cs, zero, zero - sn, zero},
                            {zero, zero + one, zero, zero},
                            {zero + sn, zero, zero + cs, zero},
                            {zero + real(ram, node + 0x20), zero + real(ram, node + 0x24), zero + real(ram, node + 0x28), one}};
-    const std::array<Row, 4> all = {times(cam, turned[0]), times(cam, turned[1]), times(cam, turned[2]), times(cam, turned[3])};
-    const F depth = times(all, row(ram, node + 0x50))[2];
+    // The view's matrix after the turned one, and the piece's place through both: only the depth of it, so only the third column.
+    F column[4];
+    for (u32 k = 0; k < 4; k++) {
+        const Row& v = turned[k];
+        F sum = far[0] * v[0];
+        for (u32 j = 1; j < 4; j++)
+            if (v[j].bits << 1 || !(sum.bits << 1)) // a product that is nothing only tells in a sum of nothing (its sign)
+                sum = ee::madd(sum, far[j], v[j]);
+        column[k] = sum;
+    }
+    const Row place = row(ram, node + 0x50);
+    F depth = column[0] * place[0];
+    for (u32 j = 1; j < 4; j++)
+        depth = ee::madd(depth, column[j], place[j]);
     if (depth < zero || depth == real(ram, 0x357200))
         return;
     const u32 at = rd32(ram, 0x357A58);
