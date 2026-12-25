@@ -45,18 +45,6 @@ std::array<u32, 2> vu_sincos(u32 a) {
     return {r[0], r[1]};
 }
 
-// ACC = p * s; ACC[lane] += q[lane] * 1.0; result = ACC + r * u (the routine's vmula/vmadda/vmadd).
-V4 mac3(const V4& p, u32 s, u32 lane, const V4& q, const V4& r, u32 u) {
-    V4 o;
-    for (u32 l = 0; l < 4; l++) {
-        u32 acc = ee::mul(p.v[l], s);
-        if (l == lane)
-            acc = ee::madd(acc, q.v[l], kOne);
-        o.v[l] = ee::madd(acc, r.v[l], u);
-    }
-    return o;
-}
-
 // 0x2519A0(dst, src): src's rows 0 and 1 made orthonormal (Gram-Schmidt), row 2 their cross product,
 // row 3 copied.
 Mat orthonormal(const Mat& m) {
@@ -81,32 +69,29 @@ V4 v4(float x, float y, float z, float w) {
 
 } // namespace
 
+// The original makes the three rotations' rows, most of whose numbers are nothing, and multiplies them whole, each row as
+// ACC = p * s, ACC[lane] += q[lane] * 1.0, ACC + r * u. What is left of that is below: a product by nothing is a nothing with a sign, which
+// changes only a sum that is nothing itself. The first products are by the row vf9 had from the routine before, whose signs count so.
 void euler_matrix(std::span<u8> ram, u32 dst, u32 e, u32 vf9[4]) {
+    using ee::fast::near_add, ee::fast::near_mul; // the skeleton calls this over a hundred times a frame
+    const auto with = [](u32 x, u32 nothing) { return x << 1 ? x : x & nothing & 0x80000000u; }; // x and a nothing with that sign
+    const auto less = [](u32 x) { return x << 1 ? ee::neg(x) : 0u; };                            // 0 - x
+    const auto plus = [](u32 x) { return x << 1 ? x : 0u; };                                     // 0 + x
     wr32(ram, dst + 0x3C, kOne);
-    const V4 zero{};
-    auto [sx, cx] = vu_sincos(rd32(ram, e));
-    V4 r1 = zero, r2 = zero;
-    r1.v[2] = ee::add(0, sx), r1.v[1] = ee::add(0, cx);
-    r2.v[1] = ee::sub(0, sx), r2.v[2] = ee::add(0, cx);
-    auto [sy, cy] = vu_sincos(rd32(ram, e + 4));
-    V4 r0 = zero, y2 = zero;
-    r0.v[2] = ee::sub(0, sy), r0.v[0] = ee::add(0, cy);
-    y2.v[0] = ee::add(0, sy), y2.v[2] = ee::add(0, cy);
-    const V4 old9{{vf9[0], vf9[1], vf9[2], vf9[3]}};
-    r1 = mac3(old9, r1.v[0], 1, r1, y2, r1.v[2]);
-    r2 = mac3(old9, r2.v[0], 1, r2, y2, r2.v[2]);
-    auto [sz, cz] = vu_sincos(rd32(ram, e + 8));
-    V4 z0 = zero, z1 = zero;
-    z0.v[1] = ee::add(0, sz), z0.v[0] = ee::add(0, cz);
-    z1.v[0] = ee::sub(0, sz), z1.v[1] = ee::add(0, cz);
-    r0 = mac3(z0, r0.v[0], 2, r0, z1, r0.v[1]);
-    r1 = mac3(z0, r1.v[0], 2, r1, z1, r1.v[1]);
-    r2 = mac3(z0, r2.v[0], 2, r2, z1, r2.v[1]);
+    const auto [sx, cx] = vu_sincos(rd32(ram, e));
+    const auto [sy, cy] = vu_sincos(rd32(ram, e + 4));
+    const auto [sz, cz] = vu_sincos(rd32(ram, e + 8));
+    const u32 y0 = plus(cy), z1x = less(sz), z0x = plus(cz), z0y = plus(sz);
+    const V4 r0{{with(near_mul(z0x, y0), z1x), with(near_mul(z0y, y0), z0x), less(sy), 0}};
+    const auto row = [&](u32 u, u32 y) { // from {0, y, u} of the turn around x
+        const u32 x = with(near_mul(plus(sy), u), vf9[0]), z = with(near_mul(y0, u), vf9[2]);
+        return V4{{near_add(near_mul(z0x, x), near_mul(z1x, y)), near_add(near_mul(z0y, x), near_mul(z0x, y)), with(z, x & y), x & y & 0x80000000u}};
+    };
+    const V4 r1 = row(plus(sx), plus(cx)), r2 = row(plus(cx), less(sx));
     store(ram, dst, r0);
     store(ram, dst + 0x10, r1);
     store(ram, dst + 0x20, r2);
-    for (u32 l = 0; l < 4; l++)
-        vf9[l] = z0.v[l];
+    vf9[0] = z0x, vf9[1] = z0y, vf9[2] = 0, vf9[3] = 0;
 }
 
 // One row B times the y rotation (rows y0, y1, y2): vmulax/vmadday/vmaddz, so mul then two madds.

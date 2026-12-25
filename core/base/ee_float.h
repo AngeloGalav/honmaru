@@ -176,7 +176,7 @@ T4R_EE_INLINE u32 add(u32 a, u32 b) {
     return sign | (u32(e) << 23) | (m & 0x7FFFFFu);
 }
 #else
-T4R_EE_INLINE u32 add(u32 a, u32 b) {
+T4R_EE_INLINE u32 near_add(u32 a, u32 b) {
     // The adder drops the smaller one's bits below the larger's guard bit, which only shows where they are subtracted.
     if (s32(a ^ b) < 0) {
         const s32 d = s32((a >> 23) & 0xFF) - s32((b >> 23) & 0xFF);
@@ -185,6 +185,15 @@ T4R_EE_INLINE u32 add(u32 a, u32 b) {
     }
     return bits(host(a) + host(b));
 }
+// Written out at every place, a sum is some 60 bytes of code. Where a routine runs once or twice a frame, fetching those takes a Cortex-A9 longer
+// than the sum: such files have T4R_EE_FAR (core/CMakeLists.txt) and call the one copy.
+[[gnu::const]] u32 far_add(u32 a, u32 b);
+[[gnu::const]] u32 far_mul(u32 a, u32 b);
+#if defined(T4R_EE_FAR)
+T4R_EE_INLINE u32 add(u32 a, u32 b) { return far_add(a, b); }
+#else
+T4R_EE_INLINE u32 add(u32 a, u32 b) { return near_add(a, b); }
+#endif
 #endif
 #if defined(T4R_EXACT)
 T4R_EE_INLINE u32 mul(u32 a, u32 b) {
@@ -201,12 +210,21 @@ T4R_EE_INLINE u32 mul(u32 a, u32 b) {
     return sign | ((u32(e - 1) << 23) + (h >> 8)); // the mantissa's own first bit makes the exponent whole
 }
 #else
-T4R_EE_INLINE u32 mul(u32 a, u32 b) {
+T4R_EE_INLINE u32 near_mul(u32 a, u32 b) {
     const u32 r = bits(host(a) * host(b));
     // The multiplier's lost carry can only move a product whose bits 16 to 22 are nothing (the exponents don't reach those).
     if (__builtin_expect(!((a * b) & 0x7F0000u), 0) && (b & 0xFFFF)) return ee::carry(a, b, r);
     return r;
 }
+#if defined(T4R_EE_FAR)
+T4R_EE_INLINE u32 mul(u32 a, u32 b) { return far_mul(a, b); }
+#else
+T4R_EE_INLINE u32 mul(u32 a, u32 b) { return near_mul(a, b); }
+#endif
+#endif
+#if defined(T4R_EXACT)
+T4R_EE_INLINE u32 near_add(u32 a, u32 b) { return add(a, b); }
+T4R_EE_INLINE u32 near_mul(u32 a, u32 b) { return mul(a, b); }
 #endif
 // Divide and square root: the divider's recurrence, out of line.
 T4R_EE_INLINE u32 div(u32 a, u32 b) { return ee::div(a, b); }

@@ -38,11 +38,13 @@ constexpr u32 kFloatResults[] = {
 } // namespace
 
 namespace {
-// Every routine asked for, by address: its port, and whether its result is a float.
+// Every routine asked for, by address: its port, what a call of it needs (so that a call reads one place, not the port's entry too), and
+// whether its result is a float.
 struct Known {
     u32 addr = 0;
     const Port* port = nullptr;
-    bool real = false;
+    PortFn fn = nullptr;
+    u32 frame : 31 = 0, real : 1 = 0;
 };
 struct Table {
     static constexpr u32 kBits = 13;
@@ -66,10 +68,10 @@ Table::Table() {
             std::abort();
         }
     for (const Port& p : t)
-        find(p.addr) = {p.addr, &p, p.result == Result::real};
+        find(p.addr) = {p.addr, &p, p.fn, p.frame, p.result == Result::real};
     for (const u32 addr : kFloatResults) {
         Known& k = find(addr);
-        k.addr = addr, k.real = true;
+        k.addr = addr, k.real = 1;
     }
 }
 const Table& table() {
@@ -176,6 +178,21 @@ u32 hook_call(std::span<u8> ram, u32 addr, const u32* a, u32 n) { return hook_ca
 
 u32 hook_call_f(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf) {
     const Known& to = known(addr);
+    if (to.fn && !nf && n <= 4 && !(t_skip | t_watch)) [[likely]] { // what run_known and run_port do, for nearly every call
+        static constexpr u32 kNone[8] = {};
+        u32 aa[8];
+        aa[0] = n > 0 ? a[0] : 0, aa[1] = n > 1 ? a[1] : 0, aa[2] = n > 2 ? a[2] : 0, aa[3] = n > 3 ? a[3] : 0;
+        aa[4] = 0, aa[5] = 0, aa[6] = 0, aa[7] = 0;
+        const u32 saved = t_sp, port = t_port;
+        Frame fr{ram, aa, kNone, nullptr, saved - to.frame};
+        t_sp = fr.sp, t_port = addr;
+        const Ret r = to.fn(fr);
+        t_sp = saved, t_port = port;
+        if (!r.declined) [[likely]]
+            return u32(to.real ? r.f0 : r.v0);
+        const Ret o = (t_outside ? t_outside : no_outside)(ram, addr, aa, n, kNone, 0, saved);
+        return u32(to.real ? o.f0 : o.v0);
+    }
     const Ret r = run_known(to, ram, addr, a, n, f, nf, nullptr);
     return u32(to.real ? r.f0 : r.v0);
 }

@@ -369,4 +369,11 @@ s32 to_fixed(u32 a, int frac_bits) { // the point moved, then as to_int
 
 u32 from_fixed(s32 v, int frac_bits) { return from_double(std::ldexp(double(v), -frac_bits), Round::Chop); }
 
+#if !defined(T4R_EXACT)
+namespace fast {
+u32 far_add(u32 a, u32 b) { return near_add(a, b); }
+u32 far_mul(u32 a, u32 b) { return near_mul(a, b); }
+} // namespace fast
+#endif
+
 } // namespace t4r::ee

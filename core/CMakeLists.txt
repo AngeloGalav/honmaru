@@ -83,3 +83,12 @@ if(NOT MSVC)
     target_compile_options(t4r_${lib}${T4R_SET} PRIVATE -frounding-math -ffp-contract=off)
   endforeach()
 endif()
+
+# On a 32-bit ARM the fight's files whose routines run once or twice a frame call one copy of the PS2's sum and product (base/ee_float.h):
+# all but those below, which are busy with them.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm")
+  get_target_property(far t4r_fight${T4R_SET} SOURCES)
+  list(REMOVE_ITEM far fight/rig_builder.cpp fight/second_pose.cpp fight/rig.cpp fight/direct.cpp fight/yaw.cpp fight/stage.cpp fight/hurtbox.cpp
+    fight/cpu_ai.cpp fight/draw_effects.cpp fight/draw_nodes.cpp fight/draw_scene.cpp fight/chains.cpp fight/facing.cpp fight/keyframe.cpp fight/view.cpp)
+  set_property(SOURCE ${far} APPEND PROPERTY COMPILE_DEFINITIONS T4R_EE_FAR)
+endif()
