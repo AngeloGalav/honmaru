@@ -7,6 +7,9 @@
 
 #include "fight/cpu_ai.h"
 
+#include <algorithm>
+#include <bit>
+
 
 #include "base/certain.h"
 #include "base/ee_float.h"
@@ -199,23 +202,28 @@ void solver2_255318(std::span<u8> ram, u32 ai, u32 out, u32 p3, u32 p4, u32 p5, 
         const u32 self = rd32(ram, ai + 0xC0);
         const V4 from = load(ByteSpan(ram), (ai + 0x30) & ~15u);
         u32 s0 = 0, left = 0; // left: the one whose difference the frame would hold, had it been worked out
+        // As ee::square_distance, with what stays the same over the forty kept ready: a square above `beyond` is not nearer.
+        const float from_x = std::bit_cast<float>(from.v[0]), from_z = std::bit_cast<float>(from.v[2]);
+        const u16 side = rd16(ram, self + 0x3E);
+        float beyond = 1e30f;
         do {
             const u32 other = rd32(ram, 0x2A9420 + 4 * (s0 + 2));
-            if (rd16(ram, other + 0x3E) != rd16(ram, self + 0x3E)) {
+            if (rd16(ram, other + 0x3E) != side) {
                 const u32 at = (rd32(ram, other + 0xF10) + 0x1040) & ~15u;
-                const V4 pos = load(ByteSpan(ram), at);
-                if (ee::square_distance(pos.v[0], pos.v[2], from.v[0], from.v[2], past) == ee::Side::beyond) {
+                const float x = rdf(ram, at) - from_x, z = rdf(ram, at + 8) - from_z, d2 = x * x + z * z;
+                if (d2 > beyond && d2 < 1e30f) {
                     left = at;
                     s0 = (s0 + 1) & 0xFF;
                     continue;
                 }
-                const V4 d = sub3(pos, from);
+                const V4 d = sub3(load(ByteSpan(ram), at), from);
                 store(ram, sp, d), left = 0;
                 const u32 square = sumsq_xz_plain(d.v[0], d.v[2]);
                 const u32 dist = square > past ? best : ee::sqrt(square);
                 if (flt(dist, best)) {
                     best = dist;
                     past = square >= 0x00800000 && square < 0x7F000000 ? square + 64 : ee::kLargest;
+                    beyond = std::max(std::min(std::bit_cast<float>(past), 9e29f) * 1.0001f, 1e-30f);
                     found = s32(s0);
                 }
             }

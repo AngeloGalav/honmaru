@@ -14,9 +14,8 @@ namespace t4r::ee {
 enum class Side { unknown, within, beyond };
 
 // (ax - bx)^2 + (az - bz)^2, worked out in the console's way, against a limit: `within` is less, `beyond` more.
-inline Side square_distance(u32 ax, u32 az, u32 bx, u32 bz, u32 limit) {
-    const auto real = [](u32 bits) { return std::bit_cast<float>(bits); }; // (a number too large for a float makes `d` fail the first test)
-    const float x = real(ax) - real(bx), z = real(az) - real(bz), d = x * x + z * z, far = real(limit);
+inline Side square_distance(float ax, float az, float bx, float bz, float far) { // (a number too large for a float makes `d` fail the first test)
+    const float x = ax - bx, z = az - bz, d = x * x + z * z;
     if (!(d > 1e-30f && d < 1e30f))
         return Side::unknown;
     return d > far * 1.0001f ? Side::beyond : d < far * 0.9999f ? Side::within : Side::unknown;

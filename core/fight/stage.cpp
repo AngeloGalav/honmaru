@@ -17,13 +17,15 @@ constexpr u32 kInsideTolerance = 0x3A83126F; // 0.001
 constexpr u32 kOne = 0x3F800000;
 
 // x-z squared distance from the point to a circle centre, against its squared radius at +0x0C.
-bool in_circle(ByteSpan ram, const StagePoint& pt, u32 circle) {
+[[gnu::noinline]] bool in_circle_exact(ByteSpan ram, const StagePoint& pt, u32 circle) {
     const u32 far = rd32(ram, circle + 0x0C);
-    if (const auto side = ee::square_distance(pt.x, pt.z, rd32(ram, circle + 0), rd32(ram, circle + 8), far); side != ee::Side::unknown)
-        return side == ee::Side::within;
     const u32 dx = ee::sub(pt.x, rd32(ram, circle + 0));
     const u32 dz = ee::sub(pt.z, rd32(ram, circle + 8));
     return ee::compare(ee::madd(ee::mul(dx, dx), dz, dz), far) <= 0;
+}
+[[gnu::always_inline]] inline bool in_circle(ByteSpan ram, const StagePoint& pt, u32 circle) { // asked over a thousand times a frame
+    const ee::Side side = ee::square_distance(std::bit_cast<float>(pt.x), std::bit_cast<float>(pt.z), rdf(ram, circle), rdf(ram, circle + 8), rdf(ram, circle + 0x0C));
+    return __builtin_expect(side != ee::Side::unknown, 1) ? side == ee::Side::within : in_circle_exact(ram, pt, circle);
 }
 
 // |(b - a) x (c - a)| in x-z, accumulated as the original does: (bx - ax)(cz - az) first, then the
