@@ -91,13 +91,17 @@ gs::Geometry::Model& GamePicture::Models::drawn(const gs::ModelAt& at) {
 
 bool GamePicture::Models::has(ByteSpan ram, u32 model) {
     model &= 0x1FFFFFFF;
-    const auto held = hold();
-    if (to->size() < 0xFFFF) // the stage has many a model more than once
+    if (to->size() >= 0xFFFF)
+        return false;
+    { // the stage has many a model more than once
+        const auto held = hold();
         if (const auto e = now_->known.find(model); e != now_->known.end() && e->second.seen == stock_.frames && e->second.mesh)
             return look(e->second), true;
-    const u32 sum = gs::stage_model_sum(ram, model);
-    if (sum == 0 || to->size() >= 0xFFFF)
+    }
+    const u32 sum = gs::stage_model_sum(ram, model); // from the memory, while others look theirs up
+    if (sum == 0)
         return false;
+    const auto held = hold();
     Known& k = now_->known[model];
     if (k.sum != sum)
         k = {sum, gs::stage_model(ram, model), 0, 0, {}, nullptr};
@@ -232,7 +236,9 @@ bool GamePicture::pass(std::span<u8> ram) {
     Unseen none(stage_);
     stock_.shared = helped;
     fight::draw_unseen(true);
-    fight::draw_beside(helped ? &none : nullptr, helped ? &none : nullptr);
+    gs::ModelSink* nobody[gs::ModelSink::kPieces];
+    std::fill(std::begin(nobody), std::end(nobody), &none);
+    fight::draw_beside(helped ? nobody : nullptr, helped ? &none : nullptr);
     fight::draw_models_to(&none);
     fight::draw_list_open(true);
     fight::draw_frame(ram, fight::hook_call_f);
@@ -265,8 +271,10 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     stage_.to = &l.models, stage_.owner(0);
     for (auto& g : l.groups)
         g.clear();
-    beside_.groups = flocks_.groups = rigs_.groups = l.groups, stock_.shared = helped, stock_.solids_for(cv.painter());
-    fight::draw_beside(models && helped ? &beside_ : nullptr, models && helped ? &flocks_ : nullptr);
+    for (Models& m : pieces_)
+        m.groups = l.groups;
+    flocks_.groups = rigs_.groups = l.groups, stock_.shared = helped, stock_.solids_for(cv.painter());
+    fight::draw_beside(models && helped ? pieces_to_ : nullptr, models && helped ? &flocks_ : nullptr);
     fight::draw_rigs_beside(models && helped ? &rigs_ : nullptr);
     fight::draw_models_to(models ? &stage_ : nullptr);
     fight::draw_list_open(true);

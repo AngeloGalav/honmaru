@@ -16,6 +16,8 @@
 #include <utility>
 #include <vector>
 
+#include <deque>
+
 #include "base/bytes.h"
 #include "fight/draw_prepare.h"
 #include "gs/draw.h"
@@ -30,7 +32,10 @@ namespace t4r {
 
 class GamePicture {
 public:
-    GamePicture(Workers& workers, gs::Painter* painter) : gs_(&workers, painter ? painter->direct() : nullptr), geometry_(gs_) {}
+    GamePicture(Workers& workers, gs::Painter* painter) : gs_(&workers, painter ? painter->direct() : nullptr), geometry_(gs_) {
+        for (gs::ModelSink*& to : pieces_to_)
+            to = &pieces_.emplace_back(stock_);
+    }
     // One frame, 640 by 448, from the RAM the ported code runs on. The caller has set the dispatcher's outside.
     void draw(std::span<u8> ram, const Canvas& cv);
     // The same for one nobody sees: what the drawing leaves in the RAM, and nothing for the painter. Not every frame can be: false, and nothing is done.
@@ -143,7 +148,14 @@ private:
 
       private:
         // The stage's set has two users while there is a helper; the others have one.
-        std::unique_lock<std::mutex> hold() { return stock_.shared && now_ == stage_ ? std::unique_lock(now_->lock) : std::unique_lock<std::mutex>(); }
+        std::unique_lock<std::mutex> hold() { 
+            if (!stock_.shared || now_ != stage_)
+                return {};
+            for (u32 k = 0; k < 200; k++) // it is never held for long: to sleep and be woken takes longer
+                if (std::unique_lock<std::mutex> held(now_->lock, std::try_to_lock); held)
+                    return held;
+            return std::unique_lock(now_->lock);
+        }
         gs::Geometry::Model& drawn(const gs::ModelAt& at); // the last one, once more
         bool look(Known& k); // its materials; whether it has them all
         Stock& stock_;
@@ -210,7 +222,9 @@ private:
         void put_back() { for (auto& [of, set] : sets) set.images.put_back(); }
         void frame_done(); // lets go of what was not drawn for long
     } stock_;
-    Models stage_{stock_}, beside_{stock_}, flocks_{stock_}, rigs_{stock_}; // the last three on a helper
+    Models stage_{stock_}, flocks_{stock_}, rigs_{stock_}; // the last two on a helper
+    std::deque<Models> pieces_; // the stage's, one for each piece, on a helper or not
+    gs::ModelSink* pieces_to_[gs::ModelSink::kPieces];
     fight::DrawPrepare prepare_;
     std::unordered_set<const gs::Material*> told_; // of this fight's
     gs::Gs gs_;

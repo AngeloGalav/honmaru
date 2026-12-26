@@ -815,17 +815,25 @@ namespace {
 // The stage's own objects, three lists, prepared beside the rest of the drawing (docs/specs/native_scene.md). What is read for them (the objects, the camera,
 // the lamps, the table of the fighters' places) stays as it is from here to the frame's end, and what is written (their own words and links) nobody else reads.
 struct Beside {
-    gs::ModelSink* to = nullptr;
+    // Some of one list, for whoever takes it: a sink of its own, and its own piece of the chain of those that are seen.
+    struct Piece {
+        u32 list = 0, from = 0, to = 0, first = 0, last = 0;
+        std::vector<u32> missed;
+    };
+    static constexpr u32 kLeast = 48; // objects in a piece: most are out of view and cost next to nothing
+    gs::ModelSink* const* to = nullptr;
     bool unseen = false; // s_unseen, for the other thread
     bool going = false, never = false; // never: a model that needs packets was among them, in this program's run
-    u32 roots[gs::ModelSink::kGroups] = {};
-    StageWalk* walks[gs::ModelSink::kGroups] = {};
-    std::vector<u32> missed;
+    u32 roots[3] = {};
+    StageWalk* walks[3] = {};
+    Piece pieces[gs::ModelSink::kPieces];
+    u32 n = 0; // of them, this frame
     std::span<u8> ram;
 
     bool can() const { return to && s_models && !exact_picture && !never && !going; }
     bool start(std::span<u8> ram);
-    void work();
+    void work(u32 k);
+    void link(); // when all are done
 };
 T4R_THREAD_LOCAL Beside s_beside;
 
@@ -883,51 +891,76 @@ bool Beside::start(std::span<u8> all) {
                 return false;
         }
     }
-    missed.clear();
+    u32 all_of_them = 0;
+    for (u32 k = 0; k < 3; k++)
+        if (roots[k])
+            walks[k]->begin(ram), all_of_them += walks[k]->size();
+    // At most one piece of each list is smaller than `size`, so there are never too many.
+    const u32 size = std::max(kLeast, (all_of_them / (gs::ModelSink::kPieces - 3) + 4) & ~3u);
+    n = 0;
+    for (u32 k = 0; k < 3; k++)
+        for (u32 from = 0; roots[k] && from < walks[k]->size(); from += size) {
+            Piece& p = pieces[n++];
+            p.list = k, p.from = from, p.to = std::min(from + size, walks[k]->size());
+        }
     unseen = s_unseen, going = true;
-    t4r::side().start(Side::kStage, 1, [this](u32) { work(); }); // one part: the sink takes the groups in turn
+    t4r::side().start(Side::kStage, n, [this](u32 k) { work(k); });
     return true;
 }
 
-void Beside::work() {
+void Beside::work(u32 number) {
     const ee::Chopping chopping; // as in draw_frame
+    Piece& p = pieces[number];
+    gs::ModelSink& sink = *to[number];
     PlainView view;
+    sink.group(gs::ModelSink::kStage + number);
+    p.first = p.last = 0, p.missed.clear();
+    walks[p.list]->run(ram, p.from, p.to, [&](u32 node) {
+        stage_object_update(ram, node, 0, {}); // pass 0 asks for nothing
+        if (ram[node + 0xA4] == 0)
+            return;
+        if (p.last)
+            wr32(ram, p.last + 0x88, node);
+        else
+            p.first = node;
+        wr32(ram, node + 0x88, 0);
+        p.last = node;
+        if (!unseen && plain_node(ram, node, view, sink) == ~0u)
+            p.missed.push_back(node);
+    });
+}
+
+void Beside::link() {
     for (u32 k = 0; k < 3; k++) {
-        const u32 root = roots[k];
-        if (!root)
+        if (!roots[k])
             continue;
-        to->group(k);
-        u32 last = root;
-        wr32(ram, root + 0x88, 0);
-        walks[k]->run(ram, [&](u32 node) {
-            stage_object_update(ram, node, 0, {}); // pass 0 asks for nothing
-            if (ram[node + 0xA4] == 0)
-                return;
-            wr32(ram, last + 0x88, node), wr32(ram, node + 0x88, 0);
-            last = node;
-            if (!unseen && plain_node(ram, node, view, *to) == ~0u)
-                missed.push_back(node);
-        });
-        wr32(ram, root + 0xC4, last);
+        u32 last = roots[k];
+        wr32(ram, last + 0x88, 0);
+        for (u32 j = 0; j < n; j++)
+            if (const Piece& p = pieces[j]; p.list == k && p.last)
+                wr32(ram, last + 0x88, p.first), last = p.last;
+        wr32(ram, roots[k] + 0xC4, last);
     }
 }
 } // namespace
 
-void draw_beside(gs::ModelSink* sink, gs::ModelSink* flocks) { s_beside.to = sink, s_flocks.to = flocks; }
+void draw_beside(gs::ModelSink* const* stage, gs::ModelSink* flocks) { s_beside.to = stage, s_flocks.to = flocks; }
 
 void draw_beside_over(std::span<u8> ram, StepCall call) {
-    const auto over = [&](Side::Work which, bool& going, const std::vector<u32>& missed) {
-        if (!std::exchange(going, false))
-            return;
-        t4r::side().over(which);
+    const auto rest = [&](const std::vector<u32>& missed) {
         for (const u32 node : missed) { // out of their order, in one frame: from the next on this thread does it all
             s_beside.never = true;
             NodeMatrices m = node_matrices(ram, call, node, 0, 0);
             draw_node(ram, call, node, m);
         }
     };
-    over(Side::kFlocks, s_flocks.going, s_flocks.missed);
-    over(Side::kStage, s_beside.going, s_beside.missed);
+    if (std::exchange(s_flocks.going, false))
+        t4r::side().over(Side::kFlocks), rest(s_flocks.missed);
+    if (std::exchange(s_beside.going, false)) {
+        t4r::side().over(Side::kStage), s_beside.link();
+        for (u32 k = 0; k < s_beside.n; k++)
+            rest(s_beside.pieces[k].missed);
+    }
 }
 
 void draw_stage(std::span<u8> ram, StepCall call, u32 pass, u32 fighter, u32 sp) {
@@ -957,10 +990,13 @@ void draw_stage(std::span<u8> ram, StepCall call, u32 pass, u32 fighter, u32 sp)
                 wr32(ram, rd32(ram, root + 0xC0) + 0x8C, 0);
             if (pass != 1)
                 draw_model_state(ram, 0);
-            if (beside)
-                draw_model_mark(ram, s_models->add_group(k));
-            else
+            if (beside) {
+                for (u32 p = 0; p < s_beside.n; p++)
+                    if (s_beside.pieces[p].list == k)
+                        draw_model_mark(ram, s_models->add_group(gs::ModelSink::kStage + p));
+            } else {
                 draw_nodes(ram, call, root, pass, fighter, sp, true);
+            }
         }
         if (k == 1 && pass != 1) {
             if (beside && s_flocks.to && s32(rd32(ram, 0x357994)) > 0)

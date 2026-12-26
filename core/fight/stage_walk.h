@@ -24,9 +24,15 @@ class StageWalk {
     static StageWalk* of(std::span<u8> ram, u32 root);
     template <class Each> void run(std::span<u8> ram, Each each) {
         begin(ram);
-        for (u32 k = 0; k < n_; k += 4) {
+        run(ram, 0, n_, each);
+    }
+    // The same in pieces, on more than one thread if need be: `begin` before all of them, then each from a multiple of four on.
+    u32 size() const { return n_; }
+    void begin(ByteSpan ram); // for this frame's camera
+    template <class Each> void run(std::span<u8> ram, u32 from, u32 to, Each each) {
+        for (u32 k = from; k < to; k += 4) {
             u32 out = hidden(k);
-            for (u32 j = k; j < k + 4 && j < n_; j++, out >>= 1) {
+            for (u32 j = k; j < k + 4 && j < to; j++, out >>= 1) {
                 if ((state_[j] & kOff) || ((out & 1) && !(state_[j] & kAlways))) {
                     if (state_[j] & kSeen)
                         ram[node_[j] + 0xA4] = 0, state_[j] &= u8(~kSeen);
@@ -48,7 +54,6 @@ class StageWalk {
     };
     static Record record(ByteSpan ram, u32 node);
     void make(ByteSpan ram);
-    void begin(ByteSpan ram); // for this frame's camera
     bool always(u32 node) const;
     u32 hidden(u32 k) const;  // of the four from k on: a bit for each that is surely out of view
 #if defined(T4R_CHECK_WALK)
