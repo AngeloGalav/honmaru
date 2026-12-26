@@ -6,6 +6,7 @@
 // hook_call_f: integer arguments a0.., float arguments f12..; the result is f0 for float callees).
 
 #include "base/bytes.h"
+#include "fight/motion_work.h"
 
 namespace t4r::fight {
 
@@ -18,22 +19,25 @@ u32 motion_relevel(std::span<u8> ram, u32 obj, u32 mode, u32 sp, MotionCall call
 
 // fn @ 0x185320(dst, motion, types, frame, n) -> 0 / -1: the n s16 values of one motion frame
 // (root_motion.md §2, the RAM form of skeleton.md §5.7's codec).
-u32 motion_frame_values(std::span<u8> ram, u32 dst, u32 motion, u32 types, s32 frame, s32 n);
+u32 motion_frame_values(std::span<u8> ram, u32 dst, u32 motion, u32 types, s32 frame, s32 n, const MotionWork& work = kMotionWork);
 
 // fn @ 0x184D30(bank, out, obj, t): the 23 channel records of a motion at time t (root_motion.md §3).
 // sp is the original's 0x120-byte frame.
-void motion_sample(std::span<u8> ram, u32 bank, u32 out, u32 obj, u32 t, u32 sp, MotionCall call);
+void motion_sample(std::span<u8> ram, u32 bank, u32 out, u32 obj, u32 t, u32 sp, MotionCall call, const MotionWork& work = kMotionWork);
 
 // fn @ 0x1852E0(bank, out, obj, mode, t): sample, then re-level out (root_motion.md §4).
 u32 motion_sample_relevel(std::span<u8> ram, u32 bank, u32 out, u32 obj, u32 mode, u32 t, MotionCall call);
 
 // fn @ 0x1856B8(out, bank, entry, t) -> 0 / -1: decode a bank motion at time t into c channel
 // records (root_motion.md §5). sp is the original's 0x130-byte frame.
-u32 motion_decode(std::span<u8> ram, u32 out, u32 bank, s32 entry, u32 t, u32 sp, MotionCall call);
+u32 motion_decode(std::span<u8> ram, u32 out, u32 bank, s32 entry, u32 t, u32 sp, MotionCall call, const MotionWork& work = kMotionWork);
 
 // fn @ 0x1833D0(f): the root-motion step, the frame's position update (root_motion.md §6).
 // sp is the original's 0xC0-byte frame.
 void root_motion_step(std::span<u8> ram, u32 f, u32 sp, MotionCall call);
+// Its two parts: up to the state pump (0x253440), and from there to the skeleton (0x183170).
+void root_motion_sample(std::span<u8> ram, u32 f, u32 sp, MotionCall call, const MotionWork& work = kMotionWork);
+void root_motion_move(std::span<u8> ram, u32 f, u32 sp, MotionCall call);
 
 // fn @ 0x197EE0(all): both fighters' root motion and the post-motion steps (root_motion.md §7).
 void fighters_motion_tick(std::span<u8> ram, u32 all, MotionCall call);

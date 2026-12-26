@@ -4,6 +4,7 @@
 // the move-setup step fn @ 0x1A25A8. The facts are in docs/specs/move_setup.md.
 
 #include "base/bytes.h"
+#include "fight/motion_work.h"
 
 namespace t4r::fight {
 
@@ -31,7 +32,7 @@ void keyframe_row_decode(std::span<u8> ram, u32 source, u32 dst, s32 row, s32 co
 // (int)blend is taken directly; otherwise rows int and int+1 are lerped (int·(1−frac) +
 // (int+1)·frac) unless frac is below the float global 0x355AEC (1e-5), which also takes row
 // (int)blend directly. Elements 2 and 5 are negated.
-void keyframe_sample(std::span<u8> ram, u32 source, u32 out, u32 fighter, u32 blend);
+void keyframe_sample(std::span<u8> ram, u32 source, u32 out, u32 fighter, u32 blend, const MotionWork& work = kMotionWork);
 // fn @ 0x1A1570(fighter, source, out, blend, sp): sample a keyframe and rotate it into out.
 // With mode = u32@(fighter+0x4C): mode 0 or 6 runs speed_smooth(fighter), then samples
 // keyframe_sample(source, sp, fighter, blend) into the sp scratch, scales it with

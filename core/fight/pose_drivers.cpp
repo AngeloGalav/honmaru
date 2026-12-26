@@ -19,14 +19,14 @@ constexpr u32 kPaused = 0x1A8F70, kCopyM = 0x1D5990;
 
 } // namespace
 
-void skeleton_eval(std::span<u8> ram, u32 f, u32 sp, PoseCall call) {
+void skeleton_pose(std::span<u8> ram, u32 f, u32 sp, PoseCall call, const MotionWork& work) {
     const Out c{ram, call};
     const u32 side = rd16(ram, f + 0x3E);
     wr32(ram, sp + 0x50, side);
     const u32 skel = rd32(ram, f + 0xF08);
     const u32 bones = rd32(ram, skel + 0x18C);
     wr32(ram, sp + 0x54, bones);
-    c(0x182D28, {side, f, 0x2DBA50, bones});
+    c(0x182D28, {side, f, work.pose, bones});
     {
         u32 node = bones + 0x3E70, rec = rd32(ram, skel + 0x1A0) + 0x534;
         for (s32 k = s32(rd32(ram, skel + 0x17C)); k > 0; k--, node += 0x90, rec += 0xC)
@@ -59,6 +59,16 @@ void skeleton_eval(std::span<u8> ram, u32 f, u32 sp, PoseCall call) {
         for (u32 i = 0; i < 0x16; i++, m += 0x40, node += 0x90)
             c(kCopyM, {m, node});
     }
+}
+
+void skeleton_eval(std::span<u8> ram, u32 f, u32 sp, PoseCall call) {
+    skeleton_pose(ram, f, sp, call);
+    skeleton_solve(ram, f, call);
+}
+
+void skeleton_solve(std::span<u8> ram, u32 f, PoseCall call) {
+    const Out c{ram, call};
+    const u32 side = rd16(ram, f + 0x3E), bones = rd32(ram, rd32(ram, f + 0xF08) + 0x18C);
     c(0x18B5E8, {f});
     if (c(kPaused, {}) == 0)
         c(0x1B8798, {f});

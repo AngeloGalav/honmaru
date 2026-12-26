@@ -134,24 +134,9 @@ void anim_apply(std::span<u8> ram, u32 f) {
         apply_pair(ram, f, rd32(ram, f + 0xE9C));
 }
 
-void fighter_state_pump(std::span<u8> ram, u32 f) {
-    if (flow_paused(ram) != 0) // the jal 0x1A8F70
-        return;
-    const auto tail = [&] {
-        if (rd8(ram, f + 0x26E) != 0)
-            anim_apply(ram, f);
-        else
-            fighter_step_root_push(ram, f);
-        copy_30f_e60_c0_e78(ram, f);
-    };
-    if (rd32(ram, kResetFlag) != 0) {
-        // The sw in the jal's delay slot runs before the callee, with v0 = flag − 1 from the
-        // beqz's delay slot: the flag is a countdown, not the reset's return value.
-        wr32(ram, kResetFlag, rd32(ram, kResetFlag) - 1);
-        fighter_stage_motion_bones(ram, f);
-        tail();
-        return;
-    }
+namespace {
+// What the pump makes of the state, when there is no reset; what comes of it is fighter_state_apply.
+void decide(std::span<u8> ram, u32 f) {
     const u32 rec = rd32(ram, f + 0xC0);
     wr8(ram, f + 0x26E, 0);
     u32 a1 = 0, s1 = 0;
@@ -210,26 +195,52 @@ void fighter_state_pump(std::span<u8> ram, u32 f) {
     }
     if (where == 0)
         where = (a1 != 0) ? 2 : 1; // L5B0
-    if (where == 1 && fighter_arm_root_push(ram, f) != 0) { // L5B8
-        tail();
+    if (where == 1 && fighter_arm_root_push(ram, f) != 0)
         return;
-    }
     // L5CC.
     const u32 st2 = rd32(ram, f + 0xE74);
-    if (st2 == 1 || s1 != 0 || st2 == 2) {
-        tail();
+    if (st2 == 1 || s1 != 0 || st2 == 2)
         return;
-    }
-    if (fighter_set_e6c_e70_e74_window(ram, f) != 0) {
-        tail();
+    if (fighter_set_e6c_e70_e74_window(ram, f) != 0)
         return;
-    }
-    if (rd32(ram, f + 0xE74) != 0) {
-        tail();
+    if (rd32(ram, f + 0xE74) != 0)
         return;
-    }
     fighter_set_e6c_e70_e74(ram, f);
-    tail();
+}
+} // namespace
+
+void fighter_state_apply(std::span<u8> ram, u32 f) {
+    if (rd8(ram, f + 0x26E) != 0)
+        anim_apply(ram, f);
+    else
+        fighter_step_root_push(ram, f);
+    copy_30f_e60_c0_e78(ram, f);
+}
+
+void fighter_state_pump(std::span<u8> ram, u32 f) {
+    if (flow_paused(ram) != 0) // the jal 0x1A8F70
+        return;
+    if (rd32(ram, kResetFlag) != 0) {
+        // The sw in the jal's delay slot runs before the callee, with v0 = flag − 1 from the
+        // beqz's delay slot: the flag is a countdown, not the reset's return value.
+        wr32(ram, kResetFlag, rd32(ram, kResetFlag) - 1);
+        fighter_stage_motion_bones(ram, f);
+    } else {
+        decide(ram, f);
+    }
+    fighter_state_apply(ram, f);
+}
+
+PumpLeft fighter_state_pump_beside(std::span<u8> ram, u32 f) {
+    if (flow_paused(ram) != 0)
+        return PumpLeft::kNone;
+    if (rd32(ram, kResetFlag) != 0)
+        return PumpLeft::kAll;
+    decide(ram, f);
+    if (rd8(ram, f + 0x26E) != 0)
+        return PumpLeft::kApply;
+    fighter_state_apply(ram, f);
+    return PumpLeft::kNone;
 }
 
 } // namespace t4r::fight

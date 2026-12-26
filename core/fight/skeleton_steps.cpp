@@ -81,7 +81,7 @@ void apply_channel(const Out& c, u16 kind, u32 node, u32 v, u32 k_row, u32 k_row
 
 } // namespace
 
-void extra_nodes(std::span<u8> ram, u32 f, StepCall call) {
+void extra_nodes(std::span<u8> ram, u32 f, StepCall call, const MotionWork& work) {
     const Out c{ram, call};
     const u32 rig = rd32(ram, f + 0xF08);
     u32 anim = (rd16(ram, f + 0xEB8) & 0x4000) ? rd32(ram, f + 0xEB0) : rd32(ram, f + 0xEAC);
@@ -97,7 +97,7 @@ void extra_nodes(std::span<u8> ram, u32 f, StepCall call) {
     const u32 nodes = rd32(ram, rig + 0x18C);
     if (rd16(ram, anim + 4) != 0x26)
         return;
-    constexpr u32 kBuf = 0x1D42770;
+    const u32 kBuf = work.extra;
     if (c(kMotionDecode, {kBuf, anim, rd16(ram, f + 0xEB8) & 0x3FFFu}, {rd32(ram, f + 0xEB4)}) != 0)
         return;
     const u32 kinds = anim + 8 + 4 * u32(rd16(ram, anim + 2));
@@ -119,9 +119,9 @@ void extra_nodes(std::span<u8> ram, u32 f, StepCall call) {
     }
 }
 
-void hand_quats(std::span<u8> ram, u32 f, u32 hand, StepCall call) {
+void hand_quats(std::span<u8> ram, u32 f, u32 hand, StepCall call, const MotionWork& work) {
     const Out c{ram, call};
-    constexpr u32 kBuf = 0x1D429D0;
+    const u32 kBuf = work.hand;
     const u32 ent_at = f + 0xECC + 2 * hand;
     const u32 bank = (rd16(ram, ent_at) & 0x4000) ? rd32(ram, f + 0xEC0) : rd32(ram, f + 0xEBC);
     const u32 slot = 4 * hand + 8 * u32(s32(s16(rd16(ram, f + 0x3C))));
@@ -149,9 +149,9 @@ void hand_quats(std::span<u8> ram, u32 f, u32 hand, StepCall call) {
     wr32(ram, 0x1D42AD0 + slot, rd16(ram, ent_at));
 }
 
-void hands(std::span<u8> ram, u32 f, u32 sp, StepCall call) {
+void hands(std::span<u8> ram, u32 f, u32 sp, StepCall call, const MotionWork& work) {
     const Out c{ram, call};
-    constexpr u32 kBuf = 0x1D429D0;
+    const u32 kBuf = work.hand;
     c(kIdentity, {sp});
     c(0x184028, {f, 0});
     u32 node = rd32(ram, rd32(ram, f + 0xF08) + 0x18C) + 0x1EF0;
@@ -176,7 +176,7 @@ void hands(std::span<u8> ram, u32 f, u32 sp, StepCall call) {
     }
 }
 
-void costume_nodes(std::span<u8> ram, u32 f, u32 sp, StepCall call) {
+void costume_nodes(std::span<u8> ram, u32 f, u32 sp, StepCall call, const MotionWork& work) {
     const Out c{ram, call};
     const u32 anim = (rd16(ram, f + 0xEE0) & 0x4000) ? rd32(ram, f + 0xED8) : rd32(ram, f + 0xED4);
     const u32 rig = rd32(ram, f + 0xF08);
@@ -253,7 +253,7 @@ void costume_nodes(std::span<u8> ram, u32 f, u32 sp, StepCall call) {
     const u32 count_at = 0x357BD8 + 4 * side;
     if (rd32(ram, count_at) == 0 || rd16(ram, anim + 4) == 0)
         return;
-    constexpr u32 kBuf = 0x1D43710;
+    const u32 kBuf = work.costume;
     c(kMotionDecode, {kBuf, anim, rd16(ram, f + 0xEE0) & 0x3FFFu}, {rd32(ram, f + 0xEDC)});
     const u32 kinds = anim + 8 + 4 * u32(rd16(ram, anim + 2));
     const u16 w = rd16(ram, f + 0xEE2);

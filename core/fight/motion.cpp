@@ -5,6 +5,7 @@
 #include "base/ee_float.h"
 #include "fight/direct.h"
 #include "fight/rig_frame.h"
+#include "fight/second_motion.h"
 #include "fight/second_pose.h"
 
 namespace t4r::fight {
@@ -59,7 +60,7 @@ u32 even_offset(ByteSpan ram, u32 global) {
 
 } // namespace
 
-u32 motion_frame_values(std::span<u8> ram, u32 dst, u32 motion, u32 types, s32 frame, s32 n) {
+u32 motion_frame_values(std::span<u8> ram, u32 dst, u32 motion, u32 types, s32 frame, s32 n, const MotionWork& work) {
     if (n > 0x300)
         return u32(-1);
     auto copy = [&](u32 src) {
@@ -67,15 +68,15 @@ u32 motion_frame_values(std::span<u8> ram, u32 dst, u32 motion, u32 types, s32 f
             wr16(ram, dst + 2 * u32(i), rd16(ram, src + 2 * u32(i)));
     };
     if (!(frame + 1 < s32(rd16(ram, motion)))) {
-        copy(motion + even_offset(ram, 0x357BB0));
+        copy(motion + even_offset(ram, work.layout + 4));
         return 0;
     }
-    copy(motion + even_offset(ram, 0x357BAC));
+    copy(motion + even_offset(ram, work.layout));
     if (frame == 0)
         return 0;
     const s32 k = frame - 1;
     const u32 seg = u32(k / 16), steps = u32(k & 15) + 1;
-    const s32 table = s32(rd32(ram, 0x357BB4)) / 2;
+    const s32 table = s32(rd32(ram, work.layout + 8)) / 2;
     u32 p = motion + 2 * u32(rd16(ram, motion + 2 * (seg + u32(table))));
     for (s32 i = 0; i < n; i++) {
         u32 bits = rd16(ram, p); // the header word: bits 0..8 the sub-stream length in words
@@ -133,9 +134,9 @@ u32 motion_frame_values(std::span<u8> ram, u32 dst, u32 motion, u32 types, s32 f
     return 0;
 }
 
-void motion_sample(std::span<u8> ram, u32 bank, u32 out, u32 obj, u32 t, u32 sp, MotionCall call) {
+void motion_sample(std::span<u8> ram, u32 bank, u32 out, u32 obj, u32 t, u32 sp, MotionCall call, const MotionWork& work) {
     const Out c{ram, call};
-    constexpr u32 kValues = 0x2D96A0;
+    const u32 kValues = work.rows, kNext = work.next_rows;
     constexpr u32 kQuatMask = 0xFFFFBC;
     constexpr u32 kTwoM15 = 0x38000000; // 2^-15
     const u32 frac = c(0x297A90, {sp + 0x60}, {t});
@@ -175,8 +176,8 @@ void motion_sample(std::span<u8> ram, u32 bank, u32 out, u32 obj, u32 t, u32 sp,
         const u32 scale = rd32(ram, 0x355B04);
         const u32 rest = ee::sub(0x3F800000u, frac);
         c(0x184508, {bank, kValues, u32(frame), 0x45});
-        c(0x184508, {bank, kValues + 0x600, u32(frame + 1), 0x45});
-        u32 a = kValues, b = kValues + 0x600;
+        c(0x184508, {bank, kNext, u32(frame + 1), 0x45});
+        u32 a = kValues, b = kNext;
         for (u32 ch = 0; ch < 23; ch++) {
             if ((kQuatMask >> ch) & 1) {
                 c(0x1D68C0, {sp + 0x20}, {angle(a, scale)});
@@ -206,9 +207,9 @@ u32 motion_sample_relevel(std::span<u8> ram, u32 bank, u32 out, u32 obj, u32 mod
     return c(0x185168, {out, mode});
 }
 
-u32 motion_decode(std::span<u8> ram, u32 out, u32 bank, s32 entry, u32 t, u32 sp, MotionCall call) {
+u32 motion_decode(std::span<u8> ram, u32 out, u32 bank, s32 entry, u32 t, u32 sp, MotionCall call, const MotionWork& work) {
     const Out c{ram, call};
-    constexpr u32 kA = 0x2D96A0, kB = 0x2D96A0 + 0x600;
+    const u32 kA = work.rows, kB = work.next_rows;
     constexpr u32 kTwoM15 = 0x38000000, kOne = 0x3F800000;
     if ((bank & 1) || rd16(ram, bank + 4) < rd16(ram, bank + 6))
         return u32(-1);
@@ -219,9 +220,9 @@ u32 motion_decode(std::span<u8> ram, u32 out, u32 bank, s32 entry, u32 t, u32 sp
     if (!(entry < count) || entry < 0)
         entry = 0;
     const u32 ch = rd16(ram, bank + 4);
-    wr32(ram, 0x357BAC, 2);
-    wr32(ram, 0x357BB0, ch * 6 + 2);
-    wr32(ram, 0x357BB4, ch * 12 + 2);
+    wr32(ram, work.layout, 2);
+    wr32(ram, work.layout + 4, ch * 6 + 2);
+    wr32(ram, work.layout + 8, ch * 12 + 2);
     const u32 types = bank + 8 + 4 * u32(count);
     const u32 motion = bank + (rd32(ram, bank + 8 + 4 * u32(entry)) & ~1u);
     auto angle = [&](u32 src, u32 scale) {
@@ -271,17 +272,36 @@ u32 motion_decode(std::span<u8> ram, u32 out, u32 bank, s32 entry, u32 t, u32 sp
     return 0;
 }
 
-void root_motion_step(std::span<u8> ram, u32 f, u32 sp, MotionCall call) {
+namespace {
+
+// What both parts of the root-motion step do with the fighter.
+struct Root {
+    const Out c;
+    const u32 f;
+    u32 F(u32 off) const { return rd32(c.ram, f + off); }
+    void W(u32 off, u32 v) const { wr32(c.ram, f + off, v); }
+    u32 sinf(u32 a) const { return c(0x297B30, {}, {a}); }
+    u32 cosf(u32 a) const { return c(0x297988, {}, {a}); }
+    u32 s16f(u32 off) const { return ee::from_int(s32(s16(rd16(c.ram, f + off)))); }
+    u32 neg16f(u32 off) const { return ee::from_int(s32(s16(u16(0u - rd16(c.ram, f + off))))); }
+    bool weighted() const { return F(0xE74) != 0 && s32(F(0xE90)) > 0; }
+};
+
+} // namespace
+
+void root_motion_sample(std::span<u8> ram, u32 f, u32 sp, MotionCall call, const MotionWork& work) {
     using namespace ee;
     const Out c{ram, call};
-    constexpr u32 K = 0x2DBA30, R = 0x2DBA50, kOne = 0x3F800000;
-    auto F = [&](u32 off) { return rd32(ram, f + off); };
-    auto W = [&](u32 off, u32 v) { wr32(ram, f + off, v); };
-    auto sinf = [&](u32 a) { return c(0x297B30, {}, {a}); };
-    auto cosf = [&](u32 a) { return c(0x297988, {}, {a}); };
-    auto s16f = [&](u32 off) { return from_int(s32(s16(rd16(ram, f + off)))); };
-    auto neg16f = [&](u32 off) { return from_int(s32(s16(u16(0u - rd16(ram, f + off))))); };
-    auto weighted = [&] { return F(0xE74) != 0 && s32(F(0xE90)) > 0; };
+    const u32 K = work.root, R = work.pose;
+    constexpr u32 kOne = 0x3F800000;
+    const Root it{c, f};
+    auto F = [&](u32 off) { return it.F(off); };
+    auto W = [&](u32 off, u32 v) { it.W(off, v); };
+    auto sinf = [&](u32 a) { return it.sinf(a); };
+    auto cosf = [&](u32 a) { return it.cosf(a); };
+    auto s16f = [&](u32 off) { return it.s16f(off); };
+    auto neg16f = [&](u32 off) { return it.neg16f(off); };
+    auto weighted = [&] { return it.weighted(); };
     const u32 c1 = rd32(ram, 0x355DB8);
 
     const u32 g = F(0xF08);
@@ -330,8 +350,20 @@ void root_motion_step(std::span<u8> ram, u32 f, u32 sp, MotionCall call) {
         z = sub(z, mul(w, cosf(a)));
         W(8, sub(F(0xE08), z));
     }
-    if (rd32(ram, 0x35607C) != 0)
-        c(0x253440, {f});
+}
+
+void root_motion_move(std::span<u8> ram, u32 f, u32 sp, MotionCall call) {
+    using namespace ee;
+    const Out c{ram, call};
+    constexpr u32 kOne = 0x3F800000;
+    const Root it{c, f};
+    auto F = [&](u32 off) { return it.F(off); };
+    auto W = [&](u32 off, u32 v) { it.W(off, v); };
+    auto sinf = [&](u32 a) { return it.sinf(a); };
+    auto cosf = [&](u32 a) { return it.cosf(a); };
+    auto s16f = [&](u32 off) { return it.s16f(off); };
+    auto neg16f = [&](u32 off) { return it.neg16f(off); };
+    auto weighted = [&] { return it.weighted(); };
 
     const u32 c2 = rd32(ram, 0x355DBC);
     wr32(ram, sp + 0x20, mul(s16f(0xC), c2));
@@ -398,6 +430,14 @@ void root_motion_step(std::span<u8> ram, u32 f, u32 sp, MotionCall call) {
     } else if (mode == 2) {
         W(0xE04, add(F(0xE04), d[1]));
     }
+}
+
+void root_motion_step(std::span<u8> ram, u32 f, u32 sp, MotionCall call) {
+    const Out c{ram, call};
+    root_motion_sample(ram, f, sp, call);
+    if (rd32(ram, 0x35607C) != 0)
+        c(0x253440, {f});
+    root_motion_move(ram, f, sp, call);
     c(0x183170, {f});
 }
 
@@ -413,8 +453,11 @@ void fighters_motion_tick(std::span<u8> ram, u32 all, MotionCall call) {
         c(rd32(ram, o + 0x1C), {self, v, arg});
     };
     c(0x2075F8, {});
+    const bool ahead = active(0) && active(1) && second_motion_start(ram, p[1], dispatch_sp(), call);
     for (u32 i = 0; i < 2; i++)
-        if (active(i))
+        if (i == 1 && ahead)
+            second_motion_over(ram);
+        else if (active(i))
             c(0x1833D0, {p[i]});
     if (hooked())
         vcall(0x2DFEE8);

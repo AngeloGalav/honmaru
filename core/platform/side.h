@@ -16,11 +16,12 @@ namespace t4r {
 
 class Side {
 public:
-    enum Work { kPose, kCloth, kSprites, kRigs, kStage, kFlocks, kWorks };
+    enum Work { kMotion, kPose, kCloth, kSprites, kRigs, kStage, kFlocks, kWorks };
 
     // Who helps, or null. Only while nothing is going on.
     void helpers(Reader* first, Reader* second) { helper_[0] = first, helper_[1] = second; }
     bool any() const { return helper_[0] || helper_[1]; }
+    bool idle() const { return (helper_[0] && helper_[0]->done()) || (helper_[1] && helper_[1]->done()); } // one of them would begin at once
     // work(k) for k below n, on any thread; the parts' data stay as they are until over(which) is back. The same work each time for a `which`.
     template <class F>
     void start(Work which, u32 n, F work) {

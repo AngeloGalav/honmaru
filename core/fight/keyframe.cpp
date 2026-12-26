@@ -106,9 +106,9 @@ void keyframe_row_decode(std::span<u8> ram, u32 source, u32 dst, s32 row, s32 co
     }
 }
 
-void keyframe_sample(std::span<u8> ram, u32 source, u32 out, u32 fighter, u32 blend) {
+void keyframe_sample(std::span<u8> ram, u32 source, u32 out, u32 fighter, u32 blend, const MotionWork& work) {
     // The original decodes rows into the scratch globals; so does this port.
-    constexpr u32 kScratchA = 0x2D96A0, kScratchB = 0x2D9CA0;
+    const u32 kScratchA = work.rows, kScratchB = work.next_rows;
     const auto [frac, ipart] = sdk::modff(blend);
     const u32 mode = rd32(ram, fighter + 0x4C);
     const u32 state = rd32(ram, 0x2DFBBC);

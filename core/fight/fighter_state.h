@@ -20,5 +20,10 @@ void anim_apply(std::span<u8> ram, u32 f);
 // state dispatch, the state writers (try start / reaction / extend) and the apply-or-advance tail
 // followed by the snapshot.
 void fighter_state_pump(std::span<u8> ram, u32 f);
+// What it does last: write the animation, or go on with the one that runs.
+void fighter_state_apply(std::span<u8> ram, u32 f);
+// The pump beside the other fighter's: up to the first thing that needs the pose tables both share; what is left is the caller's.
+enum class PumpLeft { kNone, kApply, kAll }; // nothing; fighter_state_apply; fighter_state_pump, nothing was done
+PumpLeft fighter_state_pump_beside(std::span<u8> ram, u32 f);
 
 } // namespace t4r::fight
