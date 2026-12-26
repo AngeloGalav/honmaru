@@ -404,24 +404,24 @@ void head_aim(std::span<u8> ram, u32 f, u32 S, const HeadAimHooks& h) {
     store(ram, S + kQ110, quat_mul(mat_quat(load_m(ram, fp)), load(ram, S + kQ100)));
     quat_matrix(ram, fp, S + kQ110);
     const auto bone_world = [&](u32 at) { return load_m(ram, rd32(ram, fp + at) + 0x40); };
-    store_m(ram, fp + 0x40, mat_mul(load_m(ram, fp), bone_world(0x80)));
-    store_m(ram, fp + 0xD0, mat_mul(load_m(ram, fp + 0x90), bone_world(0x110))); // [fp+0x110] = fp
-    store_m(ram, fp + 0x160, mat_mul(load_m(ram, fp + 0x120), bone_world(0x1A0)));
-    store_m(ram, fp + 0x1F0, mat_mul(load_m(ram, fp + 0x1B0), bone_world(0x230)));
-    store_m(ram, fp + 0x280, mat_mul(load_m(ram, fp + 0x240), bone_world(0x2C0)));
-    store_m(ram, fp + 0x790, mat_mul(load_m(ram, fp + 0x750), bone_world(0x7D0)));
+    mat_mul_to(ram, fp + 0x40, rd32(ram, fp + 0x80) + 0x40, fp);
+    mat_mul_to(ram, fp + 0xD0, rd32(ram, fp + 0x110) + 0x40, fp + 0x90); // [fp+0x110] = fp
+    mat_mul_to(ram, fp + 0x160, rd32(ram, fp + 0x1A0) + 0x40, fp + 0x120);
+    mat_mul_to(ram, fp + 0x1F0, rd32(ram, fp + 0x230) + 0x40, fp + 0x1B0);
+    mat_mul_to(ram, fp + 0x280, rd32(ram, fp + 0x2C0) + 0x40, fp + 0x240);
+    mat_mul_to(ram, fp + 0x790, rd32(ram, fp + 0x7D0) + 0x40, fp + 0x750);
     const u32 ik[2] = {rd32(ram, kIkLen + 20 * u32(slot)), rd32(ram, kIkLen + 20 * u32(slot) + 4)};
     const u32 ik_a[5] = {fp + 0x790, fp + 0x7E0, fp + 0x870, fp + 0x970, 1};
     h.call(ram, 0x186D78, ik_a, 5, ik, 2);
-    store_m(ram, fp + 0x820, mat_mul(load_m(ram, fp + 0x7E0), bone_world(0x860)));
-    store_m(ram, fp + 0x8B0, mat_mul(load_m(ram, fp + 0x870), bone_world(0x8F0)));
+    mat_mul_to(ram, fp + 0x820, rd32(ram, fp + 0x860) + 0x40, fp + 0x7E0);
+    mat_mul_to(ram, fp + 0x8B0, rd32(ram, fp + 0x8F0) + 0x40, fp + 0x870);
     store_m(ram, S + kM130, rigid_inverse(load_m(ram, fp + 0x8B0)));
     const u32 r3_a[3] = {fp + 0x900, S + kM130, fp + 0x940};
     h.call(ram, 0x18DE08, r3_a, 3, nullptr, 0);
     const u32 ik_b[5] = {fp + 0x790, fp + 0xA20, fp + 0xAB0, fp + 0xBB0, 1};
     h.call(ram, 0x186D78, ik_b, 5, ik, 2);
-    store_m(ram, fp + 0xA60, mat_mul(load_m(ram, fp + 0xA20), bone_world(0xAA0)));
-    store_m(ram, fp + 0xAF0, mat_mul(load_m(ram, fp + 0xAB0), bone_world(0xB30)));
+    mat_mul_to(ram, fp + 0xA60, rd32(ram, fp + 0xAA0) + 0x40, fp + 0xA20);
+    mat_mul_to(ram, fp + 0xAF0, rd32(ram, fp + 0xB30) + 0x40, fp + 0xAB0);
     store_m(ram, S + kM130, rigid_inverse(load_m(ram, fp + 0xAF0)));
     const u32 r3_b[3] = {fp + 0xB40, S + kM130, fp + 0xB80};
     h.call(ram, 0x18DE08, r3_b, 3, nullptr, 0);
@@ -449,7 +449,7 @@ void head_aim(std::span<u8> ram, u32 f, u32 S, const HeadAimHooks& h) {
         const u32 fa[2] = {rd32(ram, k1Yaw + s5), rd32(ram, k1Pitch + s5)}, ar[2] = {fp + 0x1B0, u32(slot)};
         h.call(ram, 0x18B260, ar, 2, fa, 2);
     }
-    store_m(ram, fp + 0x1F0, mat_mul(load_m(ram, fp + 0x1B0), bone_world(0x230)));
+    mat_mul_to(ram, fp + 0x1F0, rd32(ram, fp + 0x230) + 0x40, fp + 0x1B0);
 
     // Stage 2 (0x18C59C..): the same stage on the fp+0x240 bone and the 0x357B30 fields.
     store_m(ram, S + kMat, load_m(ram, fp + 0x1F0));

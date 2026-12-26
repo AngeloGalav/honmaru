@@ -7,6 +7,7 @@
 
 #include "base/ee_float.h"
 #include "fight/body_pose.h"
+#include "fight/direct.h"
 #include "fight/vec4.h"
 #include "sdk/atan2.h"
 
@@ -103,10 +104,9 @@ void angles(std::span<u8> ram, u32 w, u32& y, u32& z) {
 
 // N's local rows from the euler matrix at W+0x80 and W, row 3 from W+0xE0, then the world matrix.
 void rebuild(std::span<u8> ram, u32 n, u32 w) {
-    const Mat local = mm(lm(ram, w + 0x80), lm(ram, w));
-    vec::store_m(ram, n, local);
+    vec::mat_mul_to(ram, n, w, w + 0x80);
     st(ram, n + 0x30, ld(ram, w + 0xE0));
-    vec::store_m(ram, n + 0x40, mm(lm(ram, n), lm(ram, rd32(ram, n + 0x80) + 0x40)));
+    direct::mat_mul(ram, n + 0x40, rd32(ram, n + 0x80) + 0x40, n);
 }
 
 } // namespace
@@ -151,7 +151,7 @@ void chain_limits(std::span<u8> ram, u32 n, u32 w, u32 l, u32 flags, StepCall ca
         const u32 s = f32(ram, n + 0x44);
         const u32 k = lt(kZero, s) ? f32(ram, l + 0x40) : f32(ram, l + 0x44);
         st(ram, n, scale3(ld(ram, n), ee::add(ee::mul(s, k), kOne)));
-        vec::store_m(ram, n + 0x40, mm(lm(ram, n), lm(ram, rd32(ram, n + 0x80) + 0x40)));
+        direct::mat_mul(ram, n + 0x40, rd32(ram, n + 0x80) + 0x40, n);
     }
     st(ram, w + 0xF0, axpy(ld(ram, n + 0x70), ld(ram, n + 0x40), f32(ram, l + 0x2C), false));
 }
@@ -189,7 +189,7 @@ void chains(std::span<u8> ram, u32 n0, u32 skel, u32 count, u32 v, u32 sp, StepC
             if (rd32(ram, F + 0x40) != 0x00120004u)
                 for (u32 r = 0; r < 0x30; r += 0x10)
                     st(ram, N + r, V4{});
-            vec::store_m(ram, N + 0x40, mm(lm(ram, N), lm(ram, PWa)));
+            direct::mat_mul(ram, N + 0x40, PWa, N);
             continue;
         }
 

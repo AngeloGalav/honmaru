@@ -183,6 +183,20 @@ T4R_VEC Mat mat_mul(const Mat& a, const Mat& b) {
 // row vector) times m1, all four rows read before any is written. lqc2/sqc2 ignore the low 4
 // address bits, so the ports mask like the interpreter does.
 T4R_VEC void mat_mul_to(std::span<u8> ram, u32 dst, u32 m1, u32 m2) {
+#if T4R_EE_ROWS
+    // Where they lie, when no row is written before it is read: rows() reads m1 whole first but for a lost carry, and m2 a row at a time.
+    const u32 to = dst & ~15u, m = m1 & ~15u, v = m2 & ~15u;
+#if defined(T4R_TRUST_ADDRESSES)
+    const auto within = [](u32) { return true; };
+#else
+    const auto within = [&](u32 at) { return at <= ram.size() && ram.size() - at >= 0x40; };
+#endif
+    if ((to - m + 0x3F) > 0x7E && (to - v - 1) > 0x3E && within(to) && within(m) && within(v)) {
+        const auto words = [&](u32 at) { return reinterpret_cast<u32*>(ram.data() + at); };
+        ee::v4::rows(words(m), words(v), words(to), 4);
+        return;
+    }
+#endif
     Mat a, b;
     for (u32 k = 0; k < 4; k++) {
         a[k] = load(ByteSpan(ram), (m2 + 0x10 * k) & ~15u);

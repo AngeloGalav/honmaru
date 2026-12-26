@@ -67,7 +67,7 @@ struct Skeleton {
     // 0x1D57C0(W(i), parent W, L(i)): world = local times the parent's world.
     void recompose(u32 i) const {
         const u32 parent = rd32(ram, L(i) + 0x80);
-        store_rows(ram, W(i), mat_mul(load_m(ram, L(i)), load_m(ram, parent + 0x40)), 4);
+        vec::mat_mul_to(ram, W(i), parent + 0x40, L(i));
     }
     void recompose(std::initializer_list<u32> list) const {
         for (u32 i : list)

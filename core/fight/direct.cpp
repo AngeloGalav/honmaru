@@ -1,5 +1,7 @@
 #include "fight/direct.h"
 
+#include <algorithm>
+
 #include "fight/vec4.h"
 
 namespace t4r::fight::direct {
@@ -7,8 +9,7 @@ namespace t4r::fight::direct {
 void mat_mul(std::span<u8> ram, u32 to, u32 m, u32 a) { // as the table's: vf9 keeps the first matrix's row 1, read before the product is stored
     const vec::V4 r1 = vec::load(ram, (m + 0x10) & ~15u);
     vec::mat_mul_to(ram, to, m, a);
-    for (u32 l = 0; l < 4; l++)
-        vu0_vf9()[l] = r1.v[l];
+    std::copy_n(r1.v, 4, vu0_vf9());
 }
 void vec_mat3(std::span<u8> ram, u32 to, u32 m, u32 v) { vec::vec_mat3_to(ram, to, m, v); }
 void copy_m(std::span<u8> ram, u32 to, u32 from) { vec::copy_m(ram, to, from); }
