@@ -35,6 +35,7 @@
 
 #include "base/bytes.h"
 
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -114,6 +115,18 @@ u32 from_int(s32 v, Round r = Round::Chop);
 // VU0's fixed-point conversions with n fractional bits (0, 4, 12, 15).
 s32 to_fixed(u32 a, int frac_bits);
 u32 from_fixed(s32 v, int frac_bits);
+
+// "Fast" for the fight's accuracy, the player's choice (docs/dev/GAME_FLOATS.md): quotients, roots and matrix products by the processor alone,
+// and no lost carry. Looked at once a call, in the routines that are out of line. Off, as it is at first: the console's bits. A fight and its
+// replay want the same choice.
+#if defined(T4R_EXACT)
+constexpr bool loose() { return false; }
+inline void set_loose(bool) {}
+#else
+inline constinit std::atomic<bool> g_loose{false};
+inline bool loose() { return g_loose.load(std::memory_order_relaxed); }
+inline void set_loose(bool on) { g_loose.store(on, std::memory_order_relaxed); }
+#endif
 
 // An EE single: the EE's addition, subtraction, multiplication, division and square root (the rules above),
 // comparisons as the FPU compares (+0 == -0).

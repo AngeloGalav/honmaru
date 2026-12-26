@@ -148,6 +148,7 @@ bool lost_carry(u32 x, u32 y) {
 }
 
 u32 carry(u32 a, u32 b, u32 r) {
+    if (loose()) return r;
     if (!(r << 1)) return r;
     const u32 x = (a & 0x7FFFFFu) | 0x800000u, y = (b & 0x7FFFFFu) | 0x800000u;
     // The bit at 23 counts too where the product has 48 bits: then the result's exponent is one more than the two make.
@@ -345,6 +346,7 @@ u32 div(u32 a, u32 b, Flags* f) {
         return sign | kLargest;
     }
     if (!ea) return sign;
+    if (loose() && !f) return fast::bits(fast::host(a) / fast::host(b)); // (it chops: one too large is the largest)
     const u32 x = (a & 0x7FFFFFu) | 0x800000u, y = (b & 0x7FFFFFu) | 0x800000u;
     const s32 e = s32(ea) - s32(eb) + 126 + s32(x >= y);
     if (e <= 0) {
@@ -362,6 +364,7 @@ u32 sqrt(u32 a, Flags* f) {
     const u32 e = (a >> 23) & 0xFF;
     if (!e) return 0;
     if ((a & 0x80000000u) && f) f->invalid = true;
+    if (loose()) return fast::bits(std::sqrt(fast::host(a & 0x7FFFFFFFu)));
     return ((e + 127) >> 1) << 23 | (root((a & 0x7FFFFFu) | 0x800000u, !(e & 1)) & 0x7FFFFFu);
 }
 

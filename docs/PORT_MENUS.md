@@ -18,5 +18,6 @@ Not the console's: what the port puts in the options. Code: `core/game/port_menu
 - **GAME OPTIONS** is drawn by the port in place of the console's page (sub-state 3), for one row more. The six rows of the game are its own bytes (`0x36C2B8`), changed by its own routine
   (`0x1E1710`), set back by its own (`0x1E15D0`), and explained by its own texts. **CHARACTER SELECT TIME** (30 or NO LIMIT) is the port's, kept in `settings.txt`: `Game` holds the countdown of
   both selects (`0x36C418`, modes 6 and 7) at 30 seconds, and the digits and their shadow are not drawn. Off by default.
+  **FIGHT ACCURACY** (PS2 or FAST MATH, Angelo 2026-12-26) is the port's too: `Platform::fast_math` and `set_fast_math`, which a port has to keep; docs/dev/GAME_FLOATS.md. PS2 by default.
 - **Triangle and square** go back from every page, and from the options to the mode select; when DEFAULT asks, they answer no. The console's navigator (`0x1E17B0`) takes them like the
   cross, but for RECORDS, which they leave. On CONTROLLER SETUP's line of the buttons only a tap leaves: a button held there is the one to be set.

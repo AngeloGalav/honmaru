@@ -41,6 +41,7 @@ struct DisplaySettings {
     int bars = 0;    // the fight's life bars: 4:3, 16:9
     int stories = 0; // the story's paintings: 4:3, 16:9
     int endless = 0; // the select without its countdown
+    int fast_math = 0; // the fight's accuracy: the PS2's, fast
     int films = 0;   // GpuPainter::Look::Film
     void load(const std::filesystem::path& from);
     void save(const std::filesystem::path& to) const;
@@ -69,6 +70,8 @@ public:
     bool wide_stories() const override { return settings_.stories != 0; }
     bool endless_select() const override { return settings_.endless != 0; }
     void set_endless_select(bool on) override;
+    bool fast_math() const override { return settings_.fast_math != 0; }
+    void set_fast_math(bool on) override;
     bool can_quit() override { return true; }
     void quit() override { quit_ = true; }
 

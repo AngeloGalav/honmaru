@@ -24,7 +24,7 @@ void sfx(std::span<u8> ram, u32 n) { call(ram, 0x2248A0, {n, 0, 0x100}); }
 
 // The game's page of its options: its record and its items, and what the page shows of each (menus.md §3).
 constexpr u32 kGamePage = 0x2B9E08, kItem = 0x18, kTheaterOpen = 0x1EC490;
-constexpr size_t kSelectTime = 6, kDefaults = 7, kLockAgain = 5; // our row, between the game's six and DEFAULT; the cheats' last
+constexpr size_t kSelectTime = 6, kAccuracy = 7, kDefaults = 8, kLockAgain = 5; // our rows, between the game's six and DEFAULT; the cheats' last
 std::string help_of(std::span<const u8> ram, u32 text) { // a text of the options' own (0x248758)
     const u32 at = rd32(ram, 0x1CE50E0 + 12 * text), n = rd32(ram, 0x1CE50E0 + 12 * text + 4);
     return u64(at) + n <= ram.size() && n < 0x300 ? std::string(ram.begin() + at, ram.begin() + at + n) : "";
@@ -160,6 +160,8 @@ std::vector<PortMenu::Row> PortMenu::rows(std::span<const u8> ram) const {
         }
         const bool endless = on_.endless_select();
         r.push_back({"CHARACTER SELECT TIME", endless ? "NO LIMIT" : "30", endless ? "Choose your fighter without a time limit.\n \nPress \xF0\x43\xF0\x44 to change setting." : "Choose your fighter within 30 seconds.\n \nPress \xF0\x43\xF0\x44 to change setting.", !endless});
+        const bool fast = on_.fast_math();
+        r.push_back({"FIGHT ACCURACY", fast ? "FAST MATH" : "PS2", fast ? "Quicker. A fight may go a little differently than on the PS2.\n \nPress \xF0\x43\xF0\x44 to change setting." : "Fights are worked out as on the PS2.\n \nPress \xF0\x43\xF0\x44 to change setting.", !fast});
         r.push_back({"DEFAULT", asked_ == 0 ? "" : asked_ == 1 ? "NO" : "YES", help_of(ram, asked_ == 0 ? 0x30 : asked_ == 1 ? 0x4C : 0x4D)});
         break;
     }
@@ -196,6 +198,9 @@ void PortMenu::change(std::span<u8> ram, size_t row, int by) {
     } else if (page_ == kGame && row == kSelectTime) {
         sfx(ram, 0xB);
         on_.set_endless_select(!on_.endless_select());
+    } else if (page_ == kGame && row == kAccuracy) {
+        sfx(ram, 0xB);
+        on_.set_fast_math(!on_.fast_math());
     } else if (asked_ != 0 && ((page_ == kGame && row == kDefaults) || (page_ == kCheats && row == kLockAgain))) {
         sfx(ram, 0xB);
         asked_ = 3 - asked_;
@@ -250,6 +255,7 @@ void PortMenu::press(std::span<u8> ram, size_t row) {
         if (asked_ == 2) {
             call(ram, 0x1E15D0, {kGamePage});
             on_.set_endless_select(false);
+            on_.set_fast_math(false);
         }
         asked_ = asked_ == 0 ? 1 : 0;
     }

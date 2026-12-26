@@ -114,6 +114,9 @@ public:
     // The fighters' select without its 30 seconds: a row of the game's options that the console doesn't have, kept by the port.
     virtual bool endless_select() const { return false; }
     virtual void set_endless_select(bool on) { (void)on; }
+    // The fight's sums by the processor alone where the console's bits cost most: a row of the game's options, kept by the port. Off: as on the PS2.
+    virtual bool fast_math() const { return false; }
+    virtual void set_fast_math(bool on) { (void)on; }
     // A row to leave the program with, where programs are left that way.
     virtual bool can_quit() { return false; }
     virtual void quit() {}

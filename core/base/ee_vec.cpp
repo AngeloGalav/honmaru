@@ -162,6 +162,19 @@ T4R_EE_INLINE Q sum(Q a, Q b) {
 
 void rows(const u32* m, const u32* v, u32* to, u32 n) {
     const Q r0 = vld1q_u32(m), r1 = vld1q_u32(m + 4), r2 = vld1q_u32(m + 8), r3 = vld1q_u32(m + 12);
+    if (loose()) { // four at a time, to the nearest
+        const auto f = [](Q a) { return vreinterpretq_f32_u32(a); };
+        for (; n; n--, v += 4, to += 4) {
+            const float32x4_t x = f(vld1q_u32(v));
+            float32x4_t all = vmulq_lane_f32(f(r0), vget_low_f32(x), 0);
+            all = vmlaq_lane_f32(all, f(r1), vget_low_f32(x), 1);
+            all = vmlaq_lane_f32(all, f(r2), vget_high_f32(x), 0);
+            if (v[3] << 1) // (a matrix of leftover memory has numbers here that no nothing takes away)
+                all = vmlaq_lane_f32(all, f(r3), vget_high_f32(x), 1);
+            vst1q_u32(to, vreinterpretq_u32_f32(all));
+        }
+        return;
+    }
     for (; n; n--, v += 4, to += 4) {
         const Q x = vld1q_u32(v), short_x = vtstq_u32(x, vdupq_n_u32(0xFFFF));
         const uint32x2_t lo = vget_low_u32(x), hi = vget_high_u32(x), slo = vget_low_u32(short_x), shi = vget_high_u32(short_x);

@@ -18,6 +18,18 @@ The code of the game is the same in both: only `core/base/ee_float.h` (and `ee_v
 turn it on for their thread and put it back. Anything new that runs the game's sums from outside needs it too: without it some sums and products are a bit off. A 32-bit ARM's vectors never chop,
 so these floats don't use them.
 
+## The player's choice: FIGHT ACCURACY (2026-12-26)
+
+GAME OPTIONS has PS2 (as above, the default) and FAST MATH (`ee::loose()`, `Platform::fast_math`): quotients and roots by the processor alone, chopped; no lost carry; and on a 32-bit ARM the matrix
+products (`ee::v4::rows`) four numbers at a time, to the nearest. Asked once a call in routines that are out of line, so PS2 costs no more than before; the sums written out in place are the same in both.
+The exact build has no such choice. On a PC the matrix products stay as they were, so its fast fights are not the Vita's to the last bit.
+
+`Game::step` sets it, each step. **A replay has the buttons alone** and wants the sums it was played with: byte `+0x44` of its header (`0x357E04`: nothing in the program names it, the date before it takes 15 bytes)
+is 0x46 for a fight with fast sums, and is saved with it. A replay goes by that byte, a fight by the option. The console's own replays have nothing there.
+
+Counted (ARM build, simulated mega-cycles of `Game::step`, helper busy, PS2 and fast): the console's demo fight 4.37 and 3.28; 56/28 6.23 and 4.98; beach 5.86 and 4.70. Not times. Twelve fights between computers, 2,400
+frames, on ARM: 7 the same to the end in state, time, health and moves; the others part 750 to 1,700 frames in; no wild number. The helper in time, late or never: the same fight.
+
 ## How close
 
 - `t4r_float_test [millions] [seed]`: 39 million pairs on x86-64 and as many on ARM (qemu), away from the largest numbers: every sum, product, quotient and root has the PS2's bits. Quotients and

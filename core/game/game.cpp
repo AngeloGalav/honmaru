@@ -168,6 +168,17 @@ void Game::step(u32 pad, std::optional<u32> second) {
     fight::endless_select = on_.endless_select();
     if (constexpr u32 kSelectTime = 0x36C410 + 8; fight::endless_select && (now == 6 || now == 7) && rd32(ram_, kSelectTime) != 0)
         wr32(ram_, kSelectTime, 0x708); // both selects count it down
+    // A replay has the buttons alone, so it wants the sums it was played with: a byte of its header that the game never uses says which. It goes to
+    // the card with the rest. While one plays the header is the replay's, and else the fight's own.
+    constexpr u32 kSums = 0x357DC0 + 0x44; // between the date and the time
+    constexpr u8 kFast = 0x46;
+    const bool replay = rd32(ram_, 0x2AC868) != 0;
+    if (const bool fast = replay ? ram_[kSums] == kFast : on_.fast_math(); fast != ee::loose()) {
+        settle(); // no helper is in the middle of something
+        ee::set_loose(fast);
+    }
+    if (!replay && (ee::loose() || ram_[kSums] == kFast)) // (never written to but for this)
+        ram_[kSums] = ee::loose() ? kFast : 0;
     if (before_handler)
         before_handler(*this);
     wr32(ram_, kTextsEnd, kTexts); // the text queue, empty each frame: the handler and the draws print into it

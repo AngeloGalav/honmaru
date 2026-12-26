@@ -28,7 +28,7 @@ struct Kept {
 };
 constexpr Kept kKept[] = {{"fullscreen", &DisplaySettings::fullscreen, 0, 1}, {"width", &DisplaySettings::width, 320, 16384}, {"height", &DisplaySettings::height, 240, 16384},
                           {"shape", &DisplaySettings::shape, 0, 2}, {"detail", &DisplaySettings::detail, 0, 3}, {"filter", &DisplaySettings::filter, 0, 2}, {"vsync", &DisplaySettings::vsync, 0, 1},
-                          {"bars", &DisplaySettings::bars, 0, 1}, {"films", &DisplaySettings::films, 0, 2}, {"stories", &DisplaySettings::stories, 0, 1}, {"endless_select", &DisplaySettings::endless, 0, 1}};
+                          {"bars", &DisplaySettings::bars, 0, 1}, {"films", &DisplaySettings::films, 0, 2}, {"stories", &DisplaySettings::stories, 0, 1}, {"endless_select", &DisplaySettings::endless, 0, 1}, {"fast_math", &DisplaySettings::fast_math, 0, 1}};
 } // namespace
 
 void DisplaySettings::load(const std::filesystem::path& from) {
@@ -81,6 +81,11 @@ std::vector<Setting> App::display() {
 
 void App::set_endless_select(bool on) {
     settings_.endless = on;
+    settings_.save(settings_file_);
+}
+
+void App::set_fast_math(bool on) {
+    settings_.fast_math = on;
     settings_.save(settings_file_);
 }
 
