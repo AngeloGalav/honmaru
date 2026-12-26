@@ -22,6 +22,7 @@ struct Material {
     bool screen = false; // or the picture as it is so far
     bool kept = false; // or the one kept at the last frame's end
     bool own_alpha = false, fog = false, blend = false;
+    bool layer = false; // it was blended (gs/solid.h)
     u32 a = 0, b = 0, c = 0, d = 0, fix = 0; // (a - b) * c + d
     bool tested = false; // the alpha
     u32 test = 1, least = 0, failed = 0, depth = 1;

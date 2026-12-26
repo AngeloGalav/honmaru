@@ -14,6 +14,7 @@
 
 namespace t4r {
 
+constexpr u8 kSplits = 4; // of one model: each is another mesh for the painter
 // Of a fight's models, a frame of the VS screen: so many at least, and as many as begin within so long. There are up to some 250, and where the
 // disc's reads end late the screen is up for only some 30 frames after them.
 constexpr u32 kPreparedAFrame = 8;
@@ -27,9 +28,13 @@ bool GamePicture::Models::look(Known& k) {
         auto looks = std::make_shared<std::vector<std::shared_ptr<const gs::Material>>>();
         for (const gs::MeshPart& p : k.mesh->parts)
             looks->push_back(images.material(p, k.pages));
+        const bool same = k.looks && *k.looks == *looks; // the images that came were the same ones
         k.looks = std::move(looks), k.made = images.now();
+        const bool all = std::find(k.looks->begin(), k.looks->end(), nullptr) == k.looks->end();
+        if (!same)
+            k.solid = all && stock_.solids && k.splits < kSplits ? gs::split_solid(*k.mesh, *k.looks, now_->texels) : gs::Solid{}, k.splits += k.solid.mesh != nullptr;
     }
-    last_ = k.mesh, looks_ = k.looks;
+    last_ = k.mesh, looks_ = k.looks, solid_ = k.solid;
     return std::find(looks_->begin(), looks_->end(), nullptr) == looks_->end();
 }
 
@@ -78,9 +83,9 @@ bool GamePicture::Models::more_flat(u32 number, const gs::FlatLook& look, std::s
 
 gs::Geometry::Model& GamePicture::Models::drawn(const gs::ModelAt& at) {
     auto& m = to->emplace_back();
-    m.mesh = last_, m.looks = looks_;
     constexpr size_t kPlain = offsetof(gs::ModelAt, world);
     std::memcpy(static_cast<void*>(&m.at), &at, lit() ? sizeof at : kPlain);
+    give(m);
     return m;
 }
 
@@ -128,12 +133,12 @@ bool GamePicture::Models::has_moving(ByteSpan ram, u32 model, gs::MovingModel& f
             }
             looks->push_back(now_->images.material(p, m.pages, p.count && !p.scrolls ? used : nullptr, &cut));
         }
-        last_ = mesh, looks_ = std::move(looks), m.made = now_->images.now();
+        last_ = mesh, looks_ = std::move(looks), solid_ = {}, m.made = now_->images.now();
         const bool all = std::find(looks_->begin(), looks_->end(), nullptr) == looks_->end();
         m.looks = all && !cut ? looks_ : nullptr;
         return all;
     }
-    last_ = mesh, looks_ = m.looks;
+    last_ = mesh, looks_ = m.looks, solid_ = {};
     return true;
 }
 
@@ -161,7 +166,7 @@ void GamePicture::Stock::frame_done() {
         if (frames % 256 == turn)
             std::erase_if(set.known, [&](const auto& e) { return frames - e.second.seen > gs::kKeptFrames; });
         if (frames % 256 == turn + 1)
-            set.images.tidy(frames);
+            set.images.tidy(frames), set.texels.clear();
         turn += 2;
     }
 }
@@ -171,7 +176,7 @@ void GamePicture::prepare(ByteSpan ram, const Canvas& cv) {
         return;
     const ee::Chopping chopping; // as in draw_frame: the models' numbers are to be the same ones
     std::vector<gs::Geometry::Model> none; // nothing is drawn
-    stage_.to = &none, stock_.shared = false;
+    stage_.to = &none, stock_.shared = false, stock_.solids_for(cv.painter());
     // The sink's materials are looked at after each model.
     struct Told final : gs::ModelSink {
         GamePicture& of;
@@ -260,7 +265,7 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     stage_.to = &l.models, stage_.owner(0);
     for (auto& g : l.groups)
         g.clear();
-    beside_.groups = flocks_.groups = rigs_.groups = l.groups, stock_.shared = helped;
+    beside_.groups = flocks_.groups = rigs_.groups = l.groups, stock_.shared = helped, stock_.solids_for(cv.painter());
     fight::draw_beside(models && helped ? &beside_ : nullptr, models && helped ? &flocks_ : nullptr);
     fight::draw_rigs_beside(models && helped ? &rigs_ : nullptr);
     fight::draw_models_to(models ? &stage_ : nullptr);

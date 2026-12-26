@@ -22,6 +22,7 @@
 #include "gs/geometry.h"
 #include "gs/gs.h"
 #include "gs/scene.h"
+#include "gs/solid.h"
 #include "platform/platform.h"
 #include "scene/canvas.h"
 
@@ -72,7 +73,7 @@ private:
         }
         void came(u32 number, bool is) override {
             if (auto& m = (*to)[number]; is)
-                m.mesh = last_, m.looks = looks_, m.what = gs::Geometry::Model::kDraw;
+                give(m), m.what = gs::Geometry::Model::kDraw;
         }
         bool has_posed(ByteSpan ram, u32 at, u32 bytes, u32 base, u32 offset) override;
         u32 add_posed(const gs::ModelAt& at, const gs::MeshSkin& skin) override {
@@ -123,6 +124,8 @@ private:
             u32 seen = 0; // Stock::frames, when it was drawn last, and found to be what lies there
             std::vector<u16> pages; // of the images its looks are made of
             std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks;
+            gs::Solid solid; // of these looks, what is drawn when it shows whole
+            u8 splits = 0; // so often: one whose images keep changing is left as it is
         };
         struct Moving { // its materials the last time, which hold as long as its headers and the images do
             std::vector<gs::MeshPart> parts;
@@ -132,6 +135,7 @@ private:
         };
         struct Set { // an owner's
             gs::Images images;
+            gs::SolidTexels texels;
             std::unordered_map<u32, Known> known;
             std::unordered_map<u64, Moving> moving; // by the model and which
             std::mutex lock;
@@ -155,6 +159,11 @@ private:
         bool same_flat(const gs::FlatLook& look) const { return flat_.made && flat_.of == now_ && flat_.look == look && !now_->images.changed(flat_.pages, flat_.when); }
         std::shared_ptr<const gs::Mesh> last_;
         std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks_;
+        gs::Solid solid_; // the last one's
+        void give(gs::Geometry::Model& m) { // the last one, to one that knows where it is
+            const bool whole = solid_.mesh && m.at.alpha == 1;
+            m.mesh = whole ? solid_.mesh : last_, m.looks = whole ? solid_.looks : looks_;
+        }
     };
     // Of a frame nobody sees: it says yes to all, and only takes the images that come to the stage and stay there.
     class Unseen final : public gs::ModelSink {
@@ -195,6 +204,8 @@ private:
         }
         u32 frames = 1;
         bool shared = false; // there is a helper
+        bool solids = false; // the painter takes them (gs/solid.h)
+        void solids_for(gs::Painter* p) { solids = !p || p->direct()->solids(); }
         bool ready = false; // the stage's textures were made anew already, by prepare()
         void put_back() { for (auto& [of, set] : sets) set.images.put_back(); }
         void frame_done(); // lets go of what was not drawn for long

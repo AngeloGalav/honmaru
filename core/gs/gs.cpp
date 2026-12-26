@@ -418,7 +418,7 @@ std::shared_ptr<DrawState> Gs::look_state(const Material& look, const Context& c
     }
     d->tex = look.shadow ? shadow_ : look.kept ? last_picture_ : look.tex, d->pal = look.colours, d->tme = d->tex != nullptr, d->tcc = look.own_alpha, d->tfx = look.how;
     d->u = look.u, d->v = look.v, d->tw = float(look.u.size), d->th = float(look.v.size), d->linear = bits(c.tex1, 5, 1);
-    d->fge = look.fog, d->abe = look.blend, d->ba = look.a, d->bb = look.b, d->bc = look.c, d->bd = look.d, d->fix = look.fix;
+    d->fge = look.fog, d->abe = look.blend, d->layer = look.layer, d->ba = look.a, d->bb = look.b, d->bc = look.c, d->bd = look.d, d->fix = look.fix;
     d->ate = look.tested, d->atst = look.test, d->aref = look.least, d->afail = look.failed, d->ztst = look.depth, d->zwrite = !bits(c.zbuf, 32, 1);
     const int rows = d->y1 + 1;
     d->fb = surface(bits(c.frame, 0, 9), fbw, fpsm, rows);

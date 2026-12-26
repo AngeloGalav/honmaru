@@ -415,6 +415,7 @@ static std::shared_ptr<Mesh> read_model(ByteSpan ram, u32 at, std::vector<Moving
     return mesh;
 }
 
+u64 next_mesh_id() { return ++g_ids; }
 std::shared_ptr<const Mesh> stage_model(ByteSpan ram, u32 at) { return read_model(ram, at, nullptr); }
 
 void MovingModel::read(ByteSpan ram, u32 at) {

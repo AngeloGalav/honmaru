@@ -91,6 +91,7 @@ struct MeshPlace {
     const ModelAt* lit = nullptr;       // of a part with a shade the painter makes itself (Painter::shades)
 };
 
+u64 next_mesh_id();
 // The mesh of a block, or null: it has something that is not made into one.
 std::shared_ptr<const Mesh> bake(ByteSpan block, u32 base, u32 offset); // VIF1's double buffer as it is
 // A model of a stage's file (docs/formats/stage_geometry.md §1.4) at `at` of the RAM, or null: it is lit, mirrors or is not such a model.

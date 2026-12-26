@@ -47,6 +47,13 @@ order either way. `ports/common/threads.h` has one for the C++ library's threads
 
 Used besides: `Platform` with `reader()`; `Game::frame`, `film`, `sound`, `spent`; `BackdropVideo::know` and `last`; `waves_beforehand`; `Disc`, `ByteSource`; the `T4R_PROBES` timers.
 
+## Solid parts of blended models (`Painter::solids`, 2026-12-26)
+
+A painter that answers yes to `solids()` gets a stage's models with the triangles taken out that hide all behind them (`core/gs/solid.h`): every texel they can touch and every corner has the whole alpha, and the material is
+"this over what is there". They come first, as a draw without blend or test, and the rest of the part after them as before. A model that fades comes as it was. `DrawState::layer` marks such a draw. **It has to be treated as a
+blended one wherever the painter tells two surfaces of nearly the same depth apart** (the Vita's recorder: `d.abe || d.layer` in the three places of its depth step); without that, stage 9's lamps shine through the plates on its floor.
+The default is no: nothing changes for a painter that does not ask.
+
 ## Asked for
 
 To go: (1) `strip` and its packet data; (2) `MeshPart::head` and `prim`, `Mesh::calls`, `last_pc`, `base`, `offset`; (3) `DrawState`'s `date`, `datm`, `pabe`, `fba`, `colclamp`, which the Vita never reads.

@@ -75,6 +75,7 @@ struct DrawState {
     bool fb16 = false, fb24 = false;
     bool smooth = false; // the 2D layers: filtered where the picture is larger than the GS's
     float narrow = 1, aside = 0; // where it goes: x times the one plus the other, in the GS's pixels (docs/WIDESCREEN.md)
+    bool layer = false;  // the game blends it over what is there, but it is solid (gs/solid.h): where the depths are as good as the same it is as near as a blended one
     bool copy = false;   // the texture is a buffer of the same size: pixel for pixel
     mutable u64 noted = 0; // a painter's own: where it has what it made of this
 };
@@ -106,6 +107,7 @@ class Painter {
     // Whether it lights and mirrors such a part of a mesh it takes by itself, and draws the shadow's silhouettes.
     virtual bool shades(const MeshShade& shade) { return (void)shade, false; }
     virtual bool silhouettes() { return false; }
+    virtual bool solids() { return false; } // whether it knows DrawState::layer: without it a stage's models come as the game draws them
     virtual bool blocks() { return false; } // whether it takes Texture::blocks
     virtual void mesh(const DrawState& state, const Mesh& mesh, const MeshPart& part, const MeshPlace& place) { (void)state, (void)mesh, (void)part, (void)place; }
     // A texture and its palette that a later picture will draw with, told while there is time (a fight's, during the VS screen): the same objects as
