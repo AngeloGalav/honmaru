@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <numbers>
+#include <utility>
 
 #if defined(__ARM_NEON)
 #include <arm_neon.h>
@@ -16,7 +17,13 @@ namespace t4r::audio {
 
 namespace {
 
-s32 clamp16(s32 v) { return std::clamp(v, -0x8000, 0x7FFF); }
+s32 clamp16(s32 v) {
+#if defined(__ARM_FEATURE_SAT)
+    return __ssat(v, 16);
+#else
+    return std::clamp(v, -0x8000, 0x7FFF);
+#endif
+}
 
 // The chip's interpolation kernel, from its closed form (§8.2): a windowed sinc, each phase's four taps corrected to
 // the same sum. Its values are the documented hardware table's (peak 0x59B3).
@@ -133,6 +140,32 @@ void Spu2::load_block(int core, int v) {
     if (s.flags & 4)
         s.loop = s.at;
     const int shift = std::min(b[0] & 15, 12), f = std::min(b[0] >> 4, 4); // (values above: not in the game's data)
+#if defined(__ARM_NEON) && defined(__ARM_FEATURE_DSP)
+    // The nibbles all at once, the low one first; then the filter, which hears itself.
+    const uint8x16_t bytes = vcombine_u8(vld1_u8(b + 2), vext_u8(vld1_u8(b + 8), vdup_n_u8(0), 2));
+    const uint8x16x2_t halves = vzipq_u8(vshlq_n_u8(bytes, 4), vandq_u8(bytes, vdupq_n_u8(0xF0)));
+    const int16x8_t down = vdupq_n_s16(s16(-shift));
+    alignas(16) s16 plain[32];
+    for (int k = 0; k < 2; k++) {
+        const uint8x16_t from = halves.val[k];
+        vst1q_s16(plain + 16 * k, vshlq_s16(vreinterpretq_s16_u16(vshll_n_u8(vget_low_u8(from), 8)), down));
+        vst1q_s16(plain + 16 * k + 8, vshlq_s16(vreinterpretq_s16_u16(vshll_n_u8(vget_high_u8(from), 8)), down));
+    }
+    if (f == 0) {
+        std::memcpy(s.pcm + 3, plain, 28 * sizeof(s16));
+        s.hist[0] = plain[27], s.hist[1] = plain[26];
+        return;
+    }
+    const s32 by = s32(u32(kF0[f]) | u32(kF1[f]) << 16);
+    s32 last = s32((u32(s.hist[0]) & 0xFFFF) | u32(s.hist[1]) << 16); // the last one below, the one before it above
+    s16* const to = s.pcm + 3;
+    for (int i = 0; i < 28; i++) {
+        const s32 x = __ssat(plain[i] + (__smlad(last, by, 32) >> 6), 16);
+        last = s32((u32(x) & 0xFFFF) | u32(last) << 16);
+        to[i] = s16(x);
+    }
+    s.hist[0] = s16(last), s.hist[1] = last >> 16;
+#else
     for (int i = 0; i < 28; i++) {
         const s32 nibble = s32(u32(b[2 + i / 2] >> (i & 1 ? 4 : 0)) << 28) >> 16;
         const s32 x = clamp16((nibble >> shift) + ((s.hist[0] * kF0[f] + s.hist[1] * kF1[f] + 32) >> 6));
@@ -140,6 +173,7 @@ void Spu2::load_block(int core, int v) {
         s.hist[0] = x;
         s.pcm[3 + i] = s16(x);
     }
+#endif
 }
 
 // The game leaves every ADSR register at 0 (§8.1): full level within a few samples, off within two.
@@ -173,6 +207,64 @@ void Spu2::reverb(int core, const Reverb& r, s16 left, s16 right) {
     c.depth[0] = left;
     c.depth[1] = right;
     c.base = c.cursor = c.end - r.size;
+    c.empty = false, c.look = c.tick;
+}
+
+std::span<u8> Spu2::ram(u32 at, u32 size) {
+    for (Core& c : core_)
+        if (at < c.end && at + size > c.base)
+            c.empty = false, c.look = c.tick;
+    return std::span(ram_).subspan(at, size);
+}
+
+void Spu2::look(Core& c) {
+    if (c.empty || !c.deaf() || s32(c.tick - c.look) < 0)
+        return;
+    c.look = c.tick + kRate / 8;
+    const auto zeros = [](const void* from, size_t n) { // n is even
+        const u8* p = static_cast<const u8*>(from);
+        for (; n >= 32; n -= 32, p += 32) {
+            u64 v[4];
+            std::memcpy(v, p, 32);
+            if ((v[0] | v[1] | v[2] | v[3]) != 0)
+                return false;
+        }
+        for (; n; n--)
+            if (*p++)
+                return false;
+        return true;
+    };
+    // (The last of `up` is a sample still to come, but for the left side's at an odd tick.)
+    c.empty = zeros(c.up[0], (32 + (c.tick & 1)) * sizeof(s16)) && zeros(c.up[1], 32 * sizeof(s16)) && zeros(ram_.data() + c.base, c.end - c.base);
+    if (c.empty) {
+        std::memset(c.up, 0, sizeof c.up);
+        if (c.unheard >= 2 * 33)
+            std::memset(c.down, 0, sizeof c.down);
+    }
+}
+
+bool Spu2::rests(Core& c, const s32 (*in)[2], u32 n) {
+    if (!c.empty || !c.deaf() || (in && (c.rv.in[0] | c.rv.in[1]) != 0))
+        return false;
+    const u32 end = c.tick + n, on = (end >> 1) - (c.tick >> 1);
+    if (in || c.unheard < 2 * 33) // it takes nothing in now, but with the next setting it may: what it heard last stays known
+        for (u32 half = 0; half < 2; half++) {
+            const u32 skip = (c.tick + half) & 1; // the first sample of this half in the run
+            const u32 have = (n + 1 - skip) / 2;
+            for (int side = 0; side < 2; side++) {
+                s16 line[33 + kRun / 2 + 1];
+                std::memcpy(line, c.down[side][half], sizeof c.down[side][half]);
+                s16* const to = line + 32 + (half < (c.tick & 1)); // (its place by the run's first tick / 2)
+                for (u32 k = 0; k < have; k++)
+                    to[k] = in ? s16(clamp16(in[skip + 2 * k][side])) : s16(0);
+                std::memcpy(c.down[side][half], line + on, sizeof c.down[side][half]);
+            }
+        }
+    c.cursor = c.base + (c.cursor - c.base + 2 * on) % (c.end - c.base);
+    c.tick = end;
+    if (c.unheard = in ? 0 : std::min(c.unheard + n, 2 * 33u); c.unheard == 2 * 33)
+        std::memset(c.down, 0, sizeof c.down);
+    return true;
 }
 
 // The reverb of a run of samples, kRun at most: `io` has what is sent to it, and gets what comes back. Its left side works on the even samples
@@ -290,6 +382,25 @@ u32 Spu2::run_voice(int core, int v, s32* to, u32 n) {
     const u32 pitch = std::min<u32>(s.pitch, 0x3FFF);
     u32 k = 0;
     while (k < n && s.env != kOff) {
+#if defined(__ARM_NEON)
+        if (s.env == kSustain && s.level == 0x7FFF) { // four at a time, while the block lasts
+            const s16* const pcm = s.pcm;
+            const s16* const gauss = gauss_[0].data();
+            u32 phase = s.phase;
+            for (; k + 4 <= n && phase + 3 * pitch < 28 << 12; k += 4, phase += 4 * pitch) {
+                const auto four = [&](u32 at) { return vmull_s16(vld1_s16(pcm + (at >> 12)), vld1_s16(gauss + (at >> 2 & 0x3FC))); };
+                const int32x4_t a = four(phase), b = four(phase + pitch), c4 = four(phase + 2 * pitch), d = four(phase + 3 * pitch);
+                const int32x2_t ab = vpadd_s32(vadd_s32(vget_low_s32(a), vget_high_s32(a)), vadd_s32(vget_low_s32(b), vget_high_s32(b)));
+                const int32x2_t cd = vpadd_s32(vadd_s32(vget_low_s32(c4), vget_high_s32(c4)), vadd_s32(vget_low_s32(d), vget_high_s32(d)));
+                const int32x4_t v = vshrq_n_s32(vcombine_s32(ab, cd), 15);
+                vst1q_s32(to + k, vshrq_n_s32(vsubq_s32(vshlq_n_s32(v, 15), v), 15)); // times 0x7FFF
+            }
+            s.phase = phase;
+        }
+        if (k < n && s.phase >> 12 < 28) {
+#else
+        {
+#endif
         const auto sample = [&] {
             const s16* const at = s.pcm + (s.phase >> 12);
             const s16* const g = gauss_[s.phase >> 4 & 0xFF].data();
@@ -312,6 +423,7 @@ u32 Spu2::run_voice(int core, int v, s32* to, u32 n) {
                 envelope(s);
                 s.phase += pitch;
             } while (k < n && s.phase >> 12 < 28 && s.env != kOff);
+        }
         }
         if (s.phase >> 12 >= 28) {
             s.phase -= 28 << 12;
@@ -366,22 +478,35 @@ u32 Spu2::run(s16* out, u32 n) {
     s32 carry[kRun][2] = {}; // core 0's output, core 1's input
     for (int k = 0; k < kCores; k++) {
         Core& c = core_[k];
-        s32 wet[kRun][2] = {}, one[kRun];
+        s32 wet[kRun][2], one[kRun];
+        bool sent = false; // to its reverb
         for (int v = 0; v < kVoices; v++) {
             if (c.voice[v].env == kOff)
                 continue;
             const s32 left = c.voice[v].vol[0] * 2, right = c.voice[v].vol[1] * 2;
             const u32 m = run_voice(k, v, one, n);
-            if (c.sends >> v & 1)
+            if (c.sends >> v & 1) {
+                if (!std::exchange(sent, true))
+                    std::memset(wet, 0, sizeof wet);
                 for (u32 i = 0; i < m; i++) {
                     const s32 l = one[i] * left >> 15, r = one[i] * right >> 15;
                     carry[i][0] += l, carry[i][1] += r, wet[i][0] += l, wet[i][1] += r;
                 }
-            else
+            } else
                 for (u32 i = 0; i < m; i++)
                     carry[i][0] += one[i] * left >> 15, carry[i][1] += one[i] * right >> 15;
         }
+        if (rests(c, sent ? wet : nullptr, n)) {
+            for (u32 i = 0; i < n; i++)
+                for (int side = 0; side < 2; side++)
+                    carry[i][side] = clamp16(carry[i][side]) * kMaster >> 15;
+            continue;
+        }
+        if (!sent)
+            std::memset(wet, 0, sizeof wet);
         run_reverb(c, wet, n);
+        c.empty = false;
+        c.unheard = sent ? 0 : std::min(c.unheard + n, 2 * 33u), look(c);
         for (u32 i = 0; i < n; i++)
             for (int side = 0; side < 2; side++)
                 carry[i][side] = clamp16(clamp16(carry[i][side]) + wet[i][side]) * kMaster >> 15;

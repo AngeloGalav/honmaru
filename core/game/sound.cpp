@@ -88,7 +88,8 @@ void GameSound::load_bank(u32 at, ByteSpan data) {
     if (!ok() || at >= audio::Spu2::kRamSize)
         return;
     Lock l(lock_);
-    std::copy_n(data.begin(), std::min<size_t>(data.size(), audio::Spu2::kRamSize - at), driver_.chip().ram().begin() + at);
+    const size_t n = std::min<size_t>(data.size(), audio::Spu2::kRamSize - at);
+    std::copy_n(data.begin(), n, driver_.chip().ram(at, u32(n)).begin());
 }
 
 void GameSound::ensure_started(std::span<const u8> ram) {

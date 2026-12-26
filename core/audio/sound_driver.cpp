@@ -69,10 +69,11 @@ void SoundDriver::start() {
     until_tick_ = kFrameTick;
     // Empty rings, then the six voices go for good; voice 20's position paces the rest.
     const auto open_ring = [&](int voice, u32 at, u32 half, u16 pitch) {
-        std::fill_n(spu_.ram().begin() + at, 2 * half, u8(0));
-        spu_.ram()[at + 1] = 6;
-        spu_.ram()[at + 0x11] = 2;
-        spu_.ram()[at + 2 * half - 0xF] = 3;
+        const std::span<u8> ring = spu_.ram(at, 2 * half);
+        std::fill(ring.begin(), ring.end(), u8(0));
+        ring[1] = 6;
+        ring[0x11] = 2;
+        ring[2 * half - 0xF] = 3;
         spu_.pitch(1, voice, pitch);
         spu_.start_address(1, voice, at);
     };
@@ -321,7 +322,7 @@ void SoundDriver::feed(Stream& s, int n) {
     }
     for (int c = 0; c < s.channels; c++) {
         const u32 at = (n == kStreams ? kMusicRing + 0x400 * u32(c) : kVoiceRing + 0x200 * u32(n)) + u32(half_) * s.half;
-        u8* const to = spu_.ram().data() + at;
+        u8* const to = spu_.ram(at, s.half).data();
         if (s.playing)
             std::copy_n(s.buffer.begin() + s.read + u32(c) * s.half, s.half, to);
         else

@@ -27,7 +27,9 @@ public:
     };
 
     Spu2();
-    std::span<u8> ram() { return ram_; }
+    std::span<u8> ram() { return ram(0, kRamSize); }
+    // `size` bytes from `at` on, to be written: a reverb whose work area is not among them needn't look whether it still is empty.
+    std::span<u8> ram(u32 at, u32 size);
 
     void volume(int core, int voice, int side, u16 v); // 0..0x3FFF, the chip's fixed volumes
     void pitch(int core, int voice, u16 v);            // 0x1000 = 48 kHz
@@ -72,8 +74,15 @@ private:
         // The reverb's filters' last samples, by side and by the sample's being even or odd: kPast before tick / 2, and that one.
         s16 down[2][2][33] = {}, up[2][33] = {};
         u32 tick = 0;
+        // Most stages have no reverb, and core 0's hears nothing in any. One that has nothing in it and gets nothing gives nothing, for ever.
+        bool empty = false; // the work area and `up` are all zeros
+        u32 unheard = 0;    // samples since something was sent to it, up to some hundred
+        u32 look = 0;       // the tick from which on it is worth looking again whether it is empty
+        bool deaf() const { return (rv.in[0] | rv.in[1]) == 0 || unheard >= 2 * 33; } // what it has heard so far comes to nothing
     };
     void load_block(int core, int v);
+    bool rests(Core& c, const s32 (*in)[2], u32 n); // the reverb gives nothing in this run, and has gone on; `in` is null when nothing is sent
+    void look(Core& c);
     void run_reverb(Core& c, s32 (*io)[2], u32 n);
     u32 run_voice(int core, int voice, s32* to, u32 n);
     u32 until_reached(u32 n) const;
