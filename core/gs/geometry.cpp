@@ -4,6 +4,7 @@
 #include <cfenv>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 #if defined(__SSE2__)
 #include <xmmintrin.h>
@@ -241,15 +242,23 @@ void Geometry::draw(const Model& m) {
     p.lit = &m.at;
     const bool flat = m.mesh->pairs == 2; // a silhouette
     const bool taken = !m.mesh->moving && (!flat || gs_.silhouettes()) && gs_.takes(m.mesh);
+    MeshPlace in; // the same in the window's pixels, for the parts that go whole
+    bool made = false;
+    u64 window = 0;
     for (const MeshPart& part : m.mesh->parts)
     {
         const bool whole = taken && (part.shade < 0 || (gs_.shades(m.mesh->shades[size_t(part.shade)]) && !cut_before_shade(*m.mesh, part, p, m.at)));
         T4R_PROBE_AS(whole ? Probe::kWhole : Probe::kPlaced);
         if (whole && flat)
             gs_.silhouette(*m.mesh, part, p);
-        else if (const auto look = m.looks ? (*m.looks)[size_t(&part - m.mesh->parts.data())] : nullptr)
-            gs_.mesh(look, *m.mesh, part, p, m.at, whole);
-        else if (whole)
+        else if (const auto look = m.looks ? (*m.looks)[size_t(&part - m.mesh->parts.data())] : nullptr) {
+            if (whole) {
+                if (const u64 now = gs_.window(); !std::exchange(made, true) || window != now)
+                    in = p, Gs::to_window(in, window = now);
+                gs_.whole(look, *m.mesh, part, in);
+            } else
+                gs_.mesh(look, *m.mesh, part, p, m.at, false);
+        } else if (whole)
             gs_.mesh(*m.mesh, part, p);
         else
             gs_.mesh(*m.mesh, part, p, m.at);

@@ -58,6 +58,10 @@ class Gs {
     void keep(u32 page); // the picture so far, for the stage's screens
     void shadow_starts();
     void shadow_ends(u32 strength);
+    // The same for a part that the painter takes whole; `at` is in the window's pixels already (`window`), once for all parts of a model.
+    void whole(const std::shared_ptr<const Material>& made, const Mesh& m, const MeshPart& part, const MeshPlace& at);
+    u64 window() const { return regs.ctx[0].xyoffset; }
+    static void to_window(MeshPlace& at, u64 xyoffset);
     void mesh(const std::shared_ptr<const Material>& look, const Mesh& m, const MeshPart& part, const MeshPlace& place, const ModelAt& lit, bool taken);
     void sync();                                        // draw what is queued and write the surfaces back
     bool restore(ByteSpan state); // developer aid: a PCSX2 save state's GS.bin
@@ -201,6 +205,7 @@ class Gs {
         std::vector<u16> changing; // those of the shadow's mask and of the kept picture
     } looks_[std::tuple_size_v<decltype(Material::slot)>];
     u32 looks_now_ = 0, syncs_ = 1;
+    const std::shared_ptr<DrawState>& look_drawn(const std::shared_ptr<const Material>& made); // null: nothing to draw to
     std::shared_ptr<DrawState>& look_of(const std::shared_ptr<const Material>& made);
     void looks_forget(bool Material::*of);
     void looks_tidy(); // without what was not drawn with lately: it holds on to textures

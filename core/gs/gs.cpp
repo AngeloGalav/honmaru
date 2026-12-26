@@ -555,33 +555,42 @@ void Gs::looks_tidy() {
     }
 }
 
-void Gs::mesh(const std::shared_ptr<const Material>& made, const Mesh& m, const MeshPart& part, const MeshPlace& at, const ModelAt& lit, bool taken) {
-    const Material& look = *made;
-    const Context& c = regs.ctx[0];
-    if (taken)
-        submit(); // what came before
-    std::shared_ptr<DrawState> state = look_of(made);
-    if (!state) {
-        state = look_state(look, c);
-        if (!state)
-            return;
-        look_of(made) = state; // asked again: the buffers may not have been there yet
-    }
-    if (taken) {
-        const std::shared_ptr<DrawState> s = state;
-        s->fb->dirty = true;
-        if (s->zb && s->zwrite)
-            s->zb->dirty = true;
-        stats.prims += part.count / 3;
-        MeshPlace in = at; // the window's, in pixels
-        const float ox = float(bits(c.xyoffset, 0, 16)) / 16, oy = float(bits(c.xyoffset, 32, 16)) / 16;
-        for (auto& row : in.clip)
-            row[0] -= ox * row[3], row[1] -= oy * row[3];
-        T4R_PROBE(kPaint);
-        drawn_++, painter_->mesh(*s, m, part, in);
+void Gs::to_window(MeshPlace& at, u64 xyoffset) {
+    const float ox = float(bits(xyoffset, 0, 16)) / 16, oy = float(bits(xyoffset, 32, 16)) / 16;
+    for (auto& row : at.clip)
+        row[0] -= ox * row[3], row[1] -= oy * row[3];
+}
+
+const std::shared_ptr<DrawState>& Gs::look_drawn(const std::shared_ptr<const Material>& made) {
+    if (const std::shared_ptr<DrawState>& known = look_of(made))
+        return known;
+    std::shared_ptr<DrawState> state = look_state(*made, regs.ctx[0]);
+    return look_of(made) = std::move(state); // asked again: the buffers may not have been there yet
+}
+
+void Gs::whole(const std::shared_ptr<const Material>& made, const Mesh& m, const MeshPart& part, const MeshPlace& at) {
+    submit(); // what came before
+    DrawState* const s = look_drawn(made).get(); // the table keeps it
+    if (!s)
         return;
+    s->fb->dirty = true;
+    if (s->zb && s->zwrite)
+        s->zb->dirty = true;
+    stats.prims += part.count / 3;
+    T4R_PROBE(kPaint);
+    drawn_++, painter_->mesh(*s, m, part, at);
+}
+
+void Gs::mesh(const std::shared_ptr<const Material>& made, const Mesh& m, const MeshPart& part, const MeshPlace& at, const ModelAt& lit, bool taken) {
+    if (taken) {
+        MeshPlace in = at;
+        to_window(in, window());
+        return whole(made, m, part, in);
     }
-    const std::shared_ptr<DrawState> s = state;
+    const Context& c = regs.ctx[0];
+    const std::shared_ptr<DrawState> s = look_drawn(made);
+    if (!s)
+        return;
     u32 st = ~0u;
     place(m, part, at, lit, c.xyoffset, [&](const Vertex* v) {
         if (off_screen(v, 3, c.scissor))
