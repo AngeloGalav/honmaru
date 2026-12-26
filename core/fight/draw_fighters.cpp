@@ -163,7 +163,7 @@ u32 rig_textures(ByteSpan ram, u32 rig) { return rig + 0xB0 * rd32(ram, rig + 0x
 // The fighters of a frame. Each is drawn in two passes, with the same textures. A helper, if there is one, does both of both from the frame's start:
 // what they are made of (fighters_ready's matrices, the models) stays as it is until the frame's end, and nothing of it goes back into the RAM.
 struct Rigs {
-    gs::ModelSink* beside = nullptr;
+    gs::ModelSink* const* beside = nullptr; // one for each fighter
     bool frame = false; // between draw_rigs_start and draw_rigs_over
     bool going = false, never = false; // never: one needed packets, in this program's run
     std::span<u8> ram;
@@ -173,22 +173,21 @@ struct Rigs {
         bool listed, asked[2], good[2]; // its textures are with the sink; a pass's mark is in the list; the sink could take it
     } of[2];
 
-    void work() {
+    void work(u32 k) {
         const ee::Chopping chopping; // as in draw_frame
-        for (u32 k = 0; k < n; k++) {
-            beside->owner(of[k].rig);
-            list_textures_to(*beside, ram, rig_textures(ram, of[k].rig));
-            for (u32 pass = 0; pass < 2; pass++) {
-                beside->group(gs::ModelSink::kRigs + 2 * k + pass);
-                of[k].good[pass] = rig_blocks(ram, of[k].rig, pass, *beside, [](u32) {});
-            }
+        gs::ModelSink& to = *beside[k];
+        to.owner(of[k].rig);
+        list_textures_to(to, ram, rig_textures(ram, of[k].rig));
+        for (u32 pass = 0; pass < 2; pass++) {
+            to.group(gs::ModelSink::kRigs + 2 * k + pass);
+            of[k].good[pass] = rig_blocks(ram, of[k].rig, pass, to, [](u32) {});
         }
     }
 };
 T4R_THREAD_LOCAL Rigs s_rigs;
 } // namespace
 
-void draw_rigs_beside(gs::ModelSink* sink) { s_rigs.beside = sink; }
+void draw_rigs_beside(gs::ModelSink* const* sink) { s_rigs.beside = sink; }
 
 void draw_rigs_start(std::span<u8> ram) {
     Rigs& it = s_rigs;
@@ -197,7 +196,7 @@ void draw_rigs_start(std::span<u8> ram) {
         it.of[it.n++] = {rd32(ram, p), false, {}, {}};
     it.going = it.n && it.beside && draw_models() && !it.never && !draw_unseen() && !exact_picture;
     if (it.going)
-        side().start(Side::kRigs, 1, [&it](u32) { it.work(); });
+        side().start(Side::kRigs, it.n, [&it](u32 k) { it.work(k); });
 }
 
 static bool draw_rig_plain(std::span<u8> ram, u32 rig, u32 pass) {

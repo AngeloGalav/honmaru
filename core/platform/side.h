@@ -43,6 +43,8 @@ public:
             ;
         for (u32 h = 0; h < 2; h++) { // none is left to take, so a helper that lets go of `held` does not take it again
             const auto busy = [&] { return (job.state.load(std::memory_order_acquire) & kBusy << h) != 0; };
+            while (busy() && other(which))
+                ;
             for (u32 k = 0; k < kSpins && busy(); k++)
                 ;
             if (busy())
@@ -51,6 +53,16 @@ public:
     }
 
 private:
+    // While a helper is in the middle of some of a picture's work, some more of the same picture's: all of it has to be there before the picture is. (Not so the
+    // cloth: a helper has time for that later.)
+    bool other(Work which) {
+        if (which < kSprites)
+            return false;
+        for (u32 w = kSprites; w < kWorks; w++)
+            if (w != which && board_->jobs[w].part(0))
+                return true;
+        return false;
+    }
     static constexpr u32 kBusy = 0x40000000u, kNext = 0x100; // a bit for each helper, the parts in the low byte, those taken above it
     static constexpr u32 kSpins = 500; // some hundredths of a millisecond, before the thread sleeps
     struct Job {

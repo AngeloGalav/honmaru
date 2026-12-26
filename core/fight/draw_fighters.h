@@ -26,7 +26,7 @@ void draw_rig(std::span<u8> ram, u32 rig, u32 pass);
 // The rig with the textures of its costume, the way that can be (ours).
 void draw_rig_whole(std::span<u8> ram, u32 rig, u32 pass);
 // The frame's fighters on a helper, to a sink of their own (null: they are not): from the frame's start to its end.
-void draw_rigs_beside(gs::ModelSink* sink);
+void draw_rigs_beside(gs::ModelSink* const* sink); // two, or null
 void draw_rigs_start(std::span<u8> ram);
 void draw_rigs_over(std::span<u8> ram);
 void draw_rig_layer(std::span<u8> ram, u32 rig, u32 layer, u32 pass);

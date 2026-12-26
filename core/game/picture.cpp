@@ -273,9 +273,9 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
         g.clear();
     for (Models& m : pieces_)
         m.groups = l.groups;
-    flocks_.groups = rigs_.groups = l.groups, stock_.shared = helped, stock_.solids_for(cv.painter());
+    flocks_.groups = rigs_[0].groups = rigs_[1].groups = l.groups, stock_.shared = helped, stock_.solids_for(cv.painter());
     fight::draw_beside(models && helped ? pieces_to_ : nullptr, models && helped ? &flocks_ : nullptr);
-    fight::draw_rigs_beside(models && helped ? &rigs_ : nullptr);
+    fight::draw_rigs_beside(models && helped ? rigs_to_ : nullptr);
     fight::draw_models_to(models ? &stage_ : nullptr);
     fight::draw_list_open(true);
     fight::draw_frame(ram, fight::hook_call_f);

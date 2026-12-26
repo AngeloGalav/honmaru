@@ -222,7 +222,8 @@ private:
         void put_back() { for (auto& [of, set] : sets) set.images.put_back(); }
         void frame_done(); // lets go of what was not drawn for long
     } stock_;
-    Models stage_{stock_}, flocks_{stock_}, rigs_{stock_}; // the last two on a helper
+    Models stage_{stock_}, flocks_{stock_}, rigs_[2]{Models(stock_), Models(stock_)}; // the last three on a helper
+    gs::ModelSink* const rigs_to_[2] = {&rigs_[0], &rigs_[1]};
     std::deque<Models> pieces_; // the stage's, one for each piece, on a helper or not
     gs::ModelSink* pieces_to_[gs::ModelSink::kPieces];
     fight::DrawPrepare prepare_;
