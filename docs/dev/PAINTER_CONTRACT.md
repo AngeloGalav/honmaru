@@ -54,6 +54,11 @@ A painter that answers yes to `solids()` gets a stage's models with the triangle
 blended one wherever the painter tells two surfaces of nearly the same depth apart** (the Vita's recorder: `d.abe || d.layer` in the three places of its depth step); without that, stage 9's lamps shine through the plates on its floor.
 The default is no: nothing changes for a painter that does not ask.
 
+## Fighters in few meshes (`Painter::joins`, 2026-12-27)
+
+A fighter's thirty batches come as some ten meshes, their parts of one look as one part (`core/gs/join.h`): the same corners and triangles, still at most 20 bones a mesh, so a painter has nothing to change. The parts of one mesh follow each other, the first first, as those of a
+batch did. The order is another one: what hides all behind it first, then what lies on the very same triangles (a shine, a second solid layer), then the rest in the game's order. `joins()` answering no brings the batches back.
+
 ## Asked for
 
 To go: (1) `strip` and its packet data; (2) `MeshPart::head` and `prim`, `Mesh::calls`, `last_pc`, `base`, `offset`; (3) `DrawState`'s `date`, `datm`, `pabe`, `fba`, `colclamp`, which the Vita never reads.

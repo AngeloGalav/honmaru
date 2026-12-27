@@ -121,7 +121,9 @@ template <class Added> static bool rig_blocks(ByteSpan ram, u32 rig, u32 pass, g
         for (u32 k = 0; k < 3; k++)
             c[k] *= 1.0f / 128;
     at.fog = skin.colour[1][3], at.fog_by_w = skin.colour[0][3];
-    u32 base = 0, offset = 0;
+    std::vector<gs::RigBatch> batches; // its own: the two fighters may be done side by side
+    batches.reserve(40);
+    gs::RigBatch b{};
     for (u32 list = 0; list < 10; list++) {
         if (rd32(ram, 0x356988) == 1 && list >= 5)
             break;
@@ -139,20 +141,33 @@ template <class Added> static bool rig_blocks(ByteSpan ram, u32 rig, u32 pass, g
                     const u32 code = rd32(ram, entry + 12), slot = (code & 0x3FF) - 0x0E;
                     if (code >> 16 != 0x6C04 || slot % 4 || slot / 4 >= gs::MeshSkin::kBones)
                         return false;
-                    rows(skin.bone[slot / 4], rd32(ram, entry + 4) & 0x1FFFFFFF, 4);
+                    b.bone[slot / 4] = rd32(ram, entry + 4) & 0x1FFFFFFF;
                 }
             } else if (qwords == 1) { // the double buffer
                 for (u32 k = 0; k < 4; k++)
                     if (const u32 code = rd32(ram, from + 4 * k); code >> 24 == 3)
-                        base = code & 0x3FF;
+                        b.base = code & 0x3FF;
                     else if (code >> 24 == 2)
-                        offset = code & 0x3FF;
-            } else if (!to.has_posed(ram, from, 16 * qwords, base, offset)) {
-                return false;
+                        b.offset = code & 0x3FF;
             } else {
-                added(to.add_posed(at, skin));
+                b.at = from, b.bytes = 16 * qwords, batches.push_back(b);
             }
         }
+    }
+    u32 first = 0;
+    if (const u32 n = exact_picture ? 0 : to.add_rig(ram, at, skin, batches, first)) {
+        for (u32 k = 0; k < n; k++)
+            added(first + k);
+        return true;
+    }
+    u32 there[gs::MeshSkin::kBones] = {};
+    for (const gs::RigBatch& one : batches) {
+        if (!to.has_posed(ram, one.at, one.bytes, one.base, one.offset))
+            return false;
+        for (u32 k = 0; k < gs::MeshSkin::kBones; k++)
+            if (one.bone[k] != there[k])
+                rows(skin.bone[k], there[k] = one.bone[k], 4);
+        added(to.add_posed(at, skin));
     }
     return true;
 }

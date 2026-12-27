@@ -14,6 +14,7 @@
 
 namespace t4r {
 
+constexpr u32 kSoon = 600; // frames
 constexpr u8 kSplits = 4; // of one model: each is another mesh for the painter
 // Of a fight's models, a frame of the VS screen: so many at least, and as many as begin within so long. There are up to some 250, and where the
 // disc's reads end late the screen is up for only some 30 frames after them.
@@ -156,21 +157,81 @@ bool GamePicture::Models::has_moving(ByteSpan ram, u32 model, gs::MovingModel& f
     return true;
 }
 
-bool GamePicture::Models::has_posed(ByteSpan ram, u32 at, u32 bytes, u32 base, u32 offset) {
+GamePicture::Models::Known* GamePicture::Models::posed(ByteSpan ram, u32 at, u32 bytes, u32 base, u32 offset) {
     at &= 0x1FFFFFFF;
-    if (at > ram.size() || bytes > ram.size() - at || bytes < 64 || to->size() >= 0xFFF0)
-        return false;
+    if (at > ram.size() || bytes > ram.size() - at || bytes < 64 || to->size() >= 0xFF00)
+        return nullptr;
     u32 sum = bytes ^ base << 16 ^ offset;
     for (u32 k = 0; k < 8; k++)
         sum = (sum ^ rd32(ram, at + (u32(u64(bytes - 4) * k / 7) & ~3u))) * 0x9E3779B1u, sum ^= sum >> 15;
-    const auto held = hold();
     Known& k = now_->known[at];
     if (k.sum != sum)
         k = {sum, gs::bake(ram.subspan(at, bytes), base, offset), 0, 0, {}, nullptr};
     k.seen = stock_.frames;
-    if (!k.mesh || !(k.mesh->bones || k.mesh->pairs))
-        return false;
-    return look(k) || k.mesh->pairs == 2; // a silhouette has no material: its header's registers do
+    return k.mesh && (k.mesh->bones || k.mesh->pairs) ? &k : nullptr;
+}
+
+bool GamePicture::Models::has_posed(ByteSpan ram, u32 at, u32 bytes, u32 base, u32 offset) {
+    const auto held = hold();
+    Known* const k = posed(ram, at, bytes, base, offset);
+    return k && (look(*k) || k->mesh->pairs == 2); // a silhouette has no material: its header's registers do
+}
+
+u32 GamePicture::Models::add_rig(ByteSpan ram, const gs::ModelAt& at, const gs::MeshSkin& lights, std::span<const gs::RigBatch> batches, u32& first) {
+    if (batches.empty() || !stock_.joins)
+        return 0;
+    const auto held = hold();
+    Rig& rig = now_->rigs[batches[0].at];
+    rig.seen = stock_.frames;
+    if (rig.times > kSplits && stock_.frames - rig.made < kSoon)
+        return 0;
+    bool same = rig.of.size() == batches.size();
+    rig.of.resize(batches.size());
+    std::vector<Known*> known(batches.size());
+    for (size_t b = 0; b < batches.size(); b++) {
+        const gs::RigBatch& it = batches[b];
+        Known* const k = known[b] = posed(ram, it.at, it.bytes, it.base, it.offset);
+        if (!k)
+            return rig.of.clear(), 0;
+        Rig::Batch& was = rig.of[b];
+        const size_t bones = k->mesh->bones * sizeof was.bone[0]; // those after them are another batch's
+        if (was.at != it.at || was.sum != k->sum || std::memcmp(was.bone, it.bone, bones) != 0)
+            was.at = it.at, was.sum = k->sum, std::memcpy(was.bone, it.bone, sizeof was.bone), same = false;
+    }
+    if (!same) {
+        rig.meshes.clear(), rig.bones.clear();
+        rig.times = stock_.frames - rig.made < kSoon ? u8(rig.times + (rig.times < 255)) : u8(1);
+        rig.made = stock_.frames;
+        if (rig.times > kSplits)
+            return 0;
+        std::vector<std::shared_ptr<const gs::Looks>> looks; // they stay while the join reads them
+        std::vector<gs::SkinBatch> parts;
+        for (size_t b = 0; b < batches.size(); b++) {
+            if (!look(*known[b]))
+                return rig.of.clear(), rig.times--, 0; // its images are still to come
+            looks.push_back(looks_), parts.push_back({known[b]->mesh, *looks_, batches[b].bone});
+        }
+        for (gs::Joined& j : gs::join_skins(parts, now_->texels))
+            rig.meshes.push_back({0, std::move(j.mesh), 0, 0, {}, nullptr}), rig.bones.push_back(std::move(j.bones));
+    }
+    if (rig.meshes.empty())
+        return 0;
+    first = u32(to->size());
+    for (size_t k = 0; k < rig.meshes.size(); k++) {
+        if (!look(rig.meshes[k])) {
+            to->resize(first);
+            return 0;
+        }
+        const auto skin = std::make_shared<gs::MeshSkin>();
+        std::memcpy(static_cast<void*>(skin.get()), &lights, offsetof(gs::MeshSkin, bone));
+        for (size_t b = 0; b < rig.bones[k].size(); b++)
+            if (const u32 from = rig.bones[k][b])
+                std::memcpy(skin->bone[b], ram.subspan(from, sizeof skin->bone[b]).data(), sizeof skin->bone[b]);
+            else // none came: nothing
+                std::memset(skin->bone[b], 0, sizeof skin->bone[b]);
+        drawn(at).skin = skin;
+    }
+    return u32(rig.meshes.size());
 }
 
 void GamePicture::Stock::frame_done() {
@@ -178,7 +239,7 @@ void GamePicture::Stock::frame_done() {
     u32 turn = 0; // an owner's at a time, its models and its images in frames of their own
     for (auto& [of, set] : sets) {
         if (frames % 256 == turn)
-            std::erase_if(set.known, [&](const auto& e) { return frames - e.second.seen > gs::kKeptFrames; });
+            std::erase_if(set.known, [&](const auto& e) { return frames - e.second.seen > gs::kKeptFrames; }), std::erase_if(set.rigs, [&](const auto& e) { return frames - e.second.seen > gs::kKeptFrames; });
         if (frames % 256 == turn + 1)
             set.images.tidy(frames), set.texels.clear();
         turn += 2;
@@ -190,7 +251,7 @@ void GamePicture::prepare(ByteSpan ram, const Canvas& cv) {
         return;
     const ee::Chopping chopping; // as in draw_frame: the models' numbers are to be the same ones
     std::vector<gs::Geometry::Model> none; // nothing is drawn
-    stage_.to = &none, stock_.shared = false, stock_.solids_for(cv.painter());
+    stage_.to = &none, stock_.shared = false, stock_.made_for(cv.painter());
     // The sink's materials are looked at after each model.
     struct Told final : gs::ModelSink {
         GamePicture& of;
@@ -221,6 +282,7 @@ void GamePicture::prepare(ByteSpan ram, const Canvas& cv) {
         void came(u32, bool) override {}
         bool has_posed(ByteSpan r, u32 at, u32 bytes, u32 base, u32 offset) override { const bool is = of.stage_.has_posed(r, at, bytes, base, offset); return tell(), is; }
         u32 add_posed(const gs::ModelAt&, const gs::MeshSkin&) override { return ~0u; }
+        u32 add_rig(ByteSpan r, const gs::ModelAt& at, const gs::MeshSkin& lights, std::span<const gs::RigBatch> batches, u32& first) override { return of.stage_.add_rig(r, at, lights, batches, first); }
         u32 add_shadow_start() override { return ~0u; }
         u32 add_keep(u32) override { return ~0u; }
         u32 add_shadow_end(u32) override { return ~0u; }
@@ -282,7 +344,7 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     stage_.to = &l.models, stage_.owner(0);
     for (auto& g : l.groups)
         g.clear();
-    flocks_.groups = rigs_[0].groups = rigs_[1].groups = l.groups, stock_.set(stock_.shared, helped), stock_.solids_for(cv.painter());
+    flocks_.groups = rigs_[0].groups = rigs_[1].groups = l.groups, stock_.set(stock_.shared, helped), stock_.made_for(cv.painter());
     fight::draw_beside(models && helped ? pieces_to_ : nullptr, models && helped ? &flocks_ : nullptr);
     fight::draw_rigs_beside(models && helped ? rigs_to_ : nullptr);
     fight::draw_models_to(models ? &stage_ : nullptr);

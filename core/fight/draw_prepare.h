@@ -25,8 +25,8 @@ class DrawPrepare {
     bool begun() const { return begun_; }
 
   private:
-    static constexpr u32 kTextures = ~0u;
-    struct Item { // bytes: a block of a fighter's; 0: a model of the stage's; kTextures: the tag of the textures for what follows
+    static constexpr u32 kTextures = ~0u, kJoined = ~0u - 1;
+    struct Item { // bytes: a block of a fighter's; 0: a model of the stage's; kTextures: the tag of the textures for what follows; kJoined: a pass of a fighter, `at` in joins_
         u32 owner, at, bytes, base, offset;
     };
     bool stage(ByteSpan ram, gs::ModelSink& to);
@@ -37,6 +37,7 @@ class DrawPrepare {
     void rest(ByteSpan ram);
     void clothes(ByteSpan ram, u32 rig, u32 which);
     std::vector<Item> items_;
+    std::vector<std::vector<gs::RigBatch>> joins_;
     size_t next_ = 0;
     u32 turn_ = 0; // the two fighters, then the rest
     bool begun_ = false;

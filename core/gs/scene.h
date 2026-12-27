@@ -54,6 +54,12 @@ struct FlatLook {
     bool operator==(const FlatLook&) const = default;
 };
 
+// A fighter's batches of a pass: each block, and where the matrices it wants are, by the bone's number in it.
+struct RigBatch {
+    u32 at = 0, bytes = 0, base = 0, offset = 0;
+    u32 bone[MeshSkin::kBones]; // 0: none came since the pass began
+};
+
 struct MovingModel; // gs/mesh.h
 class ModelSink {
   public:
@@ -84,6 +90,11 @@ class ModelSink {
     // The same of a fighter's block of so many bytes, `base` and `offset` being its double buffer's.
     virtual bool has_posed(ByteSpan ram, u32 at, u32 bytes, u32 base, u32 offset) = 0;
     virtual u32 add_posed(const ModelAt& at, const MeshSkin& skin) = 0;
+    // All of them at once, in fewer meshes: how many models that made, numbered one after another from `first`; 0: it cannot be done, and nothing was added.
+    // `lights` has all but the bones.
+    virtual u32 add_rig(ByteSpan ram, const ModelAt& at, const MeshSkin& lights, std::span<const RigBatch> batches, u32& first) {
+        return (void)ram, (void)at, (void)lights, (void)batches, (void)first, 0;
+    }
     // The shadow's mask starts, empty: the silhouettes after it go there. It ends: the floor takes so much (128 is one) of its light where the mask is.
     virtual u32 add_shadow_start() = 0;
     // The picture so far is kept, 512 by 512, for the stage's screens in the next frame; `page` is what they call it.

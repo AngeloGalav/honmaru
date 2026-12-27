@@ -1,0 +1,29 @@
+#pragma once
+
+// A fighter comes as some thirty batches, each with the few bones the console's vector unit had room for, and so a texture is drawn anew in one batch after
+// another. Here the parts of all of them that are drawn alike become one, as far as the bones go: the same triangles in far fewer draws.
+
+#include <memory>
+#include <span>
+#include <vector>
+
+#include "gs/material.h"
+#include "gs/mesh.h"
+#include "gs/solid.h"
+
+namespace t4r::gs {
+
+struct SkinBatch {
+    std::shared_ptr<const Mesh> mesh;
+    std::span<const std::shared_ptr<const Material>> looks; // of its parts, none null
+    const u32* bones = nullptr; // Mesh::bones names: the same name is the same matrix, in all the batches
+};
+struct Joined {
+    std::shared_ptr<const Mesh> mesh;
+    std::vector<u32> bones; // the names of its own
+};
+// Those batches, in their order, as meshes of at most MeshSkin::kBones each; none: they cannot be joined. What hides all behind it may come before the rest,
+// where the rest lies on the very triangles of something of the kind, as a shine or a second solid layer does; all else keeps its place, and the rest its order.
+std::vector<Joined> join_skins(std::span<const SkinBatch> batches, SolidTexels& texels);
+
+} // namespace t4r::gs

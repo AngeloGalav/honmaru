@@ -1,6 +1,7 @@
 #include "fight/draw_prepare.h"
 
 #include <algorithm>
+#include <cstring>
 
 #include "fight/draw_nodes.h"
 
@@ -99,9 +100,17 @@ void DrawPrepare::clothes(ByteSpan ram, u32 rig, u32 which) {
         return;
     items_.push_back({rig, slot + 0x210, kTextures, 0, 0});
     u32 base = 0, offset = 0;
+    gs::RigBatch b{}; // the same with its bones, for the whole pass
+    std::vector<gs::RigBatch> pass;
+    bool good = true;
+    const auto over = [&] {
+        if (good && !pass.empty())
+            items_.push_back({rig, u32(joins_.size()), kJoined, 0, 0}), joins_.push_back(std::move(pass));
+        pass.clear(), b = {}, good = true;
+    };
     for (u32 list = 0; list < 20; list++) { // ten a pass
         if (list == 10)
-            base = offset = 0;
+            over(), base = offset = 0;
         const u32 mesh = rd32(ram, model + 0x88 + 4 * list);
         if (!there(ram, mesh, 8))
             continue;
@@ -114,9 +123,18 @@ void DrawPrepare::clothes(ByteSpan ram, u32 rig, u32 which) {
             if ((word >> 28 & 7) != 3)
                 break;
             if ((rd32(ram, entry + 8) & 0xFFFFFF) == 0 && bytes == 0) { // so many bones follow
-                if (from > n)
+                if (from > n || entry + 16 * from >= end) {
+                    good = false;
                     break;
-                entry += 16 * from;
+                }
+                for (u32 k = 0; k < from; k++) {
+                    entry += 16;
+                    const u32 slot = (rd32(ram, entry + 12) & 0x3FF) - 0x0E, bone = rd32(ram, entry + 4) & 0x1FFFFFFF;
+                    if (slot % 4 || slot / 4 >= gs::MeshSkin::kBones || !there(ram, bone, 64))
+                        good = false;
+                    else
+                        b.bone[slot / 4] = bone;
+                }
             } else if (!there(ram, from, bytes)) {
                 break;
             } else if (bytes == 16) { // the double buffer
@@ -127,16 +145,18 @@ void DrawPrepare::clothes(ByteSpan ram, u32 rig, u32 which) {
                         offset = code & 0x3FF;
             } else {
                 items_.push_back({rig, from, bytes, base, offset});
+                b.at = from, b.bytes = bytes, b.base = base, b.offset = offset, pass.push_back(b);
             }
         }
     }
+    over();
 }
 
 bool DrawPrepare::one(ByteSpan ram, gs::ModelSink& to) {
     while (next_ == items_.size()) {
         if (turn_ == 3)
             return false;
-        items_.clear(), next_ = 0;
+        items_.clear(), joins_.clear(), next_ = 0;
         if (turn_++ == 2) {
             rest(ram);
             continue;
@@ -151,7 +171,13 @@ bool DrawPrepare::one(ByteSpan ram, gs::ModelSink& to) {
     if (i.bytes == kTextures)
         return textures(ram, to, i.owner, i.at), true;
     to.owner(i.owner);
-    if (i.bytes)
+    if (i.bytes == kJoined) {
+        gs::MeshSkin lights;
+        gs::ModelAt at;
+        std::memset(static_cast<void*>(&lights), 0, sizeof lights), std::memset(static_cast<void*>(&at), 0, sizeof at);
+        u32 first = 0;
+        to.add_rig(ram, at, lights, joins_[i.at], first);
+    } else if (i.bytes)
         to.has_posed(ram, i.at, i.bytes, i.base, i.offset);
     else
         to.has(ram, i.at);

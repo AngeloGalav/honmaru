@@ -24,6 +24,7 @@
 #include "gs/draw.h"
 #include "gs/geometry.h"
 #include "gs/gs.h"
+#include "gs/join.h"
 #include "gs/scene.h"
 #include "gs/solid.h"
 #include "platform/platform.h"
@@ -91,6 +92,7 @@ private:
             std::memcpy(static_cast<void*>(copy.get()), &skin, offsetof(gs::MeshSkin, bone) + sizeof skin.bone[0] * std::min(last_->bones, gs::MeshSkin::kBones));
             return drawn(at).skin = copy, u32(to->size() - 1);
         }
+        u32 add_rig(ByteSpan ram, const gs::ModelAt& at, const gs::MeshSkin& lights, std::span<const gs::RigBatch> batches, u32& first) override;
         u32 add_jointed(const gs::ModelAt& at, const gs::MeshJoints& joints) override {
             return drawn(at).joints = std::make_shared<gs::MeshJoints>(joints), u32(to->size() - 1);
         }
@@ -139,6 +141,18 @@ private:
             gs::Solid solid; // of these looks, what is drawn when it shows whole
             u8 splits = 0; // so often: one whose images keep changing is left as it is
         };
+        struct Rig { // a fighter's pass, joined (gs/join.h)
+            struct Batch {
+                u32 at = 0, sum = 0;
+                u32 bone[gs::MeshSkin::kBones];
+            };
+            std::vector<Batch> of; // what it was made of
+            std::vector<Known> meshes; // none: it cannot be
+            std::vector<std::vector<u32>> bones; // of each, where they are
+            u32 seen = 0;
+            u8 times = 0; // it was made so often shortly after another time: one that keeps changing is left as it is
+            u32 made = 0; // Stock::frames then
+        };
         struct Moving { // its materials the last time, which hold as long as its headers and the images do
             std::vector<gs::MeshPart> parts;
             u32 made = 0;
@@ -150,6 +164,7 @@ private:
             gs::SolidTexels texels;
             std::unordered_map<u32, Known> known;
             std::unordered_map<u64, Moving> moving; // by the model and which
+            std::unordered_map<u32, Rig> rigs; // by the first batch
             std::mutex lock;
         };
 
@@ -167,6 +182,7 @@ private:
                     return held;
             return std::unique_lock(now_->lock);
         }
+        Known* posed(ByteSpan ram, u32 at, u32 bytes, u32 base, u32 offset); // the block's mesh, if it has one
         gs::Geometry::Model& drawn(const gs::ModelAt& at); // the last one, once more
         bool look(Known& k); // its materials; whether it has them all
         Stock& stock_;
@@ -228,7 +244,11 @@ private:
         u32 frames = 1;
         bool shared = false; // there is a helper
         bool solids = false; // the painter takes them (gs/solid.h)
-        void solids_for(gs::Painter* p) { set(solids, !p || p->direct()->solids()); }
+        bool joins = true; // it takes the fighters joined (gs/join.h)
+        void made_for(gs::Painter* p) {
+            set(solids, !p || p->direct()->solids());
+            joins = !p || p->direct()->joins();
+        }
         static void set(bool& now, bool to) { // a helper that is ahead with the stage reads both: it is not to be there when one changes
             if (now != to)
                 fight::stage_ahead_drop(), now = to;

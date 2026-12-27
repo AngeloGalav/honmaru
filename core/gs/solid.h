@@ -25,7 +25,7 @@ class SolidTexels {
         std::shared_ptr<const std::array<u32, 256>> colours;
         std::vector<u32> bits;
         size_t stride = 0; // words in a row
-        bool none = false; // all of them can
+        bool none = false, all = false; // all of them can; none can
     };
     const Mask& of(const Material& m); // it has a texture of indices; good until the next call
     void clear() { masks_ = {}; }
@@ -36,5 +36,8 @@ class SolidTexels {
 };
 // Of a stage's model with all its materials, none null. It holds where the model shows whole: with an alpha of its own (ModelAt::alpha) nothing is solid.
 Solid split_solid(const Mesh& mesh, const Looks& looks, SolidTexels& texels);
+
+// Of a fighter's part that is not blended: it hides all that is behind it, and leaves its depth, at every texel it can touch.
+bool opaque(const Mesh& mesh, const MeshPart& part, const Material& look, SolidTexels& texels);
 
 } // namespace t4r::gs
