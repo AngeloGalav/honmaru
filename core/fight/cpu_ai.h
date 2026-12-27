@@ -13,5 +13,7 @@ namespace t4r::fight {
 // the tail zeroing (the original's v0 at 0x254E54; the caller ignores it). `frame` is the port's
 // stack frame (0x500 bytes: the original's 0x120 plus the three solvers' frames as scratch).
 u32 cpu_ai_tick(std::span<u8> ram, u32 ai, u32 m_out, u32 e_out, u32 frame);
+// From here on nobody behind the fight moves but by cpu_ai_tick, or (false) somebody may again.
+void crowd_stands(ByteSpan ram, bool still);
 
 } // namespace t4r::fight

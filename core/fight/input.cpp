@@ -1,6 +1,8 @@
 #include "fight/input.h"
 
 #include <initializer_list>
+#include "fight/cpu_ai.h"
+#include "fight/dispatch.h"
 #include "fight/frame.h"
 
 namespace t4r::fight {
@@ -477,8 +479,10 @@ void input_fighters_tick(std::span<u8> ram, InputCall call) {
         input_fighter_tick(ram, rd32(ram, 0x2A9420), call);
         input_fighter_tick(ram, rd32(ram, 0x2A9424), call);
     }
+    crowd_stands(ram, call == static_cast<InputCall>(hook_call) && dispatch_unwatched());
     for (s32 i = 0; i < n; i++, x += 0xF20)
         input_fighter_tick(ram, x, call);
+    crowd_stands(ram, false);
 }
 
 } // namespace t4r::fight

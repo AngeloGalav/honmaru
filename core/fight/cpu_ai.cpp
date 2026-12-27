@@ -187,6 +187,27 @@ u32 solver1_255000(std::span<u8> ram, u32 ai, u32 out, u32 p3, u32 p4, u32 p5, u
     return best;
 }
 
+// Where all those behind the fight stand, once for all who ask within one round of input_fighters_tick. What the others read of one is its own
+// ai + 0x30, so each one's tick moves it for those after it: `moved`.
+struct Standing {
+    static constexpr u32 kMost = 80;
+    u32 n = 0; // 0: not known
+    u32 at[kMost];
+    float x[kMost], z[kMost];
+    u16 side[kMost];
+    u32 next = 0; // likely the next to move
+    void moved(ByteSpan ram, u32 to) {
+        for (u32 left = n; left; left--) {
+            const u32 k = next < n ? next : 0;
+            next = k + 1;
+            if (at[k] == to) // one place may be two's
+                x[k] = rdf(ram, to), z[k] = rdf(ram, to + 8), left = shared ? left : 1;
+        }
+    }
+    bool shared = false;
+};
+T4R_THREAD_LOCAL Standing s_standing;
+
 // fn @ 0x255318(ai, out, p3, p4, p5): other-objects avoidance. `sp` is the port's frame for the
 // difference slot (+0).
 void solver2_255318(std::span<u8> ram, u32 ai, u32 out, u32 p3, u32 p4, u32 p5, u32 sp) {
@@ -206,7 +227,22 @@ void solver2_255318(std::span<u8> ram, u32 ai, u32 out, u32 p3, u32 p4, u32 p5, 
         const float from_x = std::bit_cast<float>(from.v[0]), from_z = std::bit_cast<float>(from.v[2]);
         const u16 side = rd16(ram, self + 0x3E);
         float beyond = 1e30f;
+        const Standing& all = s_standing;
+        const bool known = all.n == n;
         do {
+            if (known) { // the same as below, over those that are not nearer
+                while (s0 < n) {
+                    if (all.side[s0] != side) {
+                        const float x = all.x[s0] - from_x, z = all.z[s0] - from_z, d2 = x * x + z * z;
+                        if (!(d2 > beyond && d2 < 1e30f))
+                            break;
+                        left = all.at[s0];
+                    }
+                    s0++;
+                }
+                if (s0 == n)
+                    break;
+            }
             const u32 other = rd32(ram, 0x2A9420 + 4 * (s0 + 2));
             if (rd16(ram, other + 0x3E) != side) {
                 const u32 at = (rd32(ram, other + 0xF10) + 0x1040) & ~15u;
@@ -340,6 +376,23 @@ void solver3_255570(std::span<u8> ram, u32 ai, u32 out, u32 p3, u32 p4, u32 p5, 
 
 } // namespace
 
+void crowd_stands(ByteSpan ram, bool still) {
+    Standing& all = s_standing;
+    const u32 n = rd32(ram, 0x357418);
+    all.next = 0, all.shared = false;
+    all.n = still && n <= Standing::kMost ? n : 0;
+    for (u32 k = 0; k < all.n; k++) {
+        const u32 other = rd32(ram, 0x2A9420 + 4 * (k + 2));
+        if (other > ram.size() - 0xF20 || rd32(ram, other + 0xF10) > ram.size() - 0x1100)
+            return void(all.n = 0);
+        all.side[k] = rd16(ram, other + 0x3E);
+        all.at[k] = (rd32(ram, other + 0xF10) + 0x1040) & ~15u;
+        for (u32 j = 0; j < k; j++)
+            all.shared |= all.at[j] == all.at[k];
+        all.x[k] = rdf(ram, all.at[k]), all.z[k] = rdf(ram, all.at[k] + 8);
+    }
+}
+
 u32 cpu_ai_tick(std::span<u8> ram, u32 ai, u32 m_out, u32 e_out, u32 frame) {
     // 1. Counters and the cleared outputs.
     wr32(ram, ai + 0xB4, rd32(ram, ai + 0xB4) + 1);
@@ -371,11 +424,10 @@ u32 cpu_ai_tick(std::span<u8> ram, u32 ai, u32 m_out, u32 e_out, u32 frame) {
         wr32(ram, ai + 0x118, 0);
     } else {
         const vec::Mat m1 = vec::load_m(ByteSpan(ram), (f + 0xDD0) & ~15u);
-        const vec::Mat m2 = vec::load_m(ByteSpan(ram), rd32(ram, rec + 0x20) & ~15u);
-        const vec::Mat prod = vec::mat_mul(m2, m1);
-        store(ram, (ai + 0x30) & ~15u, prod[3]);
+        store(ram, (ai + 0x30) & ~15u, vec::vec_mat(m1, load(ByteSpan(ram), (rd32(ram, rec + 0x20) & ~15u) + 0x30)));
         wr32(ram, ai + 0x3C, kOne);
     }
+    s_standing.moved(ram, (ai + 0x30) & ~15u);
     // Both paths: +0xE0 = +0x30 − +0xD0; +0x108 = √(E.x² + E.z²);
     // +0x10C = √(((+0xD0 + +0xF0) − +0x30).x² + (…).z²).
     const V4 a30 = load(ByteSpan(ram), (ai + 0x30) & ~15u);

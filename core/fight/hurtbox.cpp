@@ -146,13 +146,12 @@ void hurtbox_build(std::span<u8> ram, u32 fighter) {
                        [&](u32 id) { return nodes + (node_index(ram, id) << 6) + 0x30; });
     } else if (mode < 8) {
         // Everything collapses onto the fighter's own position (+0xe00).
+        const u32 x = u32(ee::to_int(rd32(ram, fighter + 0xE00))), y = u32(ee::to_int(rd32(ram, fighter + 0xE04))),
+                  z = u32(ee::to_int(rd32(ram, fighter + 0xE08)));
         for (u32 j = 0; j < 14; j++) {
-            u32 y = u32(ee::to_int(rd32(ram, fighter + 0xE04)));
-            if (j == 0)
-                y -= 600;
-            wr32(ram, fighter + 0x39C + 0x14 * j + 0x00, u32(ee::to_int(rd32(ram, fighter + 0xE00))));
-            wr32(ram, fighter + 0x39C + 0x14 * j + 0x04, y);
-            wr32(ram, fighter + 0x39C + 0x14 * j + 0x08, u32(ee::to_int(rd32(ram, fighter + 0xE08))));
+            wr32(ram, fighter + 0x39C + 0x14 * j + 0x00, x);
+            wr32(ram, fighter + 0x39C + 0x14 * j + 0x04, j == 0 ? y - 600 : y);
+            wr32(ram, fighter + 0x39C + 0x14 * j + 0x08, z);
         }
         for (u32 j = 0; j < 8; j++) // all eight slots get the same three floats (fighter+0x00!)
             for (u32 k = 0; k < 3; k++)
