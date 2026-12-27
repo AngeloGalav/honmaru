@@ -60,8 +60,20 @@ class Places {
                         add(at, 16 * n, "the bones from their rest to the camera, for the skin (rig +0x190)");
         for (u32 k = 0, f = rd32(ram, 0x2A9428); k < rd32(ram, 0x3560E0) && k < 256 && f && f < kRam - 0x1000; k++, f += 0xF20) // everyone who is not one of the two
             if (const u32 pose = rd32(ram, f + 0xF0C); pose && pose < kRam - 0x1000)
-                if (const u32 at = rd32(ram, pose + 0x28), n = rd16(ram, pose + 0x18); n <= 32 && at && at < kRam - 0x4000 && !name(at))
+                if (const u32 at = rd32(ram, pose + 0x28), n = rd16(ram, pose + 0x18); n <= 32 && at && at < kRam - 0x4000 && !name(at)) {
                     add(at, 28 * n, "the crowd's bones on the screen (pose +0x28)");
+                    const u32 local = rd32(ram, pose + 0x20), parents = rd32(ram, pose + 0x1C);
+                    if (n < 18 || !local || local > kRam - 0x4000 || !parents || parents > kRam - 0x100)
+                        continue;
+                    u32 exact = 1;
+                    for (u32 b = 11, steps = 0; b && b < n && steps < n; b = rd16(ram, parents + 2 * b), steps++)
+                        exact |= 1u << b;
+                    for (u32 b = 0; b < 18; b++)
+                        if ((exact >> b & 1) == 0)
+                            for (u32 row = 0; row < 3; row++)
+                                add(local + 0x40 * b + 0x10 * row, 3, "the crowd's bones: how those are turned that bone 11 does not hang on (pose +0x20)");
+                    add(pose + 0x40, 2, "the crowd's heads: where they look (pose +0x40, +0x44)");
+                }
         const u32 flocks = rd32(ram, 0x357990), n = rd32(ram, 0x357994);
         for (u32 k = 0; k < n && n < 64 && flocks && flocks < kRam - 0x10000; k++)
             if (const u32 at = flocks + 0x140 * k, first = rd32(ram, at + 0x10), count = rd32(ram, at + 0x130); s32(rd32(ram, at + 0x134)) > 9999 && count < 4096 && first < kRam - 0xC0 * 4096)

@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <initializer_list>
+#include <utility>
 
 #include "base/ee_float.h"
+#include "base/rounding.h"
 #include "fight/body.h"
 #include "fight/body_pose.h"
 #include "fight/bones.h"
@@ -19,6 +21,7 @@
 #include "fight/direct.h"
 #include "fight/real.h"
 #include "fight/stage.h"
+#include "platform/side.h"
 
 namespace t4r::fight {
 
@@ -51,6 +54,104 @@ bool stepped(ByteSpan ram) {
     return m == 0x2DFC44 || m == 0x2DFC84;
 }
 F turn(ByteSpan ram, u32 f, u32 scale) { return num(s16(-rd16(ram, f + 0xE))) * real(ram, scale); }
+
+// ---- what only the picture sees (docs/dev/PICTURE_FLOATS.md) ----
+
+constexpr u32 kBones = 18, kHead = 2, kDepth = 11, kQuads = 0x2DBF08; // the quad of each bone; kDepth: the bone whose w camera_focus_weight.cpp reads
+
+// Those that others hang on, a bit each: how they are turned says where the others are.
+u32 with_children(ByteSpan ram, u32 pose) {
+    const u32 parents = rd32(ram, pose + 0x1C);
+    u32 of = 0;
+    for (u32 k = 1; k < rd16(ram, pose + 0x18); k++)
+        if (const u32 up = rd16(ram, parents + 2 * k); up < 32)
+            of |= 1u << up;
+    return of;
+}
+// The bones that are only drawn, so that their turns may be in ordinary floats: not kDepth's and those it hangs on, nor a head with something on
+// it, whose turn goes by the frames before. None where the skeletons do more than that, or in the exact way.
+u32 only_drawn(ByteSpan ram, StepCall call, u32 pose) {
+    if (exact_picture || call != hook_call_f || !dispatch_unwatched() || demo_active(ram) || rd16(ram, pose + 0x18) < kBones)
+        return 0;
+    const u32 parents = rd32(ram, pose + 0x1C);
+    u32 exact = 1 | (with_children(ram, pose) & 1u << kHead), steps = 0;
+    for (u32 k = kDepth; k != 0; k = rd16(ram, parents + 2 * k)) {
+        if (k >= kBones || steps++ == kBones)
+            return 0;
+        exact |= 1u << k;
+    }
+    return ((1u << kBones) - 1) & ~exact;
+}
+// quat_matrix (yaw.cpp) for `n` quads at once: each into its three rows of 16 bytes at `to`.
+void quat_rows(ByteSpan ram, const u32* quads, float (*to)[3][4], u32 n) {
+    static const float ones[4] = {1, 1, 1, 1};
+    const Real4 one = Real4::at(ones);
+    for (u32 at = 0; at < n; at += 4) {
+        float q[4][4], r[9][4];
+        for (u32 k = 0; k < 4; k++) {
+            float own[4];
+            Real4::ram(ram.data() + quads[std::min(at + k, n - 1)]).to(own);
+            for (u32 c = 0; c < 4; c++)
+                q[c][k] = own[c];
+        }
+        const Real4 x = Real4::at(q[0]), y = Real4::at(q[1]), z = Real4::at(q[2]), w = Real4::at(q[3]), x2 = x + x, y2 = y + y, z2 = z + z;
+        const Real4 xx = x * x2, yy = y * y2, zz = z * z2, xy = x * y2, xz = x * z2, yz = y * z2, wx = w * x2, wy = w * y2, wz = w * z2;
+        (one - (yy + zz)).to(r[0]), (xy - wz).to(r[1]), (xz + wy).to(r[2]);
+        (xy + wz).to(r[3]), (one - (xx + zz)).to(r[4]), (yz - wx).to(r[5]);
+        (xz - wy).to(r[6]), (yz + wx).to(r[7]), (one - (xx + yy)).to(r[8]);
+        for (u32 k = 0; k < 4 && at + k < n; k++)
+            for (u32 c = 0; c < 3; c++)
+                to[at + k][c][0] = r[3 * c][k], to[at + k][c][1] = r[3 * c + 1][k], to[at + k][c][2] = r[3 * c + 2][k], to[at + k][c][3] = 0;
+    }
+}
+// The turns of the bones in `which`, from the quads at `now` into the matrices at `m`.
+void turns_drawn(std::span<u8> ram, u32 which, u32 now, u32 m) {
+    u32 quads[kBones + 1], bones[kBones + 1], n = 0;
+    for (u32 k = 0; k < kBones; k++)
+        if (which >> k & 1)
+            bones[n] = k, quads[n++] = now + 0x10 * rd16(ram, kQuads + 2 * k);
+    if (which >> kHead & 1)
+        quads[n++] = now + 0x80; // the neck's, before the head's own
+    float rows[kBones + 1][3][4];
+    quat_rows(ram, quads, rows, n);
+    for (u32 i = 0; i < n - (which >> kHead & 1); i++) {
+        const u32 to = m + 0x40 * bones[i];
+        if (bones[i] == kHead) {
+            const Real4 own[3] = {Real4::at(rows[i][0]), Real4::at(rows[i][1]), Real4::at(rows[i][2])};
+            for (u32 r = 0; r < 3; r++)
+                turned(own, Real4::at(rows[n - 1][r])).to(rows[i][r]);
+        }
+        std::memcpy(ram.data() + to, rows[i], 0x30);
+        wr32(ram, to + 0x3C, kOne);
+    }
+}
+
+// A person whose drawn part is still to do, and what that goes by that may change before it is done: it is done beside the game (people_may).
+struct Person {
+    u32 f, pose, whose; // whose: the pose whose bones it has: its own, or that of the one who leads its row
+    u32 still, turns, drawn, exact; // turns: the bones still to be turned (only_drawn), now or by one before it; exact: those that are on the screen already, to the bit
+    s32 next; // the next one with the same bones, for each turns the head its own way; -1: none
+    bool hidden; // nothing of it is seen, whatever its bones say (camera_focus_weight.cpp)
+    u8 lights[0x40];
+};
+struct Looked { // the two fighters, as the heads that turn to them see them
+    bool can[2];
+    u32 at[2][4];
+};
+struct People {
+    std::span<u8> ram;
+    u32 drawn = 0; // of the person whose motion is being sampled (only_drawn)
+    bool may = false, on = false;
+    u32 n = 0;
+    Looked fighters;
+    vec::Mat view;
+    u32 near_at = 0, depth = 0;
+    Person who[32];
+    u32 rows = 0; // each a part of the work: those with the same bones
+    s32 first[32]; // of each; -1: done already
+};
+T4R_THREAD_LOCAL People s_people;
+
 // How far the blend is, 0..1.
 F blend(ByteSpan ram, u32 f) { return num(word(ram, f + 0xE98)) / num(word(ram, f + 0xE90)); }
 
@@ -325,10 +426,14 @@ void fighter_pose_sample(std::span<u8> ram, StepCall call, u32 f, u32 still, u32
                 vec::lerp4_to(ram, a, b, a, t);
         }
     }
-    for (u32 k = 18; k-- > 0;)
-        quat_matrix(ram, m + 0x40 * k, now + 0x10 * rd16(ram, 0x2DBF08 + 2 * k));
-    quat_matrix(ram, sp + 0x20, now + 0x80);
-    out(0x18DE08, {m + 0x80, m + 0x80, sp + 0x20});
+    const u32 drawn = s_people.drawn; // those come after, in person_drawn
+    for (u32 k = kBones; k-- > 0;)
+        if ((drawn >> k & 1) == 0)
+            quat_matrix(ram, m + 0x40 * k, now + 0x10 * rd16(ram, kQuads + 2 * k));
+    if ((drawn >> kHead & 1) == 0) {
+        quat_matrix(ram, sp + 0x20, now + 0x80);
+        out(0x18DE08, {m + 0x80, m + 0x80, sp + 0x20});
+    }
     wr32(ram, pose + 0x48, 1);
 }
 
@@ -367,21 +472,44 @@ void fighter_floor_follow(std::span<u8> ram, StepCall call, u32 f, u32 still) {
     put(ram, f + 0xE04, real(ram, f + 0xE04) + real(ram, at));
 }
 
-void fighter_head_turn(std::span<u8> ram, StepCall call, u32 g, u32 f, u32 still, u32 sp) {
-    const Out out{ram, call};
-    const u32 m = rd32(ram, rd32(ram, g + 0xF0C) + 0x20), pose = rd32(ram, f + 0xF0C);
-    const u32 world = sp + 0x10, rot = sp + 0x50, target = sp + 0x90;
-    const u32 yaw_at = pose + 0x40, pitch_at = pose + 0x44, side_at = pose + 0x3C, left = pose + 0x38;
-    vec::mat_mul_to(ram, world, f + 0xDD0, m);
-    vec::mat_mul_to(ram, world, world, m + 0x40);
-    const u32 p[2] = {rd32(ram, kFighters), rd32(ram, kFighters + 4)};
-    const bool looks = (rd32(ram, rd32(ram, f + 0xC0) + 0x28) >> 29 & 1) != 0;
-    // The turn that looks along v: about the vertical, then up or down.
-    const auto pitch_of = [&] {
+namespace {
+
+// The head's turn, with the console's numbers.
+struct HeadExact {
+    using F = ee::F;
+    std::span<u8> ram;
+    Out out;
+    u32 m, world, rot, target, sp;
+    F get(u32 a) const { return real(ram, a); }
+    u32 fighter(u32 k) const { return rd32(ram, kFighters + 4 * k); }
+    bool can(u32 k) const { return ram[fighter(k) + 0x19B] != 0; }
+    F there(u32 k, u32 c) const { return real(ram, fighter(k) + 0xE00 + 4 * c); }
+    void at(u32 k) const { quad(ram, target, fighter(k) + 0xE00); }
+    bool demo() const {
+        if (out(0x25C028) == 0)
+            return false;
+        quad(ram, target, out(0x25C068) + 0xE00);
+        return true;
+    }
+    void start(u32 root) const {
+        vec::mat_mul_to(ram, world, root, m);
+        vec::mat_mul_to(ram, world, world, m + 0x40);
+    }
+    F place(u32 k) const { return real(ram, world + 0x30 + 4 * k); }
+    void ahead() const { // where the motion's own head looks
+        for (u32 k = 0; k < 3; k++)
+            wr32(ram, target + 4 * k, rd32(ram, m + 0x80 + 4 * k));
+        wr32(ram, target + 0xC, kOne);
+        out(0x1D5750, {target, world, target});
+    }
+    void own() const { quad(ram, sp, m + 0x80); }
+    void toward() const { out(0x2518B0, {sp, world, target}); }
+    F yaw() const { return F::raw(sdk::atan2f(rd32(ram, sp + 8), rd32(ram, sp + 4))); }
+    F pitch() const {
         const F x = real(ram, sp), y = real(ram, sp + 4), z = real(ram, sp + 8);
         return F::raw(sdk::atan2f((-x).bits, ee::sqrt(z * z + y * y).bits));
-    };
-    const auto turn_bone = [&](F yaw, F pitch, u32 quarter) {
+    }
+    void turn(F yaw, F pitch, u32 quarter) const { // about the vertical, then up or down
         const u32 k = rd32(ram, quarter);
         out(0x1D6918, {rot}, {pitch.bits});
         out(0x1D5CD0, {rot, rot}, {yaw.bits});
@@ -389,79 +517,143 @@ void fighter_head_turn(std::span<u8> ram, StepCall call, u32 g, u32 f, u32 still
         out(0x1D5C60, {rot, rot}, {k});
         for (u32 r = 0; r < 3; r++)
             quad(ram, m + 0x80 + 0x10 * r, rot + 0x10 * r);
-    };
-    F step;
-    if (looks && (ram[p[0] + 0x19B] != 0 || ram[p[1] + 0x19B] != 0)) {
-        if (out(0x25C028) != 0) {
-            quad(ram, target, out(0x25C068) + 0xE00);
-        } else { // the nearer of the two fighters that can be looked at
-            const auto far = [&](u32 who) {
-                return absolute(real(ram, world + 0x30) - real(ram, who + 0xE00)) +
-                       absolute(real(ram, world + 0x38) - real(ram, who + 0xE08));
-            };
-            const F first = ram[p[0] + 0x19B] != 0 ? far(p[0]) : real(ram, 0x357440);
-            quad(ram, target, (ram[p[1] + 0x19B] != 0 && !(first < far(p[1])) ? p[1] : p[0]) + 0xE00);
+    }
+    static F size(F a) { return absolute(a); }
+    static u32 bits(F a) { return a.bits; }
+};
+
+// And with ordinary ones, where the head is only drawn.
+struct HeadDrawn {
+    using F = Real;
+    std::span<u8> ram;
+    u32 m;
+    const Looked& fighters;
+    float world[4][4], target[4], v[4];
+    F get(u32 a) const { return Real::raw(rd32(ram, a)); }
+    bool can(u32 k) const { return fighters.can[k]; }
+    F there(u32 k, u32 c) const { return Real::raw(fighters.at[k][c]); }
+    void at(u32 k) {
+        for (u32 c = 0; c < 4; c++)
+            target[c] = there(k, c).v;
+    }
+    bool demo() const { return false; }
+    void start(u32 root) {
+        const Rows4 base = Rows4::ram(ram, root), hip = Rows4::ram(ram, m), chest = Rows4::ram(ram, m + 0x40);
+        Real4 first[4];
+        for (u32 r = 0; r < 4; r++)
+            first[r] = moved(base.r, hip.r[r]);
+        for (u32 r = 0; r < 4; r++)
+            moved(first, chest.r[r]).to(world[r]);
+    }
+    F place(u32 k) const { return {world[3][k]}; }
+    void ahead() {
+        const Real4 rows[4] = {Real4::at(world[0]), Real4::at(world[1]), Real4::at(world[2]), Real4::at(world[3])};
+        Real4::ram(ram.data() + m + 0x80).to(target);
+        target[3] = 1;
+        moved(rows, Real4::at(target)).to(target);
+    }
+    void own() { Real4::ram(ram.data() + m + 0x80).to(v); }
+    void toward() {
+        float to[3];
+        for (u32 k = 0; k < 3; k++)
+            to[k] = target[k] - target[3] * world[3][k];
+        for (u32 k = 0; k < 3; k++)
+            v[k] = world[k][0] * to[0] + world[k][1] * to[1] + world[k][2] * to[2];
+    }
+    F yaw() const { return {std::atan2(v[2], v[1])}; }
+    F pitch() const { return {std::atan2(-v[0], std::sqrt(v[2] * v[2] + v[1] * v[1]))}; }
+    void turn(F yaw, F pitch, u32 quarter) const {
+        const float k = get(quarter).v, sp = std::sin(pitch.v), cp = std::cos(pitch.v), sy = std::sin(yaw.v + k), cy = std::cos(yaw.v + k), sk = std::sin(k), ck = std::cos(k);
+        const float rot[3][3] = {{cp, 0, -sp}, {0, 1, 0}, {sp, 0, cp}};
+        for (u32 r = 0; r < 3; r++) {
+            const float x = cy * rot[r][0] - sy * rot[r][1], y = sy * rot[r][0] + cy * rot[r][1], z = rot[r][2];
+            const float row[4] = {ck * x + sk * z, y, ck * z - sk * x, 0};
+            std::memcpy(ram.data() + m + 0x80 + 0x10 * r, row, 16);
         }
-        step = F::raw(0x3E000000);
+    }
+    static F size(F a) { return {std::fabs(a.v)}; }
+    static u32 bits(F a) { return a.bits(); }
+};
+
+template <class Head>
+void head_turn(std::span<u8> ram, Head head, u32 f, u32 still) {
+    using N = typename Head::F;
+    const u32 pose = rd32(ram, f + 0xF0C);
+    const u32 yaw_at = pose + 0x40, pitch_at = pose + 0x44, side_at = pose + 0x3C, left = pose + 0x38;
+    head.start(f + 0xDD0);
+    const bool looks = (rd32(ram, rd32(ram, f + 0xC0) + 0x28) >> 29 & 1) != 0;
+    const auto keep = [&](u32 at, N v) { wr32(ram, at, Head::bits(v)); };
+    N step;
+    if (looks && (head.can(0) || head.can(1))) {
+        if (!head.demo()) { // the nearer of the two fighters that can be looked at
+            const auto far = [&](u32 k) { return Head::size(head.place(0) - head.there(k, 0)) + Head::size(head.place(2) - head.there(k, 2)); };
+            const N first = head.can(0) ? far(0) : head.get(0x357440);
+            head.at(head.can(1) && !(first < far(1)) ? 1 : 0);
+        }
+        step = N::raw(0x3E000000);
         wr32(ram, left, 4);
     } else if (word(ram, left) > 0) { // back to the motion's own head
         wr32(ram, left, rd32(ram, left) - 1);
-        step = F::raw(0x3E800000);
-        for (u32 k = 0; k < 3; k++)
-            wr32(ram, target + 4 * k, rd32(ram, m + 0x80 + 4 * k));
-        wr32(ram, target + 0xC, kOne);
-        out(0x1D5750, {target, world, target});
+        step = N::raw(0x3E800000);
+        head.ahead();
     } else {
-        quad(ram, sp, m + 0x80);
-        wr32(ram, yaw_at, sdk::atan2f(rd32(ram, sp + 8), rd32(ram, sp + 4)));
-        put(ram, pitch_at, pitch_of());
+        head.own();
+        keep(yaw_at, head.yaw());
+        keep(pitch_at, head.pitch());
         return;
     }
     if (still != 0) {
-        turn_bone(real(ram, yaw_at), real(ram, pitch_at), 0x355D7C);
+        head.turn(head.get(yaw_at), head.get(pitch_at), 0x355D7C);
         return;
     }
-    out(0x2518B0, {sp, world, target});
-    F yaw = F::raw(sdk::atan2f(rd32(ram, sp + 8), rd32(ram, sp + 4)));
+    head.toward();
+    N yaw = head.yaw();
     // 1 and 2: to the left or right; 3 and 4: past the limit on either side.
-    u32 side = F() < yaw ? 1 : 2;
-    if (yaw < real(ram, 0x355D54))
+    u32 side = N() < yaw ? 1 : 2;
+    if (yaw < head.get(0x355D54))
         side = 4;
-    else if (real(ram, 0x355D58) < yaw)
+    else if (head.get(0x355D58) < yaw)
         side = 3;
     const u32 was = rd32(ram, side_at);
-    const F yaw0 = real(ram, yaw_at), pitch0 = real(ram, pitch_at);
-    F pitch;
+    const N yaw0 = head.get(yaw_at), pitch0 = head.get(pitch_at);
+    N pitch;
     if ((side == 3 && was == 4) || (side == 4 && was == 3))
         yaw = yaw0;
     else
-        pitch = pitch_of();
+        pitch = head.pitch();
     if (side >= 3)
-        pitch = F();
+        pitch = N();
     if (side == 3 && was == 3)
-        yaw = real(ram, 0x355D5C);
+        yaw = head.get(0x355D5C);
     else if (side == 4 && was == 4)
-        yaw = real(ram, 0x355D60);
-    if (yaw < real(ram, 0x355D64))
-        yaw = real(ram, 0x355D64);
-    if (real(ram, 0x355D68) < yaw)
-        yaw = real(ram, 0x355D68);
+        yaw = head.get(0x355D60);
+    if (yaw < head.get(0x355D64))
+        yaw = head.get(0x355D64);
+    if (head.get(0x355D68) < yaw)
+        yaw = head.get(0x355D68);
     yaw = yaw0 + (yaw - yaw0) * step;
-    const F small = real(ram, 0x355D6C);
-    if (looks && (small < absolute(yaw - yaw0) || absolute(pitch - pitch0) < small)) {
+    const N small = head.get(0x355D6C);
+    if (looks && (small < Head::size(yaw - yaw0) || Head::size(pitch - pitch0) < small)) {
         pitch = pitch0;
     } else {
-        if (pitch < real(ram, 0x355D70))
-            pitch = real(ram, 0x355D70);
-        if (real(ram, 0x355D74) < pitch)
-            pitch = real(ram, 0x355D74);
+        if (pitch < head.get(0x355D70))
+            pitch = head.get(0x355D70);
+        if (head.get(0x355D74) < pitch)
+            pitch = head.get(0x355D74);
         pitch = pitch0 + (pitch - pitch0) * step;
     }
-    turn_bone(yaw, pitch, 0x355D78);
-    put(ram, yaw_at, yaw);
-    put(ram, pitch_at, pitch);
+    head.turn(yaw, pitch, 0x355D78);
+    keep(yaw_at, yaw);
+    keep(pitch_at, pitch);
     if (side < 3 || word(ram, side_at) < 3)
         wr32(ram, side_at, side);
+}
+
+} // namespace
+
+void fighter_head_turn(std::span<u8> ram, StepCall call, u32 g, u32 f, u32 still, u32 sp) {
+    const u32 m = rd32(ram, rd32(ram, g + 0xF0C) + 0x20);
+    head_turn(ram, HeadExact{ram, {ram, call}, m, sp + 0x10, sp + 0x50, sp + 0x90, sp}, f, still);
 }
 
 void fighter_lights(std::span<u8> ram, StepCall call, u32 dst, u32 pose, u32 pos, u32 sp) {
@@ -522,23 +714,28 @@ void fighter_lights(std::span<u8> ram, StepCall call, u32 dst, u32 pose, u32 pos
 
 namespace {
 
-// The bones on the screen in ordinary floats: they are only drawn (docs/dev/PICTURE_FLOATS.md), but for two things that stay as they are to the bit.
-// `depth`, the bone whose w the camera's weights read, gets its matrices the exact way, with those it hangs on. And whether one of ten bones is in the
-// picture, which the crowd's players go by: a bone near an edge doesn't tell. False: none told, and all of it has to be done the exact way.
-bool bones_on_screen(std::span<u8> ram, u32 lights, u32 screen_view, u32 near_at, u32 local, u32 screen, u32 parents, u32 n, u32 root, u32 depth, u32& seen) {
+// kDepth's place on the screen, whose w the camera's weights read: to the bit, with the bones it hangs on. Which those are, a bit each.
+u32 depth_on_screen(std::span<u8> ram, const vec::Mat& view, u32 local, u32 screen, u32 parents, u32 root, u32 depth) {
+    if (depth == 0)
+        return 0;
+    u32 exact = 1;
+    for (u32 k = depth; k != 0; k = rd16(ram, parents + 2 * k))
+        exact |= 1u << k;
+    const vec::Mat first = vec::mat_mul(vec::load_m(ByteSpan(ram), root), view);
+    vec::store_m(ram, screen, vec::mat_mul(vec::load_m(ByteSpan(ram), local), first));
+    for (u32 k = 1; k <= depth; k++)
+        if (exact >> k & 1)
+            vec::mat_mul_to(ram, screen + 0x70 * k, screen + 0x70 * rd16(ram, parents + 2 * k), local + 0x40 * k);
+    return exact;
+}
+// The other bones on the screen, in ordinary floats: they are only drawn (docs/dev/PICTURE_FLOATS.md). But whether one of ten bones is in the
+// picture is what the crowd's players go by: a bone near an edge doesn't tell. False: none told, and all of it has to be done the exact way.
+bool bones_on_screen(std::span<u8> ram, const Rows4& light, const Rows4& view, u32 near_at, u32 local, u32 screen, u32 parents, u32 n, u32 root, u32 exact, u32& seen) {
     constexpr u32 kMost = 32;
     if (n > kMost)
         return false;
-    u32 exact = 0; // a bit for each bone up to `depth`
-    for (u32 k = depth; k != 0 && k < n; k = rd16(ram, parents + 2 * k))
-        exact |= 1u << k;
-    if (depth != 0) {
-        exact |= 1;
-        const vec::Mat first = vec::mat_mul(vec::load_m(ByteSpan(ram), root), vec::load_m(ByteSpan(ram), screen_view));
-        vec::store_m(ram, screen, vec::mat_mul(vec::load_m(ByteSpan(ram), local), first));
-    }
     Rows4 at[kMost], turn[kMost], base, lamps;
-    const Rows4 view = Rows4::ram(ram, screen_view), light = Rows4::ram(ram, lights), world = Rows4::ram(ram, root);
+    const Rows4 world = Rows4::ram(ram, root);
     for (u32 r = 0; r < 4; r++)
         base.r[r] = moved(view.r, world.r[r]), lamps.r[r] = moved(light.r, world.r[r]);
     for (u32 k = 0; k < n; k++) {
@@ -548,8 +745,6 @@ bool bones_on_screen(std::span<u8> ram, u32 lights, u32 screen_view, u32 near_at
         if (k != 0 && up >= k)
             return false;
         if (exact >> k & 1) {
-            if (k != 0)
-                vec::mat_mul_to(ram, to, screen + 0x70 * up, local + 0x40 * k);
             at[k] = Rows4::ram(ram, to);
         } else {
             for (u32 r = 0; r < 4; r++)
@@ -585,12 +780,122 @@ bool bones_on_screen(std::span<u8> ram, u32 lights, u32 screen_view, u32 near_at
     return sure;
 }
 
+// Whether any of ten bones is in the picture.
+u32 any_on_screen(ByteSpan ram, u32 screen, u32 near_at) {
+    const F near = F::raw(near_at);
+    u32 seen = 0;
+    for (u32 k = 0; k < kBones && seen == 0; k++) {
+        if ((0x36E64 >> k & 1) == 0)
+            continue;
+        const u32 b = screen + 0x70 * k;
+        const F w = real(ram, b + 0x3C), r = F::raw(kOne) / w;
+        const F x = real(ram, b + 0x30) * r, y = real(ram, b + 0x34) * r;
+        if (w + near < F())
+            continue;
+        seen = real(ram, 0x355DF0) < x && x < real(ram, 0x355DF4) && real(ram, 0x355DF8) < y && y < real(ram, 0x355DFC);
+    }
+    return seen;
+}
+
+// What is left of a person once its motion is sampled and its place and light are known: the turns of the bones that are only drawn, the head, the
+// bones on the screen. Only its own memory is written, and of the rest only what never changes in a fight is read.
+void person_drawn(std::span<u8> ram, const People& all, const Person& who) {
+    const u32 pose = who.pose, local = rd32(ram, who.whose + 0x20), screen = rd32(ram, pose + 0x28), parents = rd32(ram, pose + 0x1C), now = rd32(ram, who.whose + 0x2C);
+    const u32 n = rd16(ram, pose + 0x18), root = who.f + 0xDD0;
+    if (who.turns)
+        turns_drawn(ram, who.turns, now, local);
+    if (who.drawn >> kHead & 1)
+        head_turn(ram, HeadDrawn{ram, local, all.fighters, {}, {}, {}}, who.f, who.still);
+    vec::Mat lights;
+    std::memcpy(&lights, who.lights, 0x40);
+    u32 seen = 0;
+    if (!bones_on_screen(ram, Rows4::of(lights), Rows4::of(all.view), all.near_at, local, screen, parents, n, root, who.exact, seen)) {
+        // The exact way, with the turns of the bones that others hang on: what is told here is the game's.
+        for (u32 again = who.drawn & with_children(ram, who.whose), k = 0; k < kBones; k++)
+            if (again >> k & 1)
+                quat_matrix(ram, local + 0x40 * k, now + 0x10 * rd16(ram, kQuads + 2 * k));
+        const vec::Mat at = vec::load_m(ByteSpan(ram), root), first = vec::load_m(ByteSpan(ram), local);
+        vec::store_m(ram, screen, vec::mat_mul(first, vec::mat_mul(at, all.view)));
+        const vec::Mat lit = vec::mat_mul(first, vec::mat_mul(at, lights));
+        for (u32 r = 0; r < 3; r++)
+            vec::store(ram, screen + 0x40 + 0x10 * r, lit[r]);
+        for (u32 k = 1; k < n; k++) {
+            const u32 to = screen + 0x70 * k, from = screen + 0x70 * rd16(ram, parents + 2 * k);
+            vec::mat_mul_to(ram, to, from, local + 0x40 * k);
+            vec::vec_mat3_to(ram, to + 0x40, from + 0x40, local + 0x40 * k);
+        }
+        seen = any_on_screen(ram, screen, all.near_at);
+    }
+    wr32(ram, pose + 0x10, seen);
+}
+
+void row_drawn(std::span<u8> ram, People& all, u32 row) {
+    for (s32 k = std::exchange(all.first[row], -1); k >= 0; k = all.who[k].next)
+        person_drawn(ram, all, all.who[k]);
+}
+// The row with the bones of `whose`, or how many there are.
+u32 row_of(const People& all, u32 whose) {
+    for (u32 row = 0; row < all.rows; row++)
+        if (all.first[row] >= 0 && all.who[all.first[row]].whose == whose)
+            return row;
+    return all.rows;
+}
+// Whoever was to be drawn from the bones of `whose` is, before they change.
+void row_now(std::span<u8> ram, u32 whose) {
+    if (const u32 row = row_of(s_people, whose); row < s_people.rows)
+        row_drawn(ram, s_people, row);
+}
+
 } // namespace
+
+void people_may(bool may) { s_people.may = may && side().any(); }
+bool people_may() { return s_people.may; }
+
+void people_start(std::span<u8> ram) {
+    People& it = s_people;
+    it.may = false;
+    if (it.n == 0)
+        return;
+    it.ram = ram, it.on = true;
+    side().start(Side::kPeople, it.rows, [&it](u32 k) {
+        const ee::Chopping chopping;
+        row_drawn(it.ram, it, k);
+    });
+}
+
+bool person_hidden(u32 pose) {
+    for (u32 k = 0; k < s_people.n; k++)
+        if (s_people.who[k].pose == pose)
+            return s_people.who[k].hidden = true;
+    return false;
+}
+
+void people_over(std::span<u8> ram) {
+    People& it = s_people;
+    if (!it.on)
+        return;
+    side().over(Side::kPeople);
+    for (u32 k = 0; k < it.n; k++)
+        if (it.who[k].hidden)
+            wr32(ram, it.who[k].pose + 0x10, 0);
+    it.on = false, it.n = it.rows = 0;
+}
 
 void fighter_pose_frame(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 sp) {
     const Out out{ram, call};
     u32 g = f; // whose motion it is
     bool follows = false;
+    const u32 pose = rd32(ram, f + 0xF0C);
+    const bool draws = half(ram, pose + 0x14) == 0 && rd16(ram, pose + 0x18) >= kBones;
+    // The motion, and which of its bones are still to be turned after it (person_drawn).
+    u32 turns = 0;
+    const auto sample = [&](u32 who) {
+        const u32 whose = rd32(ram, who + 0xF0C);
+        row_now(ram, whose);
+        turns = s_people.drawn = draws ? only_drawn(ram, call, whose) : 0;
+        out(0x25A5D0, {who, still});
+        s_people.drawn = 0;
+    };
     const s32 place = s32(rd16(ram, f + 0x3E)) - 0x14, in_row = place % 5;
     if (rd32(ram, f + 0x4C) == 5 && in_row != 0) {
         const s32 lead = place - in_row + 18, last = s32(out(0x1B9DF8)) - 2;
@@ -598,10 +903,9 @@ void fighter_pose_frame(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 
         if (rd32(ram, who + 0x4C) == 5) {
             g = who;
             follows = true;
-            const u32 pose = rd32(ram, g + 0xF0C);
-            const bool done = rd32(ram, pose + 0x48) != 0;
+            const bool done = rd32(ram, rd32(ram, g + 0xF0C) + 0x48) != 0;
             if (!done)
-                out(0x25A5D0, {g, still});
+                sample(g);
             for (u32 k = 0; k < 6; k++)
                 wr32(ram, f + 0x24 + 4 * k, rd32(ram, g + 0x24 + 4 * k));
             if (done)
@@ -614,9 +918,41 @@ void fighter_pose_frame(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 
         }
     }
     if (!follows)
-        out(0x25A5D0, {f, still});
-
-    const u32 pose = rd32(ram, f + 0xF0C);
+        sample(f);
+    const u32 whose = rd32(ram, g + 0xF0C), drawn = draws ? only_drawn(ram, call, whose) : 0;
+    if (drawn) {
+        People& it = s_people;
+        const bool later = it.may && it.n < std::size(it.who);
+        Person here, &who = later ? it.who[it.n] : here;
+        who = {f, pose, whose, still, turns, drawn, 0, -1, false, {}};
+        if (it.n == 0 || !later) { // the same for all of them
+            for (u32 k = 0; k < 2; k++) {
+                const u32 fighter = rd32(ram, kFighters + 4 * k);
+                it.fighters.can[k] = ram[fighter + 0x19B] != 0;
+                std::memcpy(it.fighters.at[k], ram.data() + fighter + 0xE00, 16);
+            }
+            it.view = vec::load_m(ByteSpan(ram), out(0x216670, {0}));
+            it.near_at = out(0x216688, {1});
+            it.depth = flow_get_357d5c(ram) == 8 ? 0 : kDepth; // camera_focus_weight.cpp: there no weight goes by it
+        }
+        out(0x208D38, {sp, pose, f + 0xE00});
+        std::memcpy(who.lights, ram.data() + sp, 0x40);
+        out(0x1D5750, {pose + 0x70, out(0x216640, {0}), f + 0xE00});
+        who.exact = depth_on_screen(ram, it.view, rd32(ram, whose + 0x20), rd32(ram, pose + 0x28), rd32(ram, pose + 0x1C), f + 0xDD0, it.depth);
+        if (!later) {
+            row_now(ram, whose);
+            person_drawn(ram, it, who);
+        } else if (const u32 row = row_of(it, whose); row == it.rows) {
+            it.first[it.rows++] = s32(it.n++);
+        } else {
+            s32 last = it.first[row];
+            while (it.who[last].next >= 0)
+                last = it.who[last].next;
+            it.who[last].next = s32(it.n++);
+        }
+        return;
+    }
+    row_now(ram, whose);
     if (half(ram, pose + 0x14) != 0) {
         if (half(ram, pose + 0x14) == 1)
             wr32(ram, pose + 0x10, 0);
@@ -633,35 +969,18 @@ void fighter_pose_frame(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 
         }
         // The bones on the screen (0x70 bytes each: the projection, then the light directions).
         const u32 local = rd32(ram, rd32(ram, g + 0xF0C) + 0x20), screen = rd32(ram, pose + 0x28);
-        u32 seen = 0;
         out(0x208D38, {sp, pose, f + 0xE00});
         out(0x1D5750, {pose + 0x70, out(0x216640, {0}), f + 0xE00});
-        const u32 depth = flow_get_357d5c(ram) == 8 ? 0 : 11; // camera_focus_weight.cpp: there no weight goes by it
-        if (exact_picture || call != hook_call_f || !dispatch_unwatched() || out(0x25C028) != 0 || n < 18 ||
-            !bones_on_screen(ram, sp, out(0x216670, {0}), out(0x216688, {1}), local, screen, parents, n, root, depth, seen)) {
-            vec::mat_mul_to(ram, sp + 0x80, out(0x216670, {0}), root);
-            vec::mat_mul_to(ram, sp + 0xC0, sp, root);
-            vec::mat_mul_to(ram, screen, sp + 0x80, local);
-            vec::mat_mul_to(ram, screen + 0x40, sp + 0xC0, local);
-            for (u32 k = 1; k < n; k++) {
-                const u32 to = screen + 0x70 * k, from = screen + 0x70 * rd16(ram, parents + 2 * k);
-                vec::mat_mul_to(ram, to, from, local + 0x40 * k);
-                out(0x18DE08, {to + 0x40, from + 0x40, local + 0x40 * k});
-            }
-            // Whether any of ten bones is in the picture.
-            const F near = F::raw(out(0x216688, {1}));
-            seen = 0;
-            for (u32 k = 0; k < 18 && seen == 0; k++) {
-                if ((0x36E64 >> k & 1) == 0)
-                    continue;
-                const u32 b = screen + 0x70 * k;
-                const F w = real(ram, b + 0x3C), r = F::raw(kOne) / w;
-                const F x = real(ram, b + 0x30) * r, y = real(ram, b + 0x34) * r;
-                if (w + near < F())
-                    continue;
-                seen = real(ram, 0x355DF0) < x && x < real(ram, 0x355DF4) && real(ram, 0x355DF8) < y && y < real(ram, 0x355DFC);
-            }
+        vec::mat_mul_to(ram, sp + 0x80, out(0x216670, {0}), root);
+        vec::mat_mul_to(ram, sp + 0xC0, sp, root);
+        vec::mat_mul_to(ram, screen, sp + 0x80, local);
+        vec::mat_mul_to(ram, screen + 0x40, sp + 0xC0, local);
+        for (u32 k = 1; k < n; k++) {
+            const u32 to = screen + 0x70 * k, from = screen + 0x70 * rd16(ram, parents + 2 * k);
+            vec::mat_mul_to(ram, to, from, local + 0x40 * k);
+            out(0x18DE08, {to + 0x40, from + 0x40, local + 0x40 * k});
         }
+        const u32 seen = any_on_screen(ram, screen, out(0x216688, {1}));
         wr32(ram, pose + 0x10, seen);
     }
     if (out(0x25C028) != 0)

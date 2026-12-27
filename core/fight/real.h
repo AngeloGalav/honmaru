@@ -58,6 +58,8 @@ struct Real4 {
     void to(u8* p) const { vst1q_u8(p, vreinterpretq_u8_f32(v)); }
 };
 inline Real4 operator+(Real4 a, Real4 b) { return {vaddq_f32(a.v, b.v)}; }
+inline Real4 operator-(Real4 a, Real4 b) { return {vsubq_f32(a.v, b.v)}; }
+inline Real4 operator*(Real4 a, Real4 b) { return {vmulq_f32(a.v, b.v)}; }
 inline Real4 operator*(Real4 a, float b) { return {vmulq_n_f32(a.v, b)}; }
 // The rows m0, m1, m2 by x's first three.
 inline Real4 turned(const Real4* m, Real4 x) {
@@ -81,6 +83,8 @@ struct Real4 {
     void to(u8* p) const { std::memcpy(p, v, 16); }
 };
 inline Real4 operator+(Real4 a, Real4 b) { return {{a.v[0] + b.v[0], a.v[1] + b.v[1], a.v[2] + b.v[2], a.v[3] + b.v[3]}}; }
+inline Real4 operator-(Real4 a, Real4 b) { return {{a.v[0] - b.v[0], a.v[1] - b.v[1], a.v[2] - b.v[2], a.v[3] - b.v[3]}}; }
+inline Real4 operator*(Real4 a, Real4 b) { return {{a.v[0] * b.v[0], a.v[1] * b.v[1], a.v[2] * b.v[2], a.v[3] * b.v[3]}}; }
 inline Real4 operator*(Real4 a, float b) { return {{a.v[0] * b, a.v[1] * b, a.v[2] * b, a.v[3] * b}}; }
 inline Real4 turned(const Real4* m, Real4 x) { return m[0] * x.v[0] + m[1] * x.v[1] + m[2] * x.v[2]; }
 inline Real4 moved(const Real4* m, Real4 x) { return turned(m, x) + m[3] * x.v[3]; }

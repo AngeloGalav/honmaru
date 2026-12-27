@@ -9,6 +9,7 @@
 
 #include "base/ee_float.h"
 #include "fight/demo.h"
+#include "fight/fighter_pose.h"
 #include "fight/fighters.h"
 #include "fight/frame.h"
 #include "fight/vec4.h"
@@ -185,6 +186,7 @@ void camera_focus_weight(std::span<u8> ram, u32 sp,
             wr32(ram, s0, approach_clamp(0, s3, k1, rd32(ram, s0), kRate125));
             gate(f);
         }
+        people_start(ram);
         return;
     }
 
@@ -211,9 +213,15 @@ void camera_focus_weight(std::span<u8> ram, u32 sp,
     }
     const s32 count = s32(fighter_count(ram));
     f20 = ee::add(ee::mul(f20, kQuarter), ee::mul(f22, kThreeQ)); // the blez delay slot runs anyway
+    // With a helper the poses come first, then the weights: a pose doesn't go by another's weight, and the helper can begin sooner.
+    const bool beside = people_may();
+    for (s32 n = 0; beside && n < count; n++)
+        gate(f + 0xF20 * u32(n));
+    people_start(ram);
     for (s32 n = count; n > 0; n--, f += 0xF20) {
         const u32 slot = rd32(ram, f + 0xF0C); // $s0, the demo_active jal's delay slot
-        gate(f);
+        if (!beside)
+            gate(f);
         const u32 h = rd32(ram, rd32(ram, slot + 0x28) + 0x50C);
         u32 f1;
         if (ee::compare(h, f21) < 0) {
@@ -240,8 +248,8 @@ void camera_focus_weight(std::span<u8> ram, u32 sp,
             wr32(ram, slot + 0x4C, k1);
             f1 = k1;
         }
-        if (ee::compare(f1, kEps) < 0)
-            wr32(ram, rd32(ram, f + 0xF0C) + 0x10, 0);
+        if (ee::compare(f1, kEps) < 0 && !person_hidden(slot))
+            wr32(ram, slot + 0x10, 0);
     }
 }
 

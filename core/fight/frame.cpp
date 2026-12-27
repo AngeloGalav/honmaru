@@ -1,4 +1,5 @@
 #include "fight/draw_nodes.h"
+#include "fight/fighter_pose.h"
 #include "fight/frame.h"
 
 #include <bit>
@@ -6010,7 +6011,9 @@ void frame_hits(std::span<u8> ram, u32 play, const FrameHooks& h) {
             call(ram, h, 0x19A7B0, 0x2692E8);
         } else {
             call(ram, h, 0x19A7B0, 0x1BA7A0);
+            people_may(true); // what is only drawn of them, beside the hits
             call(ram, h, 0x19A7B0, 0x25B330, {0});
+            people_may(false);
             if (call(ram, h, 0x19A7B0, 0x25C028) != 0)
                 call(ram, h, 0x19A7B0, 0x260A20);
             if (call(ram, h, 0x19A7B0, 0x25C028) != 0)
@@ -6022,6 +6025,7 @@ void frame_hits(std::span<u8> ram, u32 play, const FrameHooks& h) {
             call(ram, h, 0x19A7B0, 0x1AEC50);
             if (call(ram, h, 0x19A7B0, 0x216830) != 0)
                 call(ram, h, 0x19A7B0, 0x1A57E0);
+            people_over(ram);
             for (u32 f : {0x242040u, 0x1A6B90u, 0x1A6DC0u, 0x1B0DF0u, 0x1A61F8u, 0x1A6C18u, 0x1A6CA0u, 0x197E18u,
                           0x1A67B0u})
                 call(ram, h, 0x19A7B0, f);

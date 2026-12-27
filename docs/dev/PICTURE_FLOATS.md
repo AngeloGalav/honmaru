@@ -23,7 +23,8 @@ from there; the demo's fight on stage 0, frames 800 to 820, counted by qemu at `
 | `draw_sword_trail`, `mat_project_to` from there | none here; 319 in the story's fight | **A**, done | the trail's places on the screen (0x1CE15B0), which its strips take. Other callers of `mat_project_to` stay exact |
 | `skeleton_eval`, `world_matrices` and below (`chains`, `rebuild`, port 0x1D57C0's table entry) | 513 | B | bones that hits and pushes use |
 | `fighter_pose_frame`, the bones on the screen | about half of it | **A**, done | pose +0x28, 0x70 bytes a bone. Two things are B and stay as they were to the bit: bone 11's w, which `camera_focus_weight` reads (not on stage 8), with the matrices it hangs on; and pose +0x10, whether one of ten bones is in the picture, which `cpu_ai_tick` reads: within two pixels of an edge, or near the eye, it is all done the exact way |
-| `fighter_pose_frame`, the rest | the other half | B | the pose, the head's turn: read by later frames and by the players' places |
+| `person_drawn` (`fighter_pose.cpp`): the turns of a person's bones (pose +0x20) and of its head | a third of it | **A**, done | not for bone 11 and those it hangs on, nor in the demo's modes and Tekken Force, which make the bones in the world of them. Where the head looks (pose +0x3C to +0x44) goes to the head's bone only, on which nothing hangs. When the bones on the screen can't tell pose +0x10, the turns are made again the exact way first |
+| `fighter_pose_frame`, the rest | the rest | B | the motion's quads, the blend, the root: read by later frames and by the players' places |
 | `body_collision` | 139 | B | pushes |
 | `rig_builder` | 250 | B | bones kept from frame to frame |
 | `atan2f`, `atanf`, `acosf` | 218 | B | angles of the moves |
@@ -47,6 +48,7 @@ Places that may differ, because only the drawing reads them:
   shift), +0x88 (the next one drawn), the byte +0xA4 (whether it is seen). The other bytes of that word are the game's and are compared.
 - 0x40 bytes a bone at rig +0x190 (its bones from their rest to the camera); 0x1D436C0 to 0x1D436CF (the highest bone that casts the shadow);
   0x1CE15B0 and 75 times 0x60 bytes (the sword's trail on the screen);
+- of a person behind the fight: the bones on the screen (pose +0x28), the turns of the 18 bones at pose +0x20 but for bone 11's and those it hangs on, and where the head looks (pose +0x40, +0x44);
 - +0x88 of the 0x180 entries at 0x1B21930 (what is seen through, from far to near): made and used up by each frame's drawing. The loose pieces are
   stage nodes too; they are taken from their stock (0x357330, 0x357334), since their list may be empty again by the end of the frame.
 

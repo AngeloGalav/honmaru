@@ -12,6 +12,13 @@ namespace t4r::fight {
 // fn @ 0x25ABA0(f, still): the whole pose. Members of a Tekken Force row (kind 5) repeat their
 // leader's. `still` keeps the head and the ground height as they were.
 void fighter_pose_frame(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 sp);
+// What is only drawn of the people behind the fight may be done beside the game: after people_may(true) the poses leave it, people_start begins it,
+// and nothing reads the people's bones or pose +0x10 before people_over. person_hidden: +0x10 is to be 0 in the end; false if the pose is done.
+void people_may(bool may);
+bool people_may(); // and there is a helper
+void people_start(std::span<u8> ram);
+bool person_hidden(u32 pose);
+void people_over(std::span<u8> ram);
 // fn @ 0x25A5D0(f, still): the motion sample, the blend and the bones' local matrices.
 void fighter_pose_sample(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 sp);
 // fn @ 0x255E78(f): the step of the blend between two moves (f+0xE74: 0 none, 1..3 its kinds).

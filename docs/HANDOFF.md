@@ -2,6 +2,17 @@
 
 Current state of the Tekken 4 matching decomp. Update after every significant result; keep earlier entries.
 
+## 2026-12-27: the people behind the fight, beside it
+
+- `fighter_pose_frame` is in two parts. The motion, the blend, the root, the lights and bone 11's place (the camera's weights read it) are the game's, to the bit. The turns of the
+  other bones, the head and the bones on the screen are `person_drawn`: ordinary floats, and done by a helper while the hits are worked out (`people_may`, `people_start`,
+  `people_over` in `frame_hits`; `Side::kPeople`). A row that shares its leader's bones (stage 8) is one part, in order. Without a helper it is done at once, in the original's order.
+- **Counted** (ARM build under qemu with a simulated cache, millions of cycles a frame, not times; frames 1,000 to 1,020), the game's step: airport 5.82 to 5.55, stage 4 6.16 to 5.56, stage 8 6.95 to 6.16.
+  The helper's work grows by 0.14, 0.29 and 0.46.
+- **Verified**: `t4r_picture_diff` on stages 3, 4, 6, 8 and 14, 700 to 800 frames: no other memory word, the same sound, at most 89 of 286,720 pixels off by more than 16. The helper beside, late or absent: memory, sound and
+  picture the same in 900 frames of stages 0, 4, 8 and 14. ThreadSanitizer: nothing in 560 frames of stages 4 and 8. Eleven touched tests and the self-tests pass.
+- **Not done**: a time on the Vita; the full suite (it runs once, on the version to merge).
+
 ## 2026-12-24: the freeze as a fight starts, and the title's film
 
 - **The first poses are sampled when they are read** (`first_pose`, `docs/specs/round_start.md`): the original samples them all in one frame, up to 3,805 in the states looked at. Each is only marked now; the mark holds the mode, and the pose hangs on nothing else but motion and frame.
