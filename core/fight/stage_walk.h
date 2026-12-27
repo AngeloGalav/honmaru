@@ -13,8 +13,11 @@ namespace t4r::fight {
 
 // The stage's objects are new ones, or back at the start: all of this is made anew.
 void stage_objects_anew();
+void stage_objects_again(); // they were put back to what they were: every list is read again
+u32 stage_objects_made();   // another number after each of these and of the next
 // The object at `node` was moved, shown or hidden: from now on it goes the game's own way every time.
 void stage_object_touched(ByteSpan ram, u32 node);
+void stage_object_show(std::span<u8> ram, u32 node, u8 shown); // its word of whether it is there at all, which counts as a touch
 
 // The objects of the list at `root` (draw_nodes.md's), pass 0, that may be in view, in the list's order: `each(node)` for every one of them,
 // which has to leave the object's word of whether it is seen. The others have it cleared.
@@ -29,13 +32,14 @@ class StageWalk {
     // The same in pieces, on more than one thread if need be: `begin` before all of them, then each from a multiple of four on.
     u32 size() const { return n_; }
     void begin(ByteSpan ram); // for this frame's camera
-    template <class Each> void run(std::span<u8> ram, u32 from, u32 to, Each each) {
+    template <class Each> void run(std::span<u8> ram, u32 from, u32 to, Each each) { run(ram, from, to, each, [](u32) {}); }
+    template <class Each, class Gone> void run(std::span<u8> ram, u32 from, u32 to, Each each, Gone gone) { // gone: before the word of one that no longer is seen is cleared
         for (u32 k = from; k < to; k += 4) {
             u32 out = hidden(k);
             for (u32 j = k; j < k + 4 && j < to; j++, out >>= 1) {
                 if ((state_[j] & kOff) || ((out & 1) && !(state_[j] & kAlways))) {
                     if (state_[j] & kSeen)
-                        ram[node_[j] + 0xA4] = 0, state_[j] &= u8(~kSeen);
+                        gone(node_[j]), ram[node_[j] + 0xA4] = 0, state_[j] &= u8(~kSeen);
                     skipped(ram, j);
                 } else {
                     each(node_[j]);

@@ -132,7 +132,7 @@ void stage_scripts(std::span<u8> ram, StepCall call, u32 sp) {
                             queue(0x1B348B8);
                     } else if (what == 2 || what == 3) {
                         if (v)
-                            ram[v + 0xA6] = what == 2, stage_object_touched(ram, v);
+                            stage_object_show(ram, v, what == 2);
                     } else if (what == 4) {
                         ram[state + 0x1C] = 1;
                     }
@@ -229,8 +229,7 @@ void stage_thing_show(std::span<u8> ram, u32 thing) {
     const u32 parts = rd32(ram, thing + 0x70) + 0x40, n = rd32(ram, thing + 0x70) + 0x4C;
     for (u32 k = 0, count = rd32(ram, n); k < count; k++) {
         const u32 node = rd32(ram, parts + 4 * k);
-        ram[node + 0xA6] = u8((rd32(ram, rd32(ram, node + 0x84) + 0x50) >> 11 ^ 1) & 1);
-        stage_object_touched(ram, node);
+        stage_object_show(ram, node, u8((rd32(ram, rd32(ram, node + 0x84) + 0x50) >> 11 ^ 1) & 1));
     }
 }
 
@@ -240,6 +239,7 @@ void prop_places(std::span<u8> ram, StepCall call, u32 block) {
         const u32 who = rd32(ram, block + 0x40 + 4 * k);
         if (who == 0)
             continue;
+        stage_ahead_drop(true); // it knows them at their old places
         u32 node = rd32(ram, block + 4 * k), bone = rd32(ram, rd32(ram, who + 0xF0C) + 0x20);
         const bool shown = rd32(ram, 0x3569DC) != 0 && ram[who + 0x19B] != 0;
         out(0x20E3E8, {block, shown});
@@ -261,7 +261,7 @@ void prop_places(std::span<u8> ram, StepCall call, u32 block) {
 
 void show_ground_light(std::span<u8> ram, StepCall call, u32 shown) {
     if (Out{ram, call}(0x215E50, {8}) != 0 && rd32(ram, 0x356C14) != 0 && rd32(ram, 0x3579BC) != 0)
-        ram[rd32(ram, 0x3579BC) + 0xA6] = u8(shown), stage_object_touched(ram, rd32(ram, 0x3579BC));
+        stage_object_show(ram, rd32(ram, 0x3579BC), u8(shown));
 }
 
 void draw_ground_light(std::span<u8> ram, StepCall call) {

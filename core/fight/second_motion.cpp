@@ -201,7 +201,7 @@ bool fits(ByteSpan ram, u32 f) {
 
 bool second_motion_start(std::span<u8> ram, u32 fighter, u32 sp, MotionCall call) {
     // In Tekken Force a head may look at where a fighter stands, not at its bones.
-    if (call != hook_call_f || !side().idle() || !dispatch_unwatched() || demo_active(ram) || !fits(ram, fighter))
+    if (call != hook_call_f || !side().idle() || !dispatch_unwatched() || demo_active(ram) || rd32(ram, kFighterReset) != 0 || !fits(ram, fighter))
         return false;
     Step& it = s_step;
     it.ram = ram, it.fighter = fighter, it.sp = sp;

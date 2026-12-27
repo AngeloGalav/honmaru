@@ -95,6 +95,8 @@ class ModelSink {
     virtual u32 add_group(u32 k) = 0;
     // For that other sink: what is added from now on goes into group k.
     virtual void group(u32 k) = 0;
+    // That sink's models were asked for ahead of the frame: whatever images came since, they are to have what they would get now.
+    virtual void look_again() {}
 };
 constexpr u32 kModelMark = 0x0A000000; // a VIF code the console has not, with the number
 

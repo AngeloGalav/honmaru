@@ -86,7 +86,17 @@ gs::Geometry::Model& GamePicture::Models::drawn(const gs::ModelAt& at) {
     constexpr size_t kPlain = offsetof(gs::ModelAt, world);
     std::memcpy(static_cast<void*>(&m.at), &at, lit() ? sizeof at : kPlain);
     give(m);
+    if (again)
+        asked_.push_back(known_);
     return m;
+}
+
+void GamePicture::Models::look_again() {
+    const auto held = hold();
+    if (now_->images.now() == when_ || asked_.size() != to->size())
+        return;
+    for (size_t k = 0; k < asked_.size(); k++)
+        look(*asked_[k]), give((*to)[k]);
 }
 
 bool GamePicture::Models::has(ByteSpan ram, u32 model) {
@@ -96,7 +106,7 @@ bool GamePicture::Models::has(ByteSpan ram, u32 model) {
     { // the stage has many a model more than once
         const auto held = hold();
         if (const auto e = now_->known.find(model); e != now_->known.end() && e->second.seen == stock_.frames && e->second.mesh)
-            return look(e->second), true;
+            return look(*(known_ = &e->second)), true;
     }
     const u32 sum = gs::stage_model_sum(ram, model); // from the memory, while others look theirs up
     if (sum == 0)
@@ -108,7 +118,7 @@ bool GamePicture::Models::has(ByteSpan ram, u32 model) {
     k.seen = stock_.frames;
     if (!k.mesh)
         return false;
-    look(k); // the shadows' picture has no material yet
+    look(*(known_ = &k)); // the shadows' picture has no material yet
     return true;
 }
 
@@ -234,7 +244,7 @@ bool GamePicture::pass(std::span<u8> ram) {
     fight::dispatch_set_sp(0x01FFFF00);
     fight::dispatch(ram, 0x1FFA70, nullptr, 0);
     Unseen none(stage_);
-    stock_.shared = helped;
+    stock_.set(stock_.shared, helped);
     fight::draw_unseen(true);
     gs::ModelSink* nobody[gs::ModelSink::kPieces];
     std::fill(std::begin(nobody), std::end(nobody), &none);
@@ -245,6 +255,7 @@ bool GamePicture::pass(std::span<u8> ram) {
     fight::draw_list_open(false);
     fight::draw_models_to(nullptr), fight::draw_beside(nullptr, nullptr);
     fight::draw_unseen(false);
+    fight::stage_ahead_drop();
     return true;
 }
 
@@ -271,9 +282,7 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     stage_.to = &l.models, stage_.owner(0);
     for (auto& g : l.groups)
         g.clear();
-    for (Models& m : pieces_)
-        m.groups = l.groups;
-    flocks_.groups = rigs_[0].groups = rigs_[1].groups = l.groups, stock_.shared = helped, stock_.solids_for(cv.painter());
+    flocks_.groups = rigs_[0].groups = rigs_[1].groups = l.groups, stock_.set(stock_.shared, helped), stock_.solids_for(cv.painter());
     fight::draw_beside(models && helped ? pieces_to_ : nullptr, models && helped ? &flocks_ : nullptr);
     fight::draw_rigs_beside(models && helped ? rigs_to_ : nullptr);
     fight::draw_models_to(models ? &stage_ : nullptr);
@@ -281,6 +290,10 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     fight::draw_frame(ram, fight::hook_call_f);
     fight::draw_list_open(false);
     fight::draw_models_to(nullptr), fight::draw_beside(nullptr, nullptr), fight::draw_rigs_beside(nullptr);
+    fight::stage_ahead_drop(); // if the stage was not drawn
+    for (u32 k = gs::ModelSink::kStage; k < gs::ModelSink::kGroups; k++)
+        std::swap(l.groups[k], ahead_[k]);
+    fight::stage_ahead_to(models && helped ? pieces_to_ : nullptr);
     stock_.frame_done();
     prepare_none();
     const auto t1 = now();

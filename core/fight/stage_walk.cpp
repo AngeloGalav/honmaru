@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "base/ee_float.h"
+#include "fight/draw_nodes.h"
 #include "fight/real.h"
 
 #if defined(T4R_CHECK_WALK)
@@ -25,13 +26,23 @@ T4R_THREAD_LOCAL StageWalk s_walks[4];
 T4R_THREAD_LOCAL u32 s_uses = 0;
 } // namespace
 
-void stage_objects_anew() { s_made++, s_loose.clear(); }
+void stage_objects_anew() { stage_ahead_drop(), stage_ahead_may(), s_made++, s_loose.clear(); }
+void stage_objects_again() { s_made++; }
+u32 stage_objects_made() { return s_made; }
 
 void stage_object_touched(ByteSpan, u32 node) {
     if (exact_picture) // which walks the objects themselves
         return;
     if (std::find(s_loose.begin(), s_loose.end(), node) == s_loose.end())
         s_loose.push_back(node), s_made++;
+}
+
+void stage_object_show(std::span<u8> ram, u32 node, u8 shown) {
+    if (ram[node + 0xA6] != shown) {
+        stage_ahead_drop(); // it was made with the other
+        ram[node + 0xA6] = shown;
+    }
+    stage_object_touched(ram, node);
 }
 
 StageWalk* StageWalk::of(std::span<u8> ram, u32 root) {

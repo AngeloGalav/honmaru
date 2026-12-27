@@ -19,6 +19,7 @@
 #include <deque>
 
 #include "base/bytes.h"
+#include "fight/draw_nodes.h"
 #include "fight/draw_prepare.h"
 #include "gs/draw.h"
 #include "gs/geometry.h"
@@ -35,7 +36,11 @@ public:
     GamePicture(Workers& workers, gs::Painter* painter) : gs_(&workers, painter ? painter->direct() : nullptr), geometry_(gs_) {
         for (gs::ModelSink*& to : pieces_to_)
             to = &pieces_.emplace_back(stock_);
+        for (Models& m : pieces_)
+            m.groups = ahead_, m.again = true;
     }
+    ~GamePicture() { fight::stage_ahead_drop(), fight::stage_ahead_to(nullptr); }
+    GamePicture(const GamePicture&) = delete;
     // One frame, 640 by 448, from the RAM the ported code runs on. The caller has set the dispatcher's outside.
     void draw(std::span<u8> ram, const Canvas& cv);
     // The same for one nobody sees: what the drawing leaves in the RAM, and nothing for the painter. Not every frame can be: false, and nothing is done.
@@ -109,7 +114,9 @@ private:
             m.what = gs::Geometry::Model::kGroup, m.strength = k;
             return u32(to->size() - 1);
         }
-        void group(u32 k) override { to = &groups[k]; }
+        void group(u32 k) override { to = &groups[k], to->clear(), asked_.clear(), when_ = again ? images_now() : 0; }
+        void look_again() override;
+        bool again = false; // what was asked for is remembered, for that
         u32 add_flat(const gs::FlatLook& look, std::span<const gs::FlatCorner> corners) override;
         bool more_flat(u32 number, const gs::FlatLook& look, std::span<const gs::FlatCorner> corners) override;
         void owner(u32 of) override { now_ = of == 0 ? stage_ : &stock_.of(of); }
@@ -147,6 +154,10 @@ private:
         };
 
       private:
+        u32 images_now() { const auto held = hold(); return now_->images.now(); }
+        std::vector<Known*> asked_; // for each of `to`; they stay where they are until the frame is done
+        Known* known_ = nullptr;    // the last one
+        u32 when_ = 0;              // the images' count when the first was asked for
         // The stage's set has two users while there is a helper; the others have one.
         std::unique_lock<std::mutex> hold() { 
             if (!stock_.shared || now_ != stage_)
@@ -217,15 +228,25 @@ private:
         u32 frames = 1;
         bool shared = false; // there is a helper
         bool solids = false; // the painter takes them (gs/solid.h)
-        void solids_for(gs::Painter* p) { solids = !p || p->direct()->solids(); }
+        void solids_for(gs::Painter* p) { set(solids, !p || p->direct()->solids()); }
+        static void set(bool& now, bool to) { // a helper that is ahead with the stage reads both: it is not to be there when one changes
+            if (now != to)
+                fight::stage_ahead_drop(), now = to;
+        }
         bool ready = false; // the stage's textures were made anew already, by prepare()
-        void put_back() { for (auto& [of, set] : sets) set.images.put_back(); }
+        void put_back() { // (a helper may be ahead with the stage)
+            for (auto& [of, set] : sets) {
+                const auto held = shared ? std::unique_lock(set.lock) : std::unique_lock<std::mutex>();
+                set.images.put_back();
+            }
+        }
         void frame_done(); // lets go of what was not drawn for long
     } stock_;
     Models stage_{stock_}, flocks_{stock_}, rigs_[2]{Models(stock_), Models(stock_)}; // the last three on a helper
     gs::ModelSink* const rigs_to_[2] = {&rigs_[0], &rigs_[1]};
     std::deque<Models> pieces_; // the stage's, one for each piece, on a helper or not
     gs::ModelSink* pieces_to_[gs::ModelSink::kPieces];
+    std::vector<gs::Geometry::Model> ahead_[gs::ModelSink::kGroups]; // theirs, changed for the list's own once the frame is written
     fight::DrawPrepare prepare_;
     std::unordered_set<const gs::Material*> told_; // of this fight's
     gs::Gs gs_;

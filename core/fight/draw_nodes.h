@@ -23,6 +23,13 @@ bool draw_unseen();
 // The sink for the stage's own objects when they are prepared beside this thread (platform/side.h); null: they are not. For a frame at a time.
 void draw_beside(gs::ModelSink* const* stage, gs::ModelSink* flocks); // `stage`: one for each of ModelSink::kPieces, or null
 void draw_beside_over(std::span<u8> ram, StepCall call); // waits for it: before the frame's list ends
+// The same ahead of the drawing, from the camera's view on: a helper has the time while the game's thread sees to the hits. `stage`: as above, of the frame to
+// come and nobody else's until then; null: not from now on. What is begun is taken by draw_stage if all it was made from still is the same, and else, or by
+// stage_ahead_drop, undone: the memory is as if it had not been.
+void stage_ahead_to(gs::ModelSink* const* stage);
+void stage_ahead(std::span<u8> ram);
+void stage_ahead_drop(bool useless = false); // useless: it would come to that in each frame of this stage
+void stage_ahead_may(); // another stage: whatever kept the last one from it
 // The images the data of the DMA tag at `tag` refers to, to the sink.
 void list_textures(ByteSpan ram, u32 tag);
 void list_textures_to(gs::ModelSink& to, ByteSpan ram, u32 tag);

@@ -2,6 +2,7 @@
 
 #include "fight/draw_nodes.h"
 
+#include "fight/dispatch.h"
 #include "fight/draw_pen.h"
 
 #include <cmath>
@@ -815,10 +816,17 @@ namespace {
 // The stage's own objects, three lists, prepared beside the rest of the drawing (docs/specs/native_scene.md). What is read for them (the objects, the camera,
 // the lamps, the table of the fighters' places) stays as it is from here to the frame's end, and what is written (their own words and links) nobody else reads.
 struct Beside {
+    // What an object had before, when that may have to come back: all that stage_object_update and the chain write.
+    struct Kept {
+        static constexpr u32 kFrom = 0x40, kSize = 0x4C;
+        u32 node;
+        u8 seen, words[kSize];
+    };
     // Some of one list, for whoever takes it: a sink of its own, and its own piece of the chain of those that are seen.
     struct Piece {
         u32 list = 0, from = 0, to = 0, first = 0, last = 0;
         std::vector<u32> missed;
+        std::vector<Kept> kept;
     };
     static constexpr u32 kLeast = 48; // objects in a piece: most are out of view and cost next to nothing
     gs::ModelSink* const* to = nullptr;
@@ -830,8 +838,25 @@ struct Beside {
     u32 n = 0; // of them, this frame
     std::span<u8> ram;
 
+    // Ahead of the frame.
+    static constexpr struct { u32 at, size; } kFrom[] = {{kView, 0x270}, {kPlanes, 0x60}, {0x1CC9780, 0x20}, {0x357988, 4}}; // what it is made from, but for the objects
+    gs::ModelSink* const* to_ahead = nullptr;
+    gs::ModelSink* const* out = nullptr; // `to` or `to_ahead`, where the pieces go
+    bool ahead = false, off = false;     // begun and not taken; of no use in this stage, whose objects are written in between
+    u32 made = 0, tails[3] = {};
+    u8 from[0x270 + 0x60 + 0x20 + 4];
+
     bool can() const { return to && s_models && !exact_picture && !never && !going; }
-    bool start(std::span<u8> ram);
+    bool start(std::span<u8> ram) { return out = to, unseen = s_unseen, going = begin(ram); }
+    bool begin(std::span<u8> ram);
+    void begin_ahead(std::span<u8> ram);
+    bool take(std::span<u8> ram);
+    void undo();
+    template <class Each> void each_from(Each each) {
+        u8* p = from;
+        for (const auto& [at, size] : kFrom)
+            each(p, at, size), p += size;
+    }
     void work(u32 k);
     void link(); // when all are done
 };
@@ -880,13 +905,14 @@ struct FlocksBeside {
 };
 T4R_THREAD_LOCAL FlocksBeside s_flocks;
 
-bool Beside::start(std::span<u8> all) {
+bool Beside::begin(std::span<u8> all) {
     ram = all;
     for (u32 k = 0; k < 3; k++) {
         const u32 part = rd32(ram, 0x1B348D0 + 4 * k);
         roots[k] = part ? part + 0x90 : 0;
         if (part) {
-            wr32(ram, rd32(ram, roots[k] + 0xC0) + 0x8C, 0);
+            const u32 tail = rd32(ram, roots[k] + 0xC0) + 0x8C;
+            tails[k] = rd32(ram, tail), wr32(ram, tail, 0);
             if (!(walks[k] = StageWalk::of(ram, roots[k])))
                 return false;
         }
@@ -903,7 +929,6 @@ bool Beside::start(std::span<u8> all) {
             Piece& p = pieces[n++];
             p.list = k, p.from = from, p.to = std::min(from + size, walks[k]->size());
         }
-    unseen = s_unseen, going = true;
     t4r::side().start(Side::kStage, n, [this](u32 k) { work(k); });
     return true;
 }
@@ -911,11 +936,18 @@ bool Beside::start(std::span<u8> all) {
 void Beside::work(u32 number) {
     const ee::Chopping chopping; // as in draw_frame
     Piece& p = pieces[number];
-    gs::ModelSink& sink = *to[number];
+    gs::ModelSink& sink = *out[number];
     PlainView view;
     sink.group(gs::ModelSink::kStage + number);
-    p.first = p.last = 0, p.missed.clear();
+    p.first = p.last = 0, p.missed.clear(), p.kept.clear();
+    const auto keep = [&](u32 node) {
+        if (!ahead)
+            return;
+        Kept& was = p.kept.emplace_back();
+        was.node = node, was.seen = ram[node + 0xA4], std::memcpy(was.words, ram.data() + node + Kept::kFrom, Kept::kSize);
+    };
     walks[p.list]->run(ram, p.from, p.to, [&](u32 node) {
+        keep(node);
         stage_object_update(ram, node, 0, {}); // pass 0 asks for nothing
         if (ram[node + 0xA4] == 0)
             return;
@@ -927,7 +959,53 @@ void Beside::work(u32 number) {
         p.last = node;
         if (!unseen && plain_node(ram, node, view, sink) == ~0u)
             p.missed.push_back(node);
-    });
+    }, keep);
+}
+
+void Beside::begin_ahead(std::span<u8> all) {
+    if (!to_ahead || off || never || going || exact_picture || !t4r::side().any() || !dispatch_unwatched() || rd32(all, 0x356C0C) != 0)
+        return;
+    ram = all;
+    for (u32 k = 0; k < 3; k++)
+        if (const u32 part = rd32(ram, 0x1B348D0 + 4 * k); part && !StageWalk::of(ram, part + 0x90))
+            return;
+    each_from([&](u8* p, u32 at, u32 size) { std::memcpy(p, ram.data() + at, size); });
+    out = to_ahead, unseen = false, ahead = true;
+    begin(ram);
+    made = stage_objects_made();
+}
+
+bool Beside::take(std::span<u8> all) {
+    if (!ahead)
+        return false;
+    t4r::side().over(Side::kStage);
+    bool same = all.data() == ram.data() && made == stage_objects_made() && !never;
+    each_from([&](u8* p, u32 at, u32 size) { same = same && std::memcmp(p, ram.data() + at, size) == 0; });
+    for (u32 k = 0; k < 3; k++) {
+        const u32 part = rd32(ram, 0x1B348D0 + 4 * k);
+        same = same && roots[k] == (part ? part + 0x90 : 0) && (!part || StageWalk::of(ram, roots[k]) == walks[k]);
+    }
+    same = same && made == stage_objects_made();
+    if (!same)
+        return undo(), false;
+    ahead = false, going = true;
+    for (u32 k = 0; k < n; k++)
+        if (s_unseen)
+            pieces[k].missed.clear();
+        else
+            out[k]->look_again();
+    return true;
+}
+
+void Beside::undo() {
+    for (u32 k = 0; k < n; k++)
+        for (const Kept& was : pieces[k].kept) // no object twice
+            ram[was.node + 0xA4] = was.seen, std::memcpy(ram.data() + was.node + Kept::kFrom, was.words, Kept::kSize);
+    for (u32 k = 0; k < 3; k++)
+        if (roots[k])
+            wr32(ram, rd32(ram, roots[k] + 0xC0) + 0x8C, tails[k]);
+    ahead = false;
+    stage_objects_again();
 }
 
 void Beside::link() {
@@ -945,6 +1023,15 @@ void Beside::link() {
 } // namespace
 
 void draw_beside(gs::ModelSink* const* stage, gs::ModelSink* flocks) { s_beside.to = stage, s_flocks.to = flocks; }
+
+void stage_ahead_to(gs::ModelSink* const* stage) { s_beside.to_ahead = stage; }
+void stage_ahead(std::span<u8> ram) { stage_ahead_drop(), s_beside.begin_ahead(ram); }
+void stage_ahead_may() { s_beside.off = false; }
+void stage_ahead_drop(bool useless) {
+    s_beside.off |= useless;
+    if (s_beside.ahead)
+        t4r::side().over(Side::kStage), s_beside.undo();
+}
 
 void draw_beside_over(std::span<u8> ram, StepCall call) {
     const auto rest = [&](const std::vector<u32>& missed) {
@@ -971,7 +1058,9 @@ void draw_stage(std::span<u8> ram, StepCall call, u32 pass, u32 fighter, u32 sp)
         for (u32 k = 0; k < 3; k++)
             if (rd32(ram, 0x1B348D0 + 4 * k))
                 draw_moving_textures(ram, call, k, false);
-        beside = s_beside.start(ram);
+        beside = s_beside.take(ram) || s_beside.start(ram);
+    } else if (pass == 0) {
+        stage_ahead_drop();
     }
     if (fresh && pass != 1 && s_models)
         s_models->textures_anew();

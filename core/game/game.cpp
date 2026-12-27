@@ -8,6 +8,7 @@
 #include "base/ee_float.h"
 #include "base/rounding.h"
 #include "disc/elf.h"
+#include "fight/draw_nodes.h"
 #include "fight/boot.h"
 #include "fight/camera_view.h"
 #include "fight/dispatch.h"
@@ -78,6 +79,7 @@ bool Game::start(std::string& err, u32 mode) {
         std::fprintf(stderr, "game: no sound (%s)\n", serr.c_str());
     loads_.forget(); // of the RAM before
     save_words_ = {};
+    settle(); // no helper is in the old memory
     ram_.assign(0x2000000, 0);
     reach = {&disc_, &sound_, &card_, nullptr, &loads_};
     fight::dispatch_set_outside(main_menu_outside);
@@ -104,6 +106,7 @@ bool Game::start_from(Bytes ram, ByteSpan gs, std::string& err) {
         std::fprintf(stderr, "game: no sound (%s)\n", serr.c_str());
     loads_.forget(); // of the RAM before
     save_words_ = {};
+    settle();
     ram_ = std::move(ram);
     picture_ = std::make_unique<GamePicture>(on_.workers(), on_.painter());
     if (!picture_->restore(gs)) // its textures were sent long ago
@@ -129,11 +132,12 @@ void Game::forget_pictures() { // they are kept by their RAM address
     layout_ = LayoutRaster{};
 }
 
-void Game::settle() { fight::cloth_over(); }
+void Game::settle() { fight::stage_ahead_drop(), fight::cloth_over(); }
 
 // One frame of the original's loop: the pads, the mode's handler, then the loop's tail.
 void Game::step(u32 pad, std::optional<u32> second) {
     const ee::Chopping chopping;
+    fight::stage_ahead_drop(); // of a frame that was not drawn at all
     // In a fight the cloth of a frame that was not drawn may still be at a helper; the frame's own steps wait where they need it.
     if (mode() != 4 || rd32(ram_, kState) != 13)
         settle();

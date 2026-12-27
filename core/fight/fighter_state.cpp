@@ -17,10 +17,11 @@
 #include "fight/yaw.h"
 
 namespace t4r::fight {
+
+static constexpr u32 kResetFlag = kFighterReset;
 namespace {
 
 // Shared scratch (spec §0): the node arrays and the record buffers the original addresses flat.
-constexpr u32 kResetFlag = 0x356088; // gp - 0x6AE8
 constexpr u32 kNodesA = 0x1D40EA0;   // 22 nodes, stride 0x90
 constexpr u32 kNodesB = 0x1D41B00;   // 22 nodes, stride 0x90
 constexpr u32 kBufA = 0x2D9020;      // 23 records, stride 0x10

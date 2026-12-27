@@ -1,3 +1,4 @@
+#include "fight/draw_nodes.h"
 #include "fight/frame.h"
 
 #include <bit>
@@ -4478,7 +4479,7 @@ void obj_set_byte_in_rig_slots(std::span<u8> ram, u32 arr, u32 byte) {
         // +0x40) and advances by 0xC0 per round; it is never re-derived.
         u32 a3 = rd32(ram, arr + 4 * i);
         for (u32 k = 0;;) {
-            wr8(ram, a3 + 0xA6, u8(byte)), stage_object_touched(ram, a3);
+            stage_object_show(ram, a3, u8(byte));
             k++;
             // The loop condition re-reads the entry pointer and the rig count each round.
             const u32 e = rd32(ram, arr + 0x40 + 4 * i);
@@ -6048,6 +6049,7 @@ s32 fight_frame(std::span<u8> ram, const FrameHooks& h) {
     cloth_may();
     frame_movement(ram, play, h);
     call(ram, h, 0x19A790, 0x216BB8); // 0x19A790 is only this call
+    stage_ahead(ram); // the camera is where the drawing will have it
     frame_hits(ram, play, h);
     const s32 r = s16(call(ram, h, 0x19AA48, 0x1BB590));
     cloth_done(); // what frame_movement left to the helper
