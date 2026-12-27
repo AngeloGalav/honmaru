@@ -1,11 +1,14 @@
 #include "gs/join.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <unordered_map>
 
 namespace t4r::gs {
 namespace {
+
+constexpr size_t kMostPairs = 150000; // of triangles looked at in one model: it has to be done while the VS screen is up
 
 using Names = std::vector<u32>; // in order, none twice
 
@@ -213,6 +216,149 @@ std::vector<Joined> join_skins(std::span<const SkinBatch> batches, SolidTexels& 
     const auto last = std::make_shared<Mesh>(*out.back().mesh);
     last->calls = calls, out.back().mesh = last;
     return out;
+}
+
+namespace {
+struct V3 {
+    float x, y, z;
+    V3 operator-(const V3& o) const { return {x - o.x, y - o.y, z - o.z}; }
+    float dot(const V3& o) const { return x * o.x + y * o.y + z * o.z; }
+    V3 cross(const V3& o) const { return {y * o.z - z * o.y, z * o.x - x * o.z, x * o.y - y * o.x}; }
+};
+struct Face {
+    V3 at[3], up; // up: to the side that shows, where the model's matrix does not mirror; its length is one, or nothing for a triangle that is none
+};
+struct Flat { // a part as it lies in the model
+    std::vector<Face> faces;
+    bool opaque = false, plain = false; // plain: it can be told what hides it
+    bool both = false; // its two sides show
+    float bias = 0;
+};
+
+// Whether some eye may see a face of `a` in front of one of `b`.
+bool before(const Flat& a, const Flat& b, float slack) {
+    for (const Face& p : a.faces)
+        for (const Face& q : b.faces) {
+            float low = 1e30f, high = -1e30f, low2 = 1e30f, high2 = -1e30f;
+            for (u32 k = 0; k < 3; k++) {
+                const float d = p.up.dot(q.at[k] - p.at[0]), e = q.up.dot(p.at[k] - q.at[0]);
+                low = std::min(low, d), high = std::max(high, d), low2 = std::min(low2, e), high2 = std::max(high2, e);
+            }
+            // An eye that sees p's shown side has q behind it only if some of q is below p; and p is before q only if some of p is on the side q shows.
+            if ((low < -slack || (a.both && high > slack)) && (high2 > slack || (b.both && low2 < -slack)))
+                return true;
+        }
+    return false;
+}
+// Whether two faces lie on each other, or nearly.
+bool touch(const Flat& a, const Flat& b, float slack) {
+    for (const Face& p : a.faces)
+        for (const Face& q : b.faces) {
+            float least = 1e30f, most = -1e30f;
+            for (u32 k = 0; k < 3; k++) {
+                const float d = p.up.dot(q.at[k] - p.at[0]);
+                least = std::min(least, d), most = std::max(most, d);
+            }
+            if (least > slack || most < -slack || std::fabs(p.up.dot(q.up)) < 0.7f)
+                continue;
+            bool apart = false; // some line in p's plane has them on its two sides
+            for (u32 side = 0; side < 6 && !apart; side++) {
+                const Face& of = side < 3 ? p : q;
+                const V3 along = of.at[(side + 1) % 3] - of.at[side % 3], out = along.cross(p.up);
+                const float size = std::sqrt(out.dot(out));
+                if (!(size > 0))
+                    continue;
+                float a0 = 1e30f, a1 = -1e30f, b0 = 1e30f, b1 = -1e30f;
+                for (u32 k = 0; k < 3; k++) {
+                    const float d = out.dot(p.at[k] - of.at[side % 3]) / size, e = out.dot(q.at[k] - of.at[side % 3]) / size;
+                    a0 = std::min(a0, d), a1 = std::max(a1, d), b0 = std::min(b0, e), b1 = std::max(b1, e);
+                }
+                apart = a1 <= b0 + slack / 8 || b1 <= a0 + slack / 8;
+            }
+            if (!apart)
+                return true;
+        }
+    return false;
+}
+} // namespace
+
+std::shared_ptr<const Mesh> join_parts(const Mesh& mesh, std::shared_ptr<const Looks>& looks, SolidTexels& texels) {
+    const size_t n = mesh.parts.size();
+    if (n < 3 || n > 256 || mesh.moving || mesh.bones || mesh.pairs || looks->size() != n)
+        return nullptr;
+    const auto alike = [&](size_t a, size_t b) {
+        const MeshPart &p = mesh.parts[a], &q = mesh.parts[b];
+        return (*looks)[a] == (*looks)[b] && p.both_sides == q.both_sides && p.scrolls == q.scrolls && p.shade == q.shade && p.prim == q.prim;
+    };
+    bool any = false;
+    for (size_t a = 0; a < n; a++) {
+        if (!(*looks)[a] || mesh.parts[a].backdrop)
+            return nullptr;
+        for (size_t b = 0; b < a && !any; b++)
+            any = alike(a, b);
+    }
+    if (!any)
+        return nullptr;
+    std::vector<Flat> flat(n);
+    float size = 0;
+    for (size_t k = 0; k < n; k++) {
+        const MeshPart& p = mesh.parts[k];
+        Flat& f = flat[k];
+        f.opaque = opaque(mesh, p, *(*looks)[k], texels, true), f.both = p.both_sides, f.plain = (*looks)[k]->depth == 2 && !(*looks)[k]->screen && !(*looks)[k]->kept;
+        for (u32 at = p.first; at < p.first + p.count; at += 3) {
+            Face& t = f.faces.emplace_back();
+            for (u32 j = 0; j < 3; j++) {
+                const MeshCorner& c = mesh.corners[mesh.order[at + j]];
+                t.at[j] = {c.x, c.y, c.z}, size = std::max({size, std::fabs(c.x), std::fabs(c.y), std::fabs(c.z)});
+                f.plain &= at + j == p.first || c.bias == f.bias, f.bias = c.bias;
+            }
+            t.up = (t.at[1] - t.at[0]).cross(t.at[2] - t.at[0]);
+            const float l = std::sqrt(t.up.dot(t.up));
+            t.up = l > 0 ? V3{t.up.x / l, t.up.y / l, t.up.z / l} : V3{0, 0, 0};
+        }
+    }
+    const float slack = size / 4096, near = size / 256;
+    std::vector<s8> free(n * n, -1); // whether the second may come before the first after all
+    size_t work = 0;
+    const auto swaps = [&](size_t a, size_t b) {
+        s8& is = free[a * n + b];
+        if (is < 0) {
+            const Flat &p = flat[a], &q = flat[b];
+            work += p.faces.size() * q.faces.size();
+            is = work < kMostPairs && p.plain && q.plain && p.bias == q.bias && !(!p.opaque && before(p, q, slack)) && !(!q.opaque && before(q, p, slack)) && !touch(p, q, near);
+        }
+        return is > 0;
+    };
+    std::vector<std::vector<size_t>> runs;
+    for (size_t k = 0; k < n; k++) {
+        bool put = false;
+        for (size_t r = runs.size(); r-- > 0 && !put;) {
+            if (alike(runs[r][0], k))
+                runs[r].push_back(k), put = true;
+            else if (!std::all_of(runs[r].begin(), runs[r].end(), [&](size_t j) { return swaps(j, k); }))
+                break;
+        }
+        if (!put)
+            runs.push_back({k});
+    }
+    if (runs.size() == n)
+        return nullptr;
+    const auto made = std::make_shared<Mesh>(mesh);
+    const auto wear = std::make_shared<Looks>();
+    made->id = next_mesh_id(), made->parts.clear(), made->order.clear();
+    for (const auto& run : runs) {
+        MeshPart p = mesh.parts[run[0]];
+        p.first = u32(made->order.size());
+        for (const size_t k : run) {
+            const MeshPart& q = mesh.parts[k];
+            p.low = std::min(p.low, q.low), p.high = std::max(p.high, q.high);
+            made->order.insert(made->order.end(), mesh.order.begin() + q.first, mesh.order.begin() + q.first + q.count);
+        }
+        p.count = u32(made->order.size()) - p.first;
+        made->parts.push_back(p), wear->push_back((*looks)[run[0]]);
+    }
+    looks = wear;
+    return made;
 }
 
 } // namespace t4r::gs

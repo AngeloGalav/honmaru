@@ -107,7 +107,7 @@ class Painter {
     // Whether it lights and mirrors such a part of a mesh it takes by itself, and draws the shadow's silhouettes.
     virtual bool shades(const MeshShade& shade) { return (void)shade, false; }
     virtual bool silhouettes() { return false; }
-    virtual bool joins() { return true; } // whether a fighter comes in few meshes (gs/join.h); else in the batches the game has
+    virtual bool joins() { return true; } // whether what is drawn alike may come joined (gs/join.h): a fighter in few meshes, a stage's model in fewer parts; else as the game has them
     virtual bool solids() { return false; } // whether it knows DrawState::layer: without it a stage's models come as the game draws them
     virtual bool blocks() { return false; } // whether it takes Texture::blocks
     virtual void mesh(const DrawState& state, const Mesh& mesh, const MeshPart& part, const MeshPlace& place) { (void)state, (void)mesh, (void)part, (void)place; }

@@ -37,7 +37,7 @@ class SolidTexels {
 // Of a stage's model with all its materials, none null. It holds where the model shows whole: with an alpha of its own (ModelAt::alpha) nothing is solid.
 Solid split_solid(const Mesh& mesh, const Looks& looks, SolidTexels& texels);
 
-// Of a fighter's part that is not blended: it hides all that is behind it, and leaves its depth, at every texel it can touch.
-bool opaque(const Mesh& mesh, const MeshPart& part, const Material& look, SolidTexels& texels);
+// A part that hides all that is behind it, and leaves its depth, at every texel it can touch; `blended`: also one the game blends, where the blend only puts it there.
+bool opaque(const Mesh& mesh, const MeshPart& part, const Material& look, SolidTexels& texels, bool blended = false);
 
 } // namespace t4r::gs

@@ -139,6 +139,7 @@ private:
             std::vector<u16> pages; // of the images its looks are made of
             std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks;
             gs::Solid solid; // of these looks, what is drawn when it shows whole
+            gs::Solid joined; // and when it is not turned either (gs/join.h)
             u8 splits = 0; // so often: one whose images keep changing is left as it is
         };
         struct Rig { // a fighter's pass, joined (gs/join.h)
@@ -198,10 +199,13 @@ private:
         bool same_flat(const gs::FlatLook& look) const { return flat_.made && flat_.of == now_ && flat_.look == look && !now_->images.changed(flat_.pages, flat_.when); }
         std::shared_ptr<const gs::Mesh> last_;
         std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks_;
-        gs::Solid solid_; // the last one's
+        gs::Solid solid_, joined_; // the last one's
         void give(gs::Geometry::Model& m) { // the last one, to one that knows where it is
-            const bool whole = solid_.mesh && m.at.alpha == 1;
-            m.mesh = whole ? solid_.mesh : last_, m.looks = whole ? solid_.looks : looks_;
+            const bool whole = m.at.alpha == 1;
+            if (const gs::Solid& to = whole && joined_.mesh && !m.at.turned ? joined_ : solid_; whole && to.mesh)
+                m.mesh = to.mesh, m.looks = to.looks;
+            else
+                m.mesh = last_, m.looks = looks_;
         }
     };
     // Of a frame nobody sees: it says yes to all, and only takes the images that come to the stage and stay there.
@@ -244,10 +248,10 @@ private:
         u32 frames = 1;
         bool shared = false; // there is a helper
         bool solids = false; // the painter takes them (gs/solid.h)
-        bool joins = true; // it takes the fighters joined (gs/join.h)
+        bool joins = true; // it takes parts joined (gs/join.h)
         void made_for(gs::Painter* p) {
             set(solids, !p || p->direct()->solids());
-            joins = !p || p->direct()->joins();
+            set(joins, !p || p->direct()->joins());
         }
         static void set(bool& now, bool to) { // a helper that is ahead with the stage reads both: it is not to be there when one changes
             if (now != to)

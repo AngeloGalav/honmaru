@@ -127,15 +127,16 @@ const SolidTexels::Mask& SolidTexels::of(const Material& m) {
     return k;
 }
 
-bool opaque(const Mesh& mesh, const MeshPart& part, const Material& m, SolidTexels& texels) {
-    if (m.blend || m.depth != 2 || !m.tex || !m.colours || m.tex->drawn || m.tex->idx.empty() || m.shadow || m.screen || m.kept || m.how != 0 || !passes(m))
+bool opaque(const Mesh& mesh, const MeshPart& part, const Material& m, SolidTexels& texels, bool blended) {
+    if ((m.blend && !(blended && fate(m) == Fate::drawn)) || m.depth != 2 || !m.tex || !m.colours || m.tex->drawn || m.tex->idx.empty() || m.shadow || m.screen || m.kept || m.how != 0 || !passes(m))
         return false;
     const SolidTexels::Mask& mask = texels.of(m);
     const u32 wide = mesh.bones ? 2 : 1;
     for (u32 at = part.first; at < part.first + part.count; at += 3) {
         const u16* const i = &mesh.order[at];
         const MeshCorner* const c[3] = {&mesh.corners[wide * i[0]], &mesh.corners[wide * i[1]], &mesh.corners[wide * i[2]]};
-        if (part.mirror ? (m.own_alpha && !mask.all) || c[0]->rgba >> 24 != kWhole || c[1]->rgba >> 24 != kWhole || c[2]->rgba >> 24 != kWhole : !solid(m, mask, c))
+        const bool moves = part.mirror || part.scrolls || (part.shade >= 0 && (mesh.shades[size_t(part.shade)].mirror || mesh.shades[size_t(part.shade)].look != 0)); // the texture over the triangle
+        if (moves ? (m.own_alpha && !mask.all) || c[0]->rgba >> 24 != kWhole || c[1]->rgba >> 24 != kWhole || c[2]->rgba >> 24 != kWhole : !solid(m, mask, c))
             return false;
     }
     return true;
