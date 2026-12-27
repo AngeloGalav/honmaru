@@ -7003,6 +7003,7 @@ times. Nothing was measured on the console.
   The draws agree with the console's log (airport about 1,320, Jungle about 1,190). There (`run-84570c57`, core `5ff68ad`) the picture's thread takes 16.9 ms in the airport and 12.4 in the Jungle, some 11 to 13 us a draw, and the GS's 17.9 and 16.5: **draws are the airport's second limit**.
   **Found**: in stages 8, 4 and 0 the hits' cost is mainly `camera_focus_weight`, which poses the bystanders (`fighter_pose_frame`, 24, 12 and 4 calls a frame): 2.36, 1.57 and about 0.5 M. **Inferred**: stage 8 is the heaviest for the game's thread, then 4, then 0; stages 6 and 9 ask more of the chip than the Jungle. **Not verified**: any of it on the console but stages 0 and 3.
   `play --stage 10` and `11` give stage 2's numbers to the last digit, so where these notes say "stage 11" for runs of that kind, read stage 2.
+- **The full suite on `b257bd1`** (2026-12-27): 1,592 of 1,594 pass; `record_scan` and `mode4_challenger` fail as before. It covers the two entries below.
 - **Small savings in the computer players and hurtboxes** (2026-12-27), exact: the 20 to 40 who avoid each other look up the others' places in one table (`Standing`, `cpu_ai.cpp`), one row in place of a matrix product,
   three conversions in place of 42. **Counted** as below: airport 5.55 to 5.49, stage 4 5.57 to 5.54, stage 8 6.16 to 6.14. **Verified**: memory, sound and picture the same as before in 1,100 frames of stages 0, 1, 4, 5, 8, 9 and 14; ten tests.
   Mind: what the others read of a computer player (pose +0x1040) is its own `ai + 0x30`, so each one's tick moves it for those after it. A table filled once a round is wrong (caught by the frames' comparison, in one frame of 1,100).
@@ -7014,7 +7015,7 @@ times. Nothing was measured on the console.
     The helper's work grows by 0.14, 0.29 and 0.46.
   - **Verified**: `t4r_picture_diff` on stages 3, 4, 6, 8 and 14, 700 to 800 frames: no other memory word, the same sound, at most 89 of 286,720 pixels off by more than 16. The helper beside, late or absent: memory, sound and
     picture the same in 900 frames of stages 0, 4, 8 and 14. ThreadSanitizer: nothing in 560 frames of stages 4 and 8. Eleven touched tests and the self-tests pass.
-  - **Not done**: a time on the Vita; the full suite (it runs once, on the version to merge).
+  - **Not done**: a time on the Vita.
 - **The full suite on `aacf69b`** (2026-12-27): 1,592 of 1,594 pass; `record_scan` and `mode4_challenger` fail as before. It covers the crowd, the joined fighters and the joined stage models below.
 - **Fewer draws for the stages' models** (2026-12-27, `join_parts` in `core/gs/join.cpp`). Parts drawn alike become one where the parts between them may change places with them: each triangle is looked at against the other part's, and it is done only if from no eye the one that is seen through can be before the other, and
   they do not lie on each other. **Counted**, all draws in frame 1,000, files 56 and 29: airport 1,019 to 833 (1,162 before the fighters were joined), stage 4 1,020 to 933; stages 3 and 9 next to nothing: theirs are layers that are seen through. The picture's thread in the core, airport: 1.53 to 1.45 M simulated cycles.
