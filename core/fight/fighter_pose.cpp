@@ -17,6 +17,8 @@
 #include "sdk/modf.h"
 #include "sdk/trig.h"
 #include "fight/direct.h"
+#include "fight/real.h"
+#include "fight/stage.h"
 
 namespace t4r::fight {
 
@@ -518,6 +520,73 @@ void fighter_lights(std::span<u8> ram, StepCall call, u32 dst, u32 pose, u32 pos
 
 // ---- the whole pose --------------------------------------------------------------------------------------
 
+namespace {
+
+// The bones on the screen in ordinary floats: they are only drawn (docs/dev/PICTURE_FLOATS.md), but for two things that stay as they are to the bit.
+// `depth`, the bone whose w the camera's weights read, gets its matrices the exact way, with those it hangs on. And whether one of ten bones is in the
+// picture, which the crowd's players go by: a bone near an edge doesn't tell. False: none told, and all of it has to be done the exact way.
+bool bones_on_screen(std::span<u8> ram, u32 lights, u32 screen_view, u32 near_at, u32 local, u32 screen, u32 parents, u32 n, u32 root, u32 depth, u32& seen) {
+    constexpr u32 kMost = 32;
+    if (n > kMost)
+        return false;
+    u32 exact = 0; // a bit for each bone up to `depth`
+    for (u32 k = depth; k != 0 && k < n; k = rd16(ram, parents + 2 * k))
+        exact |= 1u << k;
+    if (depth != 0) {
+        exact |= 1;
+        const vec::Mat first = vec::mat_mul(vec::load_m(ByteSpan(ram), root), vec::load_m(ByteSpan(ram), screen_view));
+        vec::store_m(ram, screen, vec::mat_mul(vec::load_m(ByteSpan(ram), local), first));
+    }
+    Rows4 at[kMost], turn[kMost], base, lamps;
+    const Rows4 view = Rows4::ram(ram, screen_view), light = Rows4::ram(ram, lights), world = Rows4::ram(ram, root);
+    for (u32 r = 0; r < 4; r++)
+        base.r[r] = moved(view.r, world.r[r]), lamps.r[r] = moved(light.r, world.r[r]);
+    for (u32 k = 0; k < n; k++) {
+        const u32 to = screen + 0x70 * k, up = rd16(ram, parents + 2 * k);
+        const Rows4 own = Rows4::ram(ram, local + 0x40 * k);
+        const Rows4 &from = k ? at[up] : base, &lit = k ? turn[up] : lamps;
+        if (k != 0 && up >= k)
+            return false;
+        if (exact >> k & 1) {
+            if (k != 0)
+                vec::mat_mul_to(ram, to, screen + 0x70 * up, local + 0x40 * k);
+            at[k] = Rows4::ram(ram, to);
+        } else {
+            for (u32 r = 0; r < 4; r++)
+                (at[k].r[r] = moved(from.r, own.r[r])).to(ram.data() + to + 0x10 * r);
+        }
+        for (u32 r = 0; r < 3; r++)
+            (turn[k].r[r] = k ? turned(lit.r, own.r[r]) : moved(lit.r, own.r[r])).to(ram.data() + to + 0x40 + 0x10 * r);
+    }
+    const float near = ee::to_host(near_at);
+    const auto edge = [&](u32 a) { return ee::to_host(rd32(ram, a)); };
+    const float left = edge(0x355DF0), right = edge(0x355DF4), top = edge(0x355DF8), bottom = edge(0x355DFC);
+    constexpr float kRoom = 2, kNear = 100; // of a point of the screen, and of the game's units: thousands of times what the floats are off by
+    bool sure = true;
+    seen = 0;
+    for (u32 k = 0; k < 18; k++) {
+        if ((0x36E64 >> k & 1) == 0)
+            continue;
+        float p[4];
+        at[k].r[3].to(p);
+        const float w = p[3];
+        if (w + near < -kRoom)
+            continue;
+        if (w < kNear || w + near < kRoom) {
+            sure = false;
+            continue;
+        }
+        const float x = p[0] / w, y = p[1] / w;
+        if (left + kRoom < x && x < right - kRoom && top + kRoom < y && y < bottom - kRoom)
+            return seen = 1, true;
+        if (!(x < left - kRoom || x > right + kRoom || y < top - kRoom || y > bottom + kRoom))
+            sure = false;
+    }
+    return sure;
+}
+
+} // namespace
+
 void fighter_pose_frame(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 sp) {
     const Out out{ram, call};
     u32 g = f; // whose motion it is
@@ -564,29 +633,34 @@ void fighter_pose_frame(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 
         }
         // The bones on the screen (0x70 bytes each: the projection, then the light directions).
         const u32 local = rd32(ram, rd32(ram, g + 0xF0C) + 0x20), screen = rd32(ram, pose + 0x28);
-        out(0x208D38, {sp, pose, f + 0xE00});
-        vec::mat_mul_to(ram, sp + 0x80, out(0x216670, {0}), root);
-        vec::mat_mul_to(ram, sp + 0xC0, sp, root);
-        vec::mat_mul_to(ram, screen, sp + 0x80, local);
-        vec::mat_mul_to(ram, screen + 0x40, sp + 0xC0, local);
-        for (u32 k = 1; k < n; k++) {
-            const u32 to = screen + 0x70 * k, from = screen + 0x70 * rd16(ram, parents + 2 * k);
-            vec::mat_mul_to(ram, to, from, local + 0x40 * k);
-            out(0x18DE08, {to + 0x40, from + 0x40, local + 0x40 * k});
-        }
-        out(0x1D5750, {pose + 0x70, out(0x216640, {0}), f + 0xE00});
-        // Whether any of ten bones is in the picture.
-        const F near = F::raw(out(0x216688, {1}));
         u32 seen = 0;
-        for (u32 k = 0; k < 18 && seen == 0; k++) {
-            if ((0x36E64 >> k & 1) == 0)
-                continue;
-            const u32 b = screen + 0x70 * k;
-            const F w = real(ram, b + 0x3C), r = F::raw(kOne) / w;
-            const F x = real(ram, b + 0x30) * r, y = real(ram, b + 0x34) * r;
-            if (w + near < F())
-                continue;
-            seen = real(ram, 0x355DF0) < x && x < real(ram, 0x355DF4) && real(ram, 0x355DF8) < y && y < real(ram, 0x355DFC);
+        out(0x208D38, {sp, pose, f + 0xE00});
+        out(0x1D5750, {pose + 0x70, out(0x216640, {0}), f + 0xE00});
+        const u32 depth = flow_get_357d5c(ram) == 8 ? 0 : 11; // camera_focus_weight.cpp: there no weight goes by it
+        if (exact_picture || call != hook_call_f || !dispatch_unwatched() || out(0x25C028) != 0 || n < 18 ||
+            !bones_on_screen(ram, sp, out(0x216670, {0}), out(0x216688, {1}), local, screen, parents, n, root, depth, seen)) {
+            vec::mat_mul_to(ram, sp + 0x80, out(0x216670, {0}), root);
+            vec::mat_mul_to(ram, sp + 0xC0, sp, root);
+            vec::mat_mul_to(ram, screen, sp + 0x80, local);
+            vec::mat_mul_to(ram, screen + 0x40, sp + 0xC0, local);
+            for (u32 k = 1; k < n; k++) {
+                const u32 to = screen + 0x70 * k, from = screen + 0x70 * rd16(ram, parents + 2 * k);
+                vec::mat_mul_to(ram, to, from, local + 0x40 * k);
+                out(0x18DE08, {to + 0x40, from + 0x40, local + 0x40 * k});
+            }
+            // Whether any of ten bones is in the picture.
+            const F near = F::raw(out(0x216688, {1}));
+            seen = 0;
+            for (u32 k = 0; k < 18 && seen == 0; k++) {
+                if ((0x36E64 >> k & 1) == 0)
+                    continue;
+                const u32 b = screen + 0x70 * k;
+                const F w = real(ram, b + 0x3C), r = F::raw(kOne) / w;
+                const F x = real(ram, b + 0x30) * r, y = real(ram, b + 0x34) * r;
+                if (w + near < F())
+                    continue;
+                seen = real(ram, 0x355DF0) < x && x < real(ram, 0x355DF4) && real(ram, 0x355DF8) < y && y < real(ram, 0x355DFC);
+            }
         }
         wr32(ram, pose + 0x10, seen);
     }

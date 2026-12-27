@@ -22,7 +22,8 @@ from there; the demo's fight on stage 0, frames 800 to 820, counted by qemu at `
 | `cast_shadow` | 50 | **A**, done | the bones for the silhouette, and the highest of them (0x1D436C0) |
 | `draw_sword_trail`, `mat_project_to` from there | none here; 319 in the story's fight | **A**, done | the trail's places on the screen (0x1CE15B0), which its strips take. Other callers of `mat_project_to` stay exact |
 | `skeleton_eval`, `world_matrices` and below (`chains`, `rebuild`, port 0x1D57C0's table entry) | 513 | B | bones that hits and pushes use |
-| `fighter_pose_frame` | 143 | B | read by the camera's weights and by later frames |
+| `fighter_pose_frame`, the bones on the screen | about half of it | **A**, done | pose +0x28, 0x70 bytes a bone. Two things are B and stay as they were to the bit: bone 11's w, which `camera_focus_weight` reads (not on stage 8), with the matrices it hangs on; and pose +0x10, whether one of ten bones is in the picture, which `cpu_ai_tick` reads: within two pixels of an edge, or near the eye, it is all done the exact way |
+| `fighter_pose_frame`, the rest | the other half | B | the pose, the head's turn: read by later frames and by the players' places |
 | `body_collision` | 139 | B | pushes |
 | `rig_builder` | 250 | B | bones kept from frame to frame |
 | `atan2f`, `atanf`, `acosf` | 218 | B | angles of the moves |

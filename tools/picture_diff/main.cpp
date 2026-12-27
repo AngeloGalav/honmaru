@@ -58,6 +58,10 @@ class Places {
                 if (const u32 rig = rd32(ram, fighter + 0xF08); rig && rig < kRam - 0x1000)
                     if (const u32 at = rd32(ram, rig + 0x190), n = rd32(ram, rig + 0x178); n < 256 && at && at < kRam - 0x4000 && !name(at))
                         add(at, 16 * n, "the bones from their rest to the camera, for the skin (rig +0x190)");
+        for (u32 k = 0, f = rd32(ram, 0x2A9428); k < rd32(ram, 0x3560E0) && k < 256 && f && f < kRam - 0x1000; k++, f += 0xF20) // everyone who is not one of the two
+            if (const u32 pose = rd32(ram, f + 0xF0C); pose && pose < kRam - 0x1000)
+                if (const u32 at = rd32(ram, pose + 0x28), n = rd16(ram, pose + 0x18); n <= 32 && at && at < kRam - 0x4000 && !name(at))
+                    add(at, 28 * n, "the crowd's bones on the screen (pose +0x28)");
         const u32 flocks = rd32(ram, 0x357990), n = rd32(ram, 0x357994);
         for (u32 k = 0; k < n && n < 64 && flocks && flocks < kRam - 0x10000; k++)
             if (const u32 at = flocks + 0x140 * k, first = rd32(ram, at + 0x10), count = rd32(ram, at + 0x130); s32(rd32(ram, at + 0x134)) > 9999 && count < 4096 && first < kRam - 0xC0 * 4096)
@@ -69,6 +73,10 @@ class Places {
             return "the display list";
         if (at >= 0x1CE15B0 && at < 0x1CE15B0 + 75 * 0x60)
             return "the sword's trail on the screen (0x1CE15B0)";
+        if (at >= 0x1FFF800 && at < 0x2000000)
+            return "the stack: what the last routines left there";
+        if (at >= 0x2D96A0 && at < 0x2DA2A0)
+            return "the motions' decoder: the rows it worked on last (0x2D96A0)";
         if (at >= 0x1D436C0 && at < 0x1D436D0)
             return "the highest bone that casts the shadow (0x1D436C0)";
         if (at >= kSorted && at < kSorted + 0x180 * 0xC0 && (at - kSorted) % 0xC0 == 0x88)
@@ -101,6 +109,22 @@ class Places {
     static constexpr u32 kSorted = 0x1B21930; // 0x180 entries, made and used up by each frame's drawing
     static constexpr const char* kSeen = "stage node: whether it is seen (the byte +0xA4)";
 };
+
+// A bystander's pose that one of the two games has sampled and the other has not needed yet (docs/specs/round_start.md): the first word tells.
+bool pose_waits(ByteSpan a, ByteSpan b, u32 at) {
+    const u32 table = rd32(a, 0x357BF8), n = rd32(a, 0x357464);
+    if (table == 0 || table > kRam - 0x200 || at < table || n > 0x40)
+        return false;
+    for (u32 k = 0; k < n; k++) {
+        const u32 first = rd32(a, table + 8 * k + 4) + 4;
+        if (first < 4 || first > kRam - 0x100000 || at < first || at >= first + 0x170 * rd32(a, first - 4))
+            continue;
+        const u32 pose = first + (at - first) / 0x170 * 0x170;
+        const auto waits = [&](ByteSpan ram) { return (rd32(ram, pose) & ~1u) == 0x7FC0DEA0; };
+        return waits(a) != waits(b);
+    }
+    return false;
+}
 
 } // namespace
 
@@ -184,7 +208,7 @@ int main(int argc, char** argv) {
         for (u32 page = 0; page < kRam; page += 4096)
             if (std::memcmp(ram + page, other->ram + page, 4096) != 0)
                 for (u32 at = page; at < page + 4096; at += 4)
-                    if (std::memcmp(ram + at, other->ram + at, 4) != 0) {
+                    if (std::memcmp(ram + at, other->ram + at, 4) != 0 && !pose_waits(game.ram(), {other->ram, kRam}, at)) {
                         // The word of whether a node is seen has other bytes, which are the game's.
                         if (places.name(at) == Places::kSeen && std::memcmp(ram + at + 1, other->ram + at + 1, 3) != 0)
                             game_bytes++;

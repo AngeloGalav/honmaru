@@ -568,6 +568,14 @@ void trails_start(std::span<u8> ram, StepCall call, u32 f0, u32 f1) {
 // read. The mark stands in the pose's first word, which is a 16-bit number made a float: never this.
 constexpr u32 kPoseWaits = 0x7FC0DEA0;
 
+namespace {
+// How far first_poses_some has come in the table, and how many poses were sampled since it was last there.
+struct Ahead {
+    u32 motion = 0, frame = 0, sampled = 0;
+};
+T4R_THREAD_LOCAL Ahead s_ahead;
+} // namespace
+
 void first_poses_cache(std::span<u8> ram, StepCall call) {
     const Out out{ram, call};
     constexpr u32 kDone = 0x357460, kCount = 0x357464, kTable = 0x357BF8;
@@ -575,6 +583,7 @@ void first_poses_cache(std::span<u8> ram, StepCall call) {
     if (rd32(ram, kDone) != 0)
         return;
     wr32(ram, kDone, 1);
+    s_ahead = {};
     if (n == 0)
         return;
     const u32 room = (out(0x213F18, {2}) - 0xC800) & ~3u;
@@ -620,7 +629,20 @@ u32 first_poses_add(std::span<u8> ram, StepCall call, u32 to, u32 end, u32 recor
 void first_pose(std::span<u8> ram, StepCall call, u32 motion, u32 first, u32 i) {
     const u32 to = first + 0x170 * i, mark = rd32(ram, to);
     if ((mark & ~1u) == kPoseWaits)
-        Out{ram, call}(0x1852E0, {motion, to, fighter(ram, 0), mark & 1}, {num(s32(i)).bits});
+        s_ahead.sampled++, Out{ram, call}(0x1852E0, {motion, to, fighter(ram, 0), mark & 1}, {num(s32(i)).bits});
+}
+
+void first_poses_some(std::span<u8> ram, StepCall call, u32 most) {
+    Ahead& a = s_ahead;
+    const u32 table = rd32(ram, 0x357BF8), n = rd32(ram, 0x357464);
+    for (; table != 0 && a.sampled < most && a.motion < n; a.motion++, a.frame = 0) {
+        const u32 at = rd32(ram, table + 8 * a.motion + 4), frames = rd32(ram, at);
+        for (; a.sampled < most && a.frame < frames; a.frame++)
+            first_pose(ram, call, rd32(ram, table + 8 * a.motion), at + 4, a.frame);
+        if (a.frame < frames)
+            break;
+    }
+    a.sampled = 0;
 }
 
 void first_poses_finish(std::span<u8> ram, StepCall call) {
