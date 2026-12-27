@@ -6983,6 +6983,26 @@ times. Nothing was measured on the console.
   second fighter's motion read the reset countdown 0x356088 while the first one's wrote it. Harmless by reading (any value but 0 leaves it all to the game's thread, and it only counts down), and gone now: with the countdown on, that fighter is not begun beside. Now 0 warnings, also with the refusals.
 - **Looked at and left** (airport's step 6.74 M simulated cycles, Jungle's 4.41; the difference is mainly `frame_hits` and its 20 bystanders): exact division and root, 0.82 M a frame, where bigger memories find little more; one pose for the crowd's several readers, at most some 0.25 M for delicate code.
   Small and open: `cpu_ai_tick` makes a whole matrix product and uses one row.
+- **What limits each stage** (2026-12-27, core `37b8fd8`, files 56 and 29, the demo's fight; one fight and one moment a stage). Game and helper: M simulated cycles a frame, frames 1,000 to 1,020, not times (`late` helper: some of its share stays in the game's column). Draws: the Vita's recorder on a PC, eleven pictures from 800 to 1,200.
+  Layers: pixels that pass the depth test, over 640 by 448, in the core's own picture. **Counted**:
+
+  | Stage | step (of it hits) | drawing | helper | draws | layers: solid, tested, blended |
+  | --- | --- | --- | --- | --- | --- |
+  | 0, airport | 6.01 (2.11) | 2.00 | 3.60 | 1,326 | 2.7, 0.8, 1.9 |
+  | 1 | 4.15 (0.67) | 1.96 | 2.74 | 685 | 3.3, 0.2, 4.1 |
+  | 2 | 4.73 (0.79) | 2.01 | 2.25 | 953 | 3.8, 0.8, 1.9 |
+  | 3, Jungle | 4.50 (0.43) | 2.21 | 3.55 | 1,134 | 2.8, 0.4, 5.8 |
+  | 4, shopping street | 6.72 (2.70) | 2.28 | 3.97 | 1,086 | 3.8, 0.3, 2.7 |
+  | 5, beach | 5.46 (1.51) | 1.88 | 4.37 | 480 | 2.3, 0.9, 5.4 |
+  | 6, steam | 4.50 (0.65) | 2.94 | 1.95 | 472 | 2.9, 0.1, 8.7 |
+  | 7 | 4.18 (0.89) | 2.02 | 2.80 | 662 | 2.9, 0.4, 1.4 |
+  | 8, the crowd indoors | 7.87 (3.86) | 2.57 | 2.28 | 547 | 2.7, 0.5, 1.9 |
+  | 9, the cage | 3.64 (0.44) | 1.78 | 4.57 | 1,158 | 3.3, 0.4, 7.1 |
+  | 14, Tekken Force | 2.96 (0.50) | 2.15 | 1.10 | 265 | 1.6, 0.5, 0.6 |
+
+  The draws agree with the console's log (airport about 1,320, Jungle about 1,190). There (`run-84570c57`, core `5ff68ad`) the picture's thread takes 16.9 ms in the airport and 12.4 in the Jungle, some 11 to 13 us a draw, and the GS's 17.9 and 16.5: **draws are the airport's second limit**.
+  **Found**: in stages 8, 4 and 0 the hits' cost is mainly `camera_focus_weight`, which poses the bystanders (`fighter_pose_frame`, 24, 12 and 4 calls a frame): 2.36, 1.57 and about 0.5 M. **Inferred**: stage 8 is the heaviest for the game's thread, then 4, then 0; stages 6 and 9 ask more of the chip than the Jungle. **Not verified**: any of it on the console but stages 0 and 3.
+  `play --stage 10` and `11` give stage 2's numbers to the last digit, so where these notes say "stage 11" for runs of that kind, read stage 2.
 - **2026-12-26, the sound for well under half** (`core/audio/spu2.cpp`). On the Vita the sound's thread goes before the GS's on the same processor: 2.6 ms of that one's 17.7 to 18.4 ms a frame were the sound's (`run-84570c57`, stages 0 and 3).
   Both cores' reverbs were worked out for every sample, though core 0's hears nothing in any fight looked at (stages 0, 3, 5, 6, 9, 11), and stages 0, 3, 5 and 9 have none at all (every gain 0). One whose work area and filters hold zeros only, and that hears nothing, now only moves its cursor on (`Spu2::rests`); whoever writes sound RAM says where (`Spu2::ram(at, size)`). On ARM a voice goes by four samples, and a block's nibbles are taken apart at once.
   `SoundDriver::render`, simulated: 1.165 to 0.438 Mc a frame in stage 0, 1.089 to 0.391 in stage 3 (893 and 831 thousand instructions to 305 and 267).
