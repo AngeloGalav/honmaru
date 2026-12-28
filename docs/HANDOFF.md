@@ -7005,6 +7005,13 @@ times. Nothing was measured on the console.
   The draws agree with the console's log (airport about 1,320, Jungle about 1,190). There (`run-84570c57`, core `5ff68ad`) the picture's thread takes 16.9 ms in the airport and 12.4 in the Jungle, some 11 to 13 us a draw, and the GS's 17.9 and 16.5: **draws are the airport's second limit**.
   **Found**: in stages 8, 4 and 0 the hits' cost is mainly `camera_focus_weight`, which poses the bystanders (`fighter_pose_frame`, 24, 12 and 4 calls a frame): 2.36, 1.57 and about 0.5 M. **Inferred**: stage 8 is the heaviest for the game's thread, then 4, then 0; stages 6 and 9 ask more of the chip than the Jungle. **Not verified**: any of it on the console but stages 0 and 3.
   `play --stage 10` and `11` give stage 2's numbers to the last digit, so where these notes say "stage 11" for runs of that kind, read stage 2.
+- **Materials are made again only when their own tiles change** (2026-12-28, `Images::Under`, `core/gs/material.h`, `core/game/picture.*`). In stages 9 and 15 two small effect pictures take turns in one place in each
+  frame. Whatever had a tile in the same 32 was thought changed, so nearly every stage model's materials were worked out again, to the same result (35,803 of 37,420 times in stage 15, 21,930 of 26,811 in stage 9). Now
+  each keeps which tiles it uses and what lay in them. The painter's side does not change.
+  - **Counted** as below, the helper's work: stage 15 3.92 to 1.94 (frame 1,000), 6.93 to 3.11 (1,300), 6.17 to 2.41 (2,100); stage 9 4.67 to 4.23; stages 0 and 14 as before. The step does not change.
+  - **Verified**: a build that works the materials out anyway and compares: 14 stages, none wrong among the stage and fighter models (some 2.7 million) and the flat effects (some 21,000). Memory, sound and picture the same as
+    before in 1,300 frames of stages 12, 14 and 15 and 900 of 0 and 9, helper on a thread and late. ThreadSanitizer: nothing in stages 9 and 15. Self-tests pass.
+  - **Not covered**: a moving model whose materials are held (`has_moving`) did not come up in these fights. Not timed on the Vita.
 - **Tekken Force's enemies and the wall scan** (2026-12-28):
   - *The last poses are kept* (`Kept`, `motion.cpp`). An enemy's pose is unpacked from its motion in every frame, and most have been unpacked shortly before. Up to 1,024 are kept, by motion, frame and mode; the motion's
     bytes are summed again at each use, so a motion written over is unpacked anew. Only for enemies (kind 6), not in a replay, and not in the tests' exact build. About half a megabyte, taken when the first enemy is there.
@@ -7025,7 +7032,7 @@ times. Nothing was measured on the console.
     A build that does both and compares: some 9.4 million wall questions in 24 fights and 87,839 kept poses, none wrong. The helper on a thread, late or absent: the same in 1,500 frames of stages 12 to 15.
     ThreadSanitizer: nothing in 1,100 frames of each. Against the version before: stages 0, 4 and 8 the same in 1,100 frames; in stages 12 to 15 the sound is the same in 2,200, and memory differs, in six dumps of stages 12
     and 14, only in the enemies' bones on the screen and what is left on the stack. The touched tests and the self-tests pass.
-  - **Not done**: the full suite on this version; a time on the Vita. Stage 15 gives the helper 6 M a frame: not looked into.
+  - **Not done**: the full suite on this version; a time on the Vita.
 - **The full suite on `b257bd1`** (2026-12-27): 1,592 of 1,594 pass; `record_scan` and `mode4_challenger` fail as before. It covers the two entries below.
 - **Small savings in the computer players and hurtboxes** (2026-12-27), exact: the 20 to 40 who avoid each other look up the others' places in one table (`Standing`, `cpu_ai.cpp`), one row in place of a matrix product,
   three conversions in place of 42. **Counted** as below: airport 5.55 to 5.49, stage 4 5.57 to 5.54, stage 8 6.16 to 6.14. **Verified**: memory, sound and picture the same as before in 1,100 frames of stages 0, 1, 4, 5, 8, 9 and 14; ten tests.

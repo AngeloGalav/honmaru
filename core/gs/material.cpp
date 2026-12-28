@@ -57,6 +57,29 @@ bool Images::changed(const std::vector<u16>& pages, u32 since) const {
     return std::any_of(pages.begin(), pages.end(), [&](u16 p) { return page_changed_[p] > since; });
 }
 
+u64 Images::lay(u32 page, u32 tiles) const {
+    u64 sum = 0;
+    for (u32 left = tiles; left; left &= left - 1) {
+        const Tile& t = tiles_[page * 32 + u32(std::countr_zero(left))];
+        sum = mix(sum, t.image ? u64(t.image->id) << 32 | u64(t.x) << 16 | t.y : 0);
+    }
+    return sum;
+}
+void Images::made(Under& under) const {
+    for (size_t k = 0; k < under.pages.size(); k++)
+        under.used[k].lay = lay(under.pages[k], under.used[k].tiles);
+    under.when = now_;
+}
+bool Images::still(Under& under) const {
+    if (!changed(under.pages, under.when))
+        return true;
+    for (size_t k = 0; k < under.pages.size(); k++)
+        if (page_changed_[under.pages[k]] > under.when && lay(under.pages[k], under.used[k].tiles) != under.used[k].lay)
+            return false;
+    under.when = now_;
+    return true;
+}
+
 bool Images::put_one(ByteSpan ram, u32 data, u32 n, u32 place, u32 width, u32 psm, u32 w, u32 h, u32 x_at, u32 y_at) {
     data &= 0x1FFFFFFF;
     if (data > ram.size() || n > ram.size() - data)
@@ -140,15 +163,17 @@ bool Images::put(ByteSpan ram, u32 at, u32 bytes) {
     return true;
 }
 
-u64 Images::lies(u32 place, u32 width, u32 psm, const Rect& r, std::vector<u16>& pages) const {
+u64 Images::lies(u32 place, u32 width, u32 psm, const Rect& r, Under& under) const {
     const int tw = tile_w(psm), th = tile_h(psm);
     u64 sum = mix(mix(psm, u64(r.x) << 32 | u64(r.y)), u64(r.w) << 32 | u64(r.h));
     bool all = true;
     for (int y = r.y / th * th; y < r.y + r.h; y += th)
         for (int x = r.x / tw * tw; x < r.x + r.w; x += tw) {
             const u32 n = tile_at(psm, place, width, u32(x), u32(y));
-            if (std::find(pages.begin(), pages.end(), u16(n >> 5)) == pages.end())
-                pages.push_back(u16(n >> 5));
+            const size_t k = size_t(std::find(under.pages.begin(), under.pages.end(), u16(n >> 5)) - under.pages.begin());
+            if (k == under.pages.size())
+                under.pages.push_back(u16(n >> 5)), under.used.push_back({0, 0});
+            under.used[k].tiles |= 1u << (n & 31);
             const Tile& t = tiles_[n];
             if (!t.image || t.image->psm != psm || t.x + std::min(tw, r.x + r.w - x) > t.image->w || t.y + std::min(th, r.y + r.h - y) > t.image->h)
                 all = false;
@@ -170,7 +195,7 @@ template <class F> void Images::read(u32 place, u32 width, u32 psm, const Rect& 
         }
 }
 
-std::shared_ptr<const Material> Images::material(const MeshPart& part, std::vector<u16>& pages, const float (*used)[2], bool* cut_to) {
+std::shared_ptr<const Material> Images::material(const MeshPart& part, Under& under, const float (*used)[2], bool* cut_to) {
     const auto reg = [&](u32 k) { return part.head[k][0] | u64(part.head[k][1]) << 32; };
     // The usual header: the blend, the texture's edges, the texture and the test, in this order.
     if ((part.head[0][2] & 0xFFFF) != 0xE68E || (part.head[1][2] & 0x7F) != 0x42 || (part.head[4][2] & 0x7F) != 0x47 || part.prim >> 9 & 1)
@@ -199,7 +224,7 @@ std::shared_ptr<const Material> Images::material(const MeshPart& part, std::vect
     if (textured && !shadow && !screen && !kept) {
         if ((psm != kFour && psm != kEight) || bits(tex, 51, 4) || bits(tex, 55, 1) || bits(tex, 56, 5) || bits(tex, 61, 3) != 1)
             return nullptr;
-        texels = lies(place, width, psm, r, pages);
+        texels = lies(place, width, psm, r, under);
         if (!texels && used && u.mode < 3 && v.mode < 3) { // then only what the corners use has to be there
             if (cut_to)
                 *cut_to = true;
@@ -213,9 +238,9 @@ std::shared_ptr<const Material> Images::material(const MeshPart& part, std::vect
                 return true;
             };
             if (cut(u, r.x, r.w, used[0]) && cut(v, r.y, r.h, used[1]))
-                texels = lies(place, width, psm, r, pages);
+                texels = lies(place, width, psm, r, under);
         }
-        colours = lies(table, 1, kColours, palette, pages);
+        colours = lies(table, 1, kColours, palette, under);
         if (!texels || !colours)
             return nullptr;
     }

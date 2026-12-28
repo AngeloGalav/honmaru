@@ -134,9 +134,8 @@ private:
         struct Known {
             u32 sum = 0;
             std::shared_ptr<const gs::Mesh> mesh;
-            u32 made = 0; // when, by the images
             u32 seen = 0; // Stock::frames, when it was drawn last, and found to be what lies there
-            std::vector<u16> pages; // of the images its looks are made of
+            gs::Images::Under under; // its looks
             std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks;
             gs::Solid solid; // of these looks, what is drawn when it shows whole
             gs::Solid joined; // and when it is not turned either (gs/join.h)
@@ -156,8 +155,7 @@ private:
         };
         struct Moving { // its materials the last time, which hold as long as its headers and the images do
             std::vector<gs::MeshPart> parts;
-            u32 made = 0;
-            std::vector<u16> pages;
+            gs::Images::Under under;
             std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks;
         };
         struct Set { // an owner's
@@ -193,10 +191,9 @@ private:
             gs::FlatLook look;
             std::shared_ptr<const gs::Material> made; // none: to be looked up
             Set* of = nullptr;
-            std::vector<u16> pages;
-            u32 when = 0;
+            gs::Images::Under under;
         } flat_;
-        bool same_flat(const gs::FlatLook& look) const { return flat_.made && flat_.of == now_ && flat_.look == look && !now_->images.changed(flat_.pages, flat_.when); }
+        bool same_flat(const gs::FlatLook& look) { return flat_.made && flat_.of == now_ && flat_.look == look && now_->images.still(flat_.under); }
         std::shared_ptr<const gs::Mesh> last_;
         std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks_;
         gs::Solid solid_, joined_; // the last one's

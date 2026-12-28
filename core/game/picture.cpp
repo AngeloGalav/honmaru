@@ -23,14 +23,14 @@ constexpr auto kPreparedTime = std::chrono::milliseconds(3);
 
 bool GamePicture::Models::look(Known& k) {
     gs::Images& images = now_->images;
-    if (!k.looks || images.changed(k.pages, k.made)) {
+    if (!k.looks || !images.still(k.under)) {
         made++;
-        k.pages.clear();
+        k.under.clear();
         auto looks = std::make_shared<std::vector<std::shared_ptr<const gs::Material>>>();
         for (const gs::MeshPart& p : k.mesh->parts)
-            looks->push_back(images.material(p, k.pages));
+            looks->push_back(images.material(p, k.under));
         const bool same = k.looks && *k.looks == *looks; // the images that came were the same ones
-        k.looks = std::move(looks), k.made = images.now();
+        k.looks = std::move(looks), images.made(k.under);
         const bool all = std::find(k.looks->begin(), k.looks->end(), nullptr) == k.looks->end();
         if (!same) {
             const bool may = all && k.splits < kSplits;
@@ -62,13 +62,13 @@ u32 GamePicture::Models::add_flat(const gs::FlatLook& look, std::span<const gs::
             const float s = look.prim & 0x100 ? c.s / wide : c.s / c.q, t = look.prim & 0x100 ? c.t / high : c.t / c.q;
             used[0][0] = std::min(used[0][0], s), used[0][1] = std::max(used[0][1], s), used[1][0] = std::min(used[1][0], t), used[1][1] = std::max(used[1][1], t);
         }
-        flat_.made = nullptr, flat_.pages.clear();
+        flat_.made = nullptr, flat_.under.clear();
         bool cut = false;
-        made = now_->images.material(part, flat_.pages, used, &cut);
+        made = now_->images.material(part, flat_.under, used, &cut);
         if (!made || made->shadow)
             return ~0u;
         if (!cut) // else it goes by these corners
-            flat_.look = look, flat_.of = now_, flat_.when = now_->images.now(), flat_.made = made;
+            flat_.look = look, flat_.of = now_, now_->images.made(flat_.under), flat_.made = made;
     }
     auto& m = to->emplace_back();
     m.what = gs::Geometry::Model::kFlat, m.look = std::move(made), m.corners.assign(corners.begin(), corners.end()), m.prim = look.prim, m.linear = look.linear;
@@ -120,7 +120,7 @@ bool GamePicture::Models::has(ByteSpan ram, u32 model) {
     const auto held = hold();
     Known& k = now_->known[model];
     if (k.sum != sum)
-        k = {sum, gs::stage_model(ram, model), 0, 0, {}, nullptr};
+        k = {sum, gs::stage_model(ram, model), 0, {}, nullptr};
     k.seen = stock_.frames;
     if (!k.mesh)
         return false;
@@ -140,8 +140,8 @@ bool GamePicture::Models::has_moving(ByteSpan ram, u32 model, gs::MovingModel& f
     const auto held = hold();
     Moving& m = now_->moving[u64(model) << 8 | which];
     const auto alike = [](const gs::MeshPart& a, const gs::MeshPart& b) { return std::memcmp(a.head, b.head, sizeof a.head) == 0 && a.prim == b.prim; };
-    if (!m.looks || now_->images.changed(m.pages, m.made) || !std::equal(m.parts.begin(), m.parts.end(), mesh->parts.begin(), mesh->parts.end(), alike)) {
-        m.pages.clear(), m.parts = mesh->parts;
+    if (!m.looks || !now_->images.still(m.under) || !std::equal(m.parts.begin(), m.parts.end(), mesh->parts.begin(), mesh->parts.end(), alike)) {
+        m.under.clear(), m.parts = mesh->parts;
         auto looks = std::make_shared<std::vector<std::shared_ptr<const gs::Material>>>();
         bool cut = false; // by the corners' places, which may be others in the next frame
         for (const gs::MeshPart& p : mesh->parts) {
@@ -151,9 +151,9 @@ bool GamePicture::Models::has_moving(ByteSpan ram, u32 model, gs::MovingModel& f
                 used[0][0] = std::min(used[0][0], at.s), used[0][1] = std::max(used[0][1], at.s);
                 used[1][0] = std::min(used[1][0], at.t), used[1][1] = std::max(used[1][1], at.t);
             }
-            looks->push_back(now_->images.material(p, m.pages, p.count && !p.scrolls ? used : nullptr, &cut));
+            looks->push_back(now_->images.material(p, m.under, p.count && !p.scrolls ? used : nullptr, &cut));
         }
-        last_ = mesh, looks_ = std::move(looks), solid_ = joined_ = {}, m.made = now_->images.now();
+        last_ = mesh, looks_ = std::move(looks), solid_ = joined_ = {}, now_->images.made(m.under);
         const bool all = std::find(looks_->begin(), looks_->end(), nullptr) == looks_->end();
         m.looks = all && !cut ? looks_ : nullptr;
         return all;
@@ -171,7 +171,7 @@ GamePicture::Models::Known* GamePicture::Models::posed(ByteSpan ram, u32 at, u32
         sum = (sum ^ rd32(ram, at + (u32(u64(bytes - 4) * k / 7) & ~3u))) * 0x9E3779B1u, sum ^= sum >> 15;
     Known& k = now_->known[at];
     if (k.sum != sum)
-        k = {sum, gs::bake(ram.subspan(at, bytes), base, offset), 0, 0, {}, nullptr};
+        k = {sum, gs::bake(ram.subspan(at, bytes), base, offset), 0, {}, nullptr};
     k.seen = stock_.frames;
     return k.mesh && (k.mesh->bones || k.mesh->pairs) ? &k : nullptr;
 }
@@ -217,7 +217,7 @@ u32 GamePicture::Models::add_rig(ByteSpan ram, const gs::ModelAt& at, const gs::
             looks.push_back(looks_), parts.push_back({known[b]->mesh, *looks_, batches[b].bone});
         }
         for (gs::Joined& j : gs::join_skins(parts, now_->texels))
-            rig.meshes.push_back({0, std::move(j.mesh), 0, 0, {}, nullptr}), rig.bones.push_back(std::move(j.bones));
+            rig.meshes.push_back({0, std::move(j.mesh), 0, {}, nullptr}), rig.bones.push_back(std::move(j.bones));
     }
     if (rig.meshes.empty())
         return 0;

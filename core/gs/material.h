@@ -35,6 +35,18 @@ constexpr u32 kKeptFrames = 1800;
 
 class Images {
   public:
+    // What some materials were made of: the tiles, 32 to a page, and what lay in them. Other pictures come and go beside them in the same page in
+    // each frame (the small ones of the hits, in stages 9 and 15), and some take turns in one place.
+    struct Under {
+        struct Used {
+            u32 tiles; // a bit each
+            u64 lay;
+        };
+        std::vector<u16> pages; // read each time, the rest only when something came to one of them
+        std::vector<Used> used; // of each page
+        u32 when = 0; // now(), when they were made or last found to be the same
+        void clear() { pages.clear(), used.clear(); }
+    };
     void clear();
     // What lies where, kept aside while something else is made of other images, and put back: what was made stays, the places are as they were.
     void keep_places();
@@ -44,13 +56,16 @@ class Images {
     bool put(ByteSpan ram, u32 at, u32 bytes);
     // One of them: rows of so many pixels; the place, the buffer's width and the format are the GS's names for where it would go.
     bool put_one(ByteSpan ram, u32 data, u32 bytes, u32 place, u32 width, u32 psm, u32 w, u32 h, u32 x, u32 y);
-    // What a part is drawn with, or null: its texture is none of these images. `pages`: where its tiles lie, added to what is there.
+    // What a part is drawn with, or null: its texture is none of these images. `under`: its tiles, added to those there.
     // `used`: the least and the greatest s and t of the part's corners, where a header may name more than the images there are.
-    std::shared_ptr<const Material> material(const MeshPart& part, std::vector<u16>& pages, const float (*used)[2] = nullptr, bool* cut = nullptr);
+    std::shared_ptr<const Material> material(const MeshPart& part, Under& under, const float (*used)[2] = nullptr, bool* cut = nullptr);
     u32 now() const { return now_; }
-    bool changed(const std::vector<u16>& pages, u32 since) const; // whether another image came to one of them
+    void made(Under& under) const; // of these tiles as they lie now
+    bool still(Under& under) const; // whether the same lies there
 
   private:
+    bool changed(const std::vector<u16>& pages, u32 since) const; // whether another image came to one of them
+    u64 lay(u32 page, u32 tiles) const;
     struct Image {
         u32 id = 0, psm = 0;
         int w = 0, h = 0;
@@ -66,7 +81,7 @@ class Images {
     struct Rect {
         int x, y, w, h;
     };
-    u64 lies(u32 place, u32 width, u32 psm, const Rect& r, std::vector<u16>& pages) const; // a sum of the tiles there, or 0: not all of them are
+    u64 lies(u32 place, u32 width, u32 psm, const Rect& r, Under& under) const; // a sum of the tiles there, or 0: not all of them are
     template <class F> void read(u32 place, u32 width, u32 psm, const Rect& r, F to) const; // to(n, image, pixel)
     struct Known {
         Ref image;
