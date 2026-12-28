@@ -639,13 +639,22 @@ struct Ring : Flock {
     void begin(const Out& out);
     void run();
 };
+// Of a field, from one frame to the next: how far its objects reach from their places, and which have a place of their own that is older than that.
+struct FieldKnown {
+    u32 at = 0, first = 0, n = 0, made = 0, next = 0;
+    bool may = false; // none of them has to be gone through while it is out of view
+    float reach = 0;
+    std::vector<u8> older;
+    static float reaches(ByteSpan ram, u32 node);
+    void look(ByteSpan ram, u32 flock);
+};
 struct Field : Flock {
     using Flock::Flock;
     F x0, x1, z0, z1, wide, deep;
     s32 shape = 0;
     V4 move;
     void begin(const Out& out);
-    void run();
+    void run(FieldKnown* known = nullptr); // with it, those that are surely out of view are only moved
 };
 
 void Ring::begin(const Out& out) {
@@ -727,7 +736,33 @@ void Field::begin(const Out& out) {
     wr32(ram, flock + 0x120, flock + 0x60);
 }
 
-void Field::run() {
+float FieldKnown::reaches(ByteSpan ram, u32 node) {
+    const Rows4 m = Rows4::ram(ram, node);
+    float c[4];
+    turned(m.r, Real4::ram(ram.subspan(rd32(ram, node + 0x84), 16).data())).to(c);
+    return std::sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]) + std::fabs(ee::to_host(rd32(ram, node + 0x70)));
+}
+void FieldKnown::look(ByteSpan ram, u32 flock) {
+    const u32 first_now = rd32(ram, flock + 0x10), n_now = rd32(ram, flock + 0x130);
+    if (at == flock && first == first_now && n == n_now && made == stage_objects_made()) { // one of them a frame again, in case they are others
+        if (!n || !may)
+            return;
+        next = next + 1 < n ? next + 1 : 0;
+        if (reaches(ram, first + 0xC0 * next) <= reach)
+            return;
+    }
+    if (at != flock || first != first_now || n != n_now)
+        older.assign(n_now, 0); // else those that are older stay so
+    at = flock, first = first_now, n = n_now, made = stage_objects_made(), next = 0, may = true, reach = 0;
+    for (u32 k = 0; k < n; k++) {
+        const u32 node = first + 0xC0 * k;
+        may = may && !(rd32(ram, rd32(ram, node + 0x84) + 0x50) & 0x400); // it scrolls while out of view (stage_fade.cpp)
+        reach = std::max(reach, reaches(ram, node));
+    }
+    reach *= 1.0001f;
+}
+
+void Field::run(FieldKnown* known) {
     const Flock& k = *this;
     const u32 flock = at;
     const s32 n = s32(rd32(ram, flock + 0x130));
@@ -755,11 +790,38 @@ void Field::run() {
                 return last;
         return last - 0x10;
     };
-    for (s32 i = 0; i < n; i++, node += 0xC0, place += 0x10) {
-        if (moves) {
-            store(ram, place, add3(load(ram, place), move));
-            wrap(place, x0, x1, wide, 0x3558D8);
-            wrap(place + 8, z0, z1, deep, 0x3558DC);
+    const auto on = [&](u32 place) {
+        store(ram, place, add3(load(ram, place), move));
+        wrap(place, x0, x1, wide, 0x3558D8);
+        wrap(place + 8, z0, z1, deep, 0x3558DC);
+    };
+    OutOfView eye;
+    u32 out = 0;
+    if (known)
+        known->look(ram, flock), eye.look(ram);
+    const bool quick = known && known->may;
+    for (s32 i = 0; i < n; i++, node += 0xC0, place += 0x10, out >>= 1) {
+        if (quick) {
+            if (i % 4 == 0) {
+                float four[16] = {};
+                for (s32 j = 0; j < 4; j++) {
+                    four[12 + j] = known->reach;
+                    if (i + j >= n)
+                        continue;
+                    const u32 its = place + 0x10 * u32(j);
+                    if (moves)
+                        on(its);
+                    for (u32 c = 0; c < 3; c++)
+                        four[4 * c + u32(j)] = ee::to_host(rd32(ram, its + 4 * c));
+                }
+                out = eye.hidden(four);
+            }
+            if (out & 1) {
+                known->older[size_t(i)] |= moves;
+                continue;
+            }
+        } else if (moves) {
+            on(place);
         }
         const F x = k.f(place), z = k.f(place + 8);
         if (shape == 1 && !(z < k.f(0x3558E0))) {
@@ -773,9 +835,11 @@ void Field::run() {
             if (x * (left + past) < ee::madd(k.f(e) * left, k.f(e + 0x10), past))
                 continue;
         }
-        if (moves) {
+        if (moves || (quick && known->older[size_t(i)])) {
             store(ram, node + 0x30, load(ram, place));
             k.centre(node);
+            if (quick)
+                known->older[size_t(i)] = 0;
         }
         if (k.seen(node))
             k.link(node);
@@ -869,11 +933,13 @@ struct FlocksBeside {
     std::span<u8> ram;
     std::vector<Ring> rings;
     std::vector<Field> fields;
+    std::vector<FieldKnown> known; // of each
     std::vector<u32> missed;
 
     void start(std::span<u8> all, const Out& out) { // in their turn
         ram = all, rings.clear(), fields.clear(), missed.clear();
         each_flock(ram, [&](u32 flock) { is_ring(ram, flock) ? rings.emplace_back(out, flock).begin(out) : fields.emplace_back(out, flock).begin(out); });
+        known.resize(std::max(known.size(), fields.size()));
         unseen = s_unseen, going = true;
         t4r::side().start(Side::kFlocks, 1, [this](u32) { work(); });
     }
@@ -882,8 +948,9 @@ struct FlocksBeside {
         to->group(gs::ModelSink::kFlocks);
         auto ring = rings.begin();
         auto field = fields.begin();
+        auto of = known.begin();
         each_flock(ram, [&](u32 flock) {
-            is_ring(ram, flock) ? (ring++)->run() : (field++)->run();
+            is_ring(ram, flock) ? (ring++)->run() : (field++)->run(&*of++);
             draw(flock + 0x60);
         });
     }

@@ -114,34 +114,37 @@ void StageWalk::begin(ByteSpan ram) {
         make(ram);
         break;
     }
+    eye_.look(ram);
+}
+
+void OutOfView::look(ByteSpan ram) {
     const auto f = [&](u32 at) { return ee::to_host(rd32(ram, at)); };
     for (u32 r = 0; r < 4; r++)
         for (u32 k = 0; k < 3; k++)
-            eye_.view[r][k] = f(kView + 16 * r + 4 * k);
+            view[r][k] = f(kView + 16 * r + 4 * k);
     for (u32 s = 0; s < 2; s++) {
         for (u32 k = 0; k < 3; k++)
-            eye_.sides[s][k] = f(kPlanes + 0x30 * s + 4 * k);
-        eye_.size[s] = 1 + std::fabs(eye_.sides[s][0]) + std::fabs(eye_.sides[s][1]) + std::fabs(eye_.sides[s][2]);
+            sides[s][k] = f(kPlanes + 0x30 * s + 4 * k);
+        size[s] = 1 + std::fabs(sides[s][0]) + std::fabs(sides[s][1]) + std::fabs(sides[s][2]);
     }
-    eye_.near = f(kNear);
-    eye_.shift = 1 + 1e-5f * (std::fabs(eye_.view[3][0]) + std::fabs(eye_.view[3][1]) + std::fabs(eye_.view[3][2]));
+    near = f(kNear);
+    shift = 1 + 1e-5f * (std::fabs(view[3][0]) + std::fabs(view[3][1]) + std::fabs(view[3][2]));
 }
 
 // The game's test (stage_fade.md §2, 4) with room for what is lost in the sums: a few in ten million of the numbers' sizes, against one in a hundred thousand and
 // one more here.
-u32 StageWalk::hidden(u32 k) const {
-    const float* const p = &place_[4 * size_t(k)];
+u32 OutOfView::hidden(const float* p) const {
 #if defined(__ARM_NEON)
     const float32x4_t x = vld1q_f32(p), y = vld1q_f32(p + 4), z = vld1q_f32(p + 8), reach = vld1q_f32(p + 12);
     const auto along = [&](u32 c) {
-        return vaddq_f32(vmlaq_n_f32(vmlaq_n_f32(vmulq_n_f32(x, eye_.view[0][c]), y, eye_.view[1][c]), z, eye_.view[2][c]), vdupq_n_f32(eye_.view[3][c]));
+        return vaddq_f32(vmlaq_n_f32(vmlaq_n_f32(vmulq_n_f32(x, view[0][c]), y, view[1][c]), z, view[2][c]), vdupq_n_f32(view[3][c]));
     };
     const float32x4_t a = vabsq_f32(along(0)), b = vabsq_f32(along(1)), c = along(2);
-    const float32x4_t room = vaddq_f32(vmulq_n_f32(vaddq_f32(vaddq_f32(vabsq_f32(x), vabsq_f32(y)), vabsq_f32(z)), 1e-5f), vdupq_n_f32(eye_.shift));
-    uint32x4_t out = vcltq_f32(vaddq_f32(vaddq_f32(c, reach), room), vdupq_n_f32(eye_.near));
+    const float32x4_t room = vaddq_f32(vmulq_n_f32(vaddq_f32(vaddq_f32(vabsq_f32(x), vabsq_f32(y)), vabsq_f32(z)), 1e-5f), vdupq_n_f32(shift));
+    uint32x4_t out = vcltq_f32(vaddq_f32(vaddq_f32(c, reach), room), vdupq_n_f32(near));
     for (u32 s = 0; s < 2; s++) {
-        const float32x4_t d = vmlsq_n_f32(vmlsq_n_f32(vmulq_n_f32(c, eye_.sides[s][2]), a, eye_.sides[s][0]), b, eye_.sides[s][1]);
-        out = vorrq_u32(out, vcltq_f32(vaddq_f32(vaddq_f32(d, reach), vmulq_n_f32(room, eye_.size[s])), vdupq_n_f32(0)));
+        const float32x4_t d = vmlsq_n_f32(vmlsq_n_f32(vmulq_n_f32(c, sides[s][2]), a, sides[s][0]), b, sides[s][1]);
+        out = vorrq_u32(out, vcltq_f32(vaddq_f32(vaddq_f32(d, reach), vmulq_n_f32(room, size[s])), vdupq_n_f32(0)));
     }
     static const uint32_t kBits[4] = {1, 2, 4, 8};
     const uint32x4_t bits = vandq_u32(out, vld1q_u32(kBits));
@@ -151,11 +154,11 @@ u32 StageWalk::hidden(u32 k) const {
     u32 bits = 0;
     for (u32 j = 0; j < 4; j++) {
         const float x = p[j], y = p[4 + j], z = p[8 + j], reach = p[12 + j];
-        const auto along = [&](u32 c) { return x * eye_.view[0][c] + y * eye_.view[1][c] + z * eye_.view[2][c] + eye_.view[3][c]; };
-        const float a = std::fabs(along(0)), b = std::fabs(along(1)), c = along(2), room = (std::fabs(x) + std::fabs(y) + std::fabs(z)) * 1e-5f + eye_.shift;
-        bool out = c + reach + room < eye_.near;
+        const auto along = [&](u32 c) { return x * view[0][c] + y * view[1][c] + z * view[2][c] + view[3][c]; };
+        const float a = std::fabs(along(0)), b = std::fabs(along(1)), c = along(2), room = (std::fabs(x) + std::fabs(y) + std::fabs(z)) * 1e-5f + shift;
+        bool out = c + reach + room < near;
         for (u32 s = 0; s < 2; s++)
-            out |= c * eye_.sides[s][2] - a * eye_.sides[s][0] - b * eye_.sides[s][1] + reach + room * eye_.size[s] < 0;
+            out |= c * sides[s][2] - a * sides[s][0] - b * sides[s][1] + reach + room * size[s] < 0;
         bits |= u32(out) << j;
     }
     return bits;

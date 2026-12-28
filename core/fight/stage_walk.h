@@ -19,6 +19,13 @@ u32 stage_objects_made();   // another number after each of these and of the nex
 void stage_object_touched(ByteSpan ram, u32 node);
 void stage_object_show(std::span<u8> ram, u32 node, u8 shown); // its word of whether it is there at all, which counts as a touch
 
+// The frame's camera, for spheres in the world that are surely out of view.
+struct OutOfView {
+    float view[4][3], sides[2][3], size[2], near, shift;
+    void look(ByteSpan ram);
+    u32 hidden(const float* p) const; // of four, a bit each: p has four x, four y, four z, and how far each reaches
+};
+
 // The objects of the list at `root` (draw_nodes.md's), pass 0, that may be in view, in the list's order: `each(node)` for every one of them,
 // which has to leave the object's word of whether it is seen. The others have it cleared.
 class StageWalk {
@@ -59,7 +66,7 @@ class StageWalk {
     static Record record(ByteSpan ram, u32 node);
     void make(ByteSpan ram);
     bool always(u32 node) const;
-    u32 hidden(u32 k) const;  // of the four from k on: a bit for each that is surely out of view
+    u32 hidden(u32 k) const { return eye_.hidden(&place_[4 * size_t(k)]); } // of the four from k on
 #if defined(T4R_CHECK_WALK)
     void skipped(std::span<u8> ram, u32 k);
 #else
@@ -73,9 +80,7 @@ class StageWalk {
     std::vector<float> place_; // four x, four y, four z, four reaches, and so on
     std::vector<u32> node_;
     std::vector<u8> state_;
-    struct {
-        float view[4][3], sides[2][3], size[2], near, shift;
-    } eye_{};
+    OutOfView eye_{};
 };
 
 } // namespace t4r::fight
