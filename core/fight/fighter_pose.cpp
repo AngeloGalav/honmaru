@@ -147,9 +147,9 @@ struct People {
     Looked fighters;
     vec::Mat view;
     u32 near_at = 0, depth = 0;
-    Person who[32];
+    Person who[80]; // the airport has some 60
     u32 rows = 0; // each a part of the work: those with the same bones
-    s32 first[32]; // of each; -1: done already
+    s32 first[80]; // of each; -1: done already
 };
 T4R_THREAD_LOCAL People s_people;
 
@@ -345,14 +345,20 @@ void fighter_root_place(std::span<u8> ram, u32 f, u32 sp) {
     put(ram, f + 0x1C, real(ram, f + 0x1C) + (x * s - z * c));
 }
 
-void fighter_pose_sample(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 sp) {
+namespace {
+
+void sample_begin(std::span<u8> ram, StepCall call, u32 f) {
     const Out out{ram, call};
-    const u32 q = rd32(ram, rd32(ram, f + 0xF0C) + 0x2C); // the pose's quads
     if (out(0x25C028) != 0) {
         wr32(ram, f + 0xDB4, rd32(ram, f + 0xDB0));
         wr32(ram, f + 0xDB8, rd32(ram, f + 0xDB0));
     }
     out(0x255E78, {f});
+}
+
+void sample_rest(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 sp) {
+    const Out out{ram, call};
+    const u32 q = rd32(ram, rd32(ram, f + 0xF0C) + 0x2C); // the pose's quads
     const u32 motion = rd32(ram, f + 0xBC);
     const F one = F::raw(kOne);
     out(0x259AA0, {rd32(ram, motion), q, f, rd32(ram, motion + 0x28) >> 31}, {(real(ram, f + 0xA4) - one).bits});
@@ -427,7 +433,7 @@ void fighter_pose_sample(std::span<u8> ram, StepCall call, u32 f, u32 still, u32
                 vec::lerp4_to(ram, a, b, a, t);
         }
     }
-    const u32 drawn = s_people.drawn; // those come after, in person_drawn
+    const u32 drawn = call == hook_call_f ? s_people.drawn : 0; // those come after, in person_drawn
     for (u32 k = kBones; k-- > 0;)
         if ((drawn >> k & 1) == 0)
             quat_matrix(ram, m + 0x40 * k, now + 0x10 * rd16(ram, kQuads + 2 * k));
@@ -436,6 +442,13 @@ void fighter_pose_sample(std::span<u8> ram, StepCall call, u32 f, u32 still, u32
         out(0x18DE08, {m + 0x80, m + 0x80, sp + 0x20});
     }
     wr32(ram, pose + 0x48, 1);
+}
+
+} // namespace
+
+void fighter_pose_sample(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 sp) {
+    sample_begin(ram, call, f);
+    sample_rest(ram, call, f, still, sp);
 }
 
 // ---- the floor, the head, the lights ---------------------------------------------------------------------
@@ -882,7 +895,47 @@ void people_over(std::span<u8> ram) {
     it.on = false, it.n = it.rows = 0;
 }
 
-void fighter_pose_frame(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 sp) {
+namespace {
+
+// After the motion: the floor, the head, the bones in the world.
+void bones_placed(std::span<u8> ram, StepCall call, u32 g, u32 f, u32 still) {
+    const Out out{ram, call};
+    const u32 pose = rd32(ram, f + 0xF0C);
+    if (out(0x25C028) != 0)
+        out(0x25A498, {f, still});
+    out(0x257D88, {g, f, still});
+    if (out(0x25C028) != 0) {
+        const u32 parents = rd32(ram, pose + 0x1C), n = rd16(ram, pose + 0x18), local = rd32(ram, pose + 0x20), world = rd32(ram, pose + 0x24);
+        vec::mat_mul_to(ram, world, f + 0xDD0, local);
+        for (u32 k = 1; k < n; k++)
+            vec::mat_mul_to(ram, world + 0x40 * k, world + 0x40 * rd16(ram, parents + 2 * k), local + 0x40 * k);
+    }
+}
+void pose_frame(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 sp, bool placed);
+
+} // namespace
+
+bool pose_goes_apart(ByteSpan ram, u32 f) {
+    // Of a motion whose poses are kept (motion_pose_sample), some may still have to be worked out, into what all share.
+    const u32 id = rd32(ram, rd32(ram, f + 0xBC)), kept = rd32(ram, 0x357BF8);
+    for (s32 k = 0; k < word(ram, 0x357464); k++)
+        if (rd32(ram, kept + 8 * u32(k)) == id)
+            return false;
+    return demo_active(ram) && rd32(ram, f + 0x4C) != 5 && half(ram, rd32(ram, f + 0xF0C) + 0x14) == 0;
+}
+void pose_begin(std::span<u8> ram, StepCall call, u32 f) { sample_begin(ram, call, f); }
+void pose_middle(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 sample_sp) {
+    sample_rest(ram, call, f, still, sample_sp);
+    bones_placed(ram, call, f, f, still);
+}
+void pose_end(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 sp) { pose_frame(ram, call, f, still, sp, true); }
+
+void fighter_pose_frame(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 sp) { pose_frame(ram, call, f, still, sp, false); }
+
+namespace {
+
+// `placed`: pose_middle was here.
+void pose_frame(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 sp, bool placed) {
     const Out out{ram, call};
     u32 g = f; // whose motion it is
     bool follows = false;
@@ -918,7 +971,7 @@ void fighter_pose_frame(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 
             out(0x25A158, {f});
         }
     }
-    if (!follows)
+    if (!follows && !placed)
         sample(f);
     const u32 whose = rd32(ram, g + 0xF0C), drawn = draws ? only_drawn(ram, call, whose) : 0;
     // What is only drawn, once its bones' places are there: beside the game, or at once.
@@ -960,16 +1013,9 @@ void fighter_pose_frame(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 
         if (half(ram, pose + 0x14) == 1)
             wr32(ram, pose + 0x10, 0);
     } else {
-        if (out(0x25C028) != 0)
-            out(0x25A498, {f, still});
-        out(0x257D88, {g, f, still});
+        if (!placed)
+            bones_placed(ram, call, g, f, still);
         const u32 parents = rd32(ram, pose + 0x1C), n = rd16(ram, pose + 0x18), root = f + 0xDD0;
-        if (out(0x25C028) != 0) { // the bones in the world
-            const u32 local = rd32(ram, pose + 0x20), world = rd32(ram, pose + 0x24);
-            vec::mat_mul_to(ram, world, root, local);
-            for (u32 k = 1; k < n; k++)
-                vec::mat_mul_to(ram, world + 0x40 * k, world + 0x40 * rd16(ram, parents + 2 * k), local + 0x40 * k);
-        }
         if (!exact_picture && call == hook_call_f && dispatch_unwatched() && draws && !follows && demo_active(ram)) {
             draw(0, 0); // the bones in the world are the game's, those on the screen are not
         } else {
@@ -993,6 +1039,8 @@ void fighter_pose_frame(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 
     if (out(0x25C028) != 0)
         out(0x1B89C8, {f});
 }
+
+} // namespace
 
 void extra_wall_push(std::span<u8> ram, StepCall call, u32 f, u32 sp) {
     const Out out{ram, call};

@@ -4,6 +4,7 @@
 #include "fight/body_pose.h"
 #include "fight/demo.h"
 #include "fight/direct.h"
+#include "fight/fighter_pose.h"
 #include "fight/fighter_state.h"
 #include "fight/frame.h"
 #include "fight/keyframe.h"
@@ -24,7 +25,7 @@ namespace t4r::fight {
 namespace {
 
 constexpr u32 kUnwritten = 0x7FC0DEAD;               // what the helper's memory is full of before: what it does not write stays, there
-constexpr u32 kLower = 0x4000, kDepth = 0x4C0;       // the helper's stack is so far below, and so deep
+constexpr u32 kLower = 0x4000, kDepth = 0x4C0, kPosesDepth = 0x800; // the helper's stack is so far below, and so deep: for a motion, for poses
 constexpr u32 kRootFrame = 0xC0, kSkeletonFrame = 0x110; // the frames of 0x1833D0 and 0x183170
 
 // The work areas' copies, below that stack, one after the other.
@@ -39,7 +40,7 @@ constexpr u32 areas_size() {
         n += a.size;
     return n;
 }
-constexpr u32 kCopies = 2 * kRows + areas_size(), kAll = kCopies + kDepth;
+constexpr u32 kCopies = 2 * kRows + areas_size();
 
 enum class Left { kPump, kApply, kSolve }; // what the game goes on with
 
@@ -51,11 +52,15 @@ struct Step {
     u32 rows[2] = {};  // values in each row
     MotionWork work;
     Left left = Left::kPump;
-    u8 kept[kAll];     // what lay where the helper works
+    u32 depth = kDepth;
+    PosesBeside poses;
+    u32 player = 0;    // whom the heads of `poses` look at
+    u8 kept[kCopies + kPosesDepth]; // what lay where the helper works
+    u32 all() const { return kCopies + depth; }
 };
 T4R_THREAD_LOCAL Step s_step;
 
-u32 own_low(const Step& it) { return it.sp - kLower - kAll; }
+u32 own_low(const Step& it) { return it.sp - kLower - it.all(); }
 
 u32 beside(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf);
 u32 beside3(std::span<u8> ram, u32 addr, const u32* a, u32 n) { return beside(ram, addr, a, n, nullptr, 0); }
@@ -167,6 +172,33 @@ u32 beside(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 n
         counted(a[0], a[4]);
         return motion_frame_values(ram, a[0], a[1], a[2], s32(a[3]), s32(a[4]), work);
     }
+    // A pose's (fighter_pose.cpp).
+    case 0x25C028: return demo_active(ram) ? 1 : 0;
+    case 0x25C068: return s_step.player;
+    case 0x259AA0: {
+        const Down own(0x80);
+        return motion_pose_sample(ram, beside, a[0], a[1], a[2], a[3], f[0]), 0;
+    }
+    case 0x259C88: return beside(ram, 0x1847D0, a, n, f, nf); // none of this motion is kept (pose_goes_apart)
+    case 0x255DE0: return copy_30f_e60_c0_e78(ram, a[0]);
+    case 0x25A158: {
+        const Down own(0x70);
+        return fighter_root_place(ram, a[0], own.sp()), 0;
+    }
+    case 0x25A498: {
+        const Down own(0x50);
+        return fighter_floor_follow(ram, beside, a[0], a[1]), 0;
+    }
+    case 0x257D88: {
+        const Down own(0x130);
+        return fighter_head_turn(ram, beside, a[0], a[1], a[2], own.sp()), 0;
+    }
+    case 0x1BB590: return u32(flow_state(ram));
+    case 0x197DB8: return flow_get_357784(ram);
+    case 0x1D5750: return vec::vec_mat_to(ram, a[0], a[1], a[2]), 0;
+    case 0x2518B0: return vec::vec_mat_rigid_inverse_to(ram, a[0], a[1], a[2]), 0;
+    case 0x1D5CD0: return sdk::rot_z_compose(ram, a[0], a[1], f[0]), 0;
+    case 0x1D6918: return sdk::rot_y_transpose_write(ram, a[0], f[0]), 0;
     default: (void)n, (void)nf; throw FormatError("second motion: a call it does not know");
     }
 }
@@ -197,17 +229,12 @@ bool fits(ByteSpan ram, u32 f) {
     return rd32(ram, 0x357BD8 + 4 * side) == 0 || channels(0xEE0, 0xED4, 0xED8) <= 10;
 }
 
-} // namespace
-
-bool second_motion_start(std::span<u8> ram, u32 fighter, u32 sp, MotionCall call) {
-    // In Tekken Force a head may look at where a fighter stands, not at its bones.
-    if (call != hook_call_f || !side().idle() || !dispatch_unwatched() || demo_active(ram) || rd32(ram, kFighterReset) != 0 || !fits(ram, fighter))
-        return false;
-    Step& it = s_step;
-    it.ram = ram, it.fighter = fighter, it.sp = sp;
+// The helper's memory, made ready; and put where the original leaves it, when it is over.
+void set_out(Step& it, std::span<u8> ram, u32 sp, u32 depth) {
+    it.ram = ram, it.sp = sp, it.depth = depth;
     const u32 low = own_low(it);
-    std::memcpy(it.kept, ram.data() + low, kAll);
-    for (u32 k = 0; k < kAll; k += 4)
+    std::memcpy(it.kept, ram.data() + low, it.all());
+    for (u32 k = 0; k < it.all(); k += 4)
         wr32(ram, low + k, kUnwritten);
     u32 at = low;
     it.work.rows = at, it.work.next_rows = at + kRows, at += 2 * kRows;
@@ -215,17 +242,9 @@ bool second_motion_start(std::span<u8> ram, u32 fighter, u32 sp, MotionCall call
     it.work.root = at, it.work.pose = at + (kMotionWork.pose - kMotionWork.root), at += kAreas[1].size;
     it.work.extra = at, it.work.hand = at + (kMotionWork.hand - kMotionWork.extra), at += kAreas[2].size;
     it.work.costume = at;
-    side().start(Side::kMotion, 1, [&it](u32) {
-        const ee::Chopping chopping;
-        const Vf9Lane own;
-        run(it);
-    });
-    return true;
 }
-
-void second_motion_over(std::span<u8> ram) {
-    side().over(Side::kMotion);
-    Step& it = s_step;
+void bring_back(Step& it) {
+    const std::span<u8> ram = it.ram;
     const u32 low = own_low(it);
     std::memcpy(ram.data() + kMotionWork.rows, ram.data() + it.work.rows, 2 * it.rows[0]);
     std::memcpy(ram.data() + kMotionWork.next_rows, ram.data() + it.work.next_rows, 2 * it.rows[1]);
@@ -237,9 +256,31 @@ void second_motion_over(std::span<u8> ram) {
     u32 at = low + 2 * kRows;
     for (const Area& a : kAreas)
         put(a.at, at, a.size), at += a.size;
-    put(it.sp - kDepth, at, kDepth);
-    std::memcpy(ram.data() + low, it.kept, kAll);
+    put(it.sp - it.depth, at, it.depth);
+    std::memcpy(ram.data() + low, it.kept, it.all());
     Vf9Lane::join();
+}
+
+} // namespace
+
+bool second_motion_start(std::span<u8> ram, u32 fighter, u32 sp, MotionCall call) {
+    // In Tekken Force a head may look at where a fighter stands, not at its bones.
+    if (call != hook_call_f || !side().idle() || !dispatch_unwatched() || demo_active(ram) || rd32(ram, kFighterReset) != 0 || !fits(ram, fighter))
+        return false;
+    Step& it = s_step;
+    it.fighter = fighter;
+    set_out(it, ram, sp, kDepth);
+    side().start(Side::kMotion, 1, [&it](u32) {
+        const ee::Chopping chopping;
+        const Vf9Lane own;
+        run(it);
+    });
+    return true;
+}
+void second_motion_over(std::span<u8> ram) {
+    side().over(Side::kMotion);
+    Step& it = s_step;
+    bring_back(it);
     // The rest, where the original's frames are.
     const u32 f = it.fighter, root = it.sp - kRootFrame;
     dispatch_set_sp(root);
@@ -255,6 +296,26 @@ void second_motion_over(std::span<u8> ram) {
         skeleton_solve(ram, f, hook_call_f);
     }
     dispatch_set_sp(it.sp);
+}
+
+void poses_beside_start(std::span<u8> ram, const PosesBeside& of, u32 sp) {
+    Step& it = s_step;
+    it.poses = of, it.player = demo_pad_fighters(ram);
+    set_out(it, ram, sp, kPosesDepth);
+    side().start(Side::kPoses, 1, [&it](u32) {
+        const ee::Chopping chopping;
+        const Vf9Lane own;
+        it.at = it.sp - kLower;
+        it.rows[0] = it.rows[1] = 0;
+        const Down pose(0x190), sample(0x110); // of 0x25ABA0 and 0x25A5D0
+        for (u32 k = 0; k < it.poses.n; k++)
+            pose_middle(it.ram, beside, it.poses.f[k], it.poses.still, sample.sp());
+    });
+}
+
+void poses_beside_over(std::span<u8>) {
+    side().over(Side::kPoses);
+    bring_back(s_step);
 }
 
 } // namespace t4r::fight

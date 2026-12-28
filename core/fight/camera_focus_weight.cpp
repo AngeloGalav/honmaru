@@ -9,9 +9,11 @@
 
 #include "base/ee_float.h"
 #include "fight/demo.h"
+#include "fight/dispatch.h"
 #include "fight/fighter_pose.h"
 #include "fight/fighters.h"
 #include "fight/frame.h"
+#include "fight/second_motion.h"
 #include "fight/vec4.h"
 #include "sdk/atan2.h"
 #include "sdk/fmod.h"
@@ -56,7 +58,7 @@ void camera_focus_weight(std::span<u8> ram, u32 sp,
 
     // The gate, one logic behind four unrolled copies (spec §4). It only guards the 0x25ABA0
     // call: every "skip" target continues with whatever the loop has left to do.
-    auto gate = [&](u32 f) {
+    auto due = [&](u32 f) {
         const u32 slot = rd32(ram, f + 0xF0C); // the lw in the demo_active jal's delay slot
         const bool demo = demo_active(ram) != 0;
         bool b = false;
@@ -76,6 +78,11 @@ void camera_focus_weight(std::span<u8> ram, u32 sp,
             // callee runs, and 0x25ABA0's return value is discarded.
             const u32 mv = rd16(ram, rd32(ram, f + 0xC0));
             wr16(ram, slot + 0x16, u16(mv));
+        }
+        return b;
+    };
+    auto gate = [&](u32 f) {
+        if (due(f)) {
             const u32 args[2] = {f, s4};
             call(ram, 0x0025ABA0, args, 2);
         }
@@ -89,15 +96,77 @@ void camera_focus_weight(std::span<u8> ram, u32 sp,
         const s32 count = s32(fighter_count(ram));
         const s32 sub = s32(flow_submode(ram));
         auto demo_loop = [&](u32 f22, u32 f20) {
-            for (s32 n = count; n > 0; n--, f += 0xF20) {
+            const auto weigh = [&](u32 f) {
                 vec::vec_mat_to(ram, sp, cam, f + 0xE00);
                 const u32 y = ee::sub(rd32(ram, sp + 8), f22);
                 wr32(ram, sp + 8, y);
                 wr32(ram, rd32(ram, f + 0xF0C) + 0x4C,
                      ee::compare(f20, y) < 0 ? k1 : ee::div(y, f20));
-                gate(f);
+                return y;
+            };
+            const auto hide = [&](u32 f, u32 y) {
                 if (ee::compare(y, 0) <= 0 && !person_hidden(rd32(ram, f + 0xF0C))) // c.le.s f0, f21 with f21 = 0
                     wr32(ram, rd32(ram, f + 0xF0C) + 0x10, 0);
+            };
+            // With a helper: the last half of those to be posed are most of the way posed beside the others (second_motion.h), once the player's, whom
+            // they look at, is. A pose goes by no other's.
+            struct Later {
+                u32 f, y, frame[4];
+                bool posed;
+            };
+            constexpr s32 kMost = s32(PosesBeside::kMost);
+            Later later[kMost];
+            PosesBeside beside;
+            s32 own = count, player = -1; // those done here; the player's place among them
+            if (count > 2 && count <= kMost && call == static_cast<decltype(call)>(hook_call) && people_may() && dispatch_unwatched()) {
+                const u32 at = demo_pad_fighters(ram) - f;
+                player = at < 0xF20u * u32(count) ? s32(at / 0xF20) : -1;
+                bool is[kMost], apart = true;
+                s32 all = 0, half = 0;
+                for (s32 k = 0; k < count; k++)
+                    all += is[k] = due(f + 0xF20 * u32(k));
+                while (own > player + 1 && (half + 1) * 2 <= all) {
+                    own--;
+                    half += is[own], apart &= !is[own] || pose_goes_apart(ram, f + 0xF20 * u32(own));
+                }
+                if (half == 0 || !apart)
+                    own = count;
+                const u32 was = dispatch_sp();
+                dispatch_set_sp(sp - 0x190 - 0x110); // the frames of 0x25ABA0 and 0x25A5D0
+                for (s32 k = own; k < count; k++) {
+                    Later& it = later[k - own];
+                    it.f = f + 0xF20 * u32(k), it.y = weigh(it.f), it.posed = is[k];
+                    for (u32 i = 0; i < 4; i++)
+                        it.frame[i] = rd32(ram, sp + 4 * i);
+                    if (it.posed)
+                        pose_begin(ram, hook_call_f, it.f), beside.f[beside.n++] = it.f;
+                }
+                dispatch_set_sp(was);
+                beside.still = s4;
+            }
+            for (s32 k = 0; k < own; k++, f += 0xF20) {
+                if (beside.n && k == player + 1)
+                    poses_beside_start(ram, beside, sp);
+                const u32 y = weigh(f);
+                gate(f);
+                hide(f, y);
+            }
+            if (beside.n) {
+                if (own == player + 1)
+                    poses_beside_start(ram, beside, sp);
+                poses_beside_over(ram);
+            }
+            for (s32 k = 0; k < count - own; k++) {
+                const Later& it = later[k];
+                for (u32 i = 0; i < 4; i++)
+                    wr32(ram, sp + 4 * i, it.frame[i]);
+                if (it.posed) {
+                    const u32 was = dispatch_sp();
+                    dispatch_set_sp(sp - 0x190);
+                    pose_end(ram, hook_call_f, it.f, s4, sp - 0x190);
+                    dispatch_set_sp(was);
+                }
+                hide(it.f, it.y);
             }
         };
         if (sub == 0x13)

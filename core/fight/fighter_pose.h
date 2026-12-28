@@ -12,6 +12,12 @@ namespace t4r::fight {
 // fn @ 0x25ABA0(f, still): the whole pose. Members of a Tekken Force row (kind 5) repeat their
 // leader's. `still` keeps the head and the ground height as they were.
 void fighter_pose_frame(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 sp);
+// The same in three parts, for a fighter of whom pose_goes_apart: the middle, most of it, touches only the fighter's own memory and reads the place of the
+// player's (demo_pad_fighters). Its calls have to work beside the game (second_motion.h); `sample_sp` is 0x25A5D0's frame.
+bool pose_goes_apart(ByteSpan ram, u32 f);
+void pose_begin(std::span<u8> ram, StepCall call, u32 f);
+void pose_middle(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 sample_sp);
+void pose_end(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 sp);
 // What is only drawn of the people behind the fight may be done beside the game: after people_may(true) the poses leave it, people_start begins it,
 // and nothing reads the people's bones or pose +0x10 before people_over. person_hidden: +0x10 is to be 0 in the end; false if the pose is done.
 void people_may(bool may);
