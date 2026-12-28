@@ -109,6 +109,10 @@ class Painter {
     virtual bool silhouettes() { return false; }
     virtual bool joins() { return true; } // whether what is drawn alike may come joined (gs/join.h): a fighter in few meshes, a stage's model in fewer parts; else as the game has them
     virtual bool solids() { return false; } // whether it knows DrawState::layer: without it a stage's models come as the game draws them
+    // Whether the parts of a stage's models that lie wholly beside the picture (gs/mesh.h, PartSight) may be left out: mesh() does not get them. Of those that
+    // would have left a depth and been blended, left_out() tells in their place among the others, for a painter that counts what lies over what.
+    virtual bool leaves_out() { return false; }
+    virtual void left_out(const DrawState& state, const Mesh& mesh, const MeshPart& part, const MeshPlace& place) { (void)state, (void)mesh, (void)part, (void)place; }
     virtual bool blocks() { return false; } // whether it takes Texture::blocks
     virtual void mesh(const DrawState& state, const Mesh& mesh, const MeshPart& part, const MeshPlace& place) { (void)state, (void)mesh, (void)part, (void)place; }
     // A texture and its palette that a later picture will draw with, told while there is time (a fight's, during the VS screen): the same objects as

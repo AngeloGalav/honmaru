@@ -216,6 +216,24 @@ void Geometry::marked(u32 number) {
             draw(one);
 }
 
+// A model some or all of which is beside the picture; `in` is its place in the window.
+void Geometry::beside(const Model& m, const MeshPlace& p, const MeshPlace& in, const PartSight& sight, bool all) {
+    const Mesh& mesh = *m.mesh;
+    for (size_t k = 0; k < mesh.parts.size(); k++) {
+        const MeshPart& part = mesh.parts[k];
+        const auto& look = (*m.looks)[k];
+        if (look && (all || sight.of(mesh.boxes[k]) == PartSight::kNone))
+            gs_.left_out(look, mesh, part, in);
+        else if (!look)
+            gs_.mesh(mesh, part, p, m.at);
+        else if (part.shade < 0 || (gs_.shades(mesh.shades[size_t(part.shade)]) && !cut_before_shade(mesh, part, p, m.at)))
+            gs_.whole(look, mesh, part, in);
+        else
+            gs_.mesh(look, mesh, part, p, m.at, false);
+    }
+    turns(mesh.calls);
+}
+
 void Geometry::draw(const Model& m) {
     if (m.what == Model::kFlat) {
         T4R_PROBE(kFlats);
@@ -245,6 +263,13 @@ void Geometry::draw(const Model& m) {
     MeshPlace in; // the same in the window's pixels, for the parts that go whole
     bool made = false;
     u64 window = 0;
+    // What lies wholly beside the picture is not given to the painter: it would draw nothing.
+    if (taken && !flat && m.looks && !m.mesh->boxes.empty() && gs_.leaves_out()) {
+        in = p, Gs::to_window(in, window = gs_.window()), made = true;
+        const PartSight each = gs_.sight(in);
+        if (const PartSight::Sight all = each.of(m.mesh->round); all != PartSight::kAll)
+            return beside(m, p, in, each, all == PartSight::kNone);
+    }
     for (const MeshPart& part : m.mesh->parts)
     {
         const bool whole = taken && (part.shade < 0 || (gs_.shades(m.mesh->shades[size_t(part.shade)]) && !cut_before_shade(*m.mesh, part, p, m.at)));

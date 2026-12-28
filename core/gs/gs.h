@@ -61,6 +61,18 @@ class Gs {
     // The same for a part that the painter takes whole; `at` is in the window's pixels already (`window`), once for all parts of a model.
     void whole(const std::shared_ptr<const Material>& made, const Mesh& m, const MeshPart& part, const MeshPlace& at);
     u64 window() const { return regs.ctx[0].xyoffset; }
+    // What a model at `at` shows of itself there, with some pixels to spare: its place is to_window()'s.
+    PartSight sight(const MeshPlace& at) const {
+        constexpr float room = 16;
+        const u64 s = regs.ctx[0].scissor;
+        return {at.clip, float(s & 2047) - room, float(s >> 32 & 2047) - room, float(s >> 16 & 2047) + 1 + room, float(s >> 48 & 2047) + 1 + room};
+    }
+    bool leaves_out() const { return painter_->leaves_out(); }
+    void left_out(const std::shared_ptr<const Material>& made, const Mesh& m, const MeshPart& part, const MeshPlace& at) {
+        if (made->blend || made->layer)
+            if (const DrawState* const s = look_drawn(made).get(); s && s->zwrite && !part.backdrop)
+                painter_->left_out(*s, m, part, at);
+    }
     static void to_window(MeshPlace& at, u64 xyoffset);
     void mesh(const std::shared_ptr<const Material>& look, const Mesh& m, const MeshPart& part, const MeshPlace& place, const ModelAt& lit, bool taken);
     void sync();                                        // draw what is queued and write the surfaces back

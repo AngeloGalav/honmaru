@@ -62,6 +62,14 @@ batch did. The order is another one: what hides all behind it first, then what l
 A stage's model that shows whole and is not turned comes with its parts of one look joined too (`join_parts`), where no view can show which was drawn first: it is another mesh with another id, the same corners, and fewer parts. The Vita's recorder steps the depth by how many blended
 layers a model had so far; with fewer of them, edges where two far surfaces are nearly as deep move by two or three pixels.
 
+## Parts beside the picture (`Painter::leaves_out`, 2026-12-28)
+
+A painter that answers yes to `leaves_out()` does not get the parts of a stage's models that lie wholly beside the picture or behind the eye (`PartSight`, `core/gs/mesh.h`). The default is no: all of them come, as before. Fighters, silhouettes and
+meshes of one frame always come.
+
+Such a part has no pixel, but a painter that counts the layers of a place to lift them apart has to count it all the same, or what comes after lies at another depth. `left_out()` tells those that count, blended or solid of a blended model and
+leaving a depth, in their place in the order, with the `DrawState`, mesh, part and `MeshPlace` that `mesh()` would have had. Nothing is to be drawn. Whatever else goes by the number or order of the draws (a budget a frame, an index) changes too.
+
 ## Asked for
 
 To go: (1) `strip` and its packet data; (2) `MeshPart::head` and `prim`, `Mesh::calls`, `last_pc`, `base`, `offset`; (3) `DrawState`'s `date`, `datm`, `pabe`, `fba`, `colclamp`, which the Vita never reads.

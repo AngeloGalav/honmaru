@@ -63,8 +63,13 @@ struct MeshShade {
     bool operator==(const MeshShade&) const = default;
 };
 
+struct MeshBox {
+    float mid[3], half[3];
+};
+
 struct Mesh {
     u64 id = 0; // never used twice
+    MeshBox round{}; // round all its parts, where `boxes` are known
     std::vector<MeshCorner> corners;
     u32 bones = 0; // of a fighter: a MeshHold follows each corner, and `order` counts the pairs
     u8 pairs = 0; // of a thing of two bones: the corners are MeshPairs, and `order` counts them; 1 lit, 2 its silhouette
@@ -76,6 +81,7 @@ struct Mesh {
     bool moving = false; // of one frame only
     std::vector<MeshShade> shades;
     std::vector<std::array<float, 3>> normals; // of every corner, when there are shades
+    std::vector<MeshBox> boxes; // round each part; none: not known (a fighter, a silhouette, a mesh of one frame)
 };
 
 // Where a model is and how it is lit: an instance's constants.
@@ -92,6 +98,39 @@ struct MeshPlace {
 };
 
 u64 next_mesh_id();
+void make_boxes(Mesh& mesh); // of its parts as they are now
+
+// Which boxes of a mesh lie wholly beside the picture in one view: all of a box beyond the same edge, or behind the eye. What lies in it can't have a
+// pixel, wherever it is.
+class PartSight {
+  public:
+    enum Sight { kNone, kSome, kAll };
+    // `clip` as MeshPlace has it; the picture from x0, y0 to x1, y1, in the same pixels.
+    PartSight(const float (&clip)[4][4], float x0, float y0, float x1, float y1) {
+        const F4 low{-x0, x1, -y0, y1}; // times w
+        for (u32 k = 0; k < 4; k++) {
+            const float x = clip[k][0], y = clip[k][1];
+            w_[k] = clip[k][3], edge_[k] = F4{x, -x, y, -y} + low * w_[k];
+        }
+    }
+    Sight of(const MeshBox& b) const {
+        const F4 at = edge_[0] * b.mid[0] + edge_[1] * b.mid[1] + edge_[2] * b.mid[2] + edge_[3];
+        const F4 reach = size(edge_[0] * b.half[0]) + size(edge_[1] * b.half[1]) + size(edge_[2] * b.half[2]);
+        const float w = w_[0] * b.mid[0] + w_[1] * b.mid[1] + w_[2] * b.mid[2] + w_[3];
+        const float far = __builtin_fabsf(w_[0] * b.half[0]) + __builtin_fabsf(w_[1] * b.half[1]) + __builtin_fabsf(w_[2] * b.half[2]);
+        const F4 most = at + reach, least = at - reach;
+        if (most[0] < 0 || most[1] < 0 || most[2] < 0 || most[3] < 0 || w + far < 0)
+            return kNone;
+        return least[0] > 0 && least[1] > 0 && least[2] > 0 && least[3] > 0 && w - far > 0 ? kAll : kSome; // (what is no number is seen)
+    }
+
+  private:
+    typedef float F4 __attribute__((vector_size(16)));
+    typedef s32 I4 __attribute__((vector_size(16)));
+    static F4 size(F4 v) { return F4(I4(v) & 0x7FFFFFFF); }
+    F4 edge_[4]; // for x, y, z and one: how far inside each of the four edges, times w
+    float w_[4];
+};
 // The mesh of a block, or null: it has something that is not made into one.
 std::shared_ptr<const Mesh> bake(ByteSpan block, u32 base, u32 offset); // VIF1's double buffer as it is
 // A model of a stage's file (docs/formats/stage_geometry.md §1.4) at `at` of the RAM, or null: it is lit, mirrors or is not such a model.

@@ -46,6 +46,7 @@ class Geometry : public Vif1 {
 
   private:
     void draw(const Model& m);
+    void beside(const Model& m, const MeshPlace& p, const MeshPlace& in, const PartSight& sight, bool all);
     enum class Stage { plain, scroll, lit };
     void stage(Stage kind);              // 0x295, 0x456, 0x65
     void light_strip(u32 in, u32 out, u32 n); // the second pass of 0x65

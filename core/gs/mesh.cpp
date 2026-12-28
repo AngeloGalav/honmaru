@@ -412,10 +412,39 @@ static std::shared_ptr<Mesh> read_model(ByteSpan ram, u32 at, std::vector<Moving
     if (mesh->shades.empty())
         mesh->normals.clear();
     mesh->id = ++g_ids, mesh->calls = pieces;
+    if (!where)
+        make_boxes(*mesh);
     return mesh;
 }
 
 u64 next_mesh_id() { return ++g_ids; }
+
+void make_boxes(Mesh& mesh) {
+    mesh.boxes.clear();
+    if (mesh.bones || mesh.pairs || mesh.moving || mesh.parts.empty())
+        return;
+    const auto round = [](const float (&low)[3], const float (&high)[3]) {
+        MeshBox b;
+        for (u32 a = 0; a < 3; a++)
+            b.mid[a] = (low[a] + high[a]) / 2, b.half[a] = (high[a] - low[a]) / 2;
+        return b;
+    };
+    float least[3] = {1e30f, 1e30f, 1e30f}, most[3] = {-1e30f, -1e30f, -1e30f};
+    for (const MeshPart& p : mesh.parts) {
+        float low[3] = {1e30f, 1e30f, 1e30f}, high[3] = {-1e30f, -1e30f, -1e30f};
+        for (u32 k = p.first; k < p.first + p.count; k++) {
+            const MeshCorner& c = mesh.corners[mesh.order[k]];
+            const float at[3] = {c.x, c.y, c.z};
+            for (u32 a = 0; a < 3; a++)
+                low[a] = std::min(low[a], at[a]), high[a] = std::max(high[a], at[a]);
+        }
+        for (u32 a = 0; a < 3; a++)
+            least[a] = std::min(least[a], low[a]), most[a] = std::max(most[a], high[a]);
+        mesh.boxes.push_back(round(low, high));
+    }
+    mesh.round = round(least, most);
+}
+
 std::shared_ptr<const Mesh> stage_model(ByteSpan ram, u32 at) { return read_model(ram, at, nullptr); }
 
 void MovingModel::read(ByteSpan ram, u32 at) {
@@ -707,6 +736,7 @@ std::shared_ptr<const Mesh> bake(ByteSpan block, u32 base, u32 offset) {
     if (!b.good || b.mesh.parts.empty() || (b.mesh.pairs && !b.whole()))
         return nullptr;
     b.mesh.id = ++g_ids, b.mesh.base = base, b.mesh.offset = offset;
+    make_boxes(b.mesh);
     return std::make_shared<Mesh>(std::move(b.mesh));
 }
 

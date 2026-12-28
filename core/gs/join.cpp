@@ -357,6 +357,7 @@ std::shared_ptr<const Mesh> join_parts(const Mesh& mesh, std::shared_ptr<const L
         p.count = u32(made->order.size()) - p.first;
         made->parts.push_back(p), wear->push_back((*looks)[run[0]]);
     }
+    make_boxes(*made);
     looks = wear;
     return made;
 }

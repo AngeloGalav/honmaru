@@ -191,6 +191,7 @@ Solid split_solid(const Mesh& mesh, const Looks& looks, SolidTexels& texels) {
         return {};
     const auto split = std::make_shared<Mesh>(mesh);
     split->id = next_mesh_id(), split->parts = std::move(parts), split->order = std::move(order);
+    make_boxes(*split);
     return {split, made};
 }
 
