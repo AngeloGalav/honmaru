@@ -87,7 +87,7 @@ bool Images::put_one(ByteSpan ram, u32 data, u32 n, u32 place, u32 width, u32 ps
     if ((psm != kColours && psm != kEight && psm != kFour) || w == 0 || h == 0 || bytes_of(psm, size_t(w) * h) > n)
         return false;
     // The same as before? A palette is read whole, of a picture some words.
-    const u64 where = mix(mix(data, u64(place) | u64(width) << 16 | u64(psm) << 24), u64(w) | u64(h) << 32);
+    const u64 where = mix(mix(data | u64(place & 0x3FFF) << 32 | u64(width & 63) << 46 | u64(psm) << 52, u64(w) | u64(h) << 32), 0); // each with bits of its own
     const u32 words = n / 4, step = n <= 1024 ? 1 : words / 61, turns = n <= 1024 ? 1 : 4;
     const auto sum_of = [&](u32 turn) {
         // (In two halves of 32 bits, for a 32-bit processor. Each step can be undone, so one word that changed always shows.)
@@ -244,7 +244,7 @@ std::shared_ptr<const Material> Images::material(const MeshPart& part, Under& un
         if (!texels || !colours)
             return nullptr;
     }
-    const u64 key = mix(mix(mix(mix(mix(mix(part.prim & 0x7FF, mix_of), test), texels), colours), clamp), tex);
+    const u64 key = mix(mix(mix(mix(mix(mix(u64(part.prim & 0x7FF) << 40, mix_of & 0xFFFFFFFFFF), test), texels), colours), clamp), tex);
     Made& entry = materials_[key];
     entry.seen = frame_;
     auto& made = entry.it;
