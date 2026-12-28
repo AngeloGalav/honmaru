@@ -139,7 +139,11 @@ private:
             std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks;
             gs::Solid solid; // of these looks, what is drawn when it shows whole
             gs::Solid joined; // and when it is not turned either (gs/join.h)
-            u8 splits = 0; // so often: one whose images keep changing is left as it is
+            struct Made {
+                std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks;
+                gs::Solid solid, joined;
+            };
+            std::vector<Made> before; // of each set of looks so far, also where nothing came of it: images that take turns find theirs again. Up to kSplits
         };
         struct Rig { // a fighter's pass, joined (gs/join.h)
             struct Batch {

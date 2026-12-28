@@ -15,7 +15,7 @@
 namespace t4r {
 
 constexpr u32 kSoon = 600; // frames
-constexpr u8 kSplits = 4; // of one model: each is another mesh for the painter
+constexpr size_t kSplits = 8; // sets of looks of one model that are split and joined: each may be another mesh for the painter
 // Of a fight's models, a frame of the VS screen: so many at least, and as many as begin within so long. There are up to some 250, and where the
 // disc's reads end late the screen is up for only some 30 frames after them.
 constexpr u32 kPreparedAFrame = 8;
@@ -33,11 +33,17 @@ bool GamePicture::Models::look(Known& k) {
         k.looks = std::move(looks), images.made(k.under);
         const bool all = std::find(k.looks->begin(), k.looks->end(), nullptr) == k.looks->end();
         if (!same) {
-            const bool may = all && k.splits < kSplits;
-            k.solid = may && stock_.solids ? gs::split_solid(*k.mesh, *k.looks, now_->texels) : gs::Solid{};
-            k.joined = {nullptr, k.solid.mesh ? k.solid.looks : k.looks};
-            k.joined.mesh = may && stock_.joins ? gs::join_parts(k.solid.mesh ? *k.solid.mesh : *k.mesh, k.joined.looks, now_->texels) : nullptr;
-            k.splits += k.solid.mesh || k.joined.mesh;
+            const auto known = std::find_if(k.before.begin(), k.before.end(), [&](const auto& b) { return *b.looks == *k.looks; });
+            if (known != k.before.end()) {
+                k.looks = known->looks, k.solid = known->solid, k.joined = known->joined;
+            } else {
+                const bool may = all && k.before.size() < kSplits;
+                k.solid = may && stock_.solids ? gs::split_solid(*k.mesh, *k.looks, now_->texels) : gs::Solid{};
+                k.joined = {nullptr, k.solid.mesh ? k.solid.looks : k.looks};
+                k.joined.mesh = may && stock_.joins ? gs::join_parts(k.solid.mesh ? *k.solid.mesh : *k.mesh, k.joined.looks, now_->texels) : nullptr;
+                if (may)
+                    k.before.push_back({k.looks, k.solid, k.joined});
+            }
         }
     }
     last_ = k.mesh, looks_ = k.looks, solid_ = k.solid, joined_ = k.joined;
