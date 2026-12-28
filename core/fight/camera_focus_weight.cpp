@@ -117,6 +117,9 @@ void camera_focus_weight(std::span<u8> ram, u32 sp,
             constexpr s32 kMost = s32(PosesBeside::kMost);
             Later later[kMost];
             PosesBeside beside;
+            // Where a blend's start works (pose_blend_start): the last one's stays there, so what a later fighter's left is put back after the others.
+            constexpr u32 kBlendWork = 0x2D9020, kBlendWords = 8, kUnwritten = 0x7FC0DEAD;
+            u32 blend[kBlendWords]; // theirs, or kUnwritten
             s32 own = count, player = -1; // those done here; the player's place among them
             if (count > 2 && count <= kMost && call == static_cast<decltype(call)>(hook_call) && people_may() && dispatch_unwatched()) {
                 const u32 at = demo_pad_fighters(ram) - f;
@@ -132,6 +135,9 @@ void camera_focus_weight(std::span<u8> ram, u32 sp,
                 if (half == 0 || !apart)
                     own = count;
                 const u32 was = dispatch_sp();
+                u32 before[kBlendWords];
+                for (u32 k = 0; k < kBlendWords; k++)
+                    before[k] = rd32(ram, kBlendWork + 4 * k), wr32(ram, kBlendWork + 4 * k, kUnwritten);
                 dispatch_set_sp(sp - 0x190 - 0x110); // the frames of 0x25ABA0 and 0x25A5D0
                 for (s32 k = own; k < count; k++) {
                     Later& it = later[k - own];
@@ -142,6 +148,9 @@ void camera_focus_weight(std::span<u8> ram, u32 sp,
                         pose_begin(ram, hook_call_f, it.f), beside.f[beside.n++] = it.f;
                 }
                 dispatch_set_sp(was);
+                for (u32 k = 0; k < kBlendWords; k++)
+                    if ((blend[k] = rd32(ram, kBlendWork + 4 * k)) == kUnwritten)
+                        wr32(ram, kBlendWork + 4 * k, before[k]);
                 beside.still = s4;
             }
             for (s32 k = 0; k < own; k++, f += 0xF20) {
@@ -155,6 +164,9 @@ void camera_focus_weight(std::span<u8> ram, u32 sp,
                 if (own == player + 1)
                     poses_beside_start(ram, beside, sp);
                 poses_beside_over(ram);
+                for (u32 k = 0; k < kBlendWords; k++)
+                    if (blend[k] != kUnwritten)
+                        wr32(ram, kBlendWork + 4 * k, blend[k]);
             }
             for (s32 k = 0; k < count - own; k++) {
                 const Later& it = later[k];
