@@ -23,6 +23,7 @@ class DrawPrepare {
         return true;
     }
     bool begun() const { return begun_; }
+    bool done() const { return turn_ == 3 && next_ == items_.size(); }
 
   private:
     static constexpr u32 kTextures = ~0u, kJoined = ~0u - 1;

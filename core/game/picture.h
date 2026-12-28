@@ -47,7 +47,7 @@ public:
     // The same for one nobody sees: what the drawing leaves in the RAM, and nothing for the painter. Not every frame can be: false, and nothing is done.
     bool pass(std::span<u8> ram);
     // Some of the next fight's models and textures, a frame of the VS screen; and that no such fight comes.
-    void prepare(ByteSpan ram, const Canvas& cv);
+    void prepare(ByteSpan ram, const Canvas& cv, bool all = false); // all: what is left of it, at once
     void prepare_none() { if (prepare_.begun()) prepare_.reset(), told_.clear(), stock_.ready = false, stock_.put_back(); }
     bool restore(ByteSpan gs_bin) { return gs_.restore(gs_bin); } // developer aid: the GS of the capture the RAM comes from
     bool timed = false; // developer aid: where the time goes, on stderr

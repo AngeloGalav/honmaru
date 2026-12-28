@@ -257,7 +257,7 @@ void GamePicture::Stock::frame_done() {
     }
 }
 
-void GamePicture::prepare(ByteSpan ram, const Canvas& cv) {
+void GamePicture::prepare(ByteSpan ram, const Canvas& cv, bool all) {
     if (!models)
         return;
     const ee::Chopping chopping; // as in draw_frame: the models' numbers are to be the same ones
@@ -303,7 +303,7 @@ void GamePicture::prepare(ByteSpan ram, const Canvas& cv) {
     } sink(*this, cv.painter());
     const u32 made = stage_.made;
     const auto began = std::chrono::steady_clock::now();
-    if (!prepare_.step(ram, sink, [&] { return stage_.made - made < kPreparedAFrame || std::chrono::steady_clock::now() - began < kPreparedTime; }))
+    if (!prepare_.step(ram, sink, [&] { return all || stage_.made - made < kPreparedAFrame || std::chrono::steady_clock::now() - began < kPreparedTime; }))
         stock_.put_back(); // all is made
     stock_.frame_done(); // the next look at a model reads it again
     stage_.to = nullptr;
@@ -347,6 +347,8 @@ size_t GamePicture::send(ByteSpan ram) {
 void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     const auto now = [] { return std::chrono::steady_clock::now(); };
     const auto t0 = now();
+    if (prepare_.begun() && !prepare_.done()) // the VS screen was over too soon: better here than when a fighter is first seen
+        prepare(ram, cv, true);
     stock_.put_back();
     fight::dispatch_set_sp(0x01FFFF00);
     fight::dispatch(ram, 0x1FFA70, nullptr, 0);
