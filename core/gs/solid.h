@@ -39,5 +39,7 @@ Solid split_solid(const Mesh& mesh, const Looks& looks, SolidTexels& texels);
 
 // A part that hides all that is behind it, and leaves its depth, at every texel it can touch; `blended`: also one the game blends, where the blend only puts it there.
 bool opaque(const Mesh& mesh, const MeshPart& part, const Material& look, SolidTexels& texels, bool blended = false);
+// The same of its depth only, however it is blended: at every texel its alpha is one and passes the test.
+bool leaves_all(const Mesh& mesh, const MeshPart& part, const Material& look, SolidTexels& texels);
 
 } // namespace t4r::gs

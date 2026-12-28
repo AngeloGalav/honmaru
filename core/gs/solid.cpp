@@ -128,7 +128,11 @@ const SolidTexels::Mask& SolidTexels::of(const Material& m) {
 }
 
 bool opaque(const Mesh& mesh, const MeshPart& part, const Material& m, SolidTexels& texels, bool blended) {
-    if ((m.blend && !(blended && fate(m) == Fate::drawn)) || m.depth != 2 || !m.tex || !m.colours || m.tex->drawn || m.tex->idx.empty() || m.shadow || m.screen || m.kept || m.how != 0 || !passes(m))
+    return !(m.blend && !(blended && fate(m) == Fate::drawn)) && leaves_all(mesh, part, m, texels);
+}
+
+bool leaves_all(const Mesh& mesh, const MeshPart& part, const Material& m, SolidTexels& texels) {
+    if (m.depth != 2 || !m.tex || !m.colours || m.tex->drawn || m.tex->idx.empty() || m.shadow || m.screen || m.kept || m.how != 0 || !passes(m))
         return false;
     const SolidTexels::Mask& mask = texels.of(m);
     const u32 wide = mesh.bones ? 2 : 1;

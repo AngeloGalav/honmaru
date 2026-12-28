@@ -1,8 +1,10 @@
 #include "gs/join.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
+#include <map>
 #include <unordered_map>
 
 namespace t4r::gs {
@@ -233,6 +235,8 @@ struct Flat { // a part as it lies in the model
     bool opaque = false, plain = false; // plain: it can be told what hides it
     bool both = false; // its two sides show
     float bias = 0;
+    bool on = false;   // each of its triangles is also one of an opaque part before it, and all of it passes its test and leaves its depth: it shows just where
+                       // that one does, and what is behind is hidden already
 };
 
 // Whether some eye may see a face of `a` in front of one of `b`.
@@ -317,6 +321,28 @@ std::shared_ptr<const Mesh> join_parts(const Mesh& mesh, std::shared_ptr<const L
             t.up = l > 0 ? V3{t.up.x / l, t.up.y / l, t.up.z / l} : V3{0, 0, 0};
         }
     }
+    // Which triangles, their corners in the order that tells the side, an opaque part has had by then; whether both sides of it show.
+    std::map<std::array<u32, 10>, bool> had;
+    const auto key = [](const Face& t, float bias) {
+        std::array<std::array<u32, 3>, 3> c;
+        for (u32 k = 0; k < 3; k++) {
+            const float v[3] = {t.at[k].x + 0.0f, t.at[k].y + 0.0f, t.at[k].z + 0.0f}; // no zero below nothing
+            std::memcpy(c[k].data(), v, 12);
+        }
+        std::rotate(c.begin(), std::min_element(c.begin(), c.end()), c.end());
+        std::array<u32, 10> r;
+        std::memcpy(r.data(), c.data(), 36), std::memcpy(&r[9], &bias, 4);
+        return r;
+    };
+    for (Flat& f : flat) {
+        f.on = f.plain && !f.opaque && leaves_all(mesh, mesh.parts[size_t(&f - flat.data())], *(*looks)[size_t(&f - flat.data())], texels) && std::all_of(f.faces.begin(), f.faces.end(), [&](const Face& t) {
+            const auto e = had.find(key(t, f.bias));
+            return e != had.end() && (e->second || !f.both);
+        });
+        if (f.plain && f.opaque)
+            for (const Face& t : f.faces)
+                had[key(t, f.bias)] |= f.both;
+    }
     const float slack = size / 4096, near = size / 256;
     std::vector<s8> free(n * n, -1); // whether the second may come before the first after all
     size_t work = 0;
@@ -325,7 +351,7 @@ std::shared_ptr<const Mesh> join_parts(const Mesh& mesh, std::shared_ptr<const L
         if (is < 0) {
             const Flat &p = flat[a], &q = flat[b];
             work += p.faces.size() * q.faces.size();
-            is = work < kMostPairs && p.plain && q.plain && p.bias == q.bias && !(!p.opaque && before(p, q, slack)) && !(!q.opaque && before(q, p, slack)) && !touch(p, q, near);
+            is = work < kMostPairs && p.plain && q.plain && p.bias == q.bias && !(!p.opaque && !p.on && before(p, q, slack)) && !(!q.opaque && !q.on && before(q, p, slack)) && !touch(p, q, near);
         }
         return is > 0;
     };
