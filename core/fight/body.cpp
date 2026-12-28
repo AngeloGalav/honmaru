@@ -1,5 +1,6 @@
 #include "fight/body.h"
 
+#include "base/certain.h"
 #include "base/ee_float.h"
 #include "fight/demo.h"
 #include "fight/frame.h"
@@ -1084,7 +1085,38 @@ void wall_of(Wall& w, ByteSpan ram, const V4& P, u32 entry) {
     w.from = dot3(w.N, sub4(w.E0, P));
     w.whole = false;
 }
+// Ordinary floats say on which side things are where it is not close; `unknown` is worked out the console's way. Its sums and products are within
+// 2^-21 of the true ones, by the size of what goes in (base/certain.h); the margins here are a hundred times that and more.
+float plain(u32 bits) { return std::bit_cast<float>(bits); }
+bool same_side(const Wall& w, const V4& Q) { // the position and the centre are certainly on one side of the wall
+    const float a = plain(w.N.v[0]) * (plain(w.E0.v[0]) - plain(Q.v[0])), b = plain(w.N.v[2]) * (plain(w.E0.v[2]) - plain(Q.v[2])), d = a + b, from = plain(w.from);
+    const float size = std::abs(plain(w.N.v[0])) * (std::abs(plain(w.E0.v[0])) + std::abs(plain(Q.v[0]))) + std::abs(plain(w.N.v[2])) * (std::abs(plain(w.E0.v[2])) + std::abs(plain(Q.v[2])));
+    return size < 1e9f && std::abs(plain(w.E0.v[1])) < 1e9f && std::abs(d) > 1e-4f * size + 1e-3f && std::abs(from) > 1e-3f && std::abs(from) < 1e9f && (d > 0) == (from > 0);
+}
+ee::Side in_wall(const Wall& w, const Look& l) { // whether the line through the wall's plane goes through the wall: within, beyond or unknown
+    const float nx = plain(w.Nn.v[0]), nz = plain(w.Nn.v[2]), dx = plain(l.Dn.v[0]), dz = plain(l.Dn.v[2]), qx = plain(l.Q.v[0]), qz = plain(l.Q.v[2]);
+    const float ex = plain(w.E0.v[0]), ez = plain(w.E0.v[2]), size = std::abs(ex) + std::abs(ez) + std::abs(qx) + std::abs(qz), nd = nx * dx + nz * dz;
+    if (!(std::abs(nd) > 0.02f && size < 1e7f))
+        return ee::Side::unknown;
+    const float t = (nx * (ex - qx) + nz * (ez - qz)) / nd, x = qx + t * dx, z = qz + t * dz;
+    const Mat& m = w.quad.m;
+    const float X = x * plain(m[0].v[0]) + z * plain(m[2].v[0]), Y = plain(kEyeHeight), off = 1e-4f * (size + std::abs(t) + 100) / std::abs(nd); // what X may be off by
+    bool sure = true;
+    for (u32 i = 0; i < 4; i++) {
+        const V4 &A = w.quad.T[i], &B = w.quad.T[(i + 1) % 4];
+        const float ax = plain(A.v[0]) - plain(B.v[0]), ay = plain(A.v[1]) - plain(B.v[1]), x1 = X - plain(B.v[0]), y1 = Y - plain(B.v[1]);
+        const float c = ax * y1 - ay * x1, by = (std::abs(ax) + std::abs(ay) + std::abs(x1) + std::abs(y1) + off) * (off + 1e-4f * (std::abs(plain(A.v[1])) + std::abs(plain(B.v[1]))));
+        if (!(by < 1e15f))
+            return ee::Side::unknown;
+        if (c < -by)
+            return ee::Side::beyond;
+        sure = sure && c > by;
+    }
+    return sure ? ee::Side::within : ee::Side::unknown;
+}
 u32 entry_visible(ByteSpan ram, Wall& w, Look& l, u32 entry) {
+    if (same_side(w, l.Q))
+        return 0;
     if (!le(ee::mul(w.from, dot3(w.N, sub4(w.E0, l.Q))), 0))
         return 0;
     if (!l.turned)
@@ -1098,6 +1130,8 @@ u32 entry_visible(ByteSpan ram, Wall& w, Look& l, u32 entry) {
         quad_frame(w.quad, E, w.Nn);
         w.whole = true;
     }
+    if (const ee::Side side = in_wall(w, l); side != ee::Side::unknown)
+        return side == ee::Side::within ? 1 : 0;
     return inside(w.quad, meet(w.Nn, w.E0, w.nk, l.Q, l.Dn)) ? 1 : 0;
 }
 

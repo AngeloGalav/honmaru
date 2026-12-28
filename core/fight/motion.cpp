@@ -1,9 +1,11 @@
 #include "fight/motion.h"
 
 #include <initializer_list>
+#include <memory>
 
 #include "base/ee_float.h"
 #include "fight/direct.h"
+#include "fight/real.h"
 #include "fight/rig_frame.h"
 #include "fight/second_motion.h"
 #include "fight/second_pose.h"
@@ -201,8 +203,104 @@ void motion_sample(std::span<u8> ram, u32 bank, u32 out, u32 obj, u32 t, u32 sp,
     wr32(ram, out + 0x18, rd32(ram, out + 0x18) ^ 0x80000000u);
 }
 
+namespace {
+
+// Tekken Force's enemies walk, wait and fall in the same few motions, and each asks for its pose anew in each frame: the last ones are kept, as they
+// came out of the decoder. A pose hangs on the motion's bytes, the frame and the mode alone; the bytes are looked at again each time (`sum`).
+class Kept {
+public:
+    static constexpr u32 kValues = 0x45, kChannels = 23, kQuats = 0xFFFFBC;
+    struct Pose {
+        u32 bank = 0, frame = 0, mode = 0, sum = 0, bytes = 0, used = 0, result = 0;
+        u32 quads[4 * kChannels];
+        u16 rows[kValues];
+    };
+    // The one kept for this, or null and `free` is where it can go.
+    Pose* find(ByteSpan ram, u32 bank, u32 frame, u32 mode, Pose*& free) {
+        if (!poses_)
+            poses_ = std::make_unique<Pose[]>(kSets * kWays);
+        Pose* set = &poses_[((bank >> 4) * 0x9E3779B1u >> 16 ^ (bank >> 2) ^ frame ^ mode << 7) % kSets * kWays];
+        free = set;
+        now_++;
+        for (Pose* it = set; it < set + kWays; it++) {
+            if (it->bank == bank && it->frame == frame && it->mode == mode) {
+                free = it;
+                if (it->sum != sum(ram, bank, frame, it->bytes))
+                    return nullptr;
+                it->used = now_;
+                return it;
+            }
+            if (it->used < free->used)
+                free = it;
+        }
+        return nullptr;
+    }
+    void keep(ByteSpan ram, Pose& it, u32 bank, u32 frame, u32 mode, u32 result, u32 out, u32 rows) {
+        it.bank = bank, it.frame = frame, it.mode = mode, it.result = result, it.used = now_;
+        it.bytes = 0;
+        if (const u32 from = steps(ram, bank, frame)) {
+            u32 end = from;
+            for (u32 k = 0; k < kValues; k++)
+                end += 2 * (rd16(ram, end) & 0x1FF);
+            it.bytes = end - from;
+        }
+        it.sum = sum(ram, bank, frame, it.bytes);
+        std::memcpy(it.quads, ram.data() + out, sizeof it.quads);
+        std::memcpy(it.rows, ram.data() + rows, sizeof it.rows);
+    }
+    static void give(std::span<u8> ram, const Pose& it, u32 out, u32 rows) {
+        for (u32 k = 0; k < kChannels; k++) // of those that are no rotations the fourth word stays as it was
+            std::memcpy(ram.data() + out + 16 * k, it.quads + 4 * k, kQuats >> k & 1 ? 16 : 12);
+        std::memcpy(ram.data() + rows, it.rows, sizeof it.rows);
+    }
+
+private:
+    static constexpr u32 kSets = 256, kWays = 4;
+    // Where the steps up to that frame begin (keyframe.cpp); 0: it takes none.
+    static u32 steps(ByteSpan ram, u32 bank, u32 frame) {
+        if (frame == 0 || s32(frame + 1) >= s32(rd16(ram, bank)))
+            return 0;
+        return bank + 2 * u32(rd16(ram, bank + 0x116 + 2 * ((frame - 1) >> 4)));
+    }
+    static u32 sum(ByteSpan ram, u32 bank, u32 frame, u32 bytes) {
+        u32 h = rd16(ram, bank);
+        const auto add = [&](u32 from, u32 n) {
+            const u8* p = ram.subspan(from, n).data();
+            for (; n >= 4; n -= 4, p += 4) {
+                u32 w;
+                std::memcpy(&w, p, 4);
+                h = ((h << 5 | h >> 27) ^ w) * 0x9E3779B1u;
+            }
+            if (n) // an odd halfword
+                h = ((h << 5 | h >> 27) ^ (p[0] | u32(p[1]) << 8)) * 0x9E3779B1u;
+        };
+        add(bank + (s32(frame + 1) >= s32(rd16(ram, bank)) ? 0x8C : 2), 2 * kValues);
+        if (bytes)
+            add(steps(ram, bank, frame), bytes);
+        return h;
+    }
+    std::unique_ptr<Pose[]> poses_; // half a megabyte, once an enemy is there
+    u32 now_ = 0;
+};
+T4R_THREAD_LOCAL Kept s_kept; // only the game's thread samples enemies
+
+} // namespace
+
 u32 motion_sample_relevel(std::span<u8> ram, u32 bank, u32 out, u32 obj, u32 mode, u32 t, MotionCall call) {
     const Out c{ram, call};
+    if (!exact_picture && call == hook_call_f && dispatch_unwatched() && rd32(ram, obj + 0x4C) == 6) {
+        const u32 g = rd32(ram, 0x2DFBBC); // a replay's steps have fractions
+        const s32 frame = ee::to_int(t);
+        if (g != 0x2DFC44 && g != 0x2DFC84 && frame >= 0) {
+            Kept::Pose* free;
+            if (const Kept::Pose* it = s_kept.find(ram, bank, u32(frame), mode, free))
+                return Kept::give(ram, *it, out, kMotionWork.rows), it->result;
+            c(0x184D30, {bank, out, obj, mode}, {t});
+            const u32 result = c(0x185168, {out, mode});
+            s_kept.keep(ram, *free, bank, u32(frame), mode, result, out, kMotionWork.rows);
+            return result;
+        }
+    }
     c(0x184D30, {bank, out, obj, mode}, {t});
     return c(0x185168, {out, mode});
 }

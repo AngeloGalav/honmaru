@@ -7000,9 +7000,32 @@ times. Nothing was measured on the console.
   | 9, the cage | 3.64 (0.44) | 1.78 | 4.57 | 1,158 | 3.3, 0.4, 7.1 |
   | 14, Tekken Force | 2.96 (0.50) | 2.15 | 1.10 | 265 | 1.6, 0.5, 0.6 |
 
+  (Correction, 2026-12-28: that run did not set the ladder's place, so the row is probably another Force stage, and an easy moment of it. The entry on Tekken Force above has the numbers for 12 to 15.)
+
   The draws agree with the console's log (airport about 1,320, Jungle about 1,190). There (`run-84570c57`, core `5ff68ad`) the picture's thread takes 16.9 ms in the airport and 12.4 in the Jungle, some 11 to 13 us a draw, and the GS's 17.9 and 16.5: **draws are the airport's second limit**.
   **Found**: in stages 8, 4 and 0 the hits' cost is mainly `camera_focus_weight`, which poses the bystanders (`fighter_pose_frame`, 24, 12 and 4 calls a frame): 2.36, 1.57 and about 0.5 M. **Inferred**: stage 8 is the heaviest for the game's thread, then 4, then 0; stages 6 and 9 ask more of the chip than the Jungle. **Not verified**: any of it on the console but stages 0 and 3.
   `play --stage 10` and `11` give stage 2's numbers to the last digit, so where these notes say "stage 11" for runs of that kind, read stage 2.
+- **Tekken Force's enemies and the wall scan** (2026-12-28):
+  - *The last poses are kept* (`Kept`, `motion.cpp`). An enemy's pose is unpacked from its motion in every frame, and most have been unpacked shortly before. Up to 1,024 are kept, by motion, frame and mode; the motion's
+    bytes are summed again at each use, so a motion written over is unpacked anew. Only for enemies (kind 6), not in a replay, and not in the tests' exact build. About half a megabyte, taken when the first enemy is there.
+  - *Their bones on the screen are the helper's* (`fighter_pose.cpp`, `camera_focus_weight.cpp`), as the bystanders' are, in ordinary floats. Their bones in the world stay the game's, exact. Mind: the pushes of the same
+    frame move an enemy's root while the helper works, so each job has its own copy (`Person::root`); without it stages 12 to 15 differed from run to run (caught by ThreadSanitizer and the helper modes).
+  - *The computer players' wall scan* (`same_side`, `in_wall`, `body.cpp`): ordinary floats answer where it is not close, the console's way the rest. Used in every stage.
+  - **Counted** (ARM build under qemu with a simulated cache, millions of cycles a frame, not times; 20 frames), the game's step, before and after:
+
+    | Stage | 1000 | 2100 | 2600 |
+    | --- | --- | --- | --- |
+    | 12 | 4.77 to 4.21 | 3.65 to 3.55 | 6.35 to 5.01 |
+    | 13 | 6.80 to 5.21 | 4.81 to 4.11 | 4.89 to 4.23 |
+    | 14 | 6.55 to 5.34 | 9.13 to 6.87 | 5.12 to 4.63 |
+    | 15 | 5.61 to 5.15 | about 4.5 to 3.86 | about 4.5 to 3.86 |
+
+    The helper's work grows by 0.05 to 0.25.
+  - **Verified**: `t4r_picture_diff`, stages 12 to 15 with the bot, 2,700 frames each: no other memory word, the same sound, at most 194 of 286,720 pixels off by more than 16; stages 0, 4 and 8, 750 frames, the same way.
+    A build that does both and compares: some 9.4 million wall questions in 24 fights and 87,839 kept poses, none wrong. The helper on a thread, late or absent: the same in 1,500 frames of stages 12 to 15.
+    ThreadSanitizer: nothing in 1,100 frames of each. Against the version before: stages 0, 4 and 8 the same in 1,100 frames; in stages 12 to 15 the sound is the same in 2,200, and memory differs, in six dumps of stages 12
+    and 14, only in the enemies' bones on the screen and what is left on the stack. The touched tests and the self-tests pass.
+  - **Not done**: the full suite on this version; a time on the Vita. Stage 15 gives the helper 6 M a frame: not looked into.
 - **The full suite on `b257bd1`** (2026-12-27): 1,592 of 1,594 pass; `record_scan` and `mode4_challenger` fail as before. It covers the two entries below.
 - **Small savings in the computer players and hurtboxes** (2026-12-27), exact: the 20 to 40 who avoid each other look up the others' places in one table (`Standing`, `cpu_ai.cpp`), one row in place of a matrix product,
   three conversions in place of 42. **Counted** as below: airport 5.55 to 5.49, stage 4 5.57 to 5.54, stage 8 6.16 to 6.14. **Verified**: memory, sound and picture the same as before in 1,100 frames of stages 0, 1, 4, 5, 8, 9 and 14; ten tests.

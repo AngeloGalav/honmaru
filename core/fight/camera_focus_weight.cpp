@@ -96,7 +96,7 @@ void camera_focus_weight(std::span<u8> ram, u32 sp,
                 wr32(ram, rd32(ram, f + 0xF0C) + 0x4C,
                      ee::compare(f20, y) < 0 ? k1 : ee::div(y, f20));
                 gate(f);
-                if (ee::compare(y, 0) <= 0) // c.le.s f0, f21 with f21 = 0
+                if (ee::compare(y, 0) <= 0 && !person_hidden(rd32(ram, f + 0xF0C))) // c.le.s f0, f21 with f21 = 0
                     wr32(ram, rd32(ram, f + 0xF0C) + 0x10, 0);
             }
         };
@@ -104,6 +104,7 @@ void camera_focus_weight(std::span<u8> ram, u32 sp,
             demo_loop(k1000, k500);
         else if (count > 0)
             demo_loop(rd32(ram, 0x355E04), k1000);
+        people_start(ram);
         return;
     }
 
