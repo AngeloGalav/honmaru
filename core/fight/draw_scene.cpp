@@ -677,8 +677,23 @@ struct SpritePlace {
     Mat m;
     u32 turn = 0, at[3] = {};
     bool any = false;
+    Rows4 view, all; // the same in ordinary floats
+    u32 turn_fast = 0, at_fast[3] = {};
+    bool any_fast = false;
 
-    explicit SpritePlace(const Mat& c) : camera(c) {}
+    explicit SpritePlace(const Mat& c) : camera(c), view(Rows4::of(c)) {}
+    const Rows4& fast(ByteSpan ram, u32 e) {
+        const u32 angle = rd32(ram, e + 0x34), x = rd32(ram, e + 0x20), y = rd32(ram, e + 0x24), z = rd32(ram, e + 0x28);
+        if (!any_fast || angle != turn_fast) {
+            const auto [sn, cs] = sdk::vu0_sincos(angle);
+            const float s = ee::to_host(sn), c = ee::to_host(cs);
+            all.r[0] = view.r[0] * c - view.r[2] * s, all.r[1] = view.r[1], all.r[2] = view.r[0] * s + view.r[2] * c;
+        }
+        if (!any_fast || x != at_fast[0] || y != at_fast[1] || z != at_fast[2])
+            all.r[3] = view.r[0] * ee::to_host(x) + view.r[1] * ee::to_host(y) + view.r[2] * ee::to_host(z) + view.r[3];
+        any_fast = true, turn_fast = angle, at_fast[0] = x, at_fast[1] = y, at_fast[2] = z;
+        return all;
+    }
     const Mat& of(ByteSpan ram, u32 e) {
         const u32 angle = rd32(ram, e + 0x34), x = rd32(ram, e + 0x20), y = rd32(ram, e + 0x24), z = rd32(ram, e + 0x28);
         const V4 place{{ee::add(0, x), ee::add(0, y), ee::add(0, z), kOne}};
@@ -706,12 +721,76 @@ struct Shapes {
 };
 constexpr u32 kLying = 0x254, kFacing = 0x256;
 
-// One sprite, facing the camera or lying in the world. False when it is out of sight.
-bool sprite(ByteSpan ram, u32 e, SpritePlace& places, Shapes& to) {
+// Where one is on the screen.
+struct Seen {
+    Spot at, corner[4]; // the corners: of one that lies
+    s32 r = 0;
+};
+enum class Sight { out, in, unsure };
+
+// In ordinary floats, for the picture. Whether it is out of sight goes into the game's memory (its life), so where any number of that comes near its limit it
+// is not said here. Not for one that has its place on the screen already.
+Sight sprite_seen_fast(ByteSpan ram, u32 e, SpritePlace& places, Seen& to) {
+    const u32 flags = rd32(ram, e + 0x18);
+    const bool lies = flags & 0x2000000;
+    const float size = float(s16(rd16(ram, e + 0x6E))) * ee::to_host(rd32(ram, e + 0x60));
+    const Rows4& m = places.fast(ram, e);
+    bool unsure = false;
+    const auto near = [&](s32 v, s32 limit, s32 room) { unsure |= std::abs(s64(v) - limit) <= room; };
+    const auto spot = [&](Real4 v) {
+        float p[4];
+        moved(m.r, v).to(p);
+        unsure |= !(std::fabs(p[3]) > 1.0f); // at the eye
+        const float q = 1 / p[3];
+        return Spot{fixed({p[0] * q}, 16), fixed({p[1] * q}, 16), fixed({p[2] * q}, 1), u32(fixed({p[3]}, 1))};
+    };
+    const Real4 mid = Real4::ram(ram.data() + e + 0x50);
+    to.at = spot(mid);
+    if (unsure)
+        return Sight::unsure;
+    const Spot& at = to.at;
+    constexpr s32 kRoom = 64; // four pixels, and as many steps of the depth
+    for (const s32 v : {at.x, at.y})
+        near(v, 0x1000, kRoom), near(v, 0xF000, kRoom);
+    near(at.z, 0, kRoom), near(at.z, 0xFFFF, kRoom);
+    if (unsure)
+        return Sight::unsure;
+    // `w` is put to the test as a number of the console's, though it is an integer: less than nothing is less than nothing either way.
+    if (((flags & 4) && s32(at.w) < 0) || u32(at.z) - 1 >= 0xFFFE || at.x <= 0x1000 || at.y <= 0x1000 || at.x >= 0xF000 || at.y >= 0xF000)
+        return Sight::out;
+    const float reach = size * float(at.z >> 2) / ee::to_host(rd32(ram, e + 0x74));
+    if (!(std::fabs(reach) < 1e9f))
+        return Sight::unsure;
+    to.r = s32(std::min(reach, 4096.0f));
+    if (lies) {
+        float v[4];
+        mid.to(v);
+        bool any = false;
+        for (u32 k = 0; k < 4; k++) {
+            const float c[4] = {k & 1 ? v[0] + size : v[0] - size, v[1], k & 2 ? v[2] + size : v[2] - size, 1};
+            const Spot s = to.corner[k] = spot(Real4::at(c));
+            near(s.x, 0x6C00, kRoom), near(s.x, 0x9400, kRoom), near(s.y, 0x7200, kRoom), near(s.y, 0x8E00, kRoom);
+            any |= s.x >= 0x6C00 && s.x <= 0x9400 && s.y >= 0x7200 && s.y <= 0x8E00;
+        }
+        return unsure ? Sight::unsure : any ? Sight::in : Sight::out;
+    }
+    if (rd16(ram, e + 0x8E) != 0) {
+        const s32 r = to.r, room = kRoom + std::abs(r) / 4; // a step of the depth is a part of the size
+        near(at.x, 0x6C00 - r, room), near(at.y, 0x7200 - r, room), near(at.x, r + 0x9400, room), near(at.y, r + 0x8E00, room);
+        if (unsure)
+            return Sight::unsure;
+        if (at.x < 0x6C00 - r || at.y < 0x7200 - r || r + 0x9400 < at.x || r + 0x8E00 < at.y)
+            return Sight::out;
+    }
+    return Sight::in;
+}
+
+// As the console has it. False when it is out of sight.
+bool sprite_seen(ByteSpan ram, u32 e, SpritePlace& places, Seen& to) {
     const u32 flags = rd32(ram, e + 0x18);
     const bool lies = flags & 0x2000000, flat = flags & 0x80;
     const F size = ee::int_to_f(s16(rd16(ram, e + 0x6E))) * f(ram, e + 0x60);
-    Spot at, corner[4]; // the corners: of one that lies
+    auto& [at, corner, r] = to;
     if (flat && !lies) {
         const V4 v = load(ram, e + 0x20);
         at = {s32(v.v[0]), s32(v.v[1]), s32(v.v[2]), v.v[3]};
@@ -732,7 +811,7 @@ bool sprite(ByteSpan ram, u32 e, SpritePlace& places, Shapes& to) {
         reach = (size * ee::int_to_f((at.z < 0 ? at.z + 3 : at.z) >> 2)) / f(ram, e + 0x74);
     if (F::raw(0x45800000) < reach)
         reach = F::raw(0x45800000);
-    const s32 r = ee::to_int(reach);
+    r = ee::to_int(reach);
     if (lies) {
         bool any = false;
         for (const Spot& c : corner)
@@ -742,6 +821,18 @@ bool sprite(ByteSpan ram, u32 e, SpritePlace& places, Shapes& to) {
     } else if (rd16(ram, e + 0x8E) != 0 && (at.x < 0x6C00 - r || at.y < 0x7200 - r || r + 0x9400 < at.x || r + 0x8E00 < at.y)) {
         return false;
     }
+    return true;
+}
+
+// One sprite, facing the camera or lying in the world. False when it is out of sight.
+bool sprite(ByteSpan ram, u32 e, SpritePlace& places, Shapes& to) {
+    const u32 flags = rd32(ram, e + 0x18);
+    const bool lies = flags & 0x2000000;
+    Seen seen;
+    const Sight sight = exact_picture || ((flags & 0x80) && !lies) ? Sight::unsure : sprite_seen_fast(ram, e, places, seen);
+    if (sight == Sight::out || (sight == Sight::unsure && !sprite_seen(ram, e, places, seen)))
+        return false;
+    const auto& [at, corner, r] = seen;
     const s32 nearer = 4 * s16(rd16(ram, e + 0x7A));
     const u32 blend = rd16(ram, e + 0x78);
     const u32 shows = u32(ee::to_int((F::raw(kOne) - f(ram, e + 0x64)) * f(ram, e + 0x70))) & 0xFF;
@@ -767,14 +858,14 @@ bool sprite(ByteSpan ram, u32 e, SpritePlace& places, Shapes& to) {
         const u32 which = u32(s32(s16(rd16(ram, e + 0x6C)))) ^ e >> 8;
         turned = which & 1, over = which & 2;
     }
-    const u32 wide = u32(std::abs(s32(x1) - s32(x0))); // a wide one goes in strips
-    const u32 shift = wide < 0x400 ? 0 : wide < 0x1000 ? 2 : wide < 0x2000 ? 3 : 4, n = 1u << shift;
+    const u32 wide = u32(std::abs(s32(x1) - s32(x0))); // a wide one goes in strips on the console; the picture is the same without
+    const u32 shift = !exact_picture || wide < 0x400 ? 0 : wide < 0x1000 ? 2 : wide < 0x2000 ? 3 : 4, n = 1u << shift;
     const u32 t0 = over ? kOne : 0, t1 = over ? 0 : kOne;
     const F s0 = F::raw(turned ? kOne : 0), s1 = F::raw(turned ? 0 : kOne);
     if (n == 1) {
         spot(s0, t0, x0, y0, at.z + nearer), spot(s1, t1, x1, y1, at.z + nearer);
     } else {
-        const F step = (s1 - s0) / ee::int_to_f(s32(n));
+        const F step = (s1 - s0) * F::raw((127 - shift) << 23); // by n
         F s = s0;
         u32 x = x0;
         for (u32 k = 1; k <= n; k++) {
@@ -863,6 +954,9 @@ struct Sprites {
                     continue;
                 wr32(ram, texture + 0x38, 0);
                 while (e) {
+                    if (const u32 after = rd32(ram, e + 12); after != 0 && after + 0xA0 <= ram.size())
+                        for (u32 k = 0; k < 0xA0; k += 0x20)
+                            __builtin_prefetch(ram.data() + after + k);
                     if (fighting)
                         sprite_or_older(ram, e, paused, places, shapes);
                     const u32 next = rd32(ram, e + 12);

@@ -824,7 +824,7 @@ bool Gs::note_image(const u8* d, size_t n) {
         k++;
         noted_blocks_.push_back(u16(b));
     });
-    Noted e{d, 0, bytes, t.psm, t.bp, t.bw, t.x, t.y, t.w, t.h};
+    Noted e{d, 0, bytes, t.psm, t.bp, t.bw, t.x, t.y, t.w, t.h, what};
     if (!data_stays) {
         e.data = nullptr, e.at = kept_.size();
         kept_.insert(kept_.end(), d, d + bytes);
@@ -836,36 +836,71 @@ bool Gs::note_image(const u8* d, size_t n) {
 
 // The noted transfers, done.
 void Gs::settle() {
-    if (noted_.empty())
+    if (noted_.empty() && held_.empty())
         return;
     const Clock clock(stats.transfer_ms);
     const Transfer was = xfer_;
-    // One that a later one covers exactly need not be done: often half of them. The last of each place, by a small table.
+    const auto put = [&](const Noted& e, const u8* data) {
+        xfer_ = {true, e.psm, e.bp, e.bw, e.x, e.y, e.w, e.h, 0, 0, 0, 0};
+        copy_image(data, e.bytes);
+    };
+    for (const Held& h : held_)
+        put(h.e, h.bytes.data());
+    skip_covered();
+    for (size_t k = 0; k < noted_.size(); k++)
+        if (!noted_skip_[k])
+            put(noted_[k], noted_[k].data ? noted_[k].data : kept_.data() + noted_[k].at);
+    xfer_ = was;
+    for (const auto* blocks : {&held_blocks_, &noted_blocks_})
+        for (const u16 b : *blocks)
+            block_mem_[b] = block_[b];
+    noted_.clear(), noted_blocks_.clear(), kept_.clear();
+    held_.clear(), held_blocks_.clear(), held_block_.assign(held_block_.size(), false);
+}
+
+// One that a later one covers exactly need not be done: often half of them. The last of each place, by a small table.
+void Gs::skip_covered() {
     std::array<u16, 1024> last; // index + 1
     last.fill(0);
-    const auto same = [](const Noted& a, const Noted& b) {
-        return a.bp == b.bp && a.psm == b.psm && a.bw == b.bw && a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
-    };
     noted_skip_.assign(noted_.size(), 0);
     for (size_t k = noted_.size(); k-- > 0;) {
         const Noted& e = noted_[k];
         u16& at = last[mix(mix(e.bp, e.psm << 24 | e.w << 12 | e.h), e.x << 12 | e.y) >> 22];
-        if (at && same(noted_[at - 1u], e))
+        if (at && same_place(noted_[at - 1u], e))
             noted_skip_[k] = 1;
         else
             at = u16(k + 1);
     }
+}
+
+// The noted ones among those held: the data they point to may go.
+void Gs::hold_noted() {
+    constexpr size_t kMost = 256, kMostBytes = 2u << 20;
+    skip_covered();
     for (size_t k = 0; k < noted_.size(); k++) {
-        const Noted& e = noted_[k];
         if (noted_skip_[k])
             continue;
-        xfer_ = {true, e.psm, e.bp, e.bw, e.x, e.y, e.w, e.h, 0, 0, 0, 0};
-        copy_image(e.data ? e.data : kept_.data() + e.at, e.bytes);
+        const Noted& e = noted_[k];
+        const u8* const data = e.data ? e.data : kept_.data() + e.at;
+        const auto at = std::find_if(held_.begin(), held_.end(), [&](const Held& h) { return same_place(h.e, e); });
+        if (at == held_.end()) {
+            held_.push_back({e, {data, data + e.bytes}});
+            continue;
+        }
+        if (at->e.what != e.what)
+            at->bytes.assign(data, data + e.bytes);
+        at->e = e;
+        std::rotate(at, at + 1, held_.end()); // now the newest
     }
-    xfer_ = was;
     for (const u16 b : noted_blocks_)
-        block_mem_[b] = block_[b];
+        if (!held_block_[b])
+            held_block_[b] = true, held_blocks_.push_back(b);
     noted_.clear(), noted_blocks_.clear(), kept_.clear();
+    size_t bytes = 0;
+    for (const Held& h : held_)
+        bytes += h.bytes.size();
+    if (held_.size() > kMost || bytes > kMostBytes)
+        settle();
 }
 
 // Pages written in another way.
@@ -1367,17 +1402,14 @@ void Gs::emit(const Vertex* v, int n, u32 st, u32 type, bool flat) {
     for (int i = 1; i < n; i++)
         lo_y = std::min(lo_y, v[i].y), hi_y = std::max(hi_y, v[i].y);
     const DrawState& d = *fill_->states[st];
-    Prim p;
-    p.state = st;
-    p.kind = n == 3 ? 0 : type == 6 ? 1 : n == 2 ? 2 : 3;
-    p.flat = flat || p.kind == 1;
-    for (int i = 0; i < n; i++)
-        p.v[i] = v[i];
-    const int y0 = std::max(d.y0, (lo_y + 15) >> 4), y1 = std::min(d.y1, n == 3 || p.kind == 1 ? ((hi_y + 15) >> 4) - 1 : (hi_y + 15) >> 4);
+    const u8 kind = n == 3 ? 0 : type == 6 ? 1 : n == 2 ? 2 : 3;
+    const int y0 = std::max(d.y0, (lo_y + 15) >> 4), y1 = std::min(d.y1, n == 3 || kind == 1 ? ((hi_y + 15) >> 4) - 1 : (hi_y + 15) >> 4);
     if (y0 > y1 && !painter_)
         return;
     const u32 id = u32(fill_->prims.size());
-    fill_->prims.push_back(p);
+    Prim& p = fill_->prims.emplace_back(); // written once, where it stays
+    p.state = st, p.kind = kind, p.flat = flat || kind == 1;
+    std::memcpy(p.v, v, sizeof(Vertex) * size_t(n));
     stats.prims++;
     d.fb->dirty = true;
     if (d.zb && d.zwrite)
@@ -1497,14 +1529,14 @@ void Gs::sync() {
     if (++syncs_ % 32 == 0)
         looks_tidy();
     // What was only noted, and the caller's data may go: where the memory has the same already, there is nothing to do.
-    bool same = true;
+    bool same = held_.empty();
     for (const u16 b : noted_blocks_)
         same &= block_[b] == block_mem_[b];
     if (same)
         noted_.clear(), noted_blocks_.clear(), kept_.clear();
-    settle();
     if (painter_)
-        return;
+        return hold_noted();
+    settle();
     for (auto& s : surfaces_)
         if (s->dirty) {
             store_surface(*s, vram_, *workers_);

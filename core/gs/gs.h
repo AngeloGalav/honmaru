@@ -141,12 +141,25 @@ class Gs {
     struct Noted {
         const u8* data; // or null: kept_ from `at`
         size_t at, bytes;
-        u32 psm, bp, bw, x, y, w, h;
+        u32 psm, bp, bw, x, y, w, h, what; // what: a sum of its data
     };
     std::vector<Noted> noted_;
     std::vector<u8> noted_skip_; // settle()'s
     std::vector<u8> kept_;
     std::vector<u16> noted_blocks_;
+    // For a painter: the last of each place, kept from frame to frame in place of being written, since hardly anything reads the memory. The oldest first.
+    struct Held {
+        Noted e;
+        std::vector<u8> bytes;
+    };
+    std::vector<Held> held_;
+    std::vector<u16> held_blocks_; // each once
+    std::vector<bool> held_block_{std::vector<bool>(16384)};
+    void hold_noted();
+    void skip_covered(); // noted_skip_
+    static bool same_place(const Noted& a, const Noted& b) {
+        return a.bp == b.bp && a.psm == b.psm && a.bw == b.bw && a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
+    }
 
     std::array<u32, 256> clut_{}; // the CLUT buffer as 32-bit colours (the only layout the game uses)
     std::array<u32, 16> clut_id_{}; // the content of each 16 of them

@@ -9,7 +9,9 @@
 #include "fight/body_pose.h"
 #include "fight/demo.h"
 #include "fight/dispatch.h"
+#include "fight/effect_nodes.h"
 #include "fight/frame.h"
+#include "fight/input.h"
 #include "fight/yaw.h"
 #include "sdk/trig.h"
 #include "sdk/vu0.h"
@@ -63,11 +65,14 @@ u32 dot3(std::span<u8> ram, u32 a, u32 b);
             case 0x297988: return sdk::cosf(f[0]);
             case 0x297B30: return sdk::sinf(f[0]);
             }
+        if (n == 1 && nf == 0 && addr == 0x23A6B8)
+            return node_show_flat(ram, a[0]), 0;
         if (n == 1 && nf == 0 && addr == 0x1EC678)
             return text_lead_table_byte(ram, a[0]);
         if (n == 0 && nf == 0) switch (addr) {
             case 0x1A8F70: return flow_paused(ram);
             case 0x25C028: return demo_active(ram) ? 1 : 0;
+            case 0x197A48: return pad_active_p2(ram);
             }
     }
 #endif

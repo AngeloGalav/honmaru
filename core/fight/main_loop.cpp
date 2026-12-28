@@ -6,6 +6,8 @@
 #include <initializer_list>
 
 #include "base/ee_float.h"
+#include "fight/dispatch.h"
+#include "fight/effect_nodes.h"
 #include "fight/input.h"
 
 namespace t4r::fight {
@@ -477,8 +479,18 @@ void nodes_tick(std::span<u8> ram, StepCall call) {
             if (word(ram, kCount) < most)
                 break;
         }
-    for (u32 node = rd32(ram, kFirst); node != 0; node = rd32(ram, node + 4))
-        out(rd32(ram, node + 8), {node});
+    const bool near = call == hook_call_f && dispatch_unwatched();
+    for (u32 node = rd32(ram, kFirst); node != 0; node = rd32(ram, node + 4)) {
+        // Hundreds in a splash, one behind the other: the next one is on its way while this one moves.
+        if (const u32 next = rd32(ram, node + 4); next != 0 && next + 0xC0 <= ram.size())
+            for (u32 k = 0; k < 0xC0; k += 0x20)
+                __builtin_prefetch(ram.data() + next + k, 1);
+        const u32 how = rd32(ram, node + 8);
+        if (near && (how == 0x237D48 || how == 0x2383A8 || how == 0x238D10))
+            node_fall(ram, call, node, how == 0x237D48 ? Fall::flat : how == 0x2383A8 ? Fall::solid : Fall::tinted);
+        else
+            out(how, {node});
+    }
     wr32(ram, kMost, rd32(ram, kCount));
 }
 
