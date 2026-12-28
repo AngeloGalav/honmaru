@@ -7005,6 +7005,15 @@ times. Nothing was measured on the console.
   The draws agree with the console's log (airport about 1,320, Jungle about 1,190). There (`run-84570c57`, core `5ff68ad`) the picture's thread takes 16.9 ms in the airport and 12.4 in the Jungle, some 11 to 13 us a draw, and the GS's 17.9 and 16.5: **draws are the airport's second limit**.
   **Found**: in stages 8, 4 and 0 the hits' cost is mainly `camera_focus_weight`, which poses the bystanders (`fighter_pose_frame`, 24, 12 and 4 calls a frame): 2.36, 1.57 and about 0.5 M. **Inferred**: stage 8 is the heaviest for the game's thread, then 4, then 0; stages 6 and 9 ask more of the chip than the Jungle. **Not verified**: any of it on the console but stages 0 and 3.
   `play --stage 10` and `11` give stage 2's numbers to the last digit, so where these notes say "stage 11" for runs of that kind, read stage 2.
+- **Fewer stage draws and fewer clear pixels: two tries, neither kept** (2026-12-28, no code changed). Counted on a PC with a painter that places every triangle as the console's 640 by 448 picture, stages 0 to 9, files 56 and
+  29, frames 800 to 1,400. Counts, not times.
+  - *From the intro to the fight* (frames 600 and 1,000): draws 245 to 880 in the airport, 335 to 844 in the Jungle; the fighters are some 50 to 75 of them. Layers that are blended or tested, seen, a pixel: about 2 to 3 in
+    most stages, nearly 5 in stage 3, 6 to 8 in 5, 9 to 11 in 6 (the fog), 7 to 8 in 9 (the lights).
+  - *Like parts of a model joined for each view* (side by side in the order, one draw where nothing drawn between them meets them on the picture): stage 2 959 to 861 and 632 to 564, the Jungle 741 to 724 and 893 to 855,
+    stage 0 755 to 753, stage 9 none. It cost 0.3 M simulated cycles a frame on the drawing side in stages 0 and 3. The parts' real corners in place of boxes: the Jungle 709 at best. Most like parts do meet on the picture.
+  - *Wholly clear triangles left out* (`split_solid`): no gain; the clear pixels (0.03 to 1.0 of a screen) lie in triangles that also show something, and it would take 16 to 64 times the triangles to cut most of them off.
+  - **Open, Angelo's to decide** (culling was refused before; the Vita's notes say it broke pictures): stage draws that show nothing. By a box round each part, surely outside a wide picture or behind the eye, on average 6 %
+    of the stage's draws in stage 0, 19 in 1, 26 in 2, 19 in 3, 19 in 4, 13 in 5, 21 in 6, 8 in 7, 26 in 8, 11 in 9. In 80 pictures none of them had a triangle on the picture. Not built.
 - **The full suite on `d319fff`** (2026-12-28): 1,592 of 1,594 pass; `record_scan` and `mode4_challenger` fail as before. It covers the two entries below.
 - **Materials are made again only when their own tiles change** (2026-12-28, `Images::Under`, `core/gs/material.h`, `core/game/picture.*`). In stages 9 and 15 two small effect pictures take turns in one place in each
   frame. Whatever had a tile in the same 32 was thought changed, so nearly every stage model's materials were worked out again, to the same result (35,803 of 37,420 times in stage 15, 21,930 of 26,811 in stage 9). Now
