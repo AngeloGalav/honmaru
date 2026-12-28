@@ -7005,6 +7005,7 @@ times. Nothing was measured on the console.
   The draws agree with the console's log (airport about 1,320, Jungle about 1,190). There (`run-84570c57`, core `5ff68ad`) the picture's thread takes 16.9 ms in the airport and 12.4 in the Jungle, some 11 to 13 us a draw, and the GS's 17.9 and 16.5: **draws are the airport's second limit**.
   **Found**: in stages 8, 4 and 0 the hits' cost is mainly `camera_focus_weight`, which poses the bystanders (`fighter_pose_frame`, 24, 12 and 4 calls a frame): 2.36, 1.57 and about 0.5 M. **Inferred**: stage 8 is the heaviest for the game's thread, then 4, then 0; stages 6 and 9 ask more of the chip than the Jungle. **Not verified**: any of it on the console but stages 0 and 3.
   `play --stage 10` and `11` give stage 2's numbers to the last digit, so where these notes say "stage 11" for runs of that kind, read stage 2.
+- **The full suite on `d319fff`** (2026-12-28): 1,592 of 1,594 pass; `record_scan` and `mode4_challenger` fail as before. It covers the two entries below.
 - **Materials are made again only when their own tiles change** (2026-12-28, `Images::Under`, `core/gs/material.h`, `core/game/picture.*`). In stages 9 and 15 two small effect pictures take turns in one place in each
   frame. Whatever had a tile in the same 32 was thought changed, so nearly every stage model's materials were worked out again, to the same result (35,803 of 37,420 times in stage 15, 21,930 of 26,811 in stage 9). Now
   each keeps which tiles it uses and what lay in them. The painter's side does not change.
@@ -7032,7 +7033,7 @@ times. Nothing was measured on the console.
     A build that does both and compares: some 9.4 million wall questions in 24 fights and 87,839 kept poses, none wrong. The helper on a thread, late or absent: the same in 1,500 frames of stages 12 to 15.
     ThreadSanitizer: nothing in 1,100 frames of each. Against the version before: stages 0, 4 and 8 the same in 1,100 frames; in stages 12 to 15 the sound is the same in 2,200, and memory differs, in six dumps of stages 12
     and 14, only in the enemies' bones on the screen and what is left on the stack. The touched tests and the self-tests pass.
-  - **Not done**: the full suite on this version; a time on the Vita.
+  - **Not done**: a time on the Vita.
 - **The full suite on `b257bd1`** (2026-12-27): 1,592 of 1,594 pass; `record_scan` and `mode4_challenger` fail as before. It covers the two entries below.
 - **Small savings in the computer players and hurtboxes** (2026-12-27), exact: the 20 to 40 who avoid each other look up the others' places in one table (`Standing`, `cpu_ai.cpp`), one row in place of a matrix product,
   three conversions in place of 42. **Counted** as below: airport 5.55 to 5.49, stage 4 5.57 to 5.54, stage 8 6.16 to 6.14. **Verified**: memory, sound and picture the same as before in 1,100 frames of stages 0, 1, 4, 5, 8, 9 and 14; ten tests.
