@@ -112,6 +112,13 @@ Good places to start:
 - [docs/FORMATS.md](docs/FORMATS.md) and [docs/specs/](docs/specs): what has been found out about the game
 - [docs/HANDOFF.md](docs/HANDOFF.md): the work's diary, with the current state
 
+## Licence
+
+honmaru is free software under the [GNU General Public License, version 3](LICENSE): you may use, change and share
+it, and what you share stays under the same licence, with its source. The parts taken from others keep their own
+notices ([THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)). The licence covers this project's code and texts, not
+Tekken 4, nor what the screenshots show of it.
+
 ## Credits
 
 honmaru follows the method of **GT3 Revisited** and uses parts of its tools and code, under the MIT licence.

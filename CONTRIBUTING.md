@@ -11,3 +11,4 @@
    docker/dev.sh ./build/dev/t4r_diffharness --selftest
    ```
 5. Code copied from other projects keeps its licence notice and gets a row in `THIRD-PARTY-NOTICES.md`.
+   Its licence has to allow use under the GPL, version 3, which is this project's ([LICENSE](LICENSE)); what you contribute comes under it too.
