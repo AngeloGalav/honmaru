@@ -26,7 +26,7 @@ from there; the demo's fight on stage 0, frames 800 to 820, counted by qemu at `
 | `person_drawn` (`fighter_pose.cpp`): the turns of a person's bones (pose +0x20) and of its head | a third of it | **A**, done | not for bone 11 and those it hangs on, nor in the demo's modes and Tekken Force, which make the bones in the world of them. Where the head looks (pose +0x3C to +0x44) goes to the head's bone only, on which nothing hangs. When the bones on the screen can't tell pose +0x10, the turns are made again the exact way first |
 | `fighter_pose_frame`, the rest | the rest | B | the motion's quads, the blend, the root: read by later frames and by the players' places |
 | `body_collision` | 139 | B | pushes |
-| `rig_builder` | 250 | B | bones kept from frame to frame |
+| `rig_builder` | 250 | **A**, done 2026-12-29 | the cloth. It keeps its points from frame to frame, so its folds part from the exact ones; nothing else in the memory does, in four fights of 2,400 frames |
 | `atan2f`, `atanf`, `acosf` | 218 | B | angles of the moves |
 | `cpu_ai_tick`, its solvers, `cell_index` | 230 | B | the computer players |
 | `vu0_sincos`, `vu_sincos` | 86 | B | turns of the bones |
