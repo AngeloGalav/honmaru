@@ -6,6 +6,7 @@ Fails (exit 3) when a tracked or staged file
   - is larger than 1 MiB (game data, dumps or captures);
   - carries decompiler fingerprints: Ghidra's FUN_/DAT_/LAB_ names, undefinedN types, param_N/local_N/
     uVarN/iVarN variables, unaff_/extraout_ registers, or m2c's M2C_ markers (AGENTS.md rule 1).
+The README's screenshots, docs/screenshots/*.jpg, are the one kind of binary file there may be (Angelo, 2026-12-29).
 
 Usage: python3 -I tools/check_tree.py [repo]       (exit 0 clean, 3 findings)
 """
@@ -24,6 +25,7 @@ PATTERNS = [
     ("m2c marker", re.compile(r"\bM2C_[A-Z_]+|\bsaved_reg_\w+|\btemp_[a-z]\d+\b")),
 ]
 SELF = "tools/check_tree.py"
+SCREENSHOT = re.compile(r"docs/screenshots/[a-z0-9_-]+\.jpg")
 INLINE_CODE = re.compile(r"`[^`]*`")
 
 
@@ -52,6 +54,8 @@ def main(argv):
             continue
         with open(path, "rb") as f:
             data = f.read()
+        if SCREENSHOT.fullmatch(rel) and data[:3] == b"\xff\xd8\xff" and data[-2:] == b"\xff\xd9":
+            continue
         if b"\0" in data[:4096]:
             findings.append("%s: binary file" % rel)
             continue

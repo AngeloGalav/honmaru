@@ -9,6 +9,13 @@ again in C++, the way [GT3 Revisited](https://github.com/matt-pulsipher/GT3-revi
 **There is nothing of the game in this repository.** You need your own copy of the disc: the PS2's US release,
 `SLUS-20328`. Everything is read from its image while you play.
 
+| | |
+| --- | --- |
+| ![Yoshimitsu throws Kazuya at the airport](docs/screenshots/airport.jpg) | ![Paul against Marduk on the beach](docs/screenshots/beach.jpg) |
+| ![The character select](docs/screenshots/select.jpg) | ![Paul against Marduk, before the fight](docs/screenshots/versus.jpg) |
+
+*honmaru on Linux, 1280 × 720.*
+
 ## What works
 
 - **From start to end**: the opening film, the menus, the character select, the fights, the endings.
