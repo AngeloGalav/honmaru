@@ -104,6 +104,9 @@ class Painter {
     virtual bool strip(const DrawState& state, const Strip& s) { return (void)state, (void)s, false; }
     // Whether it takes this mesh (gs/mesh.h; null: any at all), then draws of parts of it, by triangles that nobody has clipped or turned away.
     virtual bool takes(const std::shared_ptr<const Mesh>& mesh) { return (void)mesh, false; }
+    // Whether takes() is asked for a mesh of one frame too (Mesh::moving: a skirt), whose corners are other ones in each. Nothing is written to it after that and its
+    // id does not come again, so it stays as it is for as long as the painter holds the pointer. It has no boxes.
+    virtual bool moving() { return false; }
     // Whether it lights and mirrors such a part of a mesh it takes by itself, and draws the shadow's silhouettes.
     virtual bool shades(const MeshShade& shade) { return (void)shade, false; }
     virtual bool silhouettes() { return false; }

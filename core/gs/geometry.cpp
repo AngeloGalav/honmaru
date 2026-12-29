@@ -259,7 +259,7 @@ void Geometry::draw(const Model& m) {
     }
     p.lit = &m.at;
     const bool flat = m.mesh->pairs == 2; // a silhouette
-    const bool taken = !m.mesh->moving && (!flat || gs_.silhouettes()) && gs_.takes(m.mesh);
+    const bool taken = (!m.mesh->moving || gs_.moving()) && (!flat || gs_.silhouettes()) && gs_.takes(m.mesh);
     MeshPlace in; // the same in the window's pixels, for the parts that go whole
     bool made = false;
     u64 window = 0;
