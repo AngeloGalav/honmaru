@@ -100,6 +100,7 @@ private:
             to->emplace_back().what = gs::Geometry::Model::kShadowStarts;
             return u32(to->size() - 1);
         }
+        bool keeps_unseen() override { return !stock_.leaves; }
         u32 add_keep(u32 page) override {
             auto& m = to->emplace_back();
             m.what = gs::Geometry::Model::kKeep, m.strength = page;
@@ -250,9 +251,11 @@ private:
         bool shared = false; // there is a helper
         bool solids = false; // the painter takes them (gs/solid.h)
         bool joins = true; // it takes parts joined (gs/join.h)
+        bool leaves = false; // it wants nothing that is beside the picture
         void made_for(gs::Painter* p) {
             set(solids, !p || p->direct()->solids());
             set(joins, !p || p->direct()->joins());
+            leaves = p && p->direct()->leaves_out();
         }
         static void set(bool& now, bool to) { // a helper that is ahead with the stage reads both: it is not to be there when one changes
             if (now != to)

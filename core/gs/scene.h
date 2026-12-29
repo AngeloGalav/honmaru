@@ -99,6 +99,7 @@ class ModelSink {
     virtual u32 add_shadow_start() = 0;
     // The picture so far is kept, 512 by 512, for the stage's screens in the next frame; `page` is what they call it.
     virtual u32 add_keep(u32 page) = 0;
+    virtual bool keeps_unseen() { return true; } // whether it wants that also while none of those screens is near the view (Painter::leaves_out)
     virtual u32 add_shadow_end(u32 strength) = 0;
     virtual u32 add_jointed(const ModelAt& at, const MeshJoints& joints) = 0; // when it is one of two bones a corner
     // A group of models that another sink of the frame's fills, maybe on another thread and until the frame is over: one mark for all of them, in their order.

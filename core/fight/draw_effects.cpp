@@ -426,6 +426,20 @@ void draw_grid(std::span<u8> ram, StepCall call) {
     draw_flush(ram);
 }
 
+// Whether the stage's screen, which draw_ground_light fills with the picture kept at the last frame's end, is in the view or not far beside it: the
+// view is taken so many times as wide and high, for the camera moves until the next frame. Only while a round is fought (state 5): elsewhere it jumps.
+static bool screen_near(ByteSpan ram, const Out& out) {
+    constexpr float kWider = 2.5f;
+    const vec::Mat m = vec::load_m(ram, out(0x216670, {0}));
+    u32 beside = 15;
+    for (u32 k = 0; k < 4; k++) {
+        const vec::V4 p = vec::vec_mat(m, vec::load(ram, 0x1B349D0 + 16 * k));
+        const float w = ee::to_host(p.v[3]), x = ee::to_host(p.v[0]) - 2048 * w, y = ee::to_host(p.v[1]) - 2048 * w, right = 320 * kWider * w, low = 224 * kWider * w;
+        beside &= u32(x < -right) | u32(x > right) << 1 | u32(y < -low) << 2 | u32(y > low) << 3;
+    }
+    return beside == 0;
+}
+
 void draw_glow(std::span<u8> ram, StepCall call) {
     const Out out{ram, call};
     if (out(0x215E50, {8}) == 0 || out(0x215590) == 0)
@@ -441,6 +455,8 @@ void draw_glow(std::span<u8> ram, StepCall call) {
     wr64(ram, kPacket + 0xF0, high << 4 | high << 36);
     draw_model_state(ram, 0);
     if (gs::ModelSink* const to = draw_models()) {
+        if (!to->keeps_unseen() && out(0x1BB590) == 5 && !screen_near(ram, out))
+            return;
         draw_model_mark(ram, to->add_keep(out(0x214308, {6})));
         return;
     }
