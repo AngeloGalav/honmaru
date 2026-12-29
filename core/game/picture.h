@@ -123,7 +123,7 @@ private:
         u32 add_flat(const gs::FlatLook& look, std::span<const gs::FlatCorner> corners) override;
         bool more_flat(u32 number, const gs::FlatLook& look, std::span<const gs::FlatCorner> corners) override;
         void owner(u32 of) override { now_ = of == 0 ? stage_ : &stock_.of(of); }
-        void textures_anew() override { const auto held = hold(); if (!std::exchange(stock_.ready, false)) now_->images.clear(); }
+        void textures_anew() override { const auto held = hold(); if (!std::exchange(stock_.ready, false)) now_->images.again(); }
         void textures(ByteSpan ram, u32 at, u32 bytes) override { const auto held = hold(); now_->images.put(ram, at, bytes); }
         // The materials of the one asked about last, once.
         std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> take_looks() { return std::exchange(looks_, nullptr); }
@@ -248,6 +248,7 @@ private:
             return sets[owner];
         }
         u32 frames = 1;
+        u32 stage_since = 0; // the frame in which this stage's images came: its models seen since then stay as long as it does
         bool shared = false; // there is a helper
         bool solids = false; // the painter takes them (gs/solid.h)
         bool joins = true; // it takes parts joined (gs/join.h)

@@ -23,10 +23,22 @@ u32 tile_at(u32 psm, u32 place, u32 width, u32 x, u32 y) { return u32(Vram::row(
 size_t bytes_of(u32 psm, size_t pixels) { return psm == kColours ? 4 * pixels : psm == kEight ? pixels : (pixels + 1) / 2; }
 } // namespace
 
-void Images::clear() {
-    there_.clear(), known_.clear(), textures_.clear(), colours_.clear(), materials_.clear();
+void Images::again() {
+    there_.clear();
     std::fill(tiles_.begin(), tiles_.end(), Tile{}), aside_.clear();
+    for (auto& [sum, k] : known_)
+        k.there = 0, k.sure = false;
     page_changed_.fill(++now_);
+    fresh_ = true, others_ = same_ = 0;
+}
+bool Images::settled() {
+    if (!std::exchange(fresh_, false) || others_ <= same_)
+        return false;
+    std::erase_if(known_, [](const auto& e) { return !e.second.sure; }); // there_ has none of them: again() emptied it
+    stages_++;
+    for (auto& [sum, k] : known_)
+        k.stage = stages_;
+    return true;
 }
 
 void Images::keep_places() {
@@ -41,7 +53,7 @@ void Images::put_back() {
 }
 void Images::tidy(u32 frame) {
     frame_ = frame;
-    if (std::erase_if(known_, [&](const auto& e) { return frame - e.second.seen > kKeptFrames; })) // the tiles keep theirs
+    if (std::erase_if(known_, [&](const auto& e) { return frame - e.second.seen > kKeptFrames && e.second.stage != stages_; })) // the tiles keep theirs
         there_.clear();
     std::erase_if(materials_, [&](auto& e) {
         if (e.second.it.use_count() > 1)
@@ -113,6 +125,12 @@ bool Images::put_one(ByteSpan ram, u32 data, u32 n, u32 place, u32 width, u32 ps
     }
     Known& k = *last.known;
     k.seen = frame_;
+    if (fresh_)
+        k.stage = stages_;
+    if (!std::exchange(k.sure, true) && k.image && std::memcmp(k.image->px.data(), ram.data() + data, k.image->px.size()) != 0)
+        k.image = nullptr;
+    if (fresh_)
+        (k.image ? same_ : others_)++;
     if (!k.image) {
         auto image = std::make_shared<Image>();
         image->id = ++ids_, image->psm = psm, image->w = int(w), image->h = int(h);

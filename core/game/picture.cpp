@@ -246,11 +246,13 @@ u32 GamePicture::Models::add_rig(ByteSpan ram, const gs::ModelAt& at, const gs::
 }
 
 void GamePicture::Stock::frame_done() {
+    if (const auto stage = sets.find(0); stage != sets.end() && stage->second.images.settled())
+        stage_since = frames;
     frames++;
     u32 turn = 0; // an owner's at a time, its models and its images in frames of their own
     for (auto& [of, set] : sets) {
         if (frames % 256 == turn)
-            std::erase_if(set.known, [&](const auto& e) { return frames - e.second.seen > gs::kKeptFrames; }), std::erase_if(set.rigs, [&](const auto& e) { return frames - e.second.seen > gs::kKeptFrames; });
+            std::erase_if(set.known, [&, own = of == 0 || of == gs::ModelSink::kPeople](const auto& e) { return frames - e.second.seen > gs::kKeptFrames && !(own && e.second.seen >= stage_since); }), std::erase_if(set.rigs, [&](const auto& e) { return frames - e.second.seen > gs::kKeptFrames; });
         if (frames % 256 == turn + 1)
             set.images.tidy(frames), set.texels.clear();
         turn += 2;

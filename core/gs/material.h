@@ -47,7 +47,12 @@ class Images {
         u32 when = 0; // now(), when they were made or last found to be the same
         void clear() { pages.clear(), used.clear(); }
     };
-    void clear();
+    // The same places are to be filled again, a stage's at each round's start, most often with the same images: nothing lies there any more, but what was
+    // made stays, and an image is the one it was if every byte is.
+    void again();
+    // From again() to here the images that come are a stage's own, which tidy() leaves alone until another stage's come. True: they did, more
+    // new ones than known ones (a moving texture may be at a step not seen yet); then what did not come again goes.
+    bool settled();
     // What lies where, kept aside while something else is made of other images, and put back: what was made stays, the places are as they were.
     void keep_places();
     void put_back();
@@ -90,6 +95,8 @@ class Images {
         std::vector<u16> tiles, pages;
         u32 there = 0; // now(), when all of them were found as they should be
         u32 seen = 0; // frame_
+        u32 stage = 0; // stages_, when it came as a stage's own
+        bool sure = true; // all its bytes are those in the RAM, but for changes put_one's look at some of them would show
     };
     std::unordered_map<u64, Known> known_; // by where in the RAM and what
     // What lay there last. A picture's words are looked at a quarter at a time: another one differs in some of any quarter, and what
@@ -109,7 +116,9 @@ class Images {
         u32 seen = 0; // frame_, when it was asked for or somebody else still had it
     };
     std::unordered_map<u64, Made> materials_;
-    u32 ids_ = 0, now_ = 1, frame_ = 0;
+    u32 ids_ = 0, now_ = 1, frame_ = 0, stages_ = 1;
+    bool fresh_ = false;
+    u32 others_ = 0, same_ = 0; // images that came while it was
 };
 
 } // namespace t4r::gs
