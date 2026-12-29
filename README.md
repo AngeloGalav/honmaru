@@ -1,24 +1,120 @@
-# honmaru: a Tekken 4 Reimplementation
+# honmaru
 
-**honmaru** (本丸, the keep of a Japanese castle) is an open-source native reimplementation of the Tekken 4
-engine (PS2, NTSC-U `SLUS-20328`) for modern platforms, built the way [GT3 Revisited](https://github.com/matt-pulsipher/GT3-revisited) was built. It is not an emulator.
-It contains no game code, data or assets: you need your own copy of the game, and everything is read from your
-disc image at runtime. (The internal `t4r_*` tool and target names keep the project’s earlier name, T4R.)
+**honmaru** (本丸, the keep of a Japanese castle) is an open-source reimplementation of the **Tekken 4** engine
+for modern platforms. It runs on Linux, and a PS Vita port is in the works.
 
-**Status:** J0–J6 done — research tooling, disc and `DATA.BIN` archive, engine skeleton, assets (characters,
-stages, the motion codec), the fight core (frame data, damage, reactions, hit and hurt boxes — bit-exact in
-the differential harness), presentation and sound decoding, and the game flow: the engine boots to the title,
-and the menus, character select, options, saves (incl. PS2 card import) and every ladder — Arcade through
-Training — run end to end, ending and results included. **A Linux preview tarball is built by CI**
-(`docker/release.sh`); see [docs/KNOWN_DIFFERENCES.md](docs/KNOWN_DIFFERENCES.md) for what is still stand-in
-— most notably, player input does not drive the fighters in a fight yet (the command-recognition port is the
-next track) and FMV movies are placeholders.
-See [docs/HANDOFF.md](docs/HANDOFF.md) and [docs/PLAN-2026-12-02.md](docs/PLAN-2026-12-02.md).
+It is not an emulator and not a recompilation: the game's logic has been worked out from the original and written
+again in C++, the way [GT3 Revisited](https://github.com/matt-pulsipher/GT3-revisited) did it for Gran Turismo 3.
 
-- How the work is done: [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md)
-- Planned engine: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- What differs from the original: [docs/KNOWN_DIFFERENCES.md](docs/KNOWN_DIFFERENCES.md)
-- Contributing: [CONTRIBUTING.md](CONTRIBUTING.md)
-- Third-party code: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
+**There is nothing of the game in this repository.** You need your own copy of the disc: the PS2's US release,
+`SLUS-20328`. Everything is read from its image while you play.
+
+## What works
+
+- **From start to end**: the opening film, the menus, the character select, the fights, the endings.
+- **The modes**: Story Battle has been played through, from the prologue to the ending film. Arcade, Time Attack, Survival,
+  Team Battle, VS Battle, Practice, Training, Tekken Force and the Theater are in, but not all of them have been
+  played to the end by hand.
+- **The fights**: moves, hits, throws, juggles, walls and the computer's fighters are ported routine by routine and
+  [tested against the original](#is-it-really-the-same-game).
+- **Sound**: music, voices, effects and the films' sound.
+- **Saves**: options, unlocks, records and replays. You can bring your progress over from a PS2 memory card.
+
+And what the console didn't have: the picture at your window's size, 16:9 and 16:10 with more of the stage at the
+sides, smoothed edges, and modern gamepads.
+
+[Known differences](docs/KNOWN_DIFFERENCES.md) lists, mode by mode, what is different and what hasn't been checked yet.
+
+## Play it on Linux
+
+You need an x86-64 PC, your disc image, and Docker to build it (nothing else gets installed). There are no
+downloads yet. A graphics card with Vulkan is best; without one the processor draws.
+
+```sh
+docker/release.sh        # the first time it also builds the Docker image, which takes a while
+cd build/release/t4r-linux-x86_64-*/
+./play.sh "/path/to/your/disc.iso"
+```
+
+(The program is called `t4r`, after the project's first name.)
+
+### Controls
+
+| PS2 | Gamepad | Keyboard |
+| --- | --- | --- |
+| Directions | D-pad or left stick | Arrows |
+| Square, Triangle | West, north button (Xbox X, Y) | S, A |
+| Cross, Circle | South, east button (Xbox A, B) | Z, X |
+| L1, R1 | Shoulder buttons | Q, W |
+| L2, R2 | Triggers | 1, 2 |
+| Start, Select | Start, Select | Enter, Backspace |
+
+Start pauses a fight. Start and Select together leave a mode. F11 or Alt+Enter switches to the full screen, and Esc quits.
+For two players, plug in a second gamepad, or give the keyboard to player two with `--keyboard-player-2`.
+
+### Options
+
+The resolution, the shape of the picture, vsync and the rest are in the game, under OPTIONS, DISPLAY. A few things
+are set when you start it:
+
+| Option | What it does |
+| --- | --- |
+| `--fullscreen` | starts on the full screen |
+| `--width N --height N` | the window's size |
+| `--supersample 1..4` | smoother edges for more work; 1 is the fastest |
+| `--software` | draws with the processor, at the console's size |
+| `--import-sys FILE` | takes options, unlocks and records from a PS2 save or memory card image |
+| `--export-sys FILE` | writes them back when you quit |
+
+## Platforms
+
+| Platform | State |
+| --- | --- |
+| Linux x86-64 | Playable |
+| PS Vita | Runs on the console, in a repository of its own. The goal is a steady 60 fps; some stages are close, others not yet |
+| Windows | Planned |
+| 3DS | An idea for later |
+
+## Is it really the same game?
+
+In a fighting game one wrong rounding can turn a hit into a miss, so "it looks right" isn't enough here. This
+repository has an interpreter for the PS2's processor. It runs a routine of the original from your disc and ours
+on the same input, and compares what they leave in memory, down to the last bit. The suite has some 1,600 tests, and all but two pass.
+
+Two things to know:
+
+- The tests use an exact build. The one you play does the PS2's arithmetic in a faster way that differs only for
+  numbers far bigger than a fight should ever reach ([the details](docs/dev/GAME_FLOATS.md)).
+- The picture is not held to the last bit: it is meant to look the same, or better.
+
+## For developers
+
+| Folder | What it is |
+| --- | --- |
+| `core/` | the game, free of any platform's code |
+| `ports/` | what each machine gives it: window, graphics, sound, pads |
+| `tools/` | the research tools and the tests against the original |
+| `docs/` | how the original works, and how the work is done |
+
+Everything builds and runs in Docker. To build the game and the tools, and run the tests that need no disc:
+
+```sh
+docker/dev.sh sh -c 'cmake -S . -B build/dev -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/dev'
+docker/dev.sh ./build/dev/t4r_diffharness --selftest
+```
+
+Good places to start:
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): the rules. The first one: no original code, no decompiler output, no game data
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the engine is put together
+- [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md): how a part of the original becomes a part of this
+- [docs/dev/TESTING.md](docs/dev/TESTING.md): the tests
+- [docs/FORMATS.md](docs/FORMATS.md) and [docs/specs/](docs/specs): what has been found out about the game
+- [docs/HANDOFF.md](docs/HANDOFF.md): the work's diary, with the current state
+
+## Credits
+
+honmaru follows the method of **GT3 Revisited** and uses parts of its tools and code, under the MIT licence.
+These and everything else that comes from others are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 Tekken is a trademark of Bandai Namco Entertainment. This project is not affiliated with or endorsed by it.
