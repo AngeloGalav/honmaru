@@ -4011,14 +4011,14 @@ void flow_init_1b3d7a8_14(std::span<u8> ram) {
 
 void flow_project_2215c0(std::span<u8> ram, u32 p, u32 out, u32 sp) {
     u32 m = camera_slot_80_ptr(0); // the jal 0x216670(0)
-    std::array<u32, 16> wide;
-    if (wide_x != 1) // read by the computer's player: from the console's matrix, put there for as long as this takes
+    if (wide_x != 1) { // read by the computer's player: from the console's matrix
+        vec::Mat console;
         for (u32 k = 0; k < 16; k++)
-            wide[k] = rd32(ram, m + 4 * k), wr32(ram, m + 4 * k, console_screen[k]);
-    vec::vec_mat_to(ram, sp, m, p); // the jal 0x1D5750(sp, m, p)
-    if (wide_x != 1)
-        for (u32 k = 0; k < 16; k++)
-            wr32(ram, m + 4 * k, wide[k]);
+            console[k / 4].v[k % 4] = console_screen[k];
+        vec::store(ram, sp & ~15u, vec::vec_mat(console, vec::load(ByteSpan(ram), p & ~15u)));
+    } else {
+        vec::vec_mat_to(ram, sp, m, p); // the jal 0x1D5750(sp, m, p)
+    }
     // the jal 0x1D4DF8(sp+0x10, sp, f12 = the 4th word of the product)
     vec::div_w_to(ram, sp + 0x10, sp, rd32(ram, sp + 0xC));
     wr32(ram, out + 0x0, u32(ee::to_int(rd32(ram, sp + 0x10)) - 0x6C0));

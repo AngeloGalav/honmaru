@@ -1,9 +1,12 @@
 #include "fight/input.h"
 
+#include <cstring>
 #include <initializer_list>
+#include "base/rounding.h"
 #include "fight/cpu_ai.h"
 #include "fight/dispatch.h"
 #include "fight/frame.h"
+#include "platform/side.h"
 
 namespace t4r::fight {
 namespace {
@@ -470,18 +473,95 @@ void input_fighter_tick(std::span<u8> ram, u32 f, InputCall call) {
         call(ram, 0x19F200, &f, 1);
 }
 
+namespace {
+
+// Those behind the fight think beside the two who fight: what they read of these (where they stand and lean, whether they lie or are hit) does not change
+// while these think, and nobody asks where they stand themselves. One who looks for walls does it by the scene's queries, which the two may be at:
+// from there on they are left to the game.
+T4R_THREAD_LOCAL u32 s_own = 0; // the frame of 0x19F200 there
+struct Crowd {
+    static constexpr u32 kLower = 0x4000, kFrame = 0x80, kDepth = 0x600; // the helper's stack is so far below; of 0x19F200; with all below it
+    static constexpr u32 kUnwritten = 0x7FC0DEAD;                        // as in second_motion.cpp
+    std::span<u8> ram;
+    u32 first = 0, sp = 0; // sp: the caller's frame
+    s32 n = 0, done = 0;
+    u8 kept[kDepth];
+    u32 low() const { return sp - kLower - kDepth; }
+
+    static u32 call(std::span<u8> ram, u32 addr, const u32* a, u32) {
+        switch (addr) {
+        case 0x253FD0: return scene_transform_addr(ram, a[0]);
+        case 0x253FF0: return cpu_ai_tick(ram, a[0], a[1], a[2], s_own - 0x500);
+        case 0x19D8D8: return input_history_record(ram, a[0]);
+        default: throw FormatError("the crowd: a call it does not know");
+        }
+    }
+    void work() {
+        s_own = sp - kLower - kFrame;
+        crowd_stands(ram, true);
+        for (done = 0; done < n; done++) {
+            const u32 f = first + 0xF20 * u32(done);
+            if (cpu_ai_asks_walls(ram, scene_transform_addr(ram, rd16(ram, f + 0x3E))))
+                break;
+            input_live_tick(ram, f, s_own, call);
+        }
+        crowd_stands(ram, false);
+    }
+};
+T4R_THREAD_LOCAL Crowd s_crowd;
+
+bool crowd_start(std::span<u8> ram, u32 first, s32 n, bool known) {
+    if (!known || n < 4 || !side().any() || !dispatch_unwatched())
+        return false;
+    for (const u32 at : {0x2A9420u, 0x2A9424u})
+        if (rd8(ram, rd32(ram, at) + 0x19D) == 2) // one of the two thinks as they do: what cpu_ai.cpp keeps of them is there once
+            return false;
+    for (s32 i = 0; i < n; i++) {
+        const u32 f = first + 0xF20 * u32(i), st = rd32(ram, f + 0x6D0);
+        if (st < 1 || st > 2 || rd8(ram, f + 0x19D) != 2)
+            return false;
+    }
+    Crowd& it = s_crowd;
+    it.ram = ram, it.first = first, it.n = n, it.sp = dispatch_sp();
+    std::memcpy(it.kept, ram.data() + it.low(), it.kDepth);
+    for (u32 k = 0; k < it.kDepth; k += 4)
+        wr32(ram, it.low() + k, it.kUnwritten);
+    side().start(Side::kCrowd, 1, [&it](u32) {
+        const ee::Chopping chopping;
+        it.work();
+    });
+    return true;
+}
+// How many of them are done.
+s32 crowd_over(std::span<u8> ram) {
+    side().over(Side::kCrowd);
+    Crowd& it = s_crowd;
+    for (u32 k = 0; k < it.kDepth; k += 4)
+        if (const u32 v = rd32(ram, it.low() + k); v != it.kUnwritten)
+            wr32(ram, it.low() + it.kLower + k, v);
+    std::memcpy(ram.data() + it.low(), it.kept, it.kDepth);
+    return it.done;
+}
+
+} // namespace
+
 void input_fighters_tick(std::span<u8> ram, InputCall call) {
     const s32 n = s32(call(ram, 0x1B9DF8, nullptr, 0));
     const u32 zero = 0;
     u32 x = call(ram, 0x1B9E08, &zero, 1);
     const u32 st = rd32(ram, 0x2DFBBC);
-    if (st != 0x2DFC44 && st != 0x2DFC84) {
+    const bool known = call == static_cast<InputCall>(hook_call), fights = st != 0x2DFC44 && st != 0x2DFC84;
+    const bool beside = fights && crowd_start(ram, x, n, known);
+    if (fights) {
         input_fighter_tick(ram, rd32(ram, 0x2A9420), call);
         input_fighter_tick(ram, rd32(ram, 0x2A9424), call);
     }
-    crowd_stands(ram, call == static_cast<InputCall>(hook_call) && dispatch_unwatched());
-    for (s32 i = 0; i < n; i++, x += 0xF20)
-        input_fighter_tick(ram, x, call);
+    const s32 done = beside ? crowd_over(ram) : 0;
+    if (done == n)
+        return;
+    crowd_stands(ram, known && dispatch_unwatched());
+    for (s32 i = done; i < n; i++)
+        input_fighter_tick(ram, x + 0xF20 * u32(i), call);
     crowd_stands(ram, false);
 }
 

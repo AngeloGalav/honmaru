@@ -376,6 +376,15 @@ void solver3_255570(std::span<u8> ram, u32 ai, u32 out, u32 p3, u32 p4, u32 p5, 
 
 } // namespace
 
+bool cpu_ai_asks_walls(ByteSpan ram, u32 ai) {
+    if (rd32(ram, ai + 0xB4) + 1 < 3)
+        return false;
+    const u32 f = rd32(ram, ai + 0xC0), rec = rd32(ram, f + 0xF0C);
+    const V4 to = vec::vec_mat(vec::load_m(ram, (f + 0xDD0) & ~15u), load(ram, (rd32(ram, rec + 0x20) & ~15u) + 0x30));
+    const V4 d = sub3(load(ram, (ai + 0xA0) & ~15u), to);
+    return flt(k100, ee::madd(ee::mul(d.v[0], d.v[0]), d.v[2], d.v[2]));
+}
+
 void crowd_stands(ByteSpan ram, bool still) {
     Standing& all = s_standing;
     const u32 n = rd32(ram, 0x357418);
@@ -450,7 +459,10 @@ u32 cpu_ai_tick(std::span<u8> ram, u32 ai, u32 m_out, u32 e_out, u32 frame) {
     wr32(ram, frame + 0x2C, kOne);
     {
         const u32 args[2] = {frame + 0x20, ai + 0x10};
-        dispatch(ram, 0x2215C0, args, 2);
+        if (dispatch_unwatched()) // the same, on any thread
+            flow_project_2215c0(ram, args[0], args[1], frame - 0x50);
+        else
+            dispatch(ram, 0x2215C0, args, 2);
     }
     if (s32(rd32(ram, ai + 0x10)) < 0)
         wr32(ram, ai + 0x10, 0);

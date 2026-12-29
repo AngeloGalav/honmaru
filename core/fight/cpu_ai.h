@@ -15,5 +15,7 @@ namespace t4r::fight {
 u32 cpu_ai_tick(std::span<u8> ram, u32 ai, u32 m_out, u32 e_out, u32 frame);
 // From here on nobody behind the fight moves but by cpu_ai_tick, or (false) somebody may again.
 void crowd_stands(ByteSpan ram, bool still);
+// The next cpu_ai_tick of `ai` looks for walls, by the scene's queries, which others use too: it has gone more than ten from where it last did.
+bool cpu_ai_asks_walls(ByteSpan ram, u32 ai);
 
 } // namespace t4r::fight
