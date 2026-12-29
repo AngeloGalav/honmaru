@@ -23,7 +23,8 @@ struct Pose {
     u32 fighter = 0, sp = 0; // sp: the chains' frame, as the table's call has it
     u8 kept[kBlock]; // what lay where the helper's block is
 };
-T4R_THREAD_LOCAL Pose s_pose;
+T4R_THREAD_LOCAL Pose s_pose; // the game's thread's; a job is handed a reference to it, as its own thread may have another
+T4R_THREAD_LOCAL u32 s_chains = 0; // the helper's: its frame of the chains
 
 u32 lane_sp(u32 sp) { return sp - kLower; }
 
@@ -33,7 +34,7 @@ u32 lane_call(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u3
     case 0x1D57C0: return direct::mat_mul(ram, a[0], a[1], a[2]), 0;
     case 0x258D50: return rig_compose_extras_tail(ram, a[0]), 0;
     case 0x243728: return rig_block9_update(ram, a[0]), 0;
-    case 0x18E1E0: return chains(ram, a[0], a[1], a[2], a[3], lane_sp(s_pose.sp), lane_call), 0;
+    case 0x18E1E0: return chains(ram, a[0], a[1], a[2], a[3], s_chains, lane_call), 0;
     case 0x1896E0: return u32(body_step_history_shift(ram, a[0]));
     case 0x197A48: return u32(pad_active_p2(ram));
     case 0x186C68: return u32(flow_addr_1ce6da0(a[0]));
@@ -58,6 +59,7 @@ bool second_pose_start(std::span<u8> ram, u32 fighter, u32 sp, StepCall call) {
     side().start(Side::kPose, 1, [&it](u32) {
         const ee::Chopping chopping;
         const Vf9Lane own;
+        s_chains = lane_sp(it.sp);
         world_matrices(it.ram, it.fighter, lane_call);
     });
     return true;

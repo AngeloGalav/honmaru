@@ -58,7 +58,8 @@ struct Step {
     u8 kept[kCopies + kPosesDepth]; // what lay where the helper works
     u32 all() const { return kCopies + depth; }
 };
-T4R_THREAD_LOCAL Step s_step;
+T4R_THREAD_LOCAL Step s_step; // the game's thread's
+T4R_THREAD_LOCAL Step* s_mine = nullptr; // the one the thread that runs a job is at: `s_step` may be another there
 
 u32 own_low(const Step& it) { return it.sp - kLower - it.all(); }
 
@@ -66,21 +67,21 @@ u32 beside(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 n
 u32 beside3(std::span<u8> ram, u32 addr, const u32* a, u32 n) { return beside(ram, addr, a, n, nullptr, 0); }
 
 struct Down { // a routine's frame
-    explicit Down(u32 frame) : frame_(frame) { s_step.at -= frame; }
-    ~Down() { s_step.at += frame_; }
-    u32 sp() const { return s_step.at; }
+    explicit Down(u32 frame) : frame_(frame) { s_mine->at -= frame; }
+    ~Down() { s_mine->at += frame_; }
+    u32 sp() const { return s_mine->at; }
     u32 frame_;
 };
 
 void counted(u32 row, u32 n) {
-    Step& it = s_step;
+    Step& it = *s_mine;
     u32& have = it.rows[row == it.work.rows ? 0 : 1];
     have = std::max(have, n);
 }
 
 // What the table (dispatch_table.cpp) does at these addresses, with the helper's stack and work areas.
 u32 beside(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf) {
-    const MotionWork& work = s_step.work;
+    const MotionWork& work = s_mine->work;
     switch (addr) {
     case 0x1D57C0: return direct::mat_mul(ram, a[0], a[1], a[2]), 0;
     case 0x18DE08: return direct::vec_mat3(ram, a[0], a[1], a[2]), 0;
@@ -174,7 +175,7 @@ u32 beside(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 n
     }
     // A pose's (fighter_pose.cpp).
     case 0x25C028: return demo_active(ram) ? 1 : 0;
-    case 0x25C068: return s_step.player;
+    case 0x25C068: return s_mine->player;
     case 0x259AA0: {
         const Down own(0x80);
         return motion_pose_sample(ram, beside, a[0], a[1], a[2], a[3], f[0]), 0;
@@ -273,6 +274,7 @@ bool second_motion_start(std::span<u8> ram, u32 fighter, u32 sp, MotionCall call
     side().start(Side::kMotion, 1, [&it](u32) {
         const ee::Chopping chopping;
         const Vf9Lane own;
+        s_mine = &it;
         run(it);
     });
     return true;
@@ -305,6 +307,7 @@ void poses_beside_start(std::span<u8> ram, const PosesBeside& of, u32 sp) {
     side().start(Side::kPoses, 1, [&it](u32) {
         const ee::Chopping chopping;
         const Vf9Lane own;
+        s_mine = &it;
         it.at = it.sp - kLower;
         it.rows[0] = it.rows[1] = 0;
         const Down pose(0x190), sample(0x110); // of 0x25ABA0 and 0x25A5D0
