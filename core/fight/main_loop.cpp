@@ -137,7 +137,7 @@ void parts_drop(std::span<u8> ram, StepCall call) {
     const auto asked = [&](u32 a) {
         const bool on = rd32(ram, a) != 0;
         if (on)
-            wr32(ram, a, 0);
+            wr32(ram, a, 0), nodes_over(); // what goes may be their pictures
         return on;
     };
     for (u32 k = 0; k < 0x78; k++)
@@ -479,18 +479,31 @@ void nodes_tick(std::span<u8> ram, StepCall call) {
             if (word(ram, kCount) < most)
                 break;
         }
-    const bool near = call == hook_call_f && dispatch_unwatched();
+    const bool near = call == hook_call_f && dispatch_unwatched(), held = nodes_hold(ram, call);
+    s32 runs = -1; // whether the pieces move (running): asked again after any that may change it
     for (u32 node = rd32(ram, kFirst); node != 0; node = rd32(ram, node + 4)) {
         // Hundreds in a splash, one behind the other: the next one is on its way while this one moves.
+        // (Of one that is held only its first line is read here.)
         if (const u32 next = rd32(ram, node + 4); next != 0 && next + 0xC0 <= ram.size())
-            for (u32 k = 0; k < 0xC0; k += 0x20)
+            for (u32 k = 0; k < (held ? 0x20u : 0xC0u); k += 0x20)
                 __builtin_prefetch(ram.data() + next + k, 1);
         const u32 how = rd32(ram, node + 8);
+        if (held && how == 0x237D48 && rd16(ram, node + 0x1C) != 0) {
+            if (runs < 0)
+                runs = out(0x197A48) != 0 && rd32(ram, rd32(ram, 0x2DFBBC) + 0x20) != 0;
+            if (runs != 0) {
+                nodes_fall(node);
+                continue;
+            }
+        }
+        runs = -1;
         if (near && (how == 0x237D48 || how == 0x2383A8 || how == 0x238D10))
             node_fall(ram, call, node, how == 0x237D48 ? Fall::flat : how == 0x2383A8 ? Fall::solid : Fall::tinted);
         else
             out(how, {node});
     }
+    if (held)
+        nodes_start();
     wr32(ram, kMost, rd32(ram, kCount));
 }
 

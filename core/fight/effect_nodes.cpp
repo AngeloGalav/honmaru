@@ -4,10 +4,15 @@
 
 #include <array>
 #include <initializer_list>
+#include <utility>
+#include <vector>
 
 #include "base/ee_float.h"
+#include "base/rounding.h"
 #include "sdk/vu0.h"
 #include "fight/direct.h"
+#include "fight/dispatch.h"
+#include "platform/side.h"
 
 namespace t4r::fight {
 
@@ -93,13 +98,101 @@ Row row(ByteSpan ram, u32 a) { return {real(ram, a), real(ram, a + 4), real(ram,
 
 } // namespace
 
-void node_show_flat(std::span<u8> ram, u32 node) {
+namespace {
+
+void show_flat(std::span<u8> ram, u32 node) {
     const u32 bank = 0x1CDAFA0 + 16 * rd32(ram, node + 0x68);
     if (rd32(ram, bank + 0xC) != 1)
         return;
     const u32 slot = rd32(ram, bank + 4) + 64 * u32(half(ram, node + 0x88));
     wr32(ram, node + 0xC, rd32(ram, slot + 0x38));
     wr32(ram, slot + 0x38, node);
+}
+
+// A falling piece under way, one frame on; false when it went through the ground.
+bool fall_on(std::span<u8> ram, u32 node, u32 dim) {
+    const u32 way = node + 0x90, at = node + 0x50;
+    move3(ram, at, way);
+    if ((rd32(ram, node + 0x18) & 0x20000000) != 0 && real(ram, at + 4) < -real(ram, way + 0x20)) {
+        set_flag(ram, node);
+        return false;
+    }
+    put(ram, node + 0x60, real(ram, node + 0x60) + real(ram, way + 0x10));
+    const F most = F::raw(0x437F0000), now = real(ram, dim) + real(ram, way + 0x14);
+    put(ram, dim, now < zero ? zero : most < now ? most : now);
+    picture(ram, node, way + 0x1C, way + 0x18);
+    put(ram, way + 4, real(ram, way + 4) - real(ram, way + 0x20));
+    bump(ram, node + 0x84);
+    return true;
+}
+
+struct NodesBeside {
+    static constexpr u32 kFalls = 1, kFew = 48; // kFalls: it is to be moved too (a node's address is even)
+    std::span<u8> ram;
+    std::vector<u32> all;
+    u32 falls = 0;
+    bool holding = false, going = false;
+
+    void work() {
+        for (size_t k = 0; k < all.size(); k++) {
+            if (k + 1 < all.size())
+                for (u32 b = 0x40; b < 0xC0; b += 0x20)
+                    __builtin_prefetch(ram.data() + (all[k + 1] & ~kFalls) + b, 1);
+            const u32 node = all[k] & ~kFalls;
+            if ((all[k] & kFalls) != 0) {
+                if (!fall_on(ram, node, node + 0x70))
+                    continue;
+                at_end(ram, node);
+            }
+            show_flat(ram, node);
+        }
+    }
+};
+T4R_THREAD_LOCAL NodesBeside s_nodes;
+
+} // namespace
+
+void node_show_flat(std::span<u8> ram, u32 node) {
+    if (s_nodes.holding)
+        return s_nodes.all.push_back(node);
+    nodes_over();
+    show_flat(ram, node);
+}
+
+bool nodes_hold(std::span<u8> ram, StepCall call) {
+    NodesBeside& it = s_nodes;
+    nodes_over();
+    const u32 state = rd32(ram, 0x357D44); // a fight, with no change of mode asked for: picture.cpp draws it
+    if (call != hook_call_f || !side().any() || !dispatch_unwatched() || rd32(ram, 0x357D38) != 4 || rd32(ram, 0x357D3C) != 0xE || state < 10 || state == 0x17 ||
+        state == 28)
+        return false;
+    it.ram = ram, it.all.clear(), it.falls = 0;
+    return it.holding = true;
+}
+
+void nodes_fall(u32 node) { s_nodes.all.push_back(node | NodesBeside::kFalls), s_nodes.falls++; }
+
+void nodes_start() {
+    NodesBeside& it = s_nodes;
+    it.holding = false;
+    if (it.falls < it.kFew)
+        return it.work();
+    it.going = true;
+    side().start(Side::kNodes, 1, [&it](u32) {
+        const ee::Chopping chopping;
+        it.work();
+    });
+}
+
+void nodes_over() {
+    if (std::exchange(s_nodes.going, false))
+        side().over(Side::kNodes);
+}
+
+Side* nodes_hand_over() { return std::exchange(s_nodes.going, false) ? &side() : nullptr; }
+void nodes_wait(Side* who) {
+    if (who)
+        who->over(Side::kNodes);
 }
 
 void node_show_solid(std::span<u8> ram, StepCall call, u32 node) {
@@ -309,17 +402,8 @@ void node_fall(std::span<u8> ram, StepCall call, u32 node, Fall kind) {
         bump(ram, node + 0x1C);
         bump(ram, node + 0x84);
     } else if (running(out)) {
-        move3(ram, at, way);
-        if ((rd32(ram, node + 0x18) & 0x20000000) != 0 && real(ram, at + 4) < -real(ram, way + 0x20)) {
-            set_flag(ram, node); // through the ground
+        if (!fall_on(ram, node, dim))
             return;
-        }
-        put(ram, node + 0x60, real(ram, node + 0x60) + real(ram, way + 0x10));
-        const F most = F::raw(0x437F0000), now = real(ram, dim) + real(ram, way + 0x14);
-        put(ram, dim, now < zero ? zero : most < now ? most : now);
-        picture(ram, node, way + 0x1C, way + 0x18);
-        put(ram, way + 4, real(ram, way + 4) - real(ram, way + 0x20));
-        bump(ram, node + 0x84);
     }
     at_end(ram, node);
     if (kind == Fall::flat) {

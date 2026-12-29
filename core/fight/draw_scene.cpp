@@ -17,6 +17,7 @@
 #include "fight/draw_pen.h"
 #include "fight/direct.h"
 #include "fight/dispatch.h"
+#include "fight/effect_nodes.h"
 #include "fight/stage_walk.h"
 #include "platform/side.h"
 #include "sdk/vu0.h"
@@ -930,6 +931,7 @@ struct Sprites {
         u32 texture, end; // the shapes that have it go up to there
     };
     std::span<u8> ram;
+    Side* before = nullptr; // who has the pieces that are still to be put on the lists
     bool going = false, fighting = false, paused = false;
     Mat camera;
     std::vector<Sheet> sheets;
@@ -942,6 +944,7 @@ struct Sprites {
             camera = load_m(ram, out(0x216670, {0})), paused = out(0x1A8F70) != 0;
     }
     void work() {
+        nodes_wait(before);
         sheets.clear(), shapes.clear();
         SpritePlace places(camera);
         for (u32 bank = 0x1CDAFA0; bank < 0x1CDAFA0 + 16 * 0x27; bank += 16) {
@@ -990,8 +993,10 @@ void draw_sprite_item(std::span<u8> ram, StepCall call, u32 item) {
 
 void draw_sprites_start(std::span<u8> ram, StepCall call) {
     Sprites& it = s_sprites;
+    it.before = nullptr;
     if (call != hook_call_f || !side().any() || !draw_models() || !dispatch_unwatched())
-        return;
+        return nodes_over();
+    it.before = nodes_hand_over();
     it.begin(ram, call), it.going = true;
     side().start(Side::kSprites, 1, [&it](u32) {
         const ee::Chopping chopping; // as in draw_frame
