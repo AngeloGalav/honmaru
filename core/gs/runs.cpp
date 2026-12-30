@@ -165,8 +165,8 @@ void Runs::learn(std::span<const Model> list, size_t k, size_t saves) {
             if (!between(list[j].at.clip, list[k].at.clip, o.from))
                 return void(seen_.erase(seen_.begin() + (s - seen_.data())));
         }
-    } else if (++s->times >= kTimes && make(*s)) {
-        seen_.erase(seen_.begin() + (s - seen_.data()));
+    } else {
+        s->times++;
     }
 }
 
@@ -384,6 +384,13 @@ void Runs::look_up() {
 void Runs::frame() {
     frames_++;
     was_.swap(is_), is_.clear(), next_ = 0;
+    // Only here, between two pictures: a row that grows has others at its places, and in a picture they may have been found already.
+    if (frames_ - made_ >= kPause)
+        for (auto s = seen_.begin(); s != seen_.end(); ++s)
+            if (s->times >= kTimes && s->last + 1 == frames_ && make(*s)) {
+                seen_.erase(s);
+                break;
+            }
     if (come_) {
         const std::lock_guard held(coming_lock_);
         std::erase_if(rows_, [](const auto& r) { return r->still; });

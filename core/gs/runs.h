@@ -76,7 +76,7 @@ class Runs {
             times(ones[e.k].back, list[k].at.clip, f.clip); // where the row is when this one of it is there
             if (r.still && !in(r.eyes, f.clip))
                 return;
-            const PartSight eye = sight(f.clip);
+            const auto eye = sight(f.clip);
             const size_t holes = r.still ? n : kHoles;
             size_t own = 0;
             if (r.still)
