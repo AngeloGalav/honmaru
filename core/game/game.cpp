@@ -314,7 +314,7 @@ Game::Shown Game::frame(u32 pad, std::optional<u32> second, bool seen) {
     const auto us = [](Clock::time_point a, Clock::time_point b) { return u32(std::chrono::duration_cast<std::chrono::microseconds>(b - a).count()); };
     const auto t0 = Clock::now();
     step(pad, second);
-    const auto t1 = Clock::now();
+    auto t1 = Clock::now();
     spent_.step += us(t0, t1);
     if (!on_.painter() || mode() == 8) // a painter has a picture of its own
         std::fill(px_.begin(), px_.end(), 0xFF000000);
@@ -328,13 +328,17 @@ Game::Shown Game::frame(u32 pad, std::optional<u32> second, bool seen) {
         wr32(ram_, 0x2D6C40, 0); // as below
         return {.unseen = true};
     }
+    if (const u32 state = rd32(ram_, kState); mode() == 4 && state >= 10 && state != 0x17) { // with the scene: before all of the drawing
+        on_.before_draw();
+        const auto from = std::exchange(t1, Clock::now());
+        spent_.held += us(from, t1);
+    }
     gs::Painter* const painter = on_.painter();
     Canvas cv = painter ? Canvas(*painter) : Canvas(px_.data(), kWidth, kHeight);
     cv.narrow = narrow_;
     cv.bars = narrow_ != 1 && on_.wide_bars() && HudLists::has_bars(ram_);
     draw(cv);
-    const u32 held = picture_ ? std::exchange(picture_->spent.held, 0) : 0;
-    spent_.draw += us(t1, Clock::now()) - held, spent_.held += held;
+    spent_.draw += us(t1, Clock::now());
     ++frame_;
     wr32(ram_, 0x2D6C40, 0); // the story scene's draw 0x249A68 clears its flag every frame, in the frames drawn without it too
 
@@ -410,8 +414,6 @@ void Game::draw_scene(const Canvas& cv) {
     picture_->timed = time_picture;
     picture_->helped = on_.helper() || on_.second_helper();
     picture_->wide = on_.wide_stories() || !story_scene();
-    if (!picture_->begun)
-        picture_->begun = [this] { on_.before_draw(); };
     fight::dispatch_set_outside(main_menu_outside);
     picture_->draw(ram_, cv);
 }

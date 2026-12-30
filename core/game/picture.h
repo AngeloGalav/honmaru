@@ -52,11 +52,10 @@ public:
     bool restore(ByteSpan gs_bin) { return gs_.restore(gs_bin); } // developer aid: the GS of the capture the RAM comes from
     bool timed = false; // developer aid: where the time goes, on stderr
     struct {
-        u32 lists = 0, rest = 0, held = 0; // held: in `begun`, and not in the others
+        u32 lists = 0, rest = 0;
         std::atomic<u32> geometry{0}; // maybe on another thread
     } spent; // microseconds, added up for whoever clears them
     bool helped = false; // there is a helper (platform/side.h)
-    std::function<void()> begun; // in the middle of draw(): the helpers have their work (Platform::before_draw)
     bool models = true; // the stage's models from its file; false: through the display list, to compare
     bool wide = true; // what is painted fills a wide screen (Canvas::scene)
 
