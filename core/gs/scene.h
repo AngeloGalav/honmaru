@@ -76,8 +76,8 @@ class ModelSink {
     virtual u32 add_flat(const FlatLook& look, std::span<const FlatCorner> corners) = 0;
     // More of the last ones, `number`, when nothing comes between: they become one. False: these look different.
     virtual bool more_flat(u32 number, const FlatLook& look, std::span<const FlatCorner> corners) = 0;
-    // Whether the model at `model` can be drawn so.
-    virtual bool has(ByteSpan ram, u32 model) = 0;
+    // Whether the model at `model` can be drawn so; `fades`: it may come with an alpha of its own.
+    virtual bool has(ByteSpan ram, u32 model, bool fades = false) = 0;
     // The same of one that moves; `which` of the times it is drawn in a frame, and whether that is the last. For the first, `from` is read if it is empty.
     virtual bool has_moving(ByteSpan ram, u32 model, MovingModel& from, u32 which, bool last) = 0;
     // Whether the one `has` was asked about last is lit or mirrors: else nobody reads ModelAt's world, view, lamps and lights.

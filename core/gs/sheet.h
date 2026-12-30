@@ -2,7 +2,8 @@
 
 // Many parts of a stage's models are drawn alike but for their texture: a wall's posters, a tree's leaves. A sheet is one texture with what such parts show of
 // theirs, side by side, so they can be one draw (join_parts). Each piece has some texels round it, as they would come beside it on its own texture, for the
-// filter; and the sheet has the 256 colours of all: where they are more, those that differ by next to nothing become one.
+// filter; and the sheet has the 256 colours of all: where they are more, those that differ by next to nothing become one. Where that will not do either it is
+// packed in full colour, for a painter that takes that (gs/pack.h).
 
 #include <map>
 #include <memory>
@@ -16,8 +17,11 @@ struct Reach { // what is used of a texture, in texels and past its edges too: f
     int u0 = 0, v0 = 0, u1 = 0, v1 = 0;
 };
 
+class Sheets;
+
 class Sheet {
   public:
+    explicit Sheet(Sheets* packs = nullptr) : packs_(packs) {} // null: with 256 colours only
     static constexpr int kRound = 4, kMost = 256; // the texels round a piece; the most a sheet is wide and high
     static bool may(const Material& look);                       // it can go on one
     static bool alike(const Material& a, const Material& b);     // but for the texture and its colours
@@ -40,21 +44,28 @@ class Sheet {
         int x = 0, y = 0, w = 0, h = 0; // on the sheet, with what is round it
         std::vector<bool> used;         // its colours
         std::vector<u8> to;             // each of its colours on the sheet
+        s8 cut = -1;                    // Texture::cut, where that says how it is drawn
     };
     const Piece* find(const std::shared_ptr<const Material>& look) const;
     static bool lay(std::vector<Piece>& pieces, int& w, int& h);
-    static constexpr int kNear = 3; // how much a channel of a colour may be off, where there are more than 256
+    static constexpr int kNear = 3, kFull = kNear + 1; // how much a channel of a colour may be off, where there are more than 256
     static bool colour(Piece& piece, std::vector<u32>& colours, int near);
     std::vector<Piece> pieces_;
     std::vector<u32> colours_;
-    int w_ = 0, h_ = 0, near_ = 0;
+    int w_ = 0, h_ = 0, near_ = 0; // kFull: it is packed
+    Sheets* packs_;
 };
 
 // The sheets there are: a stage has many a model more than once, and the same pieces are one texture.
 class Sheets {
   public:
     std::shared_ptr<const Material> of(const Sheet& sheet);
-    void tidy() { std::erase_if(all_, [](const auto& e) { return e.second.made.expired(); }); }
+    bool packs = false; // whether they may be
+    bool well(const std::shared_ptr<const Material>& look); // packs_well
+    void tidy() {
+        std::erase_if(all_, [](const auto& e) { return e.second.made.expired(); });
+        std::erase_if(well_, [](const auto& e) { return e.second.first.expired(); });
+    }
 
   private:
     struct One {
@@ -62,6 +73,7 @@ class Sheets {
         std::vector<std::shared_ptr<const Material>> looks; // kept, for their addresses are what it is known by
     };
     std::map<std::vector<u64>, One> all_;
+    std::map<const Material*, std::pair<std::weak_ptr<const Material>, bool>> well_;
 };
 
 } // namespace t4r::gs

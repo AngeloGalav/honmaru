@@ -47,7 +47,7 @@ void DrawPrepare::nodes(ByteSpan ram, u32 root) {
     u32 left = 4096;
     for (u32 node = rd32(ram, root + 0x8C); left > 0 && there(ram, node, 0xB0); node = rd32(ram, node + 0x8C), left--)
         if (const u32 model = rd32(ram, node + 0x98) & 0x1FFFFFFF; there(ram, model, 0x40))
-            items_.push_back({0, model, 0, 0, 0});
+            items_.push_back({0, model, 0, there(ram, rd32(ram, node + 0x84), 0x54) && node_fades(ram, node), 0});
 }
 
 // A mesh of two bones a corner, as has_jointed goes through it: a shadow's silhouette, or a bystander.
@@ -184,7 +184,7 @@ void DrawPrepare::one(ByteSpan ram, gs::ModelSink& to) {
     } else if (i.bytes)
         to.has_posed(ram, i.at, i.bytes, i.base, i.offset);
     else
-        to.has(ram, i.at);
+        to.has(ram, i.at, i.base != 0);
     to.owner(0);
 }
 

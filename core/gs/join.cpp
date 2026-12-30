@@ -293,10 +293,10 @@ bool touch(const Flat& a, const Flat& b, float slack) {
 } // namespace
 
 namespace {
-constexpr size_t kTexelsADraw = 16384; // what a sheet may cost for each draw it saves: it is one more texture in the memory
+constexpr size_t kTexelsADraw = 16384, kTexelsFaded = 8192; // what a sheet may cost for each draw it saves: it is one more texture in the memory; for a model while it fades
 
 // `out`: the looks that go on no sheet. `again`: more of them are, for theirs would cost too much; without them it may come out otherwise.
-std::shared_ptr<const Mesh> join_once(const Mesh& mesh, std::shared_ptr<const Looks>& looks, SolidTexels& texels, bool& turned, Sheets* sheets, std::map<const Material*, bool>& out, bool& again) {
+std::shared_ptr<const Mesh> join_once(const Mesh& mesh, std::shared_ptr<const Looks>& looks, SolidTexels& texels, bool& turned, Sheets* sheets, std::map<const Material*, bool>& out, bool& again, bool faded) {
     const size_t n = mesh.parts.size();
     if (n < 2 || (n < 3 && !sheets) || n > 256 || mesh.moving || mesh.bones || mesh.pairs || looks->size() != n)
         return nullptr;
@@ -387,6 +387,8 @@ std::shared_ptr<const Mesh> join_once(const Mesh& mesh, std::shared_ptr<const Lo
         std::vector<s8> free(n * n, -1); // whether the second may come before the first after all
         size_t work = 0;
         const auto swaps = [&](size_t a, size_t b) {
+            if (faded)
+                return false;
             s8& is = free[a * n + b];
             if (is < 0) {
                 const Flat &p = flat[a], &q = flat[b];
@@ -452,7 +454,7 @@ std::shared_ptr<const Mesh> join_once(const Mesh& mesh, std::shared_ptr<const Lo
                     on[s] = was;
                 }
                 if (s == on.size()) {
-                    Sheet fresh;
+                    Sheet fresh(sheets->packs ? sheets : nullptr);
                     if (fresh.add((*looks)[c.parts[0]], shown[(*looks)[c.parts[0]].get()]) && fresh.add((*looks)[k], shown[(*looks)[k].get()]))
                         on.push_back(std::move(fresh));
                 }
@@ -477,7 +479,7 @@ std::shared_ptr<const Mesh> join_once(const Mesh& mesh, std::shared_ptr<const Lo
             saves[c.sheet] += size_t(std::unique(own.begin(), own.end()) - own.begin()) - 1;
         }
     for (size_t s = 0; s < on.size(); s++)
-        if (on[s].texels() > kTexelsADraw * saves[s])
+        if (on[s].texels() > (faded ? kTexelsFaded : kTexelsADraw) * saves[s])
             for (const auto& l : *looks)
                 if (on[s].has(l))
                     out[l.get()] = again = true;
@@ -541,11 +543,11 @@ std::shared_ptr<const Mesh> join_once(const Mesh& mesh, std::shared_ptr<const Lo
 
 } // namespace
 
-std::shared_ptr<const Mesh> join_parts(const Mesh& mesh, std::shared_ptr<const Looks>& looks, SolidTexels& texels, bool& turned, Sheets* sheets) {
+std::shared_ptr<const Mesh> join_parts(const Mesh& mesh, std::shared_ptr<const Looks>& looks, SolidTexels& texels, bool& turned, Sheets* sheets, bool faded) {
     std::map<const Material*, bool> out;
     for (u32 times = 0;; times++) {
         bool again = false;
-        auto made = join_once(mesh, looks, texels, turned, times < 4 ? sheets : nullptr, out, again);
+        auto made = join_once(mesh, looks, texels, turned, times < 4 ? sheets : nullptr, out, again, faded);
         if (!again)
             return made;
     }

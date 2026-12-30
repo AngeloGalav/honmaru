@@ -36,7 +36,7 @@ class DrawPrepare {
 
   private:
     static constexpr u32 kTextures = ~0u, kJoined = ~0u - 1;
-    struct Item { // bytes: a block of a fighter's; 0: a model of the stage's; kTextures: the tag of the textures for what follows; kJoined: a pass of a fighter, `at` in joins_
+    struct Item { // bytes: a block of a fighter's; 0: a model of the stage's, `base` whether it fades; kTextures: the tag of the textures for what follows; kJoined: a pass of a fighter, `at` in joins_
         u32 owner, at, bytes, base, offset;
     };
     bool stage(ByteSpan ram, gs::ModelSink& to);

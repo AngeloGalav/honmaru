@@ -379,7 +379,7 @@ bool draw_node_plain(std::span<u8> ram, u32 node, PlainView& v) {
 
 // Its number in the sink, or ~0. Nothing of this thread's own is used, and nothing written but the sink.
 static u32 plain_node(ByteSpan ram, u32 node, PlainView& v, gs::ModelSink& to) {
-    if (ram[node + 0xA5] == 1 || !to.has(ram, rd32(ram, node + 0x98)))
+    if (ram[node + 0xA5] == 1 || !to.has(ram, rd32(ram, node + 0x98), node_fades(ram, node)))
         return ~0u;
     const auto f = [&](u32 at) { return ee::to_host(rd32(ram, at)); };
     if (!v.made) {
@@ -433,7 +433,7 @@ void draw_node(std::span<u8> ram, StepCall call, u32 node, NodeMatrices& m) {
     Mat back = rigid_inverse(m.world);
     back[3] = {};
     m.lamps = transpose(mat_mul(load_m(ram, 0x2C67B0), back));
-    if (s_models && s_models->has(ram, rd32(ram, node + 0x98))) {
+    if (s_models && s_models->has(ram, rd32(ram, node + 0x98), node_fades(ram, node))) {
         const auto f = [&](u32 at) { return F::raw(rd32(ram, at)).host(); };
         Mat light = m.lights;
         light[3].v[3] = rd32(ram, node + 0x74);

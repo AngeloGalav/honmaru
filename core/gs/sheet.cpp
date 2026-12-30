@@ -4,6 +4,8 @@
 #include <cstdlib>
 #include <numeric>
 
+#include "gs/pack.h"
+
 namespace t4r::gs {
 
 bool Sheet::may(const Material& m) {
@@ -77,8 +79,17 @@ bool Sheet::add(const std::shared_ptr<const Material>& look, const Reach& reach)
     Piece p{look, reach, 0, 0, up(reach.u1 - reach.u0), up(reach.v1 - reach.v0), std::vector<bool>(256), std::vector<u8>(256)};
     if (p.w > kMost || p.h > kMost)
         return false;
+    std::array<u32, 256> times{};
     for (const u8 i : look->tex->idx)
-        p.used[i] = true;
+        times[i]++;
+    size_t clear = 0, solid = 0;
+    for (size_t i = 0; i < 256; i++)
+        if (times[i]) {
+            const u32 alpha = (*look->colours)[i] >> 24;
+            p.used[i] = true, clear += alpha <= 2 ? times[i] : 0, solid += alpha >= 128 ? times[i] : 0;
+        }
+    if (look->blend)
+        p.cut = Texture::cut_out(clear, solid, look->tex->idx.size());
     std::vector<Piece> all = pieces_;
     all.push_back(p);
     int w = 0, h = 0;
@@ -87,17 +98,26 @@ bool Sheet::add(const std::shared_ptr<const Material>& look, const Reach& reach)
     // As it is so far, if that will do; else all of them anew, a little less exact. Most that fail do so at the least exact, so that is asked first.
     std::vector<u32> colours = colours_;
     int near = near_;
-    if (!colour(all.back(), colours, near)) {
+    // Packed, all of them are drawn the one way or the other.
+    const auto packs = [&](const Piece& a) { return a.cut == all[0].cut && packs_->well(a.look); };
+    if (near == kFull) {
+        if (!packs(all.back()))
+            return false;
+    } else if (!colour(all.back(), colours, near)) {
         const auto anew = [&](int by) {
             colours.clear();
             return std::all_of(all.begin(), all.end(), [&](Piece& a) { return colour(a, colours, by); });
         };
-        if (near == kNear || !anew(kNear))
-            return false;
-        while (++near < kNear && !anew(near))
-            ;
-        if (near == kNear)
-            anew(near);
+        if (near == kNear || !anew(kNear)) {
+            if (!packs_ || !std::all_of(all.begin(), all.end(), packs))
+                return false;
+            near = kFull;
+        } else {
+            while (++near < kNear && !anew(near))
+                ;
+            if (near == kNear)
+                anew(near);
+        }
     }
     pieces_ = std::move(all), colours_ = std::move(colours), near_ = near, w_ = w, h_ = h;
     return true;
@@ -117,6 +137,13 @@ std::vector<std::shared_ptr<const Material>> Sheet::looks() const {
     return all;
 }
 
+bool Sheets::well(const std::shared_ptr<const Material>& look) {
+    auto& [of, is] = well_[look.get()];
+    if (of.lock() != look)
+        of = look, is = packs_well(*look->tex, *look->colours);
+    return is;
+}
+
 std::shared_ptr<const Material> Sheets::of(const Sheet& sheet) {
     One& one = all_[sheet.what()];
     std::shared_ptr<const Material> is = one.made.lock();
@@ -127,7 +154,10 @@ std::shared_ptr<const Material> Sheets::of(const Sheet& sheet) {
 
 std::shared_ptr<const Material> Sheet::make() const {
     const auto tex = std::make_shared<Texture>();
-    tex->w = w_, tex->h = h_, tex->idx.resize(texels());
+    const bool full = near_ == kFull;
+    std::vector<u32> rgba(full ? texels() : 0);
+    tex->cut = std::all_of(pieces_.begin(), pieces_.end(), [&](const Piece& p) { return p.cut == pieces_[0].cut; }) ? pieces_[0].cut : s8(-1);
+    tex->w = w_, tex->h = h_, tex->idx.resize(full ? 0 : texels());
     for (const Piece& p : pieces_) {
         const Material& m = *p.look;
         const Texture& t = *m.tex;
@@ -135,12 +165,20 @@ std::shared_ptr<const Material> Sheet::make() const {
             const int v = std::clamp(m.v(p.reach.v0 - kRound + y) - t.y0, 0, t.h - 1);
             for (int x = 0; x < p.w; x++) {
                 const int u = std::clamp(m.u(p.reach.u0 - kRound + x) - t.x0, 0, t.w - 1);
-                tex->idx[size_t(p.y + y) * size_t(w_) + size_t(p.x + x)] = p.to[t.idx[size_t(v) * size_t(t.w) + size_t(u)]];
+                const size_t to = size_t(p.y + y) * size_t(w_) + size_t(p.x + x);
+                const u8 is = t.idx[size_t(v) * size_t(t.w) + size_t(u)];
+                if (full)
+                    rgba[to] = (*m.colours)[is];
+                else
+                    tex->idx[to] = p.to[is];
             }
         }
     }
-    const auto colours = std::make_shared<std::array<u32, 256>>();
-    std::copy(colours_.begin(), colours_.end(), colours->begin());
+    std::shared_ptr<std::array<u32, 256>> colours;
+    if (full)
+        tex->packed = pack(rgba, w_, h_);
+    else
+        colours = std::make_shared<std::array<u32, 256>>(), std::copy(colours_.begin(), colours_.end(), colours->begin());
     const auto made = std::make_shared<Material>(*pieces_[0].look);
     made->tex = tex, made->colours = colours, made->u = {1, w_, 0, 0}, made->v = {1, h_, 0, 0}, made->plain.reset(), made->slot = {};
     return made;

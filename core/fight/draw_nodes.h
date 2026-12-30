@@ -49,6 +49,9 @@ struct NodeMatrices { // the original's 0x150-byte block
 NodeMatrices node_matrices(std::span<u8> ram, StepCall call, u32 node, u32 fighter, u32 sp);
 // fn @ 0x209110: the lamp the shadows fall from, upwards.
 vec::V4 shadow_lamp(ByteSpan ram);
+// Whether its place in the stage tells it to fade with the distance (docs/specs/stage_fade.md §2, (e) and (f)). By where it faces or who stands behind it others
+// do too, but few at a time: nothing is made ready for those.
+inline bool node_fades(ByteSpan ram, u32 node) { return rd32(ram, rd32(ram, node + 0x84) + 0x50) & 0x208; }
 // fn @ 0x1808E8(node, matrices): its meshes, the pieces across the view's edge clipped.
 void draw_node(std::span<u8> ram, StepCall call, u32 node, NodeMatrices& m);
 // The same without packets, in ordinary floats; false: it has to go by the two above, and nothing has been drawn.

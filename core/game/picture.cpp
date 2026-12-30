@@ -24,6 +24,7 @@ constexpr auto kPreparedTime = std::chrono::milliseconds(4); // where no helper 
 
 bool GamePicture::Models::look(Known& k) {
     gs::Images& images = now_->images;
+    now_->sheets.packs = stock_.packs;
     if (!k.looks || !images.still(k.under)) {
         made++;
         k.under.clear();
@@ -36,7 +37,7 @@ bool GamePicture::Models::look(Known& k) {
         if (!same) {
             const auto known = std::find_if(k.before.begin(), k.before.end(), [&](const auto& b) { return *b.looks == *k.looks; });
             if (known != k.before.end()) {
-                k.looks = known->looks, k.solid = known->solid, k.joined = known->joined;
+                k.looks = known->looks, k.solid = known->solid, k.joined = known->joined, k.faded = known->faded, k.tried = known->tried;
             } else {
                 const bool may = all && k.before.size() < kSplits;
                 k.solid = may && stock_.solids ? gs::split_solid(*k.mesh, *k.looks, now_->texels) : gs::Solid{};
@@ -46,13 +47,23 @@ bool GamePicture::Models::look(Known& k) {
                 k.joined.mesh = may && stock_.joins ? gs::join_parts(k.solid.mesh ? *k.solid.mesh : *k.mesh, k.joined.looks, now_->texels, k.joined.turned, stock_.sheets ? &now_->sheets : nullptr) : nullptr;
                 if (k.joined.mesh)
                     k.joined.row = gs::Runs::kind(*k.joined.mesh, *k.joined.looks);
+                k.faded = {}, k.tried = !may;
                 if (may)
-                    k.before.push_back({k.looks, k.solid, k.joined});
+                    k.before.push_back({k.looks, k.solid, k.joined, {}});
             }
             k.row = gs::Runs::kind(*k.mesh, *k.looks);
         }
     }
-    row_ = k.row, last_ = k.mesh, looks_ = k.looks, solid_ = k.solid, joined_ = k.joined;
+    if (k.fades && !k.tried && stock_.joins && std::find(k.looks->begin(), k.looks->end(), nullptr) == k.looks->end()) {
+        k.tried = true, k.faded = {nullptr, k.looks, true};
+        k.faded.mesh = gs::join_parts(*k.mesh, k.faded.looks, now_->texels, k.faded.turned, stock_.sheets ? &now_->sheets : nullptr, true);
+        if (k.faded.mesh)
+            k.faded.row = gs::Runs::kind(*k.faded.mesh, *k.faded.looks);
+        for (Known::Made& b : k.before)
+            if (*b.looks == *k.looks)
+                b.faded = k.faded, b.tried = true;
+    }
+    row_ = k.row, last_ = k.mesh, looks_ = k.looks, solid_ = k.solid, joined_ = k.joined, faded_ = k.faded;
     return std::find(looks_->begin(), looks_->end(), nullptr) == looks_->end();
 }
 
@@ -186,14 +197,14 @@ void GamePicture::Models::look_again() {
         look(*asked_[k]), give((*to)[k]);
 }
 
-bool GamePicture::Models::has(ByteSpan ram, u32 model) {
+bool GamePicture::Models::has(ByteSpan ram, u32 model, bool fades) {
     model &= 0x1FFFFFFF;
     if (to->size() >= 0xFFFF)
         return false;
     { // the stage has many a model more than once
         const auto held = hold();
         if (const auto e = now_->known.find(model); e != now_->known.end() && e->second.seen == stock_.frames && e->second.mesh)
-            return look(*(known_ = &e->second)), true;
+            return e->second.fades |= fades, look(*(known_ = &e->second)), true;
     }
     const u32 sum = gs::stage_model_sum(ram, model); // from the memory, while others look theirs up
     if (sum == 0)
@@ -202,7 +213,7 @@ bool GamePicture::Models::has(ByteSpan ram, u32 model) {
     Known& k = now_->known[model];
     if (k.sum != sum)
         k = {sum, gs::stage_model(ram, model), 0, {}, nullptr};
-    k.seen = stock_.frames;
+    k.seen = stock_.frames, k.fades |= fades;
     if (!k.mesh)
         return false;
     look(*(known_ = &k)); // the shadows' picture has no material yet
@@ -234,12 +245,12 @@ bool GamePicture::Models::has_moving(ByteSpan ram, u32 model, gs::MovingModel& f
             }
             looks->push_back(now_->images.material(p, m.under, p.count && !p.scrolls ? used : nullptr, &cut));
         }
-        row_ = 0, last_ = mesh, looks_ = std::move(looks), solid_ = joined_ = {}, now_->images.made(m.under);
+        row_ = 0, last_ = mesh, looks_ = std::move(looks), solid_ = joined_ = faded_ = {}, now_->images.made(m.under);
         const bool all = std::find(looks_->begin(), looks_->end(), nullptr) == looks_->end();
         m.looks = all && !cut ? looks_ : nullptr;
         return all;
     }
-    row_ = 0, last_ = mesh, looks_ = m.looks, solid_ = joined_ = {};
+    row_ = 0, last_ = mesh, looks_ = m.looks, solid_ = joined_ = faded_ = {};
     return true;
 }
 
@@ -357,7 +368,7 @@ struct GamePicture::Told final : gs::ModelSink {
     void image(ByteSpan, u32, u32, u32, u32, u32, u32, u32, u32, u32) override {}
     u32 add_flat(const gs::FlatLook&, std::span<const gs::FlatCorner>) override { return ~0u; }
     bool more_flat(u32, const gs::FlatLook&, std::span<const gs::FlatCorner>) override { return false; }
-    bool has(ByteSpan r, u32 model) override { const bool is = of.stage_.has(r, model); return tell(), is; }
+    bool has(ByteSpan r, u32 model, bool fades) override { const bool is = of.stage_.has(r, model, fades); return tell(), is; }
     bool has_moving(ByteSpan, u32, gs::MovingModel&, u32, bool) override { return false; }
     bool lit() const override { return false; }
     u32 add(const gs::ModelAt&) override { return ~0u; }

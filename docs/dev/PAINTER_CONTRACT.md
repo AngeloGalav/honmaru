@@ -67,6 +67,12 @@ hangs on a part's `first` or `count` from when the mesh came. A mesh that grows 
 
 A painter that answers yes to `sheets()` (the default) also gets parts of one model that differ only in their texture as one part, theirs on one texture (`core/gs/sheet.h`). To it that is a texture like any other: 8 bits a texel, up to 256 by 256, both sides powers of two, clamped. `prepare()` tells of the sheet in place of the textures on it.
 
+A painter that also answers yes to `packs()` (the default is no) gets such textures in full colour where 256 colours are too few. Then `Texture::idx` and `rgba` are empty, the palette is null, and `Texture::packed` has BC3 (DXT5) blocks:
+
+- rows of blocks from the top left, two words a block, not swizzled; `levels` of them one after another, each half as wide and high, down to a short side of 8;
+- the alphas are the GS's, 128 is one, as in every other texture; `low` and `high` are the least and the most, for a painter that would look through the texels;
+- `Texture::cut` is 1 where the textures on it are cut out, 0 where they are not (`Texture::cut_out`), -1 where they differ or it is no such texture: count. On a sheet that is better than counting its texels, for some of it is empty. It is set on sheets of 256 colours too.
+
 ## Parts beside the picture (`Painter::leaves_out`, 2026-12-28)
 
 A painter that answers yes to `leaves_out()` does not get the parts of a stage's models that lie wholly beside the picture or behind the eye (`PartSight`, `core/gs/mesh.h`). The default is no: all of them come, as before. Fighters, silhouettes and

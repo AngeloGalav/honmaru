@@ -42,6 +42,17 @@ struct Texture {
     bool aem = false;
     bool opaque = false; // the alphas of `rgba` are all 255
     const u64* blocks = nullptr; // in place of `rgba`, only for a painter that takes them (Painter::blocks): 4 by 4 pixels in each (BC1). They last.
+    // In place of both, only for a painter that takes them (Painter::packs): BC3, 4 by 4 texels in two words, rows of blocks, each level after the one before. The
+    // alphas are the GS's: 128 is one.
+    struct Packed {
+        std::vector<u64> blocks;
+        int levels = 1;         // each half as wide and high
+        u8 low = 255, high = 0; // the least and the most alpha of the first level
+    };
+    std::shared_ptr<const Packed> packed;
+    // Whether it is a shape cut out, hardly soft at its edge, or not: of one made of several textures (gs/sheet.h), what each of them is by cut_out(); -1: count.
+    s8 cut = -1;
+    static bool cut_out(size_t clear, size_t solid, size_t all) { return clear * 4 >= all || (clear > 0 && solid * 10 >= all * 7); } // texels of alpha 2 or less, of 128 or more
     static u64 next_id();
 };
 
@@ -129,6 +140,7 @@ class Painter {
     virtual bool leaves_out() { return false; }
     virtual void left_out(const DrawState& state, const Mesh& mesh, const MeshPart& part, const MeshPlace& place) { (void)state, (void)mesh, (void)part, (void)place; }
     virtual bool blocks() { return false; } // whether it takes Texture::blocks
+    virtual bool packs() { return false; } // with sheets(): whether it takes Texture::packed, for those that have more than 256 colours; else they are not made
     virtual void mesh(const DrawState& state, const Mesh& mesh, const MeshPart& part, const MeshPlace& place) { (void)state, (void)mesh, (void)part, (void)place; }
     // A texture and its palette that a later picture will draw with, told while there is time (a fight's, during the VS screen): the same objects as
     // DrawState::tex and pal will be. Each pair once a fight; it may still turn out not to be drawn.

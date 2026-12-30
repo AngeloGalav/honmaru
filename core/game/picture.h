@@ -79,7 +79,7 @@ private:
     class Models final : public gs::ModelSink {
       public:
         explicit Models(Stock& stock) : stock_(stock), stage_(&stock.sets[0]), now_(stage_) {}
-        bool has(ByteSpan ram, u32 model) override;
+        bool has(ByteSpan ram, u32 model, bool fades) override;
         bool has_moving(ByteSpan ram, u32 model, gs::MovingModel& from, u32 which, bool last) override;
         bool lit() const override { return !last_->shades.empty(); }
         u32 add(const gs::ModelAt& at) override { return drawn(at), u32(to->size() - 1); }
@@ -151,10 +151,13 @@ private:
             std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks;
             gs::Solid solid; // of these looks, what is drawn when it shows whole
             gs::Solid joined; // and when it is not turned either (gs/join.h)
+            gs::Solid faded;  // and when it has an alpha of its own, either way round: only of those that fade
             u64 row = 0;      // of the whole one (gs/runs.h)
+            bool fades = false, tried = false; // whether it ever may; whether `faded` is what comes of these looks
             struct Made {
                 std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks;
-                gs::Solid solid, joined;
+                gs::Solid solid, joined, faded;
+                bool tried = false;
             };
             std::vector<Made> before; // of each set of looks so far, also where nothing came of it: images that take turns find theirs again. Up to kSplits
         };
@@ -218,11 +221,13 @@ private:
         bool same_flat(const gs::FlatLook& look) { return flat_.made && flat_.of == now_ && flat_.look == look && now_->images.still(flat_.under); }
         std::shared_ptr<const gs::Mesh> last_;
         std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks_;
-        gs::Solid solid_, joined_; // the last one's
+        gs::Solid solid_, joined_, faded_; // the last one's
         u64 row_ = 0;
         void give(gs::Geometry::Model& m) { // the last one, to one that knows where it is
             const bool whole = m.at.alpha == 1;
-            if (const gs::Solid& to = whole && joined_.mesh && (joined_.turned || !m.at.turned) ? joined_ : solid_; whole && to.mesh)
+            if (!whole && faded_.mesh)
+                m.mesh = faded_.mesh, m.looks = faded_.looks, m.row = faded_.row;
+            else if (const gs::Solid& to = whole && joined_.mesh && (joined_.turned || !m.at.turned) ? joined_ : solid_; whole && to.mesh)
                 m.mesh = to.mesh, m.looks = to.looks, m.row = to.row;
             else
                 m.mesh = last_, m.looks = looks_, m.row = row_;
@@ -238,7 +243,7 @@ private:
         void image(ByteSpan, u32, u32, u32, u32, u32, u32, u32, u32, u32) override {}
         u32 add_flat(const gs::FlatLook&, std::span<const gs::FlatCorner>) override { return 0; }
         bool more_flat(u32, const gs::FlatLook&, std::span<const gs::FlatCorner>) override { return true; }
-        bool has(ByteSpan, u32) override { return true; }
+        bool has(ByteSpan, u32, bool) override { return true; }
         bool has_moving(ByteSpan, u32, gs::MovingModel&, u32, bool) override { return true; }
         bool lit() const override { return false; }
         u32 add(const gs::ModelAt&) override { return 0; }
@@ -271,11 +276,13 @@ private:
         bool solids = false; // the painter takes them (gs/solid.h)
         bool joins = true; // it takes parts joined (gs/join.h)
         bool sheets = true; // also those of several textures (gs/sheet.h)
+        bool packs = false; // and in full colour (gs/pack.h)
         bool leaves = false; // it wants nothing that is beside the picture
         void made_for(gs::Painter* p) {
             set(solids, !p || p->direct()->solids());
             set(joins, !p || p->direct()->joins());
             set(sheets, !p || p->direct()->sheets());
+            set(packs, p && p->direct()->packs());
             leaves = p && p->direct()->leaves_out();
         }
         static void set(bool& now, bool to) { // a helper that is ahead with the stage reads both: it is not to be there when one changes
