@@ -80,6 +80,7 @@ struct DrawState {
     mutable u64 noted = 0; // a painter's own: where it has what it made of this
 };
 
+struct FlatCorner; // gs/scene.h
 struct Prim {
     u32 state = 0;
     u8 kind = 0; // 0 triangle, 1 sprite, 2 line, 3 point
@@ -102,6 +103,16 @@ class Painter {
         std::span<const u16> last;
     };
     virtual bool strip(const DrawState& state, const Strip& s) { return (void)state, (void)s, false; }
+    // Flat things straight from the scene (droplets, dust, sparks): every two corners a sprite, or every three a triangle, in their order, blended or not by
+    // `state`. Without fog. `flat`: all of a triangle has its last corner's colour. A sprite always has its second one's colour and depth. s, t and q are as in Vertex: with
+    // DrawState::fst texels, and q is 1. Only asked where takes_flats() says yes. False: these are wanted by paint(). It gets the ones outside the scissor too.
+    struct Flats {
+        std::span<const FlatCorner> corners; // whole shapes only, at least one
+        s32 ox, oy; // XYOFFSET, still to be taken off
+        bool sprites, flat;
+    };
+    virtual bool takes_flats() { return false; }
+    virtual bool flats(const DrawState& state, const Flats& f) { return (void)state, (void)f, false; }
     // Whether it takes this mesh (gs/mesh.h; null: any at all), then draws of parts of it, by triangles that nobody has clipped or turned away.
     virtual bool takes(const std::shared_ptr<const Mesh>& mesh) { return (void)mesh, false; }
     // Whether takes() is asked for a mesh of one frame too (Mesh::moving: a skirt), whose corners are other ones in each. Nothing is written to it after that and its

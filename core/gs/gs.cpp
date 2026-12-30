@@ -485,6 +485,18 @@ void Gs::flat(const std::shared_ptr<const Material>& look, u32 prim, bool linear
     const std::shared_ptr<DrawState> d = flat_.state;
     const u32 type = prim & 7;
     const int n = type == 6 ? 2 : 3;
+    if (const size_t shapes = corners.size() / size_t(n); shapes && painter_ && painter_->takes_flats()) { // as they are
+        state_dirty_ = true; // as below: the registers' own state is made anew after it
+        submit(); // what came before
+        if (painter_->flats(*d, {corners.first(shapes * size_t(n)), s32(bits(c.xyoffset, 0, 16)), s32(bits(c.xyoffset, 32, 16)), n == 2, !(prim & 8)})) {
+            d->fb->dirty = true;
+            if (d->zb && d->zwrite)
+                d->zb->dirty = true;
+            stats.prims += shapes;
+            flat_.drawn = ++drawn_;
+            return;
+        }
+    }
     u32 st = ~0u;
     for (size_t k = 0; k + size_t(n) <= corners.size(); k += size_t(n)) {
         Vertex v[3];
