@@ -69,6 +69,7 @@ class Gs {
         return {at.clip, float(s & 2047) - room, float(s >> 32 & 2047) - room, float(s >> 16 & 2047) + 1 + room, float(s >> 48 & 2047) + 1 + room};
     }
     bool leaves_out() const { return painter_->leaves_out(); }
+    bool joins() const { return painter_->joins(); }
     void left_out(const std::shared_ptr<const Material>& made, const Mesh& m, const MeshPart& part, const MeshPlace& at) {
         if (made->blend || made->layer)
             if (const DrawState* const s = look_drawn(made).get(); s && s->zwrite && !part.backdrop)

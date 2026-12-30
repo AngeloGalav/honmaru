@@ -17,9 +17,12 @@ namespace t4r::gs {
 typedef float F4 __attribute__((vector_size(16)));
 typedef s32 I4 __attribute__((vector_size(16)));
 
+class Runs;
+
 class Geometry : public Vif1 {
   public:
-    using Vif1::Vif1;
+    explicit Geometry(Gs& gs);
+    ~Geometry();
     struct Model { // of the scene's, in place of its packets. What every one needs comes first, and the lit ones' matrices are last, in `at`: the
                    // list is new to the caches each frame, so what is not touched costs nothing.
         Model() {} // written out, or it would be cleared first
@@ -33,6 +36,7 @@ class Geometry : public Vif1 {
         u32 prim = 0;
         bool linear = false;
         u32 strength = 0; // of the shadow; or the kept picture's page; or the group's number (and `prim` which of it, for one alone)
+        u64 row = 0; // what it can be drawn in a row with (gs/runs.h); 0: nothing
         ModelAt at;
     };
     std::span<const Model> models; // the frame's
@@ -46,6 +50,7 @@ class Geometry : public Vif1 {
 
   private:
     void draw(const Model& m);
+    size_t row(std::span<const Model> list, size_t k); // how many from there on are drawn as one (gs/runs.h)
     void beside(const Model& m, const MeshPlace& p, const MeshPlace& in, const PartSight& sight, bool all);
     enum class Stage { plain, scroll, lit };
     void stage(Stage kind);              // 0x295, 0x456, 0x65
@@ -75,6 +80,7 @@ class Geometry : public Vif1 {
         u32 seen = 0; // frames_, when it was drawn last
     };
     NearMap<u32, Known, 12> known_;
+    std::unique_ptr<Runs> runs_;
     u32 frames_ = 0;
     u32 instance_ = 0; // counts them
     F4 clip_from_model_[4]{}, lights_[3]{}, colours_[4]{}, view_[4]{}, light0_{};

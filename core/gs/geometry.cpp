@@ -16,6 +16,7 @@
 
 #include "base/probe.h"
 #include "gs/gs.h"
+#include "gs/runs.h"
 
 namespace t4r::gs {
 
@@ -151,7 +152,11 @@ void Geometry::run(u32 pc) {
     }
 }
 
+Geometry::Geometry(Gs& gs) : Vif1(gs), runs_(std::make_unique<Runs>()) {}
+Geometry::~Geometry() = default;
+
 void Geometry::frame_done() {
+    runs_->frame();
     if (++frames_ % 256 == 0)
         known_.erase_if([&](const Known& e) { return frames_ - e.seen > kKeptFrames; });
 }
@@ -215,8 +220,40 @@ void Geometry::marked(u32 number) {
     } else if (m.what != Model::kGroup)
         draw(m);
     else
-        for (const Model& one : groups[m.strength])
-            draw(one);
+        for (size_t k = 0; k < groups[m.strength].size();) {
+            const size_t n = row(groups[m.strength], k);
+            if (n == 0)
+                draw(groups[m.strength][k]);
+            k += std::max<size_t>(n, 1);
+        }
+}
+
+size_t Geometry::row(std::span<const Model> list, size_t k) {
+    if (!gs_.joins() || !gs_.leaves_out())
+        return 0;
+    const auto sight = [&](const float (&clip)[4][4]) {
+        MeshPlace in;
+        std::memcpy(in.clip, clip, sizeof in.clip), Gs::to_window(in, gs_.window());
+        return gs_.sight(in);
+    };
+    const Runs::Found f = runs_->at(list, k, sight);
+    if (!f.models || !gs_.takes(f.mesh))
+        return 0;
+    const Model& m = list[k];
+    MeshPlace p;
+    p.id = ++instance_;
+    std::memcpy(p.clip, f.clip, sizeof p.clip);
+    p.scroll[0] = m.at.scroll[0], p.scroll[1] = m.at.scroll[1], p.fog = m.at.fog, p.fog_by_w = m.at.fog_by_w, p.alpha = m.at.alpha, p.turned = m.at.turned, p.lit = &m.at;
+    Gs::to_window(p, gs_.window());
+    T4R_PROBE(kWhole);
+    for (size_t n = 0; n < f.mesh->parts.size(); n++)
+        if (const MeshPart& part = f.mesh->parts[n]; part.count)
+            gs_.whole(f.looks[n], *f.mesh, part, p);
+    for (size_t j = k; j < k + f.models; j++) { // the double buffer as their packets leave it
+        const u32 buffer[2] = {0x03000000 | list[j].mesh->base, 0x02000000 | list[j].mesh->offset};
+        feed(reinterpret_cast<const u8*>(buffer), sizeof buffer), turns(list[j].mesh->calls);
+    }
+    return f.models;
 }
 
 // A model some or all of which is beside the picture; `in` is its place in the window.

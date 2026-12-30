@@ -17,6 +17,7 @@ struct Solid {
     std::shared_ptr<const Mesh> mesh; // null: nothing to take out
     std::shared_ptr<const Looks> looks;
     bool turned = false; // of joined parts: also good where the model is turned
+    u64 row = 0;         // Runs::kind()
 };
 // Which texels of the last few textures can be seen through, a bit each.
 class SolidTexels {

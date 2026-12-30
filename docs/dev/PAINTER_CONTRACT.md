@@ -62,6 +62,9 @@ batch did. The order is another one: what hides all behind it first, then what l
 A stage's model that shows whole and is not turned comes with its parts of one look joined too (`join_parts`), where no view can show which was drawn first (but for single pixels at seams in the far background): it is another mesh with another id, the same corners, and fewer parts. The Vita's recorder steps the depth by how many blended
 layers a model had so far; with fewer of them, edges where two far surfaces are nearly as deep move by two or three pixels.
 
+A painter that answers yes to `joins()` and `leaves_out()` also gets neighbouring models of a stage as one mesh (`core/gs/runs.h`). **Of such a mesh each frame draws another stretch**: same id, same corners and order, same place of the part in `Mesh::parts`, but another `first` and `count`. So go by the part you are given, and keep nothing that
+hangs on a part's `first` or `count` from when the mesh came. A mesh that grows comes anew with a new id, one in four frames at the most.
+
 ## Parts beside the picture (`Painter::leaves_out`, 2026-12-28)
 
 A painter that answers yes to `leaves_out()` does not get the parts of a stage's models that lie wholly beside the picture or behind the eye (`PartSight`, `core/gs/mesh.h`). The default is no: all of them come, as before. Fighters, silhouettes and

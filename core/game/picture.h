@@ -25,6 +25,7 @@
 #include "gs/geometry.h"
 #include "gs/gs.h"
 #include "gs/join.h"
+#include "gs/runs.h"
 #include "gs/scene.h"
 #include "gs/solid.h"
 #include "platform/platform.h"
@@ -149,6 +150,7 @@ private:
             std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks;
             gs::Solid solid; // of these looks, what is drawn when it shows whole
             gs::Solid joined; // and when it is not turned either (gs/join.h)
+            u64 row = 0;      // of the whole one (gs/runs.h)
             struct Made {
                 std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks;
                 gs::Solid solid, joined;
@@ -215,12 +217,13 @@ private:
         std::shared_ptr<const gs::Mesh> last_;
         std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks_;
         gs::Solid solid_, joined_; // the last one's
+        u64 row_ = 0;
         void give(gs::Geometry::Model& m) { // the last one, to one that knows where it is
             const bool whole = m.at.alpha == 1;
             if (const gs::Solid& to = whole && joined_.mesh && (joined_.turned || !m.at.turned) ? joined_ : solid_; whole && to.mesh)
-                m.mesh = to.mesh, m.looks = to.looks;
+                m.mesh = to.mesh, m.looks = to.looks, m.row = to.row;
             else
-                m.mesh = last_, m.looks = looks_;
+                m.mesh = last_, m.looks = looks_, m.row = row_;
         }
     };
     // Of a frame nobody sees: it says yes to all, and only takes the images that come to the stage and stay there.

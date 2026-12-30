@@ -41,13 +41,18 @@ bool GamePicture::Models::look(Known& k) {
                 const bool may = all && k.before.size() < kSplits;
                 k.solid = may && stock_.solids ? gs::split_solid(*k.mesh, *k.looks, now_->texels) : gs::Solid{};
                 k.joined = {nullptr, k.solid.mesh ? k.solid.looks : k.looks, false};
+                if (k.solid.mesh)
+                    k.solid.row = gs::Runs::kind(*k.solid.mesh, *k.solid.looks);
                 k.joined.mesh = may && stock_.joins ? gs::join_parts(k.solid.mesh ? *k.solid.mesh : *k.mesh, k.joined.looks, now_->texels, k.joined.turned) : nullptr;
+                if (k.joined.mesh)
+                    k.joined.row = gs::Runs::kind(*k.joined.mesh, *k.joined.looks);
                 if (may)
                     k.before.push_back({k.looks, k.solid, k.joined});
             }
+            k.row = gs::Runs::kind(*k.mesh, *k.looks);
         }
     }
-    last_ = k.mesh, looks_ = k.looks, solid_ = k.solid, joined_ = k.joined;
+    row_ = k.row, last_ = k.mesh, looks_ = k.looks, solid_ = k.solid, joined_ = k.joined;
     return std::find(looks_->begin(), looks_->end(), nullptr) == looks_->end();
 }
 
@@ -229,12 +234,12 @@ bool GamePicture::Models::has_moving(ByteSpan ram, u32 model, gs::MovingModel& f
             }
             looks->push_back(now_->images.material(p, m.under, p.count && !p.scrolls ? used : nullptr, &cut));
         }
-        last_ = mesh, looks_ = std::move(looks), solid_ = joined_ = {}, now_->images.made(m.under);
+        row_ = 0, last_ = mesh, looks_ = std::move(looks), solid_ = joined_ = {}, now_->images.made(m.under);
         const bool all = std::find(looks_->begin(), looks_->end(), nullptr) == looks_->end();
         m.looks = all && !cut ? looks_ : nullptr;
         return all;
     }
-    last_ = mesh, looks_ = m.looks, solid_ = joined_ = {};
+    row_ = 0, last_ = mesh, looks_ = m.looks, solid_ = joined_ = {};
     return true;
 }
 

@@ -180,7 +180,6 @@ Solid split_solid(const Mesh& mesh, const Looks& looks, SolidTexels& texels) {
     std::vector<u16> order;
     order.reserve(mesh.order.size());
     auto made = std::make_shared<Looks>();
-    std::map<const Material*, std::shared_ptr<const Material>> plain; // as they are without the blend and the test
     bool found = false;
     for (size_t k = 0; k < looks.size(); k++) {
         const MeshPart& p = mesh.parts[k];
@@ -202,11 +201,11 @@ Solid split_solid(const Mesh& mesh, const Looks& looks, SolidTexels& texels) {
         };
         found |= !whole.empty();
         if (!whole.empty() && fate(*looks[k]) == Fate::drawn) {
-            auto& look = plain[looks[k].get()];
+            auto look = looks[k]->plain.lock(); // the same for all meshes: what is drawn alike is told by it (gs/runs.h)
             if (!look) {
                 const auto m = std::make_shared<Material>(*looks[k]);
-                m->blend = m->tested = false, m->layer = true, m->slot = {};
-                look = m;
+                m->blend = m->tested = false, m->layer = true, m->slot = {}, m->plain.reset();
+                look = m, looks[k]->plain = look;
             }
             put(whole, look, true);
         }

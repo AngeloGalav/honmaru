@@ -26,6 +26,7 @@ struct Material {
     u32 a = 0, b = 0, c = 0, d = 0, fix = 0; // (a - b) * c + d
     bool tested = false; // the alpha
     u32 test = 1, least = 0, failed = 0, depth = 1;
+    mutable std::weak_ptr<const Material> plain; // the same without the blend and the test, for its solid triangles (gs/solid.h)
     mutable std::array<u16, 4> slot{}; // the GS's own: where each of its sets of looks may have this one
 };
 
