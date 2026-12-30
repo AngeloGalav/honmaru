@@ -11,6 +11,7 @@
 #include "fight/dispatch.h"
 #include "fight/draw_frame.h"
 #include "fight/draw_nodes.h"
+#include "platform/side.h"
 
 namespace t4r {
 
@@ -347,6 +348,36 @@ size_t GamePicture::send(ByteSpan ram) {
     return tags;
 }
 
+// The models of a picture that is done. Each lets go of its mesh and its looks, whose counts nobody has touched for two pictures: they come from the
+// memory. A helper does that after the drawing, when it has nothing else to do.
+namespace {
+struct Old {
+    std::vector<gs::Geometry::Model> groups[gs::ModelSink::kGroups];
+    bool full = false;
+    void empty() {
+        for (auto& g : groups)
+            g.clear();
+    }
+};
+} // namespace
+T4R_THREAD_LOCAL Old s_old; // a work is the same each time, so it is not the picture's own
+
+GamePicture::~GamePicture() {
+    fight::stage_ahead_drop(), fight::stage_ahead_to(nullptr);
+    side().over(Side::kTidy), s_old = {};
+}
+
+void GamePicture::let_go(std::vector<gs::Geometry::Model> (&groups)[gs::ModelSink::kGroups]) {
+    side().over(Side::kTidy);
+    s_old.empty(); // nothing is left, but for a frame that ended in the middle
+    s_old.full = models && helped;
+    for (u32 k = 0; k < std::size(s_old.groups); k++)
+        if (s_old.full)
+            std::swap(groups[k], s_old.groups[k]); // their room stays in use
+        else
+            groups[k].clear();
+}
+
 void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     const auto now = [] { return std::chrono::steady_clock::now(); };
     const auto t0 = now();
@@ -359,8 +390,7 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     Lists& l = lists_[turn_];
     l.models.clear();
     stage_.to = &l.models, stage_.owner(0);
-    for (auto& g : l.groups)
-        g.clear();
+    let_go(l.groups);
     flocks_.groups = rigs_[0].groups = rigs_[1].groups = l.groups, stock_.set(stock_.shared, helped), stock_.made_for(cv.painter());
     fight::draw_beside(models && helped ? pieces_to_ : nullptr, models && helped ? &flocks_ : nullptr);
     fight::draw_rigs_beside(models && helped ? rigs_to_ : nullptr);
@@ -373,7 +403,9 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     for (u32 k = gs::ModelSink::kStage; k < gs::ModelSink::kGroups; k++)
         std::swap(l.groups[k], ahead_[k]);
     fight::stage_ahead_to(models && helped ? pieces_to_ : nullptr);
-    stock_.frame_done();
+    stock_.frame_done(); // (it goes by the counts the next one changes)
+    if (s_old.full)
+        side().start(Side::kTidy, 1, [old = &s_old](u32) { old->empty(); }); // while the next step begins
     prepare_none();
     const auto t1 = now();
     if (cv.painter()) {

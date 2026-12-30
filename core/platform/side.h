@@ -16,7 +16,7 @@ namespace t4r {
 
 class Side {
 public:
-    enum Work { kCrowd, kMotion, kPose, kCloth, kPeople, kPoses, kNodes, kSprites, kRigs, kStage, kLate, kFlocks, kWorks };
+    enum Work { kCrowd, kMotion, kPose, kCloth, kPeople, kPoses, kNodes, kSprites, kRigs, kStage, kLate, kFlocks, kTidy, kWorks };
 
     // Who helps, or null. Only while nothing is going on.
     void helpers(Reader* first, Reader* second) { helper_[0] = first, helper_[1] = second; }

@@ -40,7 +40,7 @@ public:
         for (Models& m : pieces_)
             m.groups = ahead_, m.again = true;
     }
-    ~GamePicture() { fight::stage_ahead_drop(), fight::stage_ahead_to(nullptr); }
+    ~GamePicture();
     GamePicture(const GamePicture&) = delete;
     // One frame, 640 by 448, from the RAM the ported code runs on. The caller has set the dispatcher's outside.
     void draw(std::span<u8> ram, const Canvas& cv);
@@ -61,6 +61,7 @@ public:
 
 private:
     size_t send(ByteSpan ram); // the lists to the GS
+    void let_go(std::vector<gs::Geometry::Model> (&groups)[gs::ModelSink::kGroups]); // empties them, on a helper if there is one
     // The frame's lists, kept while the next one is written (gs/later.h): two frames may be on their way.
     struct Lists {
         std::unique_ptr<u8[]> bytes;
