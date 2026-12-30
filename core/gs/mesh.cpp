@@ -448,14 +448,19 @@ void make_boxes(Mesh& mesh) {
 std::shared_ptr<const Mesh> stage_model(ByteSpan ram, u32 at) { return read_model(ram, at, nullptr); }
 
 void MovingModel::read(ByteSpan ram, u32 at) {
-    pieces.clear();
+    pieces.clear(), second = nullptr;
     if ((mesh = read_model(ram, at, &pieces)))
         mesh->moving = true;
+}
+void MovingModel::read_twice(ByteSpan ram, u32 at) {
+    read(ram, at);
+    if (mesh)
+        second = std::make_shared<Mesh>(*mesh);
 }
 std::shared_ptr<const Mesh> MovingModel::drawn(ByteSpan ram, u32 at, bool last) {
     if (!mesh)
         return nullptr;
-    std::shared_ptr<Mesh> it = last ? std::move(mesh) : std::make_shared<Mesh>(*mesh);
+    std::shared_ptr<Mesh> it = last ? std::move(mesh) : second ? std::move(second) : std::make_shared<Mesh>(*mesh);
     if (!last)
         it->id = ++g_ids;
     s32 before = -1;

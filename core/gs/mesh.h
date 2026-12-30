@@ -144,7 +144,9 @@ struct MovingModel {
     };
     std::shared_ptr<Mesh> mesh; // none: it can't be read
     std::vector<Piece> pieces;
+    std::shared_ptr<Mesh> second; // a copy for the first who asks, made beforehand; or none
     void read(ByteSpan ram, u32 at);
+    void read_twice(ByteSpan ram, u32 at); // on a helper, which has time for the copy
     // With the headers as they are now. `last`: nobody asks again, the corners go with it.
     std::shared_ptr<const Mesh> drawn(ByteSpan ram, u32 at, bool last);
 };

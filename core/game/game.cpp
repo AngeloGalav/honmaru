@@ -143,7 +143,7 @@ void Game::step(u32 pad, std::optional<u32> second) {
     if (mode() != 4 || rd32(ram_, kState) != 13)
         settle();
     side().helpers(on_.helper(), on_.second_helper());
-    fight::cloth_later([](gs::MovingModel& to, ByteSpan ram, u32 at) { to.read(ram, at); });
+    fight::cloth_later([](gs::MovingModel& to, ByteSpan ram, u32 at) { to.read_twice(ram, at); });
     // The pad driver's records of the two ports (input.md): a DualShock 2, or zeros on an empty port.
     for (const u32 port : {0u, 1u}) {
         const u32 to = 0x1CC9C80 + 0x14 * port;

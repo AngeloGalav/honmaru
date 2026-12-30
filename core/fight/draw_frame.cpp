@@ -134,9 +134,8 @@ Back& back_of(u32 rig) {
 }
 
 // 0x182BB8: from the bind pose to the camera, a matrix a bone.
-void bones_ready(std::span<u8> ram, u32 rig, const Mat& view) {
+void bones_ready(std::span<u8> ram, u32 rig, const Mat& view, Back& known) {
     const u32 bones = rd32(ram, rig + 0x18C), bind = rd32(ram, rig + 0x194), to = rd32(ram, rig + 0x190), n = rd32(ram, rig + 0x178);
-    Back& known = back_of(rig);
     if (known.bind.size() != n)
         known.bind.assign(n, Mat{}), known.back.assign(n, Mat{}), known.plain.assign(n, Rows4{}), known.whole = false;
     const Mat root = load_m(ram, bind);
@@ -158,8 +157,20 @@ void bones_ready(std::span<u8> ram, u32 rig, const Mat& view) {
             moved(seen.r, moved(bone.r, known.plain[k].r[r])).to(out + 16 * r);
     }
     known.whole = n != 0;
-    store(ram, rig + 0x160, vec_mat(view, load(ram, bones + 0x7C0)));
 }
+
+// The bones that wait for the fighters' drawing, which alone reads them: a helper may do both.
+struct Waiting {
+    u32 rig = 0;
+    Mat view{};
+    Back* known = nullptr; // the game's thread's
+};
+struct Bones {
+    bool may = false;
+    u32 n = 0;
+    Waiting of[2];
+};
+T4R_THREAD_LOCAL Bones s_bones;
 
 // 0x1FF930: the rig's constants for the geometry programs.
 void rig_ready(std::span<u8> ram, StepCall call, u32 rig, const Mat& view) {
@@ -185,6 +196,18 @@ void end_list(std::span<u8> ram, u32 at) {
 }
 
 } // namespace
+
+void bones_may_wait(bool may) { s_bones.may = may && !exact_picture, s_bones.n = 0; }
+const void* bones_waiting(u32 rig) {
+    for (u32 k = 0; k < s_bones.n; k++)
+        if (s_bones.of[k].rig == rig)
+            return &s_bones.of[k];
+    return nullptr;
+}
+void bones_work(std::span<u8> ram, const void* waiting) {
+    const Waiting& it = *static_cast<const Waiting*>(waiting);
+    bones_ready(ram, it.rig, it.view, *it.known);
+}
 
 void lamps_ready(std::span<u8> ram, StepCall call, u32 set, u32 to, u32 sp) {
     const Out out{ram, call};
@@ -235,7 +258,11 @@ void fighters_ready(std::span<u8> ram, StepCall call, u32 sp) {
         const u32 fighter = rd32(ram, kFighters + 4 * i), rig = rd32(ram, fighter + 0xF08);
         lamps_ready(ram, call, rd32(ram, rig + 0x174), rig + 0xE0, sp);
         const Mat view = load_m(ram, out(0x216640, {0}));
-        bones_ready(ram, rig, view);
+        if (s_bones.may && bones_waiting(rig) == nullptr)
+            s_bones.of[s_bones.n++] = {rig, view, &back_of(rig)};
+        else
+            bones_ready(ram, rig, view, back_of(rig));
+        store(ram, rig + 0x160, vec_mat(view, load(ram, rd32(ram, rig + 0x18C) + 0x7C0)));
         if (const s32 want = s32(rd32(ram, rig + 0x1F0)); want < 0) // the costume to show
             wr32(ram, rig + 0x1EC, 0);
         else if (want < s32(rd32(ram, rig + 0x1E8)))

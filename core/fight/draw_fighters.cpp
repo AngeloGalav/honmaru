@@ -1,7 +1,9 @@
 // The frame's start and the fighters in the display list (J8.6), ported from docs/specs/draw_pass.md §4.
 
 #include "fight/draw_fighters.h"
+#include "fight/draw_frame.h"
 
+#include <algorithm>
 #include <initializer_list>
 #include <utility>
 #include <vector>
@@ -185,12 +187,15 @@ struct Rigs {
     u32 n = 0;
     struct {
         u32 rig;
+        const void* bones; // still to be made, or null
         bool listed, asked[2], good[2]; // its textures are with the sink; a pass's mark is in the list; the sink could take it
     } of[2];
 
     void work(u32 k) {
         const ee::Chopping chopping; // as in draw_frame
         gs::ModelSink& to = *beside[k];
+        if (of[k].bones)
+            bones_work(ram, of[k].bones);
         to.owner(of[k].rig);
         list_textures_to(to, ram, rig_textures(ram, of[k].rig));
         for (u32 pass = 0; pass < 2; pass++) {
@@ -208,8 +213,15 @@ void draw_rigs_start(std::span<u8> ram) {
     Rigs& it = s_rigs;
     it.ram = ram, it.frame = true, it.n = 0;
     for (u32 p = 0x357958; p != rd32(ram, 0x357960) && it.n < std::size(it.of); p += 4)
-        it.of[it.n++] = {rd32(ram, p), false, {}, {}};
+        it.of[it.n++] = {rd32(ram, p), bones_waiting(rd32(ram, p)), false, {}, {}};
     it.going = it.n && it.beside && draw_models() && !it.never && !draw_unseen() && !exact_picture;
+    for (u32 k = 0; k < 2; k++) // those of a fighter who is not drawn, or whom this thread draws
+        if (const u32 rig = rd32(ram, rd32(ram, 0x2A9420 + 4 * k) + 0xF08); const void* const bones = bones_waiting(rig)) {
+            const bool later = it.going && std::any_of(it.of, it.of + it.n, [&](const auto& one) { return one.rig == rig; });
+            if (!later)
+                bones_work(ram, bones);
+        }
+    bones_may_wait(false);
     if (it.going)
         side().start(Side::kRigs, it.n, [&it](u32 k) { it.work(k); });
 }

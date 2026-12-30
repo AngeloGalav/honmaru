@@ -317,6 +317,7 @@ bool GamePicture::pass(std::span<u8> ram) {
         return false;
     stock_.put_back();
     fight::dispatch_set_sp(0x01FFFF00);
+    fight::bones_may_wait(false);
     fight::dispatch(ram, 0x1FFA70, nullptr, 0);
     Unseen none(stage_);
     stock_.set(stock_.shared, helped);
@@ -353,6 +354,7 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
         prepare(ram, cv, true);
     stock_.put_back();
     fight::dispatch_set_sp(0x01FFFF00);
+    fight::bones_may_wait(models && helped);
     fight::dispatch(ram, 0x1FFA70, nullptr, 0);
     Lists& l = lists_[turn_];
     l.models.clear();
