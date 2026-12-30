@@ -16,6 +16,7 @@ using Looks = std::vector<std::shared_ptr<const Material>>;
 struct Solid {
     std::shared_ptr<const Mesh> mesh; // null: nothing to take out
     std::shared_ptr<const Looks> looks;
+    bool turned = false; // of joined parts: also good where the model is turned
 };
 // Which texels of the last few textures can be seen through, a bit each.
 class SolidTexels {
@@ -39,6 +40,8 @@ Solid split_solid(const Mesh& mesh, const Looks& looks, SolidTexels& texels);
 
 // A part that hides all that is behind it, and leaves its depth, at every texel it can touch; `blended`: also one the game blends, where the blend only puts it there.
 bool opaque(const Mesh& mesh, const MeshPart& part, const Material& look, SolidTexels& texels, bool blended = false);
+// A part that is there or not: its texture hides all behind it or nothing, but for a soft edge one texel wide, which leaves no depth.
+bool cut_out(const Mesh& mesh, const MeshPart& part, const Material& look);
 // The same of its depth only, however it is blended: at every texel its alpha is one and passes the test.
 bool leaves_all(const Mesh& mesh, const MeshPart& part, const Material& look, SolidTexels& texels);
 

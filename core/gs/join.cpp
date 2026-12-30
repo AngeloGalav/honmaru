@@ -233,6 +233,7 @@ struct Face {
 struct Flat { // a part as it lies in the model
     std::vector<Face> faces;
     bool opaque = false, plain = false; // plain: it can be told what hides it
+    bool cut = false;  // cut_out(): what hides all behind it may come before it, its soft edges are the better for it; two of the kind keep their order
     bool both = false; // its two sides show
     float bias = 0;
     bool on = false;   // each of its triangles is also one of an opaque part before it: it shows only where that one does, what is behind is hidden already, and
@@ -290,7 +291,7 @@ bool touch(const Flat& a, const Flat& b, float slack) {
 }
 } // namespace
 
-std::shared_ptr<const Mesh> join_parts(const Mesh& mesh, std::shared_ptr<const Looks>& looks, SolidTexels& texels) {
+std::shared_ptr<const Mesh> join_parts(const Mesh& mesh, std::shared_ptr<const Looks>& looks, SolidTexels& texels, bool& turned) {
     const size_t n = mesh.parts.size();
     if (n < 3 || n > 256 || mesh.moving || mesh.bones || mesh.pairs || looks->size() != n)
         return nullptr;
@@ -312,7 +313,7 @@ std::shared_ptr<const Mesh> join_parts(const Mesh& mesh, std::shared_ptr<const L
     for (size_t k = 0; k < n; k++) {
         const MeshPart& p = mesh.parts[k];
         Flat& f = flat[k];
-        f.opaque = opaque(mesh, p, *(*looks)[k], texels, true), f.both = p.both_sides, f.plain = (*looks)[k]->depth == 2 && !(*looks)[k]->screen && !(*looks)[k]->kept;
+        f.opaque = opaque(mesh, p, *(*looks)[k], texels, true), f.cut = !f.opaque && cut_out(mesh, p, *(*looks)[k]), f.both = p.both_sides, f.plain = (*looks)[k]->depth == 2 && !(*looks)[k]->screen && !(*looks)[k]->kept;
         for (u32 at = p.first; at < p.first + p.count; at += 3) {
             Face& t = f.faces.emplace_back();
             for (u32 j = 0; j < 3; j++) {
@@ -350,33 +351,41 @@ std::shared_ptr<const Mesh> join_parts(const Mesh& mesh, std::shared_ptr<const L
     }
     // How near faces may be and still change places: seen from far away their order can show. With 1/256 a strip of the airport's jet bridge changed.
     const float slack = size / 4096, near = size / 64;
-    std::vector<s8> free(n * n, -1); // whether the second may come before the first after all
-    size_t work = 0;
-    const auto swaps = [&](size_t a, size_t b) {
-        s8& is = free[a * n + b];
-        if (is < 0) {
-            const Flat &p = flat[a], &q = flat[b];
-            const bool see_p = !p.opaque && !p.on, see_q = !q.opaque && !q.on, close = !p.apart(q, near);
-            is = p.plain && q.plain && p.bias == q.bias;
-            if (is && (see_p || see_q || close))
-                work += p.faces.size() * q.faces.size(), is = work < kMostPairs && !(see_p && before(p, q, slack)) && !(see_q && before(q, p, slack)) && !(close && touch(p, q, near));
+    const auto group = [&] {
+        std::vector<s8> free(n * n, -1); // whether the second may come before the first after all
+        size_t work = 0;
+        const auto swaps = [&](size_t a, size_t b) {
+            s8& is = free[a * n + b];
+            if (is < 0) {
+                const Flat &p = flat[a], &q = flat[b];
+                const bool see_p = !p.opaque && !p.on && !(p.cut && q.opaque), see_q = !q.opaque && !q.on, close = !p.apart(q, near);
+                is = p.plain && q.plain && p.bias == q.bias;
+                if (is && (see_p || see_q || close))
+                    work += p.faces.size() * q.faces.size(), is = work < kMostPairs && !(see_p && before(p, q, slack)) && !(see_q && before(q, p, slack)) && !(close && touch(p, q, near));
+            }
+            return is > 0;
+        };
+        std::vector<std::vector<size_t>> runs;
+        for (size_t k = 0; k < n; k++) {
+            bool put = false;
+            for (size_t r = runs.size(); r-- > 0 && !put;) {
+                if (alike(runs[r][0], k))
+                    runs[r].push_back(k), put = true;
+                else if (!std::all_of(runs[r].begin(), runs[r].end(), [&](size_t j) { return swaps(j, k); }))
+                    break;
+            }
+            if (!put)
+                runs.push_back({k});
         }
-        return is > 0;
+        return runs;
     };
-    std::vector<std::vector<size_t>> runs;
-    for (size_t k = 0; k < n; k++) {
-        bool put = false;
-        for (size_t r = runs.size(); r-- > 0 && !put;) {
-            if (alike(runs[r][0], k))
-                runs[r].push_back(k), put = true;
-            else if (!std::all_of(runs[r].begin(), runs[r].end(), [&](size_t j) { return swaps(j, k); }))
-                break;
-        }
-        if (!put)
-            runs.push_back({k});
-    }
+    const auto runs = group();
     if (runs.size() == n)
         return nullptr;
+    for (Flat& f : flat)
+        for (Face& t : f.faces)
+            t.up = {-t.up.x, -t.up.y, -t.up.z};
+    turned = group() == runs;
     const auto made = std::make_shared<Mesh>(mesh);
     const auto wear = std::make_shared<Looks>();
     made->id = next_mesh_id(), made->parts.clear(), made->order.clear();

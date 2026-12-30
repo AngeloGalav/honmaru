@@ -40,8 +40,8 @@ bool GamePicture::Models::look(Known& k) {
             } else {
                 const bool may = all && k.before.size() < kSplits;
                 k.solid = may && stock_.solids ? gs::split_solid(*k.mesh, *k.looks, now_->texels) : gs::Solid{};
-                k.joined = {nullptr, k.solid.mesh ? k.solid.looks : k.looks};
-                k.joined.mesh = may && stock_.joins ? gs::join_parts(k.solid.mesh ? *k.solid.mesh : *k.mesh, k.joined.looks, now_->texels) : nullptr;
+                k.joined = {nullptr, k.solid.mesh ? k.solid.looks : k.looks, false};
+                k.joined.mesh = may && stock_.joins ? gs::join_parts(k.solid.mesh ? *k.solid.mesh : *k.mesh, k.joined.looks, now_->texels, k.joined.turned) : nullptr;
                 if (may)
                     k.before.push_back({k.looks, k.solid, k.joined});
             }

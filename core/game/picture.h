@@ -210,7 +210,7 @@ private:
         gs::Solid solid_, joined_; // the last one's
         void give(gs::Geometry::Model& m) { // the last one, to one that knows where it is
             const bool whole = m.at.alpha == 1;
-            if (const gs::Solid& to = whole && joined_.mesh && !m.at.turned ? joined_ : solid_; whole && to.mesh)
+            if (const gs::Solid& to = whole && joined_.mesh && (joined_.turned || !m.at.turned) ? joined_ : solid_; whole && to.mesh)
                 m.mesh = to.mesh, m.looks = to.looks;
             else
                 m.mesh = last_, m.looks = looks_;

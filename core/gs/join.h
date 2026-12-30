@@ -27,7 +27,7 @@ struct Joined {
 std::vector<Joined> join_skins(std::span<const SkinBatch> batches, SolidTexels& texels);
 
 // A stage's model with those of its parts joined that are drawn alike and may be drawn one after the other: where another part comes between them, no view may
-// show which of the two was first. Null: there are none. Not for a model that is turned (ModelAt::turned): its shown sides are the other ones. It has the same corners; `looks` becomes that of its parts.
-std::shared_ptr<const Mesh> join_parts(const Mesh& mesh, std::shared_ptr<const Looks>& looks, SolidTexels& texels);
+// show which of the two was first. Null: there are none. For a model that is turned (ModelAt::turned), whose shown sides are the other ones, only where `turned` comes back true. It has the same corners; `looks` becomes that of its parts.
+std::shared_ptr<const Mesh> join_parts(const Mesh& mesh, std::shared_ptr<const Looks>& looks, SolidTexels& texels, bool& turned);
 
 } // namespace t4r::gs

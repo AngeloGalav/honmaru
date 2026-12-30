@@ -127,7 +127,28 @@ const SolidTexels::Mask& SolidTexels::of(const Material& m) {
     return k;
 }
 
+bool cut_out(const Mesh& mesh, const MeshPart& part, const Material& m) {
+    if (fate(m) != Fate::drawn || !m.own_alpha || m.depth != 2 || !m.tested || (m.test != 4 && m.test != 5) || m.least != kWhole || part.low != kWhole || part.high != kWhole || mesh.bones)
+        return false;
+    const Texture& t = *m.tex;
+    const auto alpha = [&](int x, int y) { return (*m.colours)[t.idx[size_t(y) * size_t(t.w) + size_t(x)]] >> 24; };
+    size_t inside = 0;
+    for (int y = 0; y < t.h; y++)
+        for (int x = 0; x < t.w; x++) {
+            if (const u32 a = alpha(x, y); a == 0 || a == kWhole)
+                continue;
+            bool edge = false;
+            for (int v = std::max(0, y - 1); v <= std::min(int(t.h) - 1, y + 1) && !edge; v++)
+                for (int u = std::max(0, x - 1); u <= std::min(int(t.w) - 1, x + 1) && !edge; u++)
+                    edge = alpha(u, v) == 0 || alpha(u, v) == kWhole;
+            inside += !edge;
+        }
+    return inside * 32 <= size_t(t.w) * size_t(t.h);
+}
+
 bool opaque(const Mesh& mesh, const MeshPart& part, const Material& m, SolidTexels& texels, bool blended) {
+    if (!m.blend && !m.tested && m.depth == 2 && !m.shadow && !m.screen && !m.kept)
+        return true; // nobody asks for its alpha
     return !(m.blend && !(blended && fate(m) == Fate::drawn)) && leaves_all(mesh, part, m, texels);
 }
 
