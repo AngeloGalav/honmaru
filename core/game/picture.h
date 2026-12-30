@@ -117,6 +117,11 @@ private:
             m.what = gs::Geometry::Model::kGroup, m.strength = k;
             return u32(to->size() - 1);
         }
+        u32 add_one_of(u32 k, u32 number) override {
+            auto& m = to->emplace_back();
+            m.what = gs::Geometry::Model::kOneOf, m.strength = k, m.prim = number;
+            return u32(to->size() - 1);
+        }
         void group(u32 k) override { to = &groups[k], to->clear(), asked_.clear(), when_ = again ? images_now() : 0; }
         void look_again() override;
         bool again = false; // what was asked for is remembered, for that

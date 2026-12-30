@@ -892,13 +892,21 @@ struct Beside {
         std::vector<u32> missed;
         std::vector<Kept> kept;
     };
+    // The list of what is seen through (sort_seen_through): only made ahead, since it is wanted soon.
+    static constexpr u32 kLateRoot = 0x1B34900;
+    struct Late {
+        bool ready = false, shown = false; // `take` found it good; the game's thread has it
+        std::vector<u32> seen, number;     // the objects in view, and what each is in the sink's group, or ~0
+        std::vector<Kept> kept;
+    } late;
     static constexpr u32 kLeast = 48; // objects in a piece: most are out of view and cost next to nothing
     gs::ModelSink* const* to = nullptr;
     bool unseen = false; // s_unseen, for the other thread
     bool going = false, never = false; // never: a model that needs packets was among them, in this program's run
+    static constexpr u32 kStagePieces = gs::ModelSink::kPieces - 1;
     u32 roots[3] = {};
     StageWalk* walks[3] = {};
-    Piece pieces[gs::ModelSink::kPieces];
+    Piece pieces[kStagePieces];
     u32 n = 0; // of them, this frame
     std::span<u8> ram;
 
@@ -922,6 +930,7 @@ struct Beside {
             each(p, at, size), p += size;
     }
     void work(u32 k);
+    void work_late();
     void link(); // when all are done
 };
 T4R_THREAD_LOCAL Beside s_beside;
@@ -989,7 +998,7 @@ bool Beside::begin(std::span<u8> all) {
         if (roots[k])
             walks[k]->begin(ram), all_of_them += walks[k]->size();
     // At most one piece of each list is smaller than `size`, so there are never too many.
-    const u32 size = std::max(kLeast, (all_of_them / (gs::ModelSink::kPieces - 3) + 4) & ~3u);
+    const u32 size = std::max(kLeast, (all_of_them / (kStagePieces - 3) + 4) & ~3u);
     n = 0;
     for (u32 k = 0; k < 3; k++)
         for (u32 from = 0; roots[k] && from < walks[k]->size(); from += size) {
@@ -1029,6 +1038,22 @@ void Beside::work(u32 number) {
     }, keep);
 }
 
+void Beside::work_late() {
+    const ee::Chopping chopping;
+    gs::ModelSink& sink = *out[kStagePieces];
+    PlainView view;
+    sink.group(gs::ModelSink::kLate);
+    late.seen.clear(), late.number.clear(), late.kept.clear();
+    for (u32 node = rd32(ram, kLateRoot + 0x8C); node; node = rd32(ram, node + 0x8C)) {
+        Kept& was = late.kept.emplace_back();
+        was.node = node, was.seen = ram[node + 0xA4], std::memcpy(was.words, ram.data() + node + Kept::kFrom, Kept::kSize);
+        wr32(ram, node + 0x90, 0x1820E8); // always the same
+        stage_object_update(ram, node, 0, {});
+        if (ram[node + 0xA4] != 0)
+            late.seen.push_back(node), late.number.push_back(plain_node(ram, node, view, sink));
+    }
+}
+
 void Beside::begin_ahead(std::span<u8> all) {
     if (!to_ahead || off || never || going || exact_picture || !t4r::side().any() || !dispatch_unwatched() || rd32(all, 0x356C0C) != 0)
         return;
@@ -1039,6 +1064,8 @@ void Beside::begin_ahead(std::span<u8> all) {
     each_from([&](u8* p, u32 at, u32 size) { std::memcpy(p, ram.data() + at, size); });
     out = to_ahead, unseen = false, ahead = true;
     begin(ram);
+    late.ready = late.shown = false;
+    t4r::side().start(Side::kLate, 1, [this](u32) { work_late(); });
     made = stage_objects_made();
 }
 
@@ -1055,7 +1082,7 @@ bool Beside::take(std::span<u8> all) {
     same = same && made == stage_objects_made();
     if (!same)
         return undo(), false;
-    ahead = false, going = true;
+    ahead = false, going = late.ready = true;
     for (u32 k = 0; k < n; k++)
         if (s_unseen)
             pieces[k].missed.clear();
@@ -1065,6 +1092,9 @@ bool Beside::take(std::span<u8> all) {
 }
 
 void Beside::undo() {
+    t4r::side().over(Side::kLate);
+    for (const Kept& was : late.kept)
+        ram[was.node + 0xA4] = was.seen, std::memcpy(ram.data() + was.node + Kept::kFrom, was.words, Kept::kSize);
     for (u32 k = 0; k < n; k++)
         for (const Kept& was : pieces[k].kept) // no object twice
             ram[was.node + 0xA4] = was.seen, std::memcpy(ram.data() + was.node + Kept::kFrom, was.words, Kept::kSize);
@@ -1089,6 +1119,29 @@ void Beside::link() {
 }
 } // namespace
 
+const std::vector<u32>* stage_late(std::span<u8>, u32 root) {
+    Beside::Late& late = s_beside.late;
+    if (!std::exchange(late.ready, false))
+        return nullptr;
+    t4r::side().over(Side::kLate);
+    if (root != Beside::kLateRoot)
+        return nullptr;
+    if (!s_unseen)
+        s_beside.out[Beside::kStagePieces]->look_again();
+    late.shown = true;
+    return &late.seen;
+}
+bool stage_late_draw(std::span<u8> ram, u32 node) {
+    const Beside::Late& late = s_beside.late;
+    if (!late.shown || s_unseen || !s_models)
+        return false;
+    const auto at = std::find(late.seen.begin(), late.seen.end(), node);
+    if (at == late.seen.end() || late.number[size_t(at - late.seen.begin())] == ~0u)
+        return false;
+    const u32 number = s_models->add_one_of(gs::ModelSink::kLate, late.number[size_t(at - late.seen.begin())]);
+    return number != ~0u && (draw_model_mark(ram, number), true);
+}
+
 void draw_beside(gs::ModelSink* const* stage, gs::ModelSink* flocks) { s_beside.to = stage, s_flocks.to = flocks; }
 
 void stage_ahead_to(gs::ModelSink* const* stage) { s_beside.to_ahead = stage; }
@@ -1108,6 +1161,9 @@ void draw_beside_over(std::span<u8> ram, StepCall call) {
             draw_node(ram, call, node, m);
         }
     };
+    if (std::exchange(s_beside.late.ready, false)) // nobody wanted it
+        t4r::side().over(Side::kLate);
+    s_beside.late.shown = false;
     if (std::exchange(s_flocks.going, false))
         t4r::side().over(Side::kFlocks), rest(s_flocks.missed);
     if (std::exchange(s_beside.going, false)) {

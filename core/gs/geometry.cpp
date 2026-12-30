@@ -209,7 +209,10 @@ bool Geometry::block(u32 at, ByteSpan data) {
 void Geometry::marked(u32 number) {
     if (number >= models.size())
         return;
-    if (const Model& m = models[number]; m.what != Model::kGroup)
+    if (const Model& m = models[number]; m.what == Model::kOneOf) {
+        if (m.prim < groups[m.strength].size())
+            draw(groups[m.strength][m.prim]);
+    } else if (m.what != Model::kGroup)
         draw(m);
     else
         for (const Model& one : groups[m.strength])

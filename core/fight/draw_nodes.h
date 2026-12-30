@@ -29,6 +29,9 @@ void draw_beside_over(std::span<u8> ram, StepCall call); // waits for it: before
 void stage_ahead_to(gs::ModelSink* const* stage);
 void stage_ahead(std::span<u8> ram);
 void stage_ahead_drop(bool useless = false); // useless: it would come to that in each frame of this stage
+// What is seen through, if a helper made it with them: its objects in view, in the list's order; or null. Then one of them for the list, where it belongs.
+const std::vector<u32>* stage_late(std::span<u8> ram, u32 root);
+bool stage_late_draw(std::span<u8> ram, u32 node);
 void stage_ahead_may(); // another stage: whatever kept the last one from it
 // The images the data of the DMA tag at `tag` refers to, to the sink.
 void list_textures(ByteSpan ram, u32 tag);

@@ -516,11 +516,16 @@ void sort_seen_through(std::span<u8> ram, StepCall call, u32 root, u32 fighter) 
         wr32(ram, node + 0x88, rd32(ram, root + 0x88));
         wr32(ram, root + 0x88, node);
     };
-    for (u32 node = rd32(ram, root + 0x8C); node; node = rd32(ram, node + 0x8C)) {
-        wr32(ram, node + 0x90, 0x1820E8);
-        out(0x181108, {node, 0});
-        if (ram[node + 0xA4] != 0)
+    if (const std::vector<u32>* const seen = stage_late(ram, root)) { // a helper has looked at them
+        for (const u32 node : *seen)
             push(node);
+    } else {
+        for (u32 node = rd32(ram, root + 0x8C); node; node = rd32(ram, node + 0x8C)) {
+            wr32(ram, node + 0x90, 0x1820E8);
+            out(0x181108, {node, 0});
+            if (ram[node + 0xA4] != 0)
+                push(node);
+        }
     }
     u32 item = 0x1B21930, left = 0x180;
     const auto add = [&](u32 how, u32 what, const V4& at) {
@@ -581,6 +586,8 @@ void draw_seen_through(std::span<u8> ram, StepCall call, u32 root, u32 fighter, 
     for (u32 node = rd32(ram, root + 0x88); node; node = rd32(ram, node + 0x88)) {
         switch (rd32(ram, node + 0x90)) {
         case 0x1820E8: {
+            if (stage_late_draw(ram, node))
+                break;
             // The view again for each: the items between them may set another.
             PlainView view;
             if (draw_node_plain(ram, node, view))
