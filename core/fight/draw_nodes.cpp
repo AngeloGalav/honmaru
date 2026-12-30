@@ -5,6 +5,7 @@
 #include "fight/dispatch.h"
 #include "fight/draw_pen.h"
 
+#include <algorithm>
 #include <cmath>
 #include <initializer_list>
 #include <utility>
