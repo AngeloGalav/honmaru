@@ -1,0 +1,27 @@
+name: An idea
+description: Something you would like honmaru to do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: And what would you use it for?
+    validations:
+      required: true
+  - type: dropdown
+    id: changes
+    attributes:
+      label: Would it change how the fights play?
+      description: The fights stay like the original's. Anything that changes them would have to be an option, and off at first.
+      options:
+        - "No"
+        - "Yes"
+        - I'm not sure
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: How other games do it, a drawing, a link.

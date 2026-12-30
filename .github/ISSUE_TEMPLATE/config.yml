@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Known differences from the original
+    url: https://github.com/AngeloGalav/honmaru/blob/main/docs/KNOWN_DIFFERENCES.md
+    about: What we already know is different or not checked yet. Have a look here first.

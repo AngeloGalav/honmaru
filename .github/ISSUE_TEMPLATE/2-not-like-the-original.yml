@@ -1,0 +1,61 @@
+name: Not like the original
+description: A move, a hit, a sound, a picture or a menu isn't like Tekken 4 on the PS2.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The aim is a game that plays exactly like the PS2's US release, so these reports matter a lot, small ones too.
+        [Known differences](https://github.com/AngeloGalav/honmaru/blob/main/docs/KNOWN_DIFFERENCES.md) lists what we already know.
+        **Please don't attach the disc image, files taken from it, or memory dumps.** Screenshots and short videos are fine.
+  - type: dropdown
+    id: part
+    attributes:
+      label: What is it about?
+      options:
+        - A fight (moves, hits, damage, timing, the computer's fighters)
+        - The picture
+        - The sound
+        - Menus, modes, saves
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: here
+    attributes:
+      label: What does honmaru do?
+    validations:
+      required: true
+  - type: textarea
+    id: there
+    attributes:
+      label: What does the original do?
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: How do you know what the original does?
+      description: An emulator can be wrong too, so it helps to know.
+      options:
+        - I tried it on a PS2
+        - I tried it on an emulator (say which below)
+        - From a video (link it below)
+        - From memory
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it?
+      description: The mode, the characters, the stage, and the exact inputs if it is about a move (for example `d/f+2, 1`). A replay saved in the game helps.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version and system
+      description: The name of the folder or archive you started it from, or the commit you built; and where you played.
+      placeholder: t4r-linux-x86_64-20261230 on Linux
+    validations:
+      required: true

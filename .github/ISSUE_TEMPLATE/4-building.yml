@@ -1,0 +1,29 @@
+name: It doesn't build
+description: The Docker scripts or the build itself fail, or something in the docs is wrong or missing.
+labels: [documentation]
+body:
+  - type: input
+    id: commit
+    attributes:
+      label: Which commit?
+      description: "`git rev-parse --short HEAD`"
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: What did you run, or which page is it about?
+      placeholder: docker/release.sh
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: What did it say?
+      description: The first error and some lines around it.
+      render: text
+  - type: input
+    id: system
+    attributes:
+      label: Your system and Docker version
+      placeholder: Fedora 44, Docker 29.1

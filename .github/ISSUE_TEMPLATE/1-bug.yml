@@ -1,0 +1,69 @@
+name: Something broke
+description: It crashes, doesn't start, hangs, runs slowly, or something else goes wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for telling us. **Please don't attach the disc image, files taken from it, or memory dumps**: we can't have any of the game here.
+        A screenshot or a short video of the problem is fine.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen?
+      description: The mode, the characters, the stage and what you did. Does it happen every time?
+      placeholder: |
+        1. ARCADE, Xiaoyu
+        2. Second fight, against Paul on the beach
+        3. It closes when the round ends, every time
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Where did you play?
+      options:
+        - Linux
+        - Windows
+        - PS Vita
+        - Somewhere else (say where below)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Which version?
+      description: The name of the folder or archive you started it from, or the commit you built.
+      placeholder: t4r-linux-x86_64-20261230, or 3e7abf2
+    validations:
+      required: true
+  - type: input
+    id: machine
+    attributes:
+      label: Your machine
+      description: System, processor and graphics card.
+      placeholder: Fedora 44, Ryzen 5 5600, Radeon RX 6600
+  - type: textarea
+    id: log
+    attributes:
+      label: What the program said
+      description: |
+        Linux: what it wrote in the terminal. Windows: the file `log.txt` in `%APPDATA%\t4r`.
+        Paths in it can have your user name in them: change that if you mind.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I use my own copy of the US release (`SLUS-20328`), unmodified
+          required: true
+        - label: There is no game data in this report
+          required: true
