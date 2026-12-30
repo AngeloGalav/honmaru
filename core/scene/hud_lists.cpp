@@ -375,10 +375,26 @@ namespace t4r {
 
 const RamPicture& FrontLists::picture(std::span<const u8> ram, u32 hdr) { return cache_.get(ram, hdr); }
 
+namespace {
+
+// The fighters' cards wait just beside the console's picture (the VS screen), or go no further (the select): a wide one shows them there. In it they are as far
+// beside the wide one, and the further in they are the less of that is left.
+Canvas card_place(const Canvas& cv, const CardPlaces& cards, double centre) {
+    Canvas to = cv;
+    if (cards.out && cv.narrow != 1) {
+        const double away = centre - 320, t = std::clamp((std::abs(away) - cards.in) / (cards.out - cards.in), 0.0, 1.0);
+        const float aside = 320 * (1 - cv.narrow);
+        to.way = {cv.narrow, aside + float(std::copysign(aside * t * t, away))};
+    }
+    return to;
+}
+
+} // namespace
+
 // 0x250438: a 4-vertex strip; corner k at +0x10 + 0x10k (x, y u16 in 1/16 px with the 2048
 // offset, z, w as an integer, 0 meaning 1); (u, v) floats at +0x70 + 8k in texture units of the
 // TEX0 size; colour +0x90..0x92; alpha scale +0x94; flags +4 (blend bits 0-1, bit 5 bilinear).
-void FrontLists::quads(std::span<u8> ram, u32 list, u32 count_at, u32 tab, const Canvas& cv) {
+void FrontLists::quads(std::span<u8> ram, u32 list, u32 count_at, u32 tab, const Canvas& cv, CardPlaces cards) {
     const u32 base = table(ram, list);
     const s32 n = s32(rd32(ram, count_at));
     for (s32 i = 0; i < n; i++) {
@@ -404,8 +420,9 @@ void FrontLists::quads(std::span<u8> ram, u32 list, u32 count_at, u32 tab, const
             T[k] = f32(ram, q + 0x74 + 8 * k) * TH / wk;
         }
         const bool smooth = (flags & 0x20) != 0;
-        triangle_stq(cv, p, X, Y, S, T, Q, smooth, bl);
-        triangle_stq(cv, p, X + 1, Y + 1, S + 1, T + 1, Q + 1, smooth, bl);
+        const Canvas to = card_place(cv, cards, (*std::min_element(X, X + 4) + *std::max_element(X, X + 4)) / 2);
+        triangle_stq(to, p, X, Y, S, T, Q, smooth, bl);
+        triangle_stq(to, p, X + 1, Y + 1, S + 1, T + 1, Q + 1, smooth, bl);
     }
     wr32(ram, count_at, 0);
 }
@@ -424,7 +441,7 @@ void FrontLists::draw_and_reset(std::span<u8> ram, const Canvas& cv) {
         return;
     }
     sprites(ram, 0x7B, 0x3568B8, 0x7A, cv);
-    quads(ram, 0x83, 0x3568C4, table(ram, 0x82), cv);
+    quads(ram, 0x83, 0x3568C4, table(ram, 0x82), cv, {200, 487}); // the cards: their places are at 197
     quads(ram, 0x86, 0x3568C8, table(ram, 0x85), cv);
     quads(ram, 0x7D, 0x3568C0, table(ram, 0x7A), cv);
     quads(ram, 0x80, 0x3568CC, table(ram, 0x7F), cv);
@@ -459,8 +476,21 @@ void FrontLists::draw_vs_and_reset(std::span<u8> ram, const Canvas& cv) {
     if (rd32(ram, 0x357AFC) == 2) { // 0x24F0B0: the pictures are uploaded
         wr32(ram, 0x357920, 0);     // the step may make the next frame
         sprites(ram, 0x68, kDeep, 0x66, cv);
-        quads(ram, 0x6D, kPanels, table(ram, 0x6C), cv);
-        sprites(ram, 0x67, kFlat, 0x66, cv);
+        quads(ram, 0x6D, kPanels, table(ram, 0x6C), cv, {200, 457}); // their places are at 185
+        // The two bars are as wide as the picture, on their way in too, and their words go along with them.
+        constexpr u32 kBar = 0, kWords = 5; // pictures; the lower bar's words are the next one
+        const u32 flat = table(ram, 0x67), n = rd32(ram, kFlat);
+        const auto x = [&](u32 r) { return s32(rd32(ram, r + 8)) / 16.0f; };
+        for (u32 r = flat; r != flat + 0x28 * n; r += 0x28) {
+            Canvas to = cv;
+            if (const u32 pic = rd32(ram, r); cv.narrow != 1 && pic == kBar)
+                to.way = {1, 0};
+            else if (cv.narrow != 1 && (pic == kWords || pic == kWords + 1))
+                for (u32 bar = flat; bar != r; bar += 0x28)
+                    if (rd32(ram, bar) == kBar && rd32(ram, bar + 0xC) == rd32(ram, r + 0xC))
+                        to.way = {cv.narrow, 320 * (1 - cv.narrow) + (x(bar) - 320) * (1 - cv.narrow)};
+            sprites28(ram, r, 1, table(ram, 0x66), to, [&](u32 hdr) -> const RamPicture& { return picture(ram, hdr); }, false);
+        }
         faces(ram, kTinted, cv);
     }
     for (u32 at : {kFlat, kDeep, kPanels, kTinted})

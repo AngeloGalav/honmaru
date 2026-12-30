@@ -69,6 +69,9 @@ private:
 // The front end's lists (the select screen and the other menus, menus.md §9), drawn as the original's
 // 0x1F76D0 does: sprites 0x7B, quads 0x83, 0x86, 0x7D, 0x80, 0x89, then sprites 0x7C, each with its own
 // count and texture table; quads are perspective-textured strips (0x250438). Resets the counts.
+// Quads that go beside the picture: the columns from its middle where they are in, and where they are out. Or none do.
+struct CardPlaces { double in = 0, out = 0; };
+
 class FrontLists {
 public:
     void draw_and_reset(std::span<u8> ram, const Canvas& cv);
@@ -85,7 +88,7 @@ public:
 private:
     void faces(std::span<u8> ram, u32 count_at, const Canvas& cv);
     // 0x250438: a list of 0xA0-byte quads, pictures from the table at `tab`.
-    void quads(std::span<u8> ram, u32 list, u32 count_at, u32 tab, const Canvas& cv);
+    void quads(std::span<u8> ram, u32 list, u32 count_at, u32 tab, const Canvas& cv, CardPlaces cards = {});
     void sprites(std::span<u8> ram, u32 list, u32 count_at, u32 tab, const Canvas& cv);
     const RamPicture& picture(std::span<const u8> ram, u32 hdr);
     PictureCache cache_;

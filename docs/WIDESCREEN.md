@@ -12,6 +12,9 @@
 - What the console had beyond its screen's edges is left out (`LayoutRaster`): the menus keep spare digits and pictures parked right of column 640. The beam of light behind the pages'
   titles begins at column 0, where the console's screen cut it: it goes on to the wide screen's side and fades.
 - The select's video of smoke, which begins one column in, is drawn from side to side.
+- **The fighters' cards** (`card_place`, `core/scene/hud_lists.cpp`): the VS screen's wait 457 columns from the middle for their turn and the select's leave to 487, just beside the console's picture and still in a wide one. They are
+  drawn as much further out as the wide picture has more at a side, and less the further in they are: nothing within 200 columns, where their places are (185 and 197). The VS screen's two bars are as wide as the picture all the way in, and
+  their words go along. The teams of a Team Battle and Tekken Force's picture wait far enough out already (by their numbers; not looked at).
 - **Life bars** (DISPLAY, `Platform::wide_bars()`): at 16:9 the bars are drawn longer, from the timer to the screen's sides (`Canvas::way_at`: columns 0 to 283 and 354 to 640; the timer
   between them keeps its shape). Names, marks of the rounds won and the texts above row 80 keep their shape and move with the bar (`Canvas::moved`). In Tekken Force the panel at the bottom does
   the same.
