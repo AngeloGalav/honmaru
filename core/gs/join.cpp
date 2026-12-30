@@ -235,8 +235,12 @@ struct Flat { // a part as it lies in the model
     bool opaque = false, plain = false; // plain: it can be told what hides it
     bool both = false; // its two sides show
     float bias = 0;
-    bool on = false;   // each of its triangles is also one of an opaque part before it, and all of it passes its test and leaves its depth: it shows just where
-                       // that one does, and what is behind is hidden already
+    bool on = false;   // each of its triangles is also one of an opaque part before it: it shows only where that one does, what is behind is hidden already, and
+                       // the depth there is its own, whether it leaves it or not
+    V3 low{1e30f, 1e30f, 1e30f}, high{-1e30f, -1e30f, -1e30f}; // the box round it
+    bool apart(const Flat& o, float slack) const {
+        return low.x > o.high.x + slack || o.low.x > high.x + slack || low.y > o.high.y + slack || o.low.y > high.y + slack || low.z > o.high.z + slack || o.low.z > high.z + slack;
+    }
 };
 
 // Whether some eye may see a face of `a` in front of one of `b`.
@@ -314,6 +318,7 @@ std::shared_ptr<const Mesh> join_parts(const Mesh& mesh, std::shared_ptr<const L
             for (u32 j = 0; j < 3; j++) {
                 const MeshCorner& c = mesh.corners[mesh.order[at + j]];
                 t.at[j] = {c.x, c.y, c.z}, size = std::max({size, std::fabs(c.x), std::fabs(c.y), std::fabs(c.z)});
+                f.low = {std::min(f.low.x, c.x), std::min(f.low.y, c.y), std::min(f.low.z, c.z)}, f.high = {std::max(f.high.x, c.x), std::max(f.high.y, c.y), std::max(f.high.z, c.z)};
                 f.plain &= at + j == p.first || c.bias == f.bias, f.bias = c.bias;
             }
             t.up = (t.at[1] - t.at[0]).cross(t.at[2] - t.at[0]);
@@ -335,7 +340,7 @@ std::shared_ptr<const Mesh> join_parts(const Mesh& mesh, std::shared_ptr<const L
         return r;
     };
     for (Flat& f : flat) {
-        f.on = f.plain && !f.opaque && leaves_all(mesh, mesh.parts[size_t(&f - flat.data())], *(*looks)[size_t(&f - flat.data())], texels) && std::all_of(f.faces.begin(), f.faces.end(), [&](const Face& t) {
+        f.on = f.plain && !f.opaque && std::all_of(f.faces.begin(), f.faces.end(), [&](const Face& t) {
             const auto e = had.find(key(t, f.bias));
             return e != had.end() && (e->second || !f.both);
         });
@@ -343,15 +348,18 @@ std::shared_ptr<const Mesh> join_parts(const Mesh& mesh, std::shared_ptr<const L
             for (const Face& t : f.faces)
                 had[key(t, f.bias)] |= f.both;
     }
-    const float slack = size / 4096, near = size / 256;
+    // How near faces may be and still change places: seen from far away their order can show. With 1/256 a strip of the airport's jet bridge changed.
+    const float slack = size / 4096, near = size / 64;
     std::vector<s8> free(n * n, -1); // whether the second may come before the first after all
     size_t work = 0;
     const auto swaps = [&](size_t a, size_t b) {
         s8& is = free[a * n + b];
         if (is < 0) {
             const Flat &p = flat[a], &q = flat[b];
-            work += p.faces.size() * q.faces.size();
-            is = work < kMostPairs && p.plain && q.plain && p.bias == q.bias && !(!p.opaque && !p.on && before(p, q, slack)) && !(!q.opaque && !q.on && before(q, p, slack)) && !touch(p, q, near);
+            const bool see_p = !p.opaque && !p.on, see_q = !q.opaque && !q.on, close = !p.apart(q, near);
+            is = p.plain && q.plain && p.bias == q.bias;
+            if (is && (see_p || see_q || close))
+                work += p.faces.size() * q.faces.size(), is = work < kMostPairs && !(see_p && before(p, q, slack)) && !(see_q && before(q, p, slack)) && !(close && touch(p, q, near));
         }
         return is > 0;
     };
