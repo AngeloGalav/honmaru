@@ -62,6 +62,7 @@ public:
     bool time_picture = false;
     struct Spent {
         u32 step = 0, draw = 0, lists = 0, geometry = 0; // the last two are part of draw
+        u32 held = 0; // in Platform::before_draw; in none of the others
     };
     Spent spent(); // microseconds since the last call: the game's own routines and its drawing
 

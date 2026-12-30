@@ -278,12 +278,14 @@ void fighters_ready(std::span<u8> ram, StepCall call, u32 sp) {
     }
 }
 
-void draw_frame(std::span<u8> ram, StepCall call) {
+void draw_frame(std::span<u8> ram, StepCall call, const std::function<void()>& begun) {
     const ee::Chopping chopping;
     const Out out{ram, call};
     draw_list_set(kDrawList);
     draw_sprites_start(ram, call);
     draw_rigs_start(ram);
+    if (begun)
+        begun();
     out(0x22A490);
     draw_list_split(ram);
     out(0x256B40);

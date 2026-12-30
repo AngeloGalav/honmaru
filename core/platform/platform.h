@@ -130,6 +130,10 @@ public:
     virtual Reader* helper() { return nullptr; }
     // Another one, on a core of its own: what comes while the first is at work is done there. None: the first does it after, or the game's thread.
     virtual Reader* second_helper() { return nullptr; }
+    // A fight's picture is about to be drawn, on the game's thread, and the helpers have their work: the cloth, the stage, the fighters' models, the
+    // sprites (not yet the jungle's flocks). A port whose graphics thread is still at the picture before may wait for it here, where the two would hold each other up. Not called
+    // for a frame that is not drawn, nor where there is no scene (the menus). It may only wait: nothing of the game's may be called, and floats are chopped here as on the PS2.
+    virtual void before_draw() {}
     virtual SaveStore& saves() = 0;
     virtual std::unique_ptr<FilmDecoder> film() = 0; // none: films are passed over
     // A film's sound, interleaved stereo, played after what was given before. The game's own goes through GameSound (game/sound.h).

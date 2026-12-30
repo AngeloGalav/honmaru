@@ -3,6 +3,8 @@
 // A frame's drawing around the display list (J8.6), ported from docs/specs/draw_pass.md §2 and §8: what is made ready for the
 // fighters, and the steps of the 3D in the main loop's order.
 
+#include <functional>
+
 #include "fight/draw_list.h"
 #include "fight/skeleton_steps.h"
 
@@ -20,6 +22,7 @@ void lamps_ready(std::span<u8> ram, StepCall call, u32 set, u32 to, u32 sp);
 // The main loop from 0x2324C8 to 0x1FEFE0: the frame's two lists, the environment's at kDrawList and the pictures' at
 // kDrawFrame, each closed by an END.
 constexpr u32 kDrawFrame = 0x1000A0;
-void draw_frame(std::span<u8> ram, StepCall call);
+// `begun`: called once the helpers have what is done beside this thread, before anything is waited for.
+void draw_frame(std::span<u8> ram, StepCall call, const std::function<void()>& begun = {});
 
 } // namespace t4r::fight

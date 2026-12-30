@@ -396,7 +396,14 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     fight::draw_rigs_beside(models && helped ? rigs_to_ : nullptr);
     fight::draw_models_to(models ? &stage_ : nullptr);
     fight::draw_list_open(true);
-    fight::draw_frame(ram, fight::hook_call_f);
+    u32 held = 0;
+    fight::draw_frame(ram, fight::hook_call_f, [&] {
+        const auto from = now();
+        if (begun)
+            begun();
+        held = u32(std::chrono::duration_cast<std::chrono::microseconds>(now() - from).count());
+    });
+    spent.held += held;
     fight::draw_list_open(false);
     fight::draw_models_to(nullptr), fight::draw_beside(nullptr, nullptr), fight::draw_rigs_beside(nullptr);
     fight::stage_ahead_drop(); // if the stage was not drawn
@@ -427,7 +434,7 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
         if (cv.painter()->later(work)) {
             turn_ = (turn_ + 1) % std::size(lists_);
             cv.scene(wide);
-            spent.lists += u32(std::chrono::duration_cast<std::chrono::microseconds>(now() - t0).count());
+            spent.lists += u32(std::chrono::duration_cast<std::chrono::microseconds>(now() - t0).count()) - held;
             return;
         }
     }
@@ -445,7 +452,7 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
             cv.px[i] |= 0xFF000000u;
     }
     const auto us = [](auto a, auto b) { return u32(std::chrono::duration_cast<std::chrono::microseconds>(b - a).count()); };
-    spent.lists += us(t0, t1), spent.geometry += us(t1, t2), spent.rest += us(t2, now());
+    spent.lists += us(t0, t1) - held, spent.geometry += us(t1, t2), spent.rest += us(t2, now());
     if (timed) {
         const auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
         const gs::Gs::Stats& n = gs_.stats;
