@@ -915,6 +915,8 @@ struct Beside {
     static constexpr struct { u32 at, size; } kFrom[] = {{kView, 0x270}, {kPlanes, 0x60}, {0x1CC9780, 0x20}, {0x357988, 4}}; // what it is made from, but for the objects
     gs::ModelSink* const* to_ahead = nullptr;
     gs::ModelSink* const* out = nullptr; // `to` or `to_ahead`, where the pieces go
+    bool keeps = false;                  // the pieces keep what the objects had
+    bool taken = false;                  // from ahead, in this frame: the pieces may still be at work
     bool ahead = false, off = false;     // begun and not taken; of no use in this stage, whose objects are written in between
     u32 made = 0, tails[3] = {};
     u8 from[0x270 + 0x60 + 0x20 + 4];
@@ -983,7 +985,7 @@ struct FlocksBeside {
 T4R_THREAD_LOCAL FlocksBeside s_flocks;
 
 bool Beside::begin(std::span<u8> all) {
-    ram = all;
+    ram = all, keeps = ahead, taken = false;
     for (u32 k = 0; k < 3; k++) {
         const u32 part = rd32(ram, 0x1B348D0 + 4 * k);
         roots[k] = part ? part + 0x90 : 0;
@@ -1018,7 +1020,7 @@ void Beside::work(u32 number) {
     sink.group(gs::ModelSink::kStage + number);
     p.first = p.last = 0, p.missed.clear(), p.kept.clear();
     const auto keep = [&](u32 node) {
-        if (!ahead)
+        if (!keeps)
             return;
         Kept& was = p.kept.emplace_back();
         was.node = node, was.seen = ram[node + 0xA4], std::memcpy(was.words, ram.data() + node + Kept::kFrom, Kept::kSize);
@@ -1073,27 +1075,21 @@ void Beside::begin_ahead(std::span<u8> all) {
 bool Beside::take(std::span<u8> all) {
     if (!ahead)
         return false;
-    t4r::side().over(Side::kStage);
+    // The pieces are not waited for: they change nothing that is looked at here, and the frame needs them only at its end (draw_beside_over).
     bool same = all.data() == ram.data() && made == stage_objects_made() && !never;
     each_from([&](u8* p, u32 at, u32 size) { same = same && std::memcmp(p, ram.data() + at, size) == 0; });
     for (u32 k = 0; k < 3; k++) {
         const u32 part = rd32(ram, 0x1B348D0 + 4 * k);
-        same = same && roots[k] == (part ? part + 0x90 : 0) && (!part || StageWalk::of(ram, roots[k]) == walks[k]);
+        same = same && roots[k] == (part ? part + 0x90 : 0) && (!part || walks[k]->still(ram, roots[k]));
     }
-    same = same && made == stage_objects_made();
     if (!same)
         return undo(), false;
-    ahead = false, going = late.ready = true;
-    for (u32 k = 0; k < n; k++)
-        if (s_unseen)
-            pieces[k].missed.clear();
-        else
-            out[k]->look_again();
+    ahead = false, going = taken = late.ready = true;
     return true;
 }
 
 void Beside::undo() {
-    t4r::side().over(Side::kLate);
+    t4r::side().over(Side::kStage), t4r::side().over(Side::kLate);
     for (const Kept& was : late.kept)
         ram[was.node + 0xA4] = was.seen, std::memcpy(ram.data() + was.node + Kept::kFrom, was.words, Kept::kSize);
     for (u32 k = 0; k < n; k++)
@@ -1150,8 +1146,10 @@ void stage_ahead(std::span<u8> ram) { stage_ahead_drop(), s_beside.begin_ahead(r
 void stage_ahead_may() { s_beside.off = false; }
 void stage_ahead_drop(bool useless) {
     s_beside.off |= useless;
+    if (s_beside.going && s_beside.taken) // an object is about to change in the middle of the drawing: the pieces are of what it was
+        t4r::side().over(Side::kStage);
     if (s_beside.ahead)
-        t4r::side().over(Side::kStage), s_beside.undo();
+        s_beside.undo();
 }
 
 void draw_beside_over(std::span<u8> ram, StepCall call) {
@@ -1169,6 +1167,11 @@ void draw_beside_over(std::span<u8> ram, StepCall call) {
         t4r::side().over(Side::kFlocks), rest(s_flocks.missed);
     if (std::exchange(s_beside.going, false)) {
         t4r::side().over(Side::kStage), s_beside.link();
+        for (u32 k = 0; s_beside.taken && k < s_beside.n; k++)
+            if (s_unseen)
+                s_beside.pieces[k].missed.clear();
+            else
+                s_beside.out[k]->look_again();
         for (u32 k = 0; k < s_beside.n; k++)
             rest(s_beside.pieces[k].missed);
     }

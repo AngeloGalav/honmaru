@@ -32,6 +32,8 @@ class StageWalk {
   public:
     // Null: too many objects. On the game's thread; what is walked may then be walked on another one, while nobody touches an object.
     static StageWalk* of(std::span<u8> ram, u32 root);
+    // Whether `of` would give this one again as it is. It may be asked while others walk it.
+    bool still(ByteSpan ram, u32 root) const;
     template <class Each> void run(std::span<u8> ram, Each each) {
         begin(ram);
         run(ram, 0, n_, each);

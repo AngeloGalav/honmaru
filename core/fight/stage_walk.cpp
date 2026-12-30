@@ -64,6 +64,10 @@ StageWalk* StageWalk::of(std::span<u8> ram, u32 root) {
     return to->n_ <= kMost ? to : nullptr;
 }
 
+bool StageWalk::still(ByteSpan ram, u32 root) const {
+    return ram_ == ram.data() && root_ == root && made_ == s_made && first_ == rd32(ram, root + 0x8C) && written_ == 0 && n_ <= kMost;
+}
+
 StageWalk::Record StageWalk::record(ByteSpan ram, u32 node) {
     Record r{};
     for (u32 k = 0; k < 3; k++)
