@@ -130,6 +130,10 @@ public:
     virtual Reader* helper() { return nullptr; }
     // Another one, on a core of its own: what comes while the first is at work is done there. None: the first does it after, or the game's thread.
     virtual Reader* second_helper() { return nullptr; }
+    // The works it may take, a bit for each Side::Work (platform/side.h); asked at each step. A port whose second helper has the core of another busy thread
+    // can keep it to what is wanted soonest. Without the cloth (~(1u << Side::kCloth)) the first helper does that, after all else there is; the second takes
+    // it only if it still waits when the next step begins.
+    virtual u32 second_takes() { return ~0u; }
     // A picture with the 3D scene is about to be drawn, on the game's thread: between the game's step and all of the drawing. A port whose graphics thread is
     // still at the picture before may wait for it here, where the two would hold each other up; the helpers have the cloth, the stage's pieces and the
     // see-through things from the step meanwhile. Not called for a frame that is not drawn, nor in the menus. It may only wait: nothing of the game's may be called.

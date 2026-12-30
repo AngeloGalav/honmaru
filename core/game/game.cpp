@@ -147,7 +147,7 @@ void Game::step(u32 pad, std::optional<u32> second) {
     // In a fight the cloth of a frame that was not drawn may still be at a helper; the frame's own steps wait where they need it.
     if (mode() != 4 || rd32(ram_, kState) != 13)
         settle();
-    side().helpers(on_.helper(), on_.second_helper());
+    side().helpers(on_.helper(), on_.second_helper(), on_.second_takes()), side().hurry(Side::kCloth);
     if (picture_ && (mode() != 4 || rd32(ram_, kState) < 6)) // no fight comes of the VS screen: what it was to be made of may go
         picture_->prepare_none();
     constexpr u32 kHeldMost = 600; // pictures
