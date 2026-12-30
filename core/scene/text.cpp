@@ -204,7 +204,7 @@ TextPrinter::Glyph TextPrinter::glyph(int font, const u8* s, size_t n, int colou
                     o[0] = e[0];
                     o[1] = e[1];
                     o[2] = e[2];
-                    o[3] = e[3] ? 255 : 0;
+                    o[3] = e[3];
                 }
         }
         return g;
@@ -303,9 +303,9 @@ void TextPrinter::draw(const Canvas& cv, int x, int y, int font, int colour, int
         if (cv.painter()) {
             const Glyph& g = kept_glyph(font, s + i, text.size() - i, colour, used);
             i += used;
-            if (g.texture) { // the blends below
+            if (g.texture) { // the blends below, 0x44 over the picture and 0x48 onto it
                 const int a = font >= 6 ? std::max(alpha, 0) : std::max(alpha, 0) * 64 / 128, x0 = x * 16, y0 = (y + g.dy) * 16;
-                cv.sprite(cv.state(g.texture, Canvas::Rule::blended(font >= 6 ? 0x44 : 0x48)), {.x = x0, .y = y0},
+                cv.sprite(cv.state(g.texture, Canvas::Rule::blended(font >= 2 ? 0x44 : 0x48)), {.x = x0, .y = y0},
                           {.x = x0 + g.w * 16, .y = y0 + g.h * 16, .u = g.w * 16.0, .v = g.h * 16.0, .rgba = {0x80, 0x80, 0x80, a}});
             }
             x += g.adv;
@@ -324,9 +324,9 @@ void TextPrinter::draw(const Canvas& cv, int x, int y, int font, int colour, int
                 const u8* p = g.px.data() + (gy * g.w + gx) * 4;
                 if (!p[3])
                     continue;
-                if (font >= 6) { // these set their own blend (0x1EC788): over the frame, As from the CLUT
+                if (font >= 2) { // these set their own blend (0x1EC788, 0x1EF7F0): over the frame, As from the CLUT; nothing holds it at once
                     u32& d = px[size_t(py) * w + pxx];
-                    const int as = std::min(p[3] * std::max(alpha, 0) >> 7, 255);
+                    const int as = std::min(p[3] * (font >= 6 ? std::max(alpha, 0) : std::max(alpha, 0) * 64 / 128) >> 7, 255);
                     u32 v = 0xFF000000;
                     for (int k = 0; k < 3; k++) {
                         const int dc = int(d >> (8 * k) & 0xFF);
@@ -335,7 +335,7 @@ void TextPrinter::draw(const Canvas& cv, int x, int y, int font, int colour, int
                     d = v;
                     continue;
                 }
-                // The queue's text adds onto the frame (text.md §5.1): Cd + Cs·As, As = texel alpha ×
+                // Font 1 adds onto the frame (text.md §5.1): Cd + Cs·As, As = texel alpha ×
                 // vertex alpha (alpha/128 · 64) >> 7, so a full texel (0xFF) at alpha 0x80 adds ~1.0.
                 const int va = std::max(alpha, 0) * 64 / 128;
                 const int as = p[3] * va >> 7;

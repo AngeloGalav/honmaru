@@ -175,11 +175,16 @@ The screen is 640×448. A queued (x, y) is converted to GS primitive coordinates
   25-entry table at `0x00392600` (in RAM). In both saves it reads `TBP0 0x3B60 … CBP 0x2342 + 2·i`. The CLUTs are
   record 1 blocks 2–26 (§5.2). Vertex colour is (0x80,0x80,0x80) with alpha `alpha/128 · 64`. Exception: colour
   23 (0x17) takes its vertex RGB from the `0x30FCC8` table, indexed by a second gp word. (verified, Ghidra + save)
-- **Blend of the queue (inferred, 2026-12-16):** queued text is added to the frame: Cd + Cs·As, with As =
+- **Blend of fonts 2-5 (verified, 2026-12-30, `0x1EF7F0`, test `select_timer`):** over the frame, ALPHA_2 = 0x44, (Cs − Cd)·As + Cd, with As = the CLUT's alpha
+  (up to 0xFF, most 145 to 210) × vertex alpha >> 7. The word `0x356894` could choose 2 → 0x48 or 3 → 0x42; `0x1EF7D0` makes it 1 each frame, its other
+  writer `0x1EF7A8` has no caller, and it is 1 in all 18 saves. The alpha is not held at 0x80: 0xFF is a vertex alpha of 127, which with a CLUT alpha of 145
+  is 1.1 times. The captures `attract_demo` and `loading_screen_before_match_match2` show such letters lying over the picture. The port added them, with
+  the CLUT's alpha as on or off, until then.
+- **Blend of font 1 (inferred, 2026-12-16):** its text is added to the frame: Cd + Cs·As, with As =
   texel alpha × vertex alpha >> 7. The survival capture's `SURVIVAL` (font 1, colour 7; font-1 texels reach
   only 194 grey, the CLUT alpha ramps 0x0E..0xFF) is saturated white over a (70, 70, 148) sky, and `WINS:0`
-  (colour 2, green vertex) is mint over pale cloud: a normal blend gives neither. The ALPHA register for the
-  queue is not set in the draw pass (`0x22C670`, `0x1EF530`): where it is set is unknown.
+  (colour 2, green vertex) is mint over pale cloud: a normal blend gives neither. `0x1EF530` does not set ALPHA_2;
+  `0x1EF428` makes it 0x48 at the frame's start (verified). What fonts 2-8 leave there for font 1's text after them in the queue is not followed by the port.
 - **Fonts 6–8 blend (verified 2026-12-22, `0x1EC788`):** they set ALPHA to `0x44`, (Cs − Cd)·As + Cd, with As = CLUT alpha ×
   record alpha >> 7. The CLUT's dark entries give the letters their outline. The port drew them additively until then.
 - **Fonts 6–8:** one fixed grey-ramp CLUT per font (`set+0x28`). The vertex colour is taken from a colour table
