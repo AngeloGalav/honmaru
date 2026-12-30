@@ -150,6 +150,7 @@ struct People {
     Person who[80]; // the airport has some 60
     u32 rows = 0; // each a part of the work: those with the same bones
     s32 first[80]; // of each; -1: done already
+    std::function<void()> after;
 };
 T4R_THREAD_LOCAL People s_people;
 
@@ -884,6 +885,12 @@ bool person_hidden(u32 pose) {
     return false;
 }
 
+void people_after(std::function<void()> work) {
+    if (!s_people.on)
+        return work();
+    s_people.after = std::move(work);
+}
+
 void people_over(std::span<u8> ram) {
     People& it = s_people;
     if (!it.on)
@@ -893,6 +900,8 @@ void people_over(std::span<u8> ram) {
         if (it.who[k].hidden)
             wr32(ram, it.who[k].pose + 0x10, 0);
     it.on = false, it.n = it.rows = 0;
+    if (const auto after = std::exchange(it.after, nullptr))
+        after();
 }
 
 namespace {

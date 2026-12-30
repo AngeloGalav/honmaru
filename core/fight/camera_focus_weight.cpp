@@ -300,10 +300,8 @@ void camera_focus_weight(std::span<u8> ram, u32 sp,
     for (s32 n = 0; beside && n < count; n++)
         gate(f + 0xF20 * u32(n));
     people_start(ram);
-    for (s32 n = count; n > 0; n--, f += 0xF20) {
+    const auto weigh = [=](u32 f) {
         const u32 slot = rd32(ram, f + 0xF0C); // $s0, the demo_active jal's delay slot
-        if (!beside)
-            gate(f);
         const u32 h = rd32(ram, rd32(ram, slot + 0x28) + 0x50C);
         u32 f1;
         if (ee::compare(h, f21) < 0) {
@@ -330,9 +328,19 @@ void camera_focus_weight(std::span<u8> ram, u32 sp,
             wr32(ram, slot + 0x4C, k1);
             f1 = k1;
         }
-        if (ee::compare(f1, kEps) < 0 && !person_hidden(slot))
+        if (ee::compare(f1, kEps) < 0)
             wr32(ram, slot + 0x10, 0);
+    };
+    if (!beside) {
+        for (s32 n = count; n > 0; n--, f += 0xF20)
+            gate(f), weigh(f);
+        return;
     }
+    // Each goes by a bone of this frame's, which the helper may still be placing. Until people_over nobody looks at the weights: Tekken Force's labels do, and it has left above.
+    people_after([=] {
+        for (s32 n = 0; n < count; n++)
+            weigh(f + 0xF20 * u32(n));
+    });
 }
 
 } // namespace t4r::fight

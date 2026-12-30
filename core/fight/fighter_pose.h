@@ -4,6 +4,8 @@
 // the matrices of the 18 bones, the head's turn, the light set, and the walls against an extra
 // fighter. Facts in docs/specs/fighter_pose.md. RAM is a byte image of EE RAM; floats are bits.
 
+#include <functional>
+
 #include "base/bytes.h"
 #include "fight/round_start.h"
 
@@ -24,6 +26,7 @@ void people_may(bool may);
 bool people_may(); // and there is a helper
 void people_start(std::span<u8> ram);
 bool person_hidden(u32 pose);
+void people_after(std::function<void()> work); // on this thread, once their bones are there: in people_over, or now if nobody is being posed
 void people_over(std::span<u8> ram);
 // fn @ 0x25A5D0(f, still): the motion sample, the blend and the bones' local matrices.
 void fighter_pose_sample(std::span<u8> ram, StepCall call, u32 f, u32 still, u32 sp);
