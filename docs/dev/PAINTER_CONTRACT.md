@@ -67,6 +67,8 @@ hangs on a part's `first` or `count` from when the mesh came. A mesh that grows 
 
 A painter that answers yes to `sheets()` (the default) also gets parts of one model that differ only in their texture as one part, theirs on one texture (`core/gs/sheet.h`). To it that is a texture like any other: 8 bits a texel, up to 256 by 256, both sides powers of two, clamped. `prepare()` tells of the sheet in place of the textures on it.
 
+With `rows()` (the default is yes) some of these meshes are made on the VS screen, of a stage's neighbours of different looks, see-through ones too. They come the same way, and here too a part can have nothing to draw in a frame (then it does not come at all). Their looks are among those told before the fight. Answering no leaves only the ones learned in the fight.
+
 A painter that also answers yes to `packs()` (the default is no) gets such textures in full colour where 256 colours are too few. Then `Texture::idx` and `rgba` are empty, the palette is null, and `Texture::packed` has BC3 (DXT5) blocks:
 
 - rows of blocks from the top left, two words a block, not swizzled; `levels` of them one after another, each half as wide and high, down to a short side of 8;

@@ -7,6 +7,7 @@
 #include <span>
 #include <vector>
 
+#include "gs/hides.h"
 #include "gs/material.h"
 #include "gs/mesh.h"
 #include "gs/sheet.h"
@@ -32,5 +33,13 @@ std::vector<Joined> join_skins(std::span<const SkinBatch> batches, SolidTexels& 
 // With `sheets` (may be null) also parts that differ in nothing but the texture, theirs on one of its own (gs/sheet.h); their corners are new ones then.
 // `faded`: for a model with an alpha of its own. Nothing of it hides what is behind, so all keeps its order and only neighbours are joined.
 std::shared_ptr<const Mesh> join_parts(const Mesh& mesh, std::shared_ptr<const Looks>& looks, SolidTexels& texels, bool& turned, Sheets* sheets, bool faded = false);
+// The same of a mesh that has the parts of many models, each model's together (gs/runs.h): it holds only while the eye is in one of the boxes. `size` is that of the largest of
+// them, which says what is near; `from` becomes the parts each new one is made of, in their order.
+struct RowJoin {
+    std::vector<EyeBox> eyes;
+    float size = 0;
+    std::vector<std::vector<size_t>> from;
+};
+std::shared_ptr<const Mesh> join_row(const Mesh& mesh, std::shared_ptr<const Looks>& looks, SolidTexels& texels, bool& turned, Sheets* sheets, RowJoin& row);
 
 } // namespace t4r::gs

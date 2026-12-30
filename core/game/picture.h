@@ -80,6 +80,7 @@ private:
       public:
         explicit Models(Stock& stock) : stock_(stock), stage_(&stock.sets[0]), now_(stage_) {}
         bool has(ByteSpan ram, u32 model, bool fades) override;
+        bool asked(ByteSpan ram, const gs::StillModel& still, gs::Geometry::Model& to); // as it will be drawn while it shows whole; false: it cannot be
         bool has_moving(ByteSpan ram, u32 model, gs::MovingModel& from, u32 which, bool last) override;
         bool lit() const override { return !last_->shades.empty(); }
         u32 add(const gs::ModelAt& at) override { return drawn(at), u32(to->size() - 1); }
@@ -277,6 +278,7 @@ private:
         bool joins = true; // it takes parts joined (gs/join.h)
         bool sheets = true; // also those of several textures (gs/sheet.h)
         bool packs = false; // and in full colour (gs/pack.h)
+        bool rows = false; // a stage's neighbours in one (gs/runs.h)
         bool leaves = false; // it wants nothing that is beside the picture
         void made_for(gs::Painter* p) {
             set(solids, !p || p->direct()->solids());
@@ -284,6 +286,7 @@ private:
             set(sheets, !p || p->direct()->sheets());
             set(packs, p && p->direct()->packs());
             leaves = p && p->direct()->leaves_out();
+            rows = leaves && p->direct()->joins() && p->direct()->rows();
         }
         static void set(bool& now, bool to) { // a helper that is ahead with the stage reads both: it is not to be there when one changes
             if (now != to)
@@ -305,6 +308,7 @@ private:
     std::vector<gs::Geometry::Model> ahead_[gs::ModelSink::kGroups]; // theirs, changed for the list's own once the frame is written
     fight::DrawPrepare prepare_;
     std::unordered_set<const gs::Material*> told_; // of this fight's
+    std::unique_ptr<gs::Runs::Still> still_;       // the stage's rows, while they are made
     struct Told;
     void make(); // some of what is listed, on a helper or not
     void made(); // it is in nobody's hands any more

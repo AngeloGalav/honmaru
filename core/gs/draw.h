@@ -140,6 +140,8 @@ class Painter {
     virtual bool leaves_out() { return false; }
     virtual void left_out(const DrawState& state, const Mesh& mesh, const MeshPart& part, const MeshPlace& place) { (void)state, (void)mesh, (void)part, (void)place; }
     virtual bool blocks() { return false; } // whether it takes Texture::blocks
+    // With joins() and leaves_out(): whether a stage's neighbours of different looks may come as one mesh, made before the fight (gs/runs.h, Runs::Still).
+    virtual bool rows() { return true; }
     virtual bool packs() { return false; } // with sheets(): whether it takes Texture::packed, for those that have more than 256 colours; else they are not made
     virtual void mesh(const DrawState& state, const Mesh& mesh, const MeshPart& part, const MeshPlace& place) { (void)state, (void)mesh, (void)part, (void)place; }
     // A texture and its palette that a later picture will draw with, told while there is time (a fight's, during the VS screen): the same objects as

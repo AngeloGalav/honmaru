@@ -32,24 +32,26 @@ class DrawPrepare {
         return next_ == items_.size();
     }
     bool begun() const { return begun_; }
-    bool done() const { return turn_ == 3 && next_ == items_.size(); }
+    bool done() const { return turn_ == 4 && next_ == items_.size(); }
 
   private:
-    static constexpr u32 kTextures = ~0u, kJoined = ~0u - 1;
-    struct Item { // bytes: a block of a fighter's; 0: a model of the stage's, `base` whether it fades; kTextures: the tag of the textures for what follows; kJoined: a pass of a fighter, `at` in joins_
+    static constexpr u32 kTextures = ~0u, kJoined = ~0u - 1, kStill = ~0u - 2;
+    struct Item { // bytes: a block of a fighter's; 0: a model of the stage's, `base` whether it fades; kTextures: the tag of the textures for what follows; kJoined: a pass of a fighter, `at` in joins_; kStill: `still_`
         u32 owner, at, bytes, base, offset;
     };
     bool stage(ByteSpan ram, gs::ModelSink& to);
     void one(ByteSpan ram, gs::ModelSink& to);
-    void nodes(ByteSpan ram, u32 root);
+    void nodes(ByteSpan ram, u32 root, bool still = false);
+    void eyes(ByteSpan ram); // where the camera will be
     void fighter(ByteSpan ram, u32 rig);
     void silhouette(ByteSpan ram, u32 mesh);
     void rest(ByteSpan ram);
     void clothes(ByteSpan ram, u32 rig, u32 which);
     std::vector<Item> items_;
     std::vector<std::vector<gs::RigBatch>> joins_;
+    gs::StillModels still_;
     size_t next_ = 0;
-    u32 turn_ = 0; // the two fighters, then the rest
+    u32 turn_ = 0; // the two fighters, the rest, then the stage's list as a whole
     bool begun_ = false;
 };
 

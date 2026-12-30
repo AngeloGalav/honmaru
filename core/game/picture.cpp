@@ -220,6 +220,18 @@ bool GamePicture::Models::has(ByteSpan ram, u32 model, bool fades) {
     return true;
 }
 
+bool GamePicture::Models::asked(ByteSpan ram, const gs::StillModel& still, gs::Geometry::Model& m) {
+    if (!has(ram, still.model, still.fades))
+        return false;
+    std::memset(static_cast<void*>(&m.at), 0, sizeof m.at);
+    std::memcpy(m.at.clip, still.world, sizeof m.at.clip);
+    for (u32 r = 0; r < 4; r++)
+        m.at.clip[r][3] = r == 3;
+    m.at.alpha = 1, m.at.turned = still.turned;
+    give(m);
+    return true;
+}
+
 bool GamePicture::Models::has_moving(ByteSpan ram, u32 model, gs::MovingModel& from, u32 which, bool last) {
     model &= 0x1FFFFFFF;
     if (to->size() >= 0xFFFF)
@@ -351,9 +363,12 @@ struct GamePicture::Told final : gs::ModelSink {
     u32 who = 0;
     explicit Told(GamePicture& p) : of(p) {}
     void tell() {
-        const auto looks = of.stage_.take_looks();
-        for (u32 k = 0; looks && k < looks->size(); k++)
-            if (const auto& m = (*looks)[k]; m && m->tex && of.told_.insert(m.get()).second) {
+        if (const auto looks = of.stage_.take_looks())
+            tell(*looks);
+    }
+    void tell(const gs::Looks& looks) {
+        for (u32 k = 0; k < looks.size(); k++)
+            if (const auto& m = looks[k]; m && m->tex && of.told_.insert(m.get()).second) {
                 const std::lock_guard held(of.news_lock_);
                 of.news_made_.push_back(m);
             }
@@ -369,6 +384,25 @@ struct GamePicture::Told final : gs::ModelSink {
     u32 add_flat(const gs::FlatLook&, std::span<const gs::FlatCorner>) override { return ~0u; }
     bool more_flat(u32, const gs::FlatLook&, std::span<const gs::FlatCorner>) override { return false; }
     bool has(ByteSpan r, u32 model, bool fades) override { const bool is = of.stage_.has(r, model, fades); return tell(), is; }
+    bool still(ByteSpan r, const gs::StillModels& stage) override {
+        if (!of.stock_.rows)
+            return false;
+        if (!of.still_) {
+            std::vector<gs::Geometry::Model> list(stage.all.size());
+            for (size_t k = 0; k < list.size(); k++)
+                if (const gs::StillModel& m = stage.all[k]; !m.model || !of.stage_.asked(r, m, list[k]) || m.faces)
+                    list[k].row = 0;
+            std::vector<gs::EyeBox> eyes(stage.eyes.size());
+            for (size_t k = 0; k < eyes.size(); k++)
+                std::copy(std::begin(stage.eyes[k].low), std::end(stage.eyes[k].low), eyes[k].low), std::copy(std::begin(stage.eyes[k].high), std::end(stage.eyes[k].high), eyes[k].high);
+            of.still_ = std::make_unique<gs::Runs::Still>(std::move(list), std::move(eyes), of.stock_.sheets, of.stock_.packs);
+            return true;
+        }
+        if (const gs::Runs::Row* const row = of.still_->some())
+            return tell(gs::Runs::Still::looks(*row)), true;
+        of.geometry_.runs().take(std::move(of.still_->rows)), of.still_ = nullptr;
+        return false;
+    }
     bool has_moving(ByteSpan, u32, gs::MovingModel&, u32, bool) override { return false; }
     bool lit() const override { return false; }
     u32 add(const gs::ModelAt&) override { return ~0u; }
@@ -410,7 +444,7 @@ void GamePicture::prepare_pause() {
 void GamePicture::prepare_none() {
     prepare_pause();
     if (prepare_.begun())
-        prepare_.reset(), told_.clear(), news_.clear(), news_made_.clear(), prepared_ = stock_.ready = false, stock_.put_back();
+        prepare_.reset(), still_ = nullptr, told_.clear(), news_.clear(), news_made_.clear(), prepared_ = stock_.ready = false, stock_.put_back();
 }
 
 void GamePicture::prepare(ByteSpan ram, const Canvas& cv, bool all) {

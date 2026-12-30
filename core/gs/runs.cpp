@@ -24,7 +24,7 @@ u64 Runs::kind(const Mesh& mesh, const Looks& looks) {
     if (all)
         return kSolid;
     if (mesh.parts.size() > 1)
-        return 0;
+        return kAny;
     const MeshPart& p = mesh.parts[0];
     u64 key = reinterpret_cast<uintptr_t>(looks[0].get());
     for (const u32 v : {p.prim, u32(p.low) << 16 | u32(p.high) << 8 | u32(p.both_sides) << 1 | u32(p.scrolls)})
@@ -32,8 +32,11 @@ u64 Runs::kind(const Mesh& mesh, const Looks& looks) {
     return key | 2;
 }
 
-bool Runs::alike(const Model& a, const Model& b) {
-    return a.row == b.row && a.at.turned == b.at.turned && a.at.fog == b.at.fog && a.at.fog_by_w == b.at.fog_by_w && a.at.alpha == b.at.alpha && a.at.scroll[0] == b.at.scroll[0] && a.at.scroll[1] == b.at.scroll[1];
+Runs::Runs() = default;
+Runs::~Runs() = default;
+
+bool Runs::placed(const Model& a, const Model& b) {
+    return a.at.turned == b.at.turned && a.at.fog == b.at.fog && a.at.fog_by_w == b.at.fog_by_w && a.at.alpha == b.at.alpha && a.at.scroll[0] == b.at.scroll[0] && a.at.scroll[1] == b.at.scroll[1];
 }
 
 void Runs::times(const float (&a)[4][4], const float (&b)[4][4], float (&to)[4][4]) {
@@ -110,14 +113,17 @@ void Runs::stretch(const Row& row, size_t from, size_t to, Found& f) {
     for (size_t k = 0; k < row.mesh->parts.size(); k++) {
         const u32* const at = &row.at[k * (row.ones.size() + 1)];
         MeshPart& p = row.mesh->parts[k];
-        p.first = from <= to ? at[from] : 0, p.count = from <= to ? at[to + 1] - at[from] : 0;
+        const bool any = from <= to && (!row.still || hits_[k]);
+        p.first = any ? at[from] : 0, p.count = any ? at[to + 1] - at[from] : 0;
     }
 }
 
-void Runs::learn(std::span<const Model> list, size_t k) {
+void Runs::learn(std::span<const Model> list, size_t k, size_t saves) {
     if (frames_ - made_ < kPause)
         return;
     const u64 kind = list[k].row;
+    if (kind == kAny)
+        return;
     size_t end = k + 1, corners = list[k].mesh->corners.size();
     while (end < list.size() && end - k < kMost && alike(list[k], list[end]) && (corners += list[end].mesh->corners.size()) <= kCorners)
         end++;
@@ -131,7 +137,7 @@ void Runs::learn(std::span<const Model> list, size_t k) {
                 looks.push_back(l.get());
         std::sort(looks.begin(), looks.end()), gain = looks.size() - size_t(std::unique(looks.begin(), looks.end()) - looks.begin());
     }
-    if (end - k < 2 || gain < kGain)
+    if (end - k < 2 || gain < saves + kGain)
         return;
     Seen* s = nullptr;
     for (Seen& e : seen_)
@@ -171,7 +177,7 @@ bool Runs::make(Seen& seen) {
     for (; mine < seen.ones.size() && !row; mine++) {
         const auto [a, b] = where_.equal_range(seen.ones[mine].mesh.get());
         for (auto e = a; e != b && !row; ++e)
-            if (e->second.row->kind == seen.kind && *e->second.row->ones[e->second.k].looks == *seen.ones[mine].looks)
+            if (!e->second.row->still && e->second.row->kind == seen.kind && *e->second.row->ones[e->second.k].looks == *seen.ones[mine].looks)
                 row = e->second.row, its = e->second.k;
     }
     if (row && frames_ - row->made < kGrows)
@@ -215,15 +221,21 @@ bool Runs::make(Seen& seen) {
             row = nullptr; // too much for one
     }
     if (!row) {
-        if (rows_.size() >= 128)
+        if (std::count_if(rows_.begin(), rows_.end(), [](const auto& r) { return !r->still; }) >= 128)
             return true;
         row = rows_.emplace_back(std::make_unique<Row>()).get();
     }
-    row->ones = std::move(seen.ones), row->kind = seen.kind, row->seen = row->made = frames_, row->looks.clear(), row->at.clear();
+    row->ones = std::move(seen.ones), row->kind = seen.kind, row->seen = row->made = frames_;
+    lay(*row, false);
+    look_up();
+    return true;
+}
+
+std::vector<u32> Runs::lay(Row& row, bool apart) {
+    row.looks.clear(), row.at.clear();
     const auto made = std::make_shared<Mesh>();
-    std::vector<std::vector<u32>> which; // for each one's parts, the row's
-    std::vector<u32> base;
-    for (One& o : row->ones) {
+    std::vector<u32> which, base, first;
+    for (One& o : row.ones) {
         double b[4][4];
         back(o.from, b);
         for (u32 k = 0; k < 4; k++)
@@ -242,51 +254,152 @@ bool Runs::make(Seen& seen) {
             c.z = x * o.from[0][2] + y * o.from[1][2] + z * o.from[2][2] + o.from[3][2];
             made->corners.push_back(c);
         }
-        auto& mine = which.emplace_back();
+        first.push_back(u32(which.size()));
         for (size_t k = 0; k < o.mesh->parts.size(); k++) {
             const MeshPart& q = o.mesh->parts[k];
-            size_t n = 0;
+            size_t n = apart ? made->parts.size() : 0;
             for (; n < made->parts.size(); n++)
-                if (const MeshPart& p = made->parts[n]; row->looks[n] == (*o.looks)[k] && p.both_sides == q.both_sides && p.scrolls == q.scrolls && p.prim == q.prim)
+                if (const MeshPart& p = made->parts[n]; row.looks[n] == (*o.looks)[k] && p.both_sides == q.both_sides && p.scrolls == q.scrolls && p.prim == q.prim)
                     break;
             if (n == made->parts.size())
-                made->parts.push_back(q), row->looks.push_back((*o.looks)[k]);
+                made->parts.push_back(q), row.looks.push_back((*o.looks)[k]);
             MeshPart& p = made->parts[n];
-            p.low = std::min(p.low, q.low), p.high = std::max(p.high, q.high), mine.push_back(u32(n));
+            p.low = std::min(p.low, q.low), p.high = std::max(p.high, q.high), which.push_back(u32(n));
         }
     }
     for (size_t n = 0; n < made->parts.size(); n++) {
         made->parts[n].first = u32(made->order.size());
-        for (size_t j = 0; j < row->ones.size(); j++) {
-            row->at.push_back(u32(made->order.size()));
-            const Mesh& m = *row->ones[j].mesh;
+        for (size_t j = 0; j < row.ones.size(); j++) {
+            row.at.push_back(u32(made->order.size()));
+            const Mesh& m = *row.ones[j].mesh;
             for (size_t k = 0; k < m.parts.size(); k++)
-                if (which[j][k] == n)
+                if (which[first[j] + k] == n)
                     for (u32 e = m.parts[k].first; e < m.parts[k].first + m.parts[k].count; e++)
                         made->order.push_back(u16(base[j] + m.order[e]));
         }
-        row->at.push_back(u32(made->order.size()));
+        row.at.push_back(u32(made->order.size()));
         made->parts[n].count = u32(made->order.size()) - made->parts[n].first;
     }
     made->id = next_mesh_id(), make_boxes(*made);
-    row->mesh = made;
-    look_up();
-    return true;
+    row.mesh = made;
+    return which;
+}
+
+void Runs::join(Row& row, const std::vector<u32>& which, Sheets* sheets, SolidTexels& texels) {
+    const std::shared_ptr<const Mesh> laid = row.mesh;
+    std::vector<size_t> whose; // of each of its parts
+    RowJoin how{row.eyes, 0, {}};
+    for (size_t j = 0; j < row.ones.size(); j++) {
+        row.first.push_back(u32(whose.size()));
+        whose.insert(whose.end(), row.ones[j].mesh->parts.size(), j);
+        for (const float half : row.ones[j].box.half)
+            how.size = std::max(how.size, half);
+    }
+    row.first.push_back(u32(whose.size()));
+    auto looks = std::make_shared<const Looks>(row.looks);
+    const auto joined = join_row(*laid, looks, texels, row.turned, sheets, how);
+    if (!joined)
+        return row.looks.clear();
+    for (size_t k = 0; k < which.size(); k++)
+        row.parts.push_back({laid->boxes[which[k]], 0});
+    row.mesh = std::make_shared<Mesh>(*joined), row.looks = *looks, row.at.clear();
+    for (size_t n = 0; n < how.from.size(); n++) {
+        u32 at = joined->parts[n].first;
+        size_t e = 0;
+        for (size_t j = 0; j < row.ones.size(); j++)
+            for (row.at.push_back(at); e < how.from[n].size() && whose[how.from[n][e]] == j; e++)
+                at += laid->parts[how.from[n][e]].count, row.parts[how.from[n][e]].to = u32(n);
+        row.at.push_back(at);
+    }
+}
+
+const Runs::Row* Runs::Still::some() {
+    while (next_ < list_.size()) {
+        const size_t k = next_;
+        const Model& a = list_[k];
+        size_t end = k + 1, corners = a.row ? a.mesh->corners.size() : 0, parts = a.row ? a.mesh->parts.size() : 0;
+        for (; a.row && end < list_.size() && end - k < kStill && list_[end].row && placed(a, list_[end]); end++) {
+            const Mesh& m = *list_[end].mesh;
+            if ((corners += m.corners.size()) > kCorners || (parts += m.parts.size()) > kParts)
+                break;
+        }
+        next_ = end;
+        if (end - k < 2)
+            continue;
+        auto row = std::make_unique<Row>();
+        double b[4][4];
+        float home[4][4]; // from the world to the first one's own space
+        back(a.at.clip, b);
+        for (u32 r = 0; r < 4; r++)
+            for (u32 c = 0; c < 4; c++)
+                home[r][c] = float(b[r][c]);
+        for (size_t j = k; j < end; j++) {
+            One& o = row->ones.emplace_back();
+            o.mesh = list_[j].mesh, o.looks = list_[j].looks, times(list_[j].at.clip, home, o.from);
+        }
+        for (const EyeBox& e : eyes_) {
+            EyeBox& to = row->eyes.emplace_back();
+            for (u32 c = 0; c < 3; c++) {
+                float mid = home[3][c], half = 0;
+                for (u32 r = 0; r < 3; r++)
+                    mid += (e.low[r] + e.high[r]) / 2 * home[r][c], half += std::fabs((e.high[r] - e.low[r]) / 2 * home[r][c]);
+                to.low[c] = mid - half, to.high[c] = mid + half;
+            }
+        }
+        row->still = true;
+        const auto which = lay(*row, true);
+        join(*row, which, use_sheets_ ? &sheets_ : nullptr, texels_);
+        if (row->looks.empty()) // nothing of it goes together
+            continue;
+        return rows.emplace_back(std::move(row)).get();
+    }
+    return nullptr;
+}
+
+void Runs::take(std::vector<std::unique_ptr<Row>> rows) {
+    const std::lock_guard held(coming_lock_);
+    coming_ = std::move(rows), come_ = true;
+}
+
+// The eye is where x, y and w are nothing.
+bool Runs::in(const std::vector<EyeBox>& eyes, const float (&m)[4][4]) {
+    constexpr u32 kRows[3] = {0, 1, 3};
+    const auto of = [&](u32 a, u32 b, u32 c) {
+        const auto at = [&](u32 col, u32 r) { return double(m[col][kRows[r]]); };
+        return at(a, 0) * (at(b, 1) * at(c, 2) - at(c, 1) * at(b, 2)) - at(b, 0) * (at(a, 1) * at(c, 2) - at(c, 1) * at(a, 2)) + at(c, 0) * (at(a, 1) * at(b, 2) - at(b, 1) * at(a, 2));
+    };
+    const double all = of(0, 1, 2), eye[3] = {-of(3, 1, 2) / all, -of(0, 3, 2) / all, -of(0, 1, 3) / all};
+    return std::any_of(eyes.begin(), eyes.end(), [&](const EyeBox& e) { // (none, if there is no such place)
+        return eye[0] >= e.low[0] && eye[0] <= e.high[0] && eye[1] >= e.low[1] && eye[1] <= e.high[1] && eye[2] >= e.low[2] && eye[2] <= e.high[2];
+    });
 }
 
 void Runs::look_up() {
     where_.clear(), was_.clear(), is_.clear(), next_ = 0;
     for (const auto& r : rows_)
         for (size_t k = 0; k < r->ones.size(); k++)
-            where_.emplace(r->ones[k].mesh.get(), Where{r.get(), k});
+            where_.emplace(r->ones[k].mesh.get(), Where{r.get(), k, 0, nullptr});
 }
 
 void Runs::frame() {
     frames_++;
     was_.swap(is_), is_.clear(), next_ = 0;
+    if (come_) {
+        const std::lock_guard held(coming_lock_);
+        std::erase_if(rows_, [](const auto& r) { return r->still; });
+        for (auto& r : coming_)
+            r->seen = frames_, rows_.push_back(std::move(r));
+        coming_.clear(), come_ = false, look_up();
+    }
     std::erase_if(seen_, [&](const Seen& s) { return frames_ - s.last > kPatience; });
-    if (frames_ % 256 == 0 && std::erase_if(rows_, [&](const auto& r) { return frames_ - r->seen > kKeptFrames; }))
-        look_up();
+    if (frames_ % 256 == 0) { // those made ahead stay together: the camera may yet turn to them
+        u32 last = 0;
+        for (const auto& r : rows_)
+            if (r->still)
+                last = std::max(last, r->seen);
+        if (std::erase_if(rows_, [&](const auto& r) { return frames_ - (r->still ? last : r->seen) > kKeptFrames; }))
+            look_up();
+    }
 }
 
 } // namespace t4r::gs

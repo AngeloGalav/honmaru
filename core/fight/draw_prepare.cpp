@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 
+#include "base/ee_float.h"
 #include "fight/draw_nodes.h"
 
 namespace t4r::fight {
@@ -37,17 +38,49 @@ bool DrawPrepare::stage(ByteSpan ram, gs::ModelSink& to) {
         if (!part || !there(ram, part, 0x400))
             continue;
         textures(ram, to, 0, part + 0x240);
-        nodes(ram, part + 0x90);
+        nodes(ram, part + 0x90, true);
+        still_.all.emplace_back();
     }
     return true;
 }
 
 // The models of the objects of the list at `root` (docs/specs/draw_nodes.md).
-void DrawPrepare::nodes(ByteSpan ram, u32 root) {
+void DrawPrepare::nodes(ByteSpan ram, u32 root, bool still) {
     u32 left = 4096;
     for (u32 node = rd32(ram, root + 0x8C); left > 0 && there(ram, node, 0xB0); node = rd32(ram, node + 0x8C), left--)
-        if (const u32 model = rd32(ram, node + 0x98) & 0x1FFFFFFF; there(ram, model, 0x40))
-            items_.push_back({0, model, 0, there(ram, rd32(ram, node + 0x84), 0x54) && node_fades(ram, node), 0});
+        if (const u32 model = rd32(ram, node + 0x98) & 0x1FFFFFFF; there(ram, model, 0x40)) {
+            const u32 look = rd32(ram, node + 0x84), how = there(ram, look, 0x54) ? rd32(ram, look + 0x50) : 0;
+            const bool fades = there(ram, look, 0x54) && node_fades(ram, node);
+            items_.push_back({0, model, 0, fades, 0});
+            if (!still)
+                continue;
+            gs::StillModel& m = still_.all.emplace_back();
+            m.model = model, m.turned = how & 0x1000, m.fades = fades, m.faces = how & 0x2000;
+            for (u32 r = 0; r < 4; r++)
+                for (u32 c = 0; c < 4; c++)
+                    m.world[r][c] = ee::to_host(rd32(ram, node + 16 * r + 4 * c));
+        }
+}
+
+// A stage has up to five places to fight in, some of them far from each other. The fighters begin at a pair of marks there (round_places), and in a fight the
+// camera stays within some 5,400 of the middle between them, wherever they go; rounded up generously. Which place it will be the game rolls when the round begins,
+// and a throw can end at another, so it is all of them. What is made for these boxes is not used while the camera is outside.
+void DrawPrepare::eyes(ByteSpan ram) {
+    constexpr u32 kPlaces = 0x1B33B08;
+    constexpr float kFar = 9000, kBelow = 500, kAbove = 3500;
+    const u32 set = rd32(ram, kPlaces);
+    if (!there(ram, set, 0x38))
+        return;
+    const u32 n = rd32(ram, set + 0x30), list = rd32(ram, set + 0x34);
+    if (n == 0 || n > 8 || !there(ram, list, 0xD0 * n))
+        return;
+    for (u32 at = list; at < list + 0xD0 * n; at += 0xD0) {
+        auto& box = still_.eyes.emplace_back();
+        for (u32 c = 0; c < 3; c++) {
+            const float mid = (ee::to_host(rd32(ram, at + 0x30 + 4 * c)) + ee::to_host(rd32(ram, at + 0x90 + 4 * c))) / 2;
+            box.low[c] = mid - (c == 1 ? kBelow : kFar), box.high[c] = mid + (c == 1 ? kAbove : kFar);
+        }
+    }
 }
 
 // A mesh of two bones a corner, as has_jointed goes through it: a shadow's silhouette, or a bystander.
@@ -154,11 +187,16 @@ void DrawPrepare::clothes(ByteSpan ram, u32 rig, u32 which) {
 
 bool DrawPrepare::list(ByteSpan ram) {
     while (next_ == items_.size()) {
-        if (turn_ == 3)
+        if (turn_ == 4)
             return false;
         items_.clear(), joins_.clear(), next_ = 0;
         if (turn_++ == 2) {
             rest(ram);
+            continue;
+        }
+        if (turn_ == 4) {
+            if (eyes(ram); !still_.all.empty() && !still_.eyes.empty())
+                items_.push_back({0, 0, kStill, 0, 0});
             continue;
         }
         const u32 who = rd32(ram, 0x2A9420 + 4 * (turn_ - 1));
@@ -175,7 +213,9 @@ void DrawPrepare::one(ByteSpan ram, gs::ModelSink& to) {
     if (i.bytes == kTextures)
         return textures(ram, to, i.owner, i.at);
     to.owner(i.owner);
-    if (i.bytes == kJoined) {
+    if (i.bytes == kStill) {
+        next_ -= to.still(ram, still_);
+    } else if (i.bytes == kJoined) {
         gs::MeshSkin lights;
         gs::ModelAt at;
         std::memset(static_cast<void*>(&lights), 0, sizeof lights), std::memset(static_cast<void*>(&at), 0, sizeof at);

@@ -245,8 +245,19 @@ struct Flat { // a part as it lies in the model
     }
 };
 
-// Whether some eye may see a face of `a` in front of one of `b`.
-bool before(const Flat& a, const Flat& b, float slack) {
+// Whether some eye of the box is on the side a face shows.
+bool seen(const Face& f, const EyeBox& eyes) {
+    const V3 to = {f.up.x > 0 ? eyes.high[0] : eyes.low[0], f.up.y > 0 ? eyes.high[1] : eyes.low[1], f.up.z > 0 ? eyes.high[2] : eyes.low[2]};
+    return f.up.dot(to - f.at[0]) > 0;
+}
+bool hides(const Face& p, const Face& q, const EyeBox& eyes, float slack) {
+    float a[3][3], b[3][3];
+    std::memcpy(a, p.at, sizeof a), std::memcpy(b, q.at, sizeof b);
+    return hides(a, b, eyes, slack);
+}
+
+// Whether some eye may see a face of `a` in front of one of `b`; `eyes`: the boxes they are in, null: anywhere.
+bool before(const Flat& a, const Flat& b, float slack, const std::vector<EyeBox>* eyes) {
     for (const Face& p : a.faces)
         for (const Face& q : b.faces) {
             float low = 1e30f, high = -1e30f, low2 = 1e30f, high2 = -1e30f;
@@ -255,7 +266,7 @@ bool before(const Flat& a, const Flat& b, float slack) {
                 low = std::min(low, d), high = std::max(high, d), low2 = std::min(low2, e), high2 = std::max(high2, e);
             }
             // An eye that sees p's shown side has q behind it only if some of q is below p; and p is before q only if some of p is on the side q shows.
-            if ((low < -slack || (a.both && high > slack)) && (high2 > slack || (b.both && low2 < -slack)))
+            if ((low < -slack || (a.both && high > slack)) && (high2 > slack || (b.both && low2 < -slack)) && (!eyes || std::any_of(eyes->begin(), eyes->end(), [&](const EyeBox& e) { return (a.both || seen(p, e)) && (b.both || seen(q, e)) && hides(p, q, e, slack); })))
                 return true;
         }
     return false;
@@ -296,7 +307,7 @@ namespace {
 constexpr size_t kTexelsADraw = 16384, kTexelsFaded = 8192; // what a sheet may cost for each draw it saves: it is one more texture in the memory; for a model while it fades
 
 // `out`: the looks that go on no sheet. `again`: more of them are, for theirs would cost too much; without them it may come out otherwise.
-std::shared_ptr<const Mesh> join_once(const Mesh& mesh, std::shared_ptr<const Looks>& looks, SolidTexels& texels, bool& turned, Sheets* sheets, std::map<const Material*, bool>& out, bool& again, bool faded) {
+std::shared_ptr<const Mesh> join_once(const Mesh& mesh, std::shared_ptr<const Looks>& looks, SolidTexels& texels, bool& turned, Sheets* sheets, std::map<const Material*, bool>& out, bool& again, bool faded, RowJoin* row) {
     const size_t n = mesh.parts.size();
     if (n < 2 || (n < 3 && !sheets) || n > 256 || mesh.moving || mesh.bones || mesh.pairs || looks->size() != n)
         return nullptr;
@@ -382,6 +393,10 @@ std::shared_ptr<const Mesh> join_once(const Mesh& mesh, std::shared_ptr<const Lo
                 had[key(t, f.bias)] |= f.both;
     }
     // How near faces may be and still change places: seen from far away their order can show. With 1/256 a strip of the airport's jet bridge changed.
+    if (row)
+        size = row->size;
+    const std::vector<EyeBox>* const eyes = row ? &row->eyes : nullptr;
+    const size_t most_pairs = row ? kMostPairs / 3 : kMostPairs; // a row's cost more each
     const float slack = size / 4096, near = size / 64;
     const auto group = [&] {
         std::vector<s8> free(n * n, -1); // whether the second may come before the first after all
@@ -395,7 +410,7 @@ std::shared_ptr<const Mesh> join_once(const Mesh& mesh, std::shared_ptr<const Lo
                 const bool see_p = !p.opaque && !p.on && !(p.cut && q.opaque), see_q = !q.opaque && !q.on, close = !p.apart(q, near);
                 is = p.plain && q.plain && p.bias == q.bias;
                 if (is && (see_p || see_q || close))
-                    work += p.faces.size() * q.faces.size(), is = work < kMostPairs && !(see_p && before(p, q, slack)) && !(see_q && before(q, p, slack)) && !(close && touch(p, q, near));
+                    work += p.faces.size() * q.faces.size(), is = work < most_pairs && !(see_p && before(p, q, slack, eyes)) && !(see_q && before(q, p, slack, eyes)) && !(close && touch(p, q, near));
             }
             return is > 0;
         };
@@ -405,7 +420,7 @@ std::shared_ptr<const Mesh> join_once(const Mesh& mesh, std::shared_ptr<const Lo
             if ((*looks)[a] == (*looks)[b] || p.apart(q, near))
                 return true;
             work += p.faces.size() * q.faces.size();
-            return work < kMostPairs && !touch(p, q, near);
+            return work < most_pairs && !touch(p, q, near);
         };
         std::vector<std::vector<size_t>> runs;
         for (size_t k = 0; k < n; k++) {
@@ -536,21 +551,34 @@ std::shared_ptr<const Mesh> join_once(const Mesh& mesh, std::shared_ptr<const Lo
         }
         made->corners = std::move(corners), made->normals = std::move(normals);
     }
+    if (row) {
+        row->from.clear();
+        for (Cut& c : cuts)
+            row->from.push_back(std::move(c.parts));
+    }
     make_boxes(*made);
     looks = wear;
     return made;
 }
 
-} // namespace
-
-std::shared_ptr<const Mesh> join_parts(const Mesh& mesh, std::shared_ptr<const Looks>& looks, SolidTexels& texels, bool& turned, Sheets* sheets, bool faded) {
+std::shared_ptr<const Mesh> join_some(const Mesh& mesh, std::shared_ptr<const Looks>& looks, SolidTexels& texels, bool& turned, Sheets* sheets, bool faded, RowJoin* row) {
     std::map<const Material*, bool> out;
     for (u32 times = 0;; times++) {
         bool again = false;
-        auto made = join_once(mesh, looks, texels, turned, times < 4 ? sheets : nullptr, out, again, faded);
+        auto made = join_once(mesh, looks, texels, turned, times < 4 ? sheets : nullptr, out, again, faded, row);
         if (!again)
             return made;
     }
+}
+
+} // namespace
+
+std::shared_ptr<const Mesh> join_parts(const Mesh& mesh, std::shared_ptr<const Looks>& looks, SolidTexels& texels, bool& turned, Sheets* sheets, bool faded) {
+    return join_some(mesh, looks, texels, turned, sheets, faded, nullptr);
+}
+
+std::shared_ptr<const Mesh> join_row(const Mesh& mesh, std::shared_ptr<const Looks>& looks, SolidTexels& texels, bool& turned, Sheets* sheets, RowJoin& row) {
+    return join_some(mesh, looks, texels, turned, sheets, false, &row);
 }
 
 } // namespace t4r::gs

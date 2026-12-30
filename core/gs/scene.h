@@ -1,6 +1,7 @@
 #pragma once
 
 #include <span>
+#include <vector>
 
 // The stage and the props without the console's display lists: each frame the drawing code says which model stands where, and the models
 // are plain corners, triangles and materials (gs/mesh.h), read once from the stage's file as the loader left it in the RAM.
@@ -60,6 +61,20 @@ struct RigBatch {
     u32 bone[MeshSkin::kBones]; // 0: none came since the pass began
 };
 
+// A stage's list as it will be drawn, and where the camera will most likely be: what stands beside each other can be made ready as one (gs/runs.h).
+struct StillModel {
+    u32 model = 0; // 0: what comes after is another list's
+    bool turned = false, fades = false, faces = false; // faces: it turns to the camera
+    float world[4][4];
+};
+struct StillModels {
+    std::vector<StillModel> all;
+    struct Eyes {
+        float low[3], high[3];
+    };
+    std::vector<Eyes> eyes; // boxes it is in one of
+};
+
 struct MovingModel; // gs/mesh.h
 class ModelSink {
   public:
@@ -80,6 +95,8 @@ class ModelSink {
     virtual bool has(ByteSpan ram, u32 model, bool fades = false) = 0;
     // The same of one that moves; `which` of the times it is drawn in a frame, and whether that is the last. For the first, `from` is read if it is empty.
     virtual bool has_moving(ByteSpan ram, u32 model, MovingModel& from, u32 which, bool last) = 0;
+    // Some of what can be made ready of a stage's list, whose models `has` was asked about; false: that is all.
+    virtual bool still(ByteSpan ram, const StillModels& stage) { return (void)ram, (void)stage, false; }
     // Whether the one `has` was asked about last is lit or mirrors: else nobody reads ModelAt's world, view, lamps and lights.
     virtual bool lit() const = 0;
     // That one's number in the frame, for the mark.

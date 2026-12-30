@@ -42,6 +42,7 @@ class Geometry : public Vif1 {
     std::span<const Model> models; // the frame's
     std::span<const Model> groups[ModelSink::kGroups]; // and those that stand for one mark
     void frame_done(); // lets go of the blocks that were not drawn for long
+    Runs& runs() { return *runs_; } // for Runs::take
 
   protected:
     void run(u32 pc) override;
