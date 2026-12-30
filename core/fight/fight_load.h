@@ -12,6 +12,8 @@ namespace t4r::fight {
 u32 fight_state_vs_request(std::span<u8> ram, StepCall call);              // 0x1DF248, state 4
 u32 fight_state_vs_setup(std::span<u8> ram, StepCall call);                // 0x1DF2B0, state 5
 u32 fight_state_files(std::span<u8> ram, StepCall call);                   // 0x1DF540, state 6
+// The port's: the fight's picture is still being made, so the VS screen stays, as if a file were not in yet. False on the console and in every test.
+inline bool vs_held = false;
 u32 fight_state_vs(std::span<u8> ram, StepCall call, u32 game);            // 0x1DF620, state 7
 u32 fight_state_vs_end(std::span<u8> ram, StepCall call, u32 game);        // 0x1DF720, state 8
 u32 fight_state_hud(std::span<u8> ram, StepCall call);                     // 0x1DF7B8, state 9

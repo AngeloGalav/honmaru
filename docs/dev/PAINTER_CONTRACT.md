@@ -88,6 +88,6 @@ Why it matters, by the same agent's counts: stage 6 draws each pixel 15.5 times,
 
 ## A fight's textures beforehand
 
-While the VS screen is up, the core makes the coming fight's meshes and materials, at least eight models a frame, and more while 3 ms are not over, and calls `Painter::prepare(tex, pal)` once for each new material that has a texture. They are the objects that `DrawState::tex` and `pal` hold later. The default
+While the VS screen is up, the core makes the coming fight's meshes and materials, on a helper if the port has one and else for some 4 ms a picture, and calls `Painter::prepare(tex, pal)` once for each new material that has a texture, eight a picture at the most. They are the objects that `DrawState::tex` and `pal` hold later. The default
 does nothing. The call comes on the thread that plays the picture (`gs::Later` keeps it in its place among the picture's steps), and a painter behind another queue has to pass it on. What was told may never be drawn, and what was not told may still come: the flat things (the panels, the
-effects, the screen's images), the cloth's texture, moving textures' later images, and all that is left when the VS screen is cut short.
+effects, the screen's images), the cloth's texture, moving textures' later images, and all that is left if the fight's first picture comes too soon (the VS screen waits for it, up to 600 pictures: `fight::vs_held`).

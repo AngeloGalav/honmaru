@@ -16,7 +16,7 @@ namespace t4r {
 
 class Side {
 public:
-    enum Work { kCrowd, kMotion, kPose, kCloth, kPeople, kPoses, kNodes, kSprites, kRigs, kStage, kLate, kFlocks, kTidy, kWorks };
+    enum Work { kCrowd, kMotion, kPose, kCloth, kPeople, kPoses, kNodes, kSprites, kRigs, kStage, kLate, kFlocks, kTidy, kPrepare, kWorks };
 
     // Who helps, or null. Only while nothing is going on.
     void helpers(Reader* first, Reader* second) { helper_[0] = first, helper_[1] = second; }
@@ -34,6 +34,13 @@ public:
         for (u32 h = 0; h < 2 && n; h++)
             if (helper_[h] && helper_[h]->done()) // else it is at the board, or has yet to get there
                 helper_[h]->start([board = board_, h] { board->run(h); }), n--;
+    }
+    // Of the work begun last: whether a part of it still waits for someone to take it, or a helper is in the middle of one.
+    bool waits(Work which) const { return board_ && board_->jobs[which].left(); }
+    bool busy(Work which) const { return board_ && (board_->jobs[which].state.load(std::memory_order_acquire) & (kBusy | kBusy << 1)) != 0; }
+    void take(Work which) { // a part that waits, here and now
+        if (board_)
+            board_->jobs[which].part(0);
     }
     void over(Work which) {
         if (!board_)
@@ -54,11 +61,11 @@ public:
 
 private:
     // While a helper is in the middle of some of a picture's work, some more of the same picture's: all of it has to be there before the picture is. (Not so the
-    // cloth: a helper has time for that later.)
+    // cloth: a helper has time for that later. Nor the next fight's models.)
     bool other(Work which) {
         if (which < kSprites)
             return false;
-        for (u32 w = kSprites; w < kWorks; w++)
+        for (u32 w = kSprites; w < kPrepare; w++)
             if (w != which && board_->jobs[w].part(0))
                 return true;
         return false;

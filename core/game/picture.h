@@ -46,9 +46,12 @@ public:
     void draw(std::span<u8> ram, const Canvas& cv);
     // The same for one nobody sees: what the drawing leaves in the RAM, and nothing for the painter. Not every frame can be: false, and nothing is done.
     bool pass(std::span<u8> ram);
-    // Some of the next fight's models and textures, a frame of the VS screen; and that no such fight comes.
+    // The next fight's models and textures, while the VS screen is up: called once in each of its pictures. A helper makes them; without one, or while it
+    // does not get to run, some are made here, for a few milliseconds.
     void prepare(ByteSpan ram, const Canvas& cv, bool all = false); // all: what is left of it, at once
-    void prepare_none() { if (prepare_.begun()) prepare_.reset(), told_.clear(), stock_.ready = false, stock_.put_back(); }
+    bool preparing() const { return prepare_.begun() && !(prepared_ && news_.empty()); } // not all is made yet, or told to the painter
+    void prepare_none();  // no such fight comes, or it is there
+    void prepare_pause(); // no helper is in the middle of it, until the next picture
     bool restore(ByteSpan gs_bin) { return gs_.restore(gs_bin); } // developer aid: the GS of the capture the RAM comes from
     bool timed = false; // developer aid: where the time goes, on stderr
     struct {
@@ -288,6 +291,16 @@ private:
     std::vector<gs::Geometry::Model> ahead_[gs::ModelSink::kGroups]; // theirs, changed for the list's own once the frame is written
     fight::DrawPrepare prepare_;
     std::unordered_set<const gs::Material*> told_; // of this fight's
+    struct Told;
+    void make(); // some of what is listed, on a helper or not
+    void made(); // it is in nobody's hands any more
+    enum Pace : u32 { kAsLong, kShort, kStop }; // as it takes; a few milliseconds; not one more
+    std::atomic<u32> pace_{kAsLong};
+    bool making_ = false, prepared_ = false; // begun, on whichever thread; all is made
+    ByteSpan making_from_;
+    std::vector<gs::Geometry::Model> unseen_; // nothing is drawn
+    std::vector<std::shared_ptr<const gs::Material>> news_, news_made_; // not told to the painter yet; those a helper adds to
+    std::mutex news_lock_;                                              // the second's
     gs::Gs gs_;
     gs::Geometry geometry_;
 };

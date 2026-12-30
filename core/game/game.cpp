@@ -12,6 +12,7 @@
 #include "fight/boot.h"
 #include "fight/camera_view.h"
 #include "fight/dispatch.h"
+#include "fight/fight_load.h"
 #include "fight/effect_nodes.h"
 #include "fight/fight_end.h"
 #include "fight/layout2d.h"
@@ -81,6 +82,8 @@ bool Game::start(std::string& err, u32 mode) {
     loads_.forget(); // of the RAM before
     save_words_ = {};
     settle(); // no helper is in the old memory
+    if (picture_)
+        picture_->prepare_none();
     ram_.assign(0x2000000, 0);
     reach = {&disc_, &sound_, &card_, nullptr, &loads_};
     fight::dispatch_set_outside(main_menu_outside);
@@ -108,6 +111,8 @@ bool Game::start_from(Bytes ram, ByteSpan gs, std::string& err) {
     loads_.forget(); // of the RAM before
     save_words_ = {};
     settle();
+    if (picture_)
+        picture_->prepare_none();
     ram_ = std::move(ram);
     picture_ = std::make_unique<GamePicture>(on_.workers(), on_.painter());
     if (!picture_->restore(gs)) // its textures were sent long ago
@@ -143,6 +148,11 @@ void Game::step(u32 pad, std::optional<u32> second) {
     if (mode() != 4 || rd32(ram_, kState) != 13)
         settle();
     side().helpers(on_.helper(), on_.second_helper());
+    if (picture_ && (mode() != 4 || rd32(ram_, kState) < 6)) // no fight comes of the VS screen: what it was to be made of may go
+        picture_->prepare_none();
+    constexpr u32 kHeldMost = 600; // pictures
+    held_ = picture_ && picture_->preparing() ? held_ + 1 : 0;
+    fight::vs_held = held_ > 0 && held_ < kHeldMost;
     fight::cloth_later([](gs::MovingModel& to, ByteSpan ram, u32 at) { to.read_twice(ram, at); });
     // The pad driver's records of the two ports (input.md): a DualShock 2, or zeros on an empty port.
     for (const u32 port : {0u, 1u}) {
@@ -180,6 +190,8 @@ void Game::step(u32 pad, std::optional<u32> second) {
     const bool replay = rd32(ram_, 0x2AC868) != 0;
     if (const bool fast = replay ? ram_[kSums] == kFast : on_.fast_math(); fast != ee::loose()) {
         settle(); // no helper is in the middle of something
+        if (picture_)
+            picture_->prepare_pause();
         ee::set_loose(fast);
     }
     if (!replay && (ee::loose() || ram_[kSums] == kFast)) // (never written to but for this)

@@ -152,7 +152,7 @@ void DrawPrepare::clothes(ByteSpan ram, u32 rig, u32 which) {
     over();
 }
 
-bool DrawPrepare::one(ByteSpan ram, gs::ModelSink& to) {
+bool DrawPrepare::list(ByteSpan ram) {
     while (next_ == items_.size()) {
         if (turn_ == 3)
             return false;
@@ -167,9 +167,13 @@ bool DrawPrepare::one(ByteSpan ram, gs::ModelSink& to) {
         if (const u32 rig = rd32(ram, who + 0xF08); there(ram, rig, 0x200))
             fighter(ram, rig);
     }
+    return true;
+}
+
+void DrawPrepare::one(ByteSpan ram, gs::ModelSink& to) {
     const Item i = items_[next_++];
     if (i.bytes == kTextures)
-        return textures(ram, to, i.owner, i.at), true;
+        return textures(ram, to, i.owner, i.at);
     to.owner(i.owner);
     if (i.bytes == kJoined) {
         gs::MeshSkin lights;
@@ -182,7 +186,6 @@ bool DrawPrepare::one(ByteSpan ram, gs::ModelSink& to) {
     else
         to.has(ram, i.at);
     to.owner(0);
-    return true;
 }
 
 } // namespace t4r::fight

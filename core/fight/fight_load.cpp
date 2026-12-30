@@ -139,6 +139,8 @@ u32 fight_state_vs(std::span<u8> ram, StepCall call, u32 game) {
     for (u32 p = 0; p < 2; p++)
         if (out(0x202510, {p}) == 0)
             return 0;
+    if (vs_held)
+        return 0;
     if (shown == 0 || (s32(rd32(ram, kTimer)) < 0xB4 && rd32(ram, kSkip) == 0))
         return 0;
     out(0x250C78, {0x10, 0, 0, 0});

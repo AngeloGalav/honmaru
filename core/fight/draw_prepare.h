@@ -15,12 +15,21 @@ class DrawPrepare {
     void reset() { *this = {}; }
     // Some more of it, while `more()`. The sink sees each model at least once. False: there is nothing (more) to do now.
     template <class More> bool step(ByteSpan ram, gs::ModelSink& to, More more) {
-        if (!begun_ && !stage(ram, to))
+        if (!begin(ram, to))
             return false;
-        while (more())
-            if (!one(ram, to))
-                return false;
-        return true;
+        for (bool some = true; some; some = list(ram))
+            if (!make(ram, to, more))
+                return true;
+        return false;
+    }
+    // The same in two halves. The first, on the game's thread, goes through what the game may change: the lists of what there is to make. The second
+    // reads only what lies still from the loading on, so a helper may do it beside the game's steps.
+    bool begin(ByteSpan ram, gs::ModelSink& to) { return begun_ || stage(ram, to); }
+    bool list(ByteSpan ram);                                                                // the next ones; false: there are no more
+    template <class More> bool make(ByteSpan ram, gs::ModelSink& to, More more) { // what is listed, while more(); whether all of it is made
+        while (next_ < items_.size() && more())
+            one(ram, to);
+        return next_ == items_.size();
     }
     bool begun() const { return begun_; }
     bool done() const { return turn_ == 3 && next_ == items_.size(); }
@@ -31,7 +40,7 @@ class DrawPrepare {
         u32 owner, at, bytes, base, offset;
     };
     bool stage(ByteSpan ram, gs::ModelSink& to);
-    bool one(ByteSpan ram, gs::ModelSink& to);
+    void one(ByteSpan ram, gs::ModelSink& to);
     void nodes(ByteSpan ram, u32 root);
     void fighter(ByteSpan ram, u32 rig);
     void silhouette(ByteSpan ram, u32 mesh);

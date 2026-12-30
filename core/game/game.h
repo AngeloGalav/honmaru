@@ -103,6 +103,7 @@ private:
     HudLists hud_;
     LayoutRaster layout_;
     BackdropVideo backdrop_;               // the looping video behind the lists (menus.md §9.15)
+    u32 held_ = 0; // so many steps the fight's picture has been in the making (fight/fight_load.h, vs_held)
     std::unique_ptr<GamePicture> picture_; // the fights, their stages and the story's scenes
     std::unique_ptr<Film> film_;
     s32 film_first_ = 0; // its first picture that is shown

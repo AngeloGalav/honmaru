@@ -18,10 +18,9 @@ namespace t4r {
 
 constexpr u32 kSoon = 600; // frames
 constexpr size_t kSplits = 8; // sets of looks of one model that are split and joined: each may be another mesh for the painter
-// Of a fight's models, a frame of the VS screen: so many at least, and as many as begin within so long. There are up to some 250, and where the
-// disc's reads end late the screen is up for only some 30 frames after them.
-constexpr u32 kPreparedAFrame = 8;
-constexpr auto kPreparedTime = std::chrono::milliseconds(3);
+// Of the next fight's models, a picture of the VS screen (which stays until all are made: fight/fight_load.h, vs_held).
+constexpr u32 kToldAPicture = 8;                             // new textures for the painter
+constexpr auto kPreparedTime = std::chrono::milliseconds(4); // where no helper makes them: as many as begin within so long, one at the least
 
 bool GamePicture::Models::look(Known& k) {
     gs::Images& images = now_->images;
@@ -330,56 +329,118 @@ void GamePicture::Stock::frame_done() {
     }
 }
 
+// What the preparation makes goes through here: the materials are looked at after each model.
+struct GamePicture::Told final : gs::ModelSink {
+    GamePicture& of;
+    u32 who = 0;
+    explicit Told(GamePicture& p) : of(p) {}
+    void tell() {
+        const auto looks = of.stage_.take_looks();
+        for (u32 k = 0; looks && k < looks->size(); k++)
+            if (const auto& m = (*looks)[k]; m && m->tex && of.told_.insert(m.get()).second) {
+                const std::lock_guard held(of.news_lock_);
+                of.news_made_.push_back(m);
+            }
+    }
+    void owner(u32 o) override { of.stage_.owner(who = o); }
+    void textures_anew() override { of.stock_.ready = false, of.told_.clear(), of.stage_.textures_anew(), of.stock_.ready = true; }
+    void textures(ByteSpan r, u32 at, u32 bytes) override {
+        if (who != 0 && who != kPeople) // a fighter's: of both costumes, and the picture is to find the places as they would be without this
+            of.stage_.keep_places();
+        of.stage_.textures(r, at, bytes);
+    }
+    void image(ByteSpan, u32, u32, u32, u32, u32, u32, u32, u32, u32) override {}
+    u32 add_flat(const gs::FlatLook&, std::span<const gs::FlatCorner>) override { return ~0u; }
+    bool more_flat(u32, const gs::FlatLook&, std::span<const gs::FlatCorner>) override { return false; }
+    bool has(ByteSpan r, u32 model) override { const bool is = of.stage_.has(r, model); return tell(), is; }
+    bool has_moving(ByteSpan, u32, gs::MovingModel&, u32, bool) override { return false; }
+    bool lit() const override { return false; }
+    u32 add(const gs::ModelAt&) override { return ~0u; }
+    u32 add_later(const gs::ModelAt&) override { return ~0u; }
+    void came(u32, bool) override {}
+    bool has_posed(ByteSpan r, u32 at, u32 bytes, u32 base, u32 offset) override { const bool is = of.stage_.has_posed(r, at, bytes, base, offset); return tell(), is; }
+    u32 add_posed(const gs::ModelAt&, const gs::MeshSkin&) override { return ~0u; }
+    u32 add_rig(ByteSpan r, const gs::ModelAt& at, const gs::MeshSkin& lights, std::span<const gs::RigBatch> batches, u32& first) override { return of.stage_.add_rig(r, at, lights, batches, first); }
+    u32 add_shadow_start() override { return ~0u; }
+    u32 add_keep(u32) override { return ~0u; }
+    u32 add_shadow_end(u32) override { return ~0u; }
+    u32 add_jointed(const gs::ModelAt&, const gs::MeshJoints&) override { return ~0u; }
+    u32 add_group(u32) override { return ~0u; }
+    void group(u32) override {}
+};
+
+T4R_THREAD_LOCAL GamePicture* s_preparing = nullptr; // a work is the same each time, the picture may be another one
+
+void GamePicture::make() {
+    const ee::Chopping chopping; // as in draw_frame: the models' numbers are to be the same ones
+    Told sink(*this);
+    const auto began = std::chrono::steady_clock::now();
+    prepare_.make(making_from_, sink, [&, first = true]() mutable {
+        const u32 pace = pace_.load(std::memory_order_relaxed);
+        return pace != kStop && (std::exchange(first, false) || pace == kAsLong || std::chrono::steady_clock::now() - began < kPreparedTime);
+    });
+}
+
+void GamePicture::made() {
+    if (std::exchange(making_, false))
+        stock_.frame_done(), stage_.to = nullptr, unseen_.clear(); // the next look at a model reads it again
+}
+
+void GamePicture::prepare_pause() {
+    if (making_)
+        pace_ = kStop, side().over(Side::kPrepare), made();
+}
+
+void GamePicture::prepare_none() {
+    prepare_pause();
+    if (prepare_.begun())
+        prepare_.reset(), told_.clear(), news_.clear(), news_made_.clear(), prepared_ = stock_.ready = false, stock_.put_back();
+}
+
 void GamePicture::prepare(ByteSpan ram, const Canvas& cv, bool all) {
     if (!models)
         return;
-    const ee::Chopping chopping; // as in draw_frame: the models' numbers are to be the same ones
-    std::vector<gs::Geometry::Model> none; // nothing is drawn
-    stage_.to = &none, stock_.shared = false, stock_.made_for(cv.painter());
-    // The sink's materials are looked at after each model.
-    struct Told final : gs::ModelSink {
-        GamePicture& of;
-        gs::Painter* const painter;
-        u32 who = 0;
-        Told(GamePicture& p, gs::Painter* to) : of(p), painter(to) {}
-        void tell() {
-            const auto looks = of.stage_.take_looks();
-            for (u32 k = 0; painter && looks && k < looks->size(); k++)
-                if (const auto& m = (*looks)[k]; m && m->tex && of.told_.insert(m.get()).second)
-                    painter->prepare(m->tex, m->colours);
+    if (making_ && all)
+        pace_ = kAsLong, side().over(Side::kPrepare);
+    else if (making_ && side().waits(Side::kPrepare)) // no helper has come to it since the last picture
+        pace_ = kShort, side().take(Side::kPrepare);
+    if (const bool now = !making_ || !(side().waits(Side::kPrepare) || side().busy(Side::kPrepare)); now) {
+        made();
+        const ee::Chopping chopping;
+        stock_.shared = false, stock_.made_for(cv.painter());
+        Told sink(*this);
+        making_from_ = ram;
+        const bool fresh = !prepare_.begun(); // the game still sets the stage up in the step after: its models come with the next picture
+        if (prepare_.begin(ram, sink) && (!fresh || all) && !prepared_) {
+            stage_.to = &unseen_;
+            while (!making_ && !prepared_)
+                if (!prepare_.list(ram)) {
+                    prepared_ = true, stage_.to = nullptr;
+                } else if (all) {
+                    pace_ = kAsLong, make();
+                    stock_.frame_done(), unseen_.clear();
+                } else {
+                    making_ = true, pace_ = kAsLong;
+                    if (s_preparing = this; side().any()) {
+                        side().start(Side::kPrepare, 1, [of = &s_preparing](u32) { (*of)->make(); });
+                    } else {
+                        pace_ = kShort, make(), made();
+                        break;
+                    }
+                }
         }
-        void owner(u32 o) override { of.stage_.owner(who = o); }
-        void textures_anew() override { of.stock_.ready = false, of.told_.clear(), of.stage_.textures_anew(), of.stock_.ready = true; }
-        void textures(ByteSpan r, u32 at, u32 bytes) override {
-            if (who != 0 && who != kPeople) // a fighter's: of both costumes, and the picture is to find the places as they would be without this
-                of.stage_.keep_places();
-            of.stage_.textures(r, at, bytes);
-        }
-        void image(ByteSpan, u32, u32, u32, u32, u32, u32, u32, u32, u32) override {}
-        u32 add_flat(const gs::FlatLook&, std::span<const gs::FlatCorner>) override { return ~0u; }
-        bool more_flat(u32, const gs::FlatLook&, std::span<const gs::FlatCorner>) override { return false; }
-        bool has(ByteSpan r, u32 model) override { const bool is = of.stage_.has(r, model); return tell(), is; }
-        bool has_moving(ByteSpan, u32, gs::MovingModel&, u32, bool) override { return false; }
-        bool lit() const override { return false; }
-        u32 add(const gs::ModelAt&) override { return ~0u; }
-        u32 add_later(const gs::ModelAt&) override { return ~0u; }
-        void came(u32, bool) override {}
-        bool has_posed(ByteSpan r, u32 at, u32 bytes, u32 base, u32 offset) override { const bool is = of.stage_.has_posed(r, at, bytes, base, offset); return tell(), is; }
-        u32 add_posed(const gs::ModelAt&, const gs::MeshSkin&) override { return ~0u; }
-        u32 add_rig(ByteSpan r, const gs::ModelAt& at, const gs::MeshSkin& lights, std::span<const gs::RigBatch> batches, u32& first) override { return of.stage_.add_rig(r, at, lights, batches, first); }
-        u32 add_shadow_start() override { return ~0u; }
-        u32 add_keep(u32) override { return ~0u; }
-        u32 add_shadow_end(u32) override { return ~0u; }
-        u32 add_jointed(const gs::ModelAt&, const gs::MeshJoints&) override { return ~0u; }
-        u32 add_group(u32) override { return ~0u; }
-        void group(u32) override {}
-    } sink(*this, cv.painter());
-    const u32 made = stage_.made;
-    const auto began = std::chrono::steady_clock::now();
-    if (!prepare_.step(ram, sink, [&] { return all || stage_.made - made < kPreparedAFrame || std::chrono::steady_clock::now() - began < kPreparedTime; }))
-        stock_.put_back(); // all is made
-    stock_.frame_done(); // the next look at a model reads it again
-    stage_.to = nullptr;
+        if (prepared_ || !prepare_.begun())
+            stock_.put_back();
+    }
+    {
+        const std::lock_guard held(news_lock_);
+        news_.insert(news_.end(), std::make_move_iterator(news_made_.begin()), std::make_move_iterator(news_made_.end())), news_made_.clear();
+    }
+    size_t n = 0;
+    for (; n < news_.size() && (all || n < kToldAPicture); n++)
+        if (cv.painter())
+            cv.painter()->prepare(news_[n]->tex, news_[n]->colours);
+    news_.erase(news_.begin(), news_.begin() + std::ptrdiff_t(n));
 }
 
 bool GamePicture::pass(std::span<u8> ram) {
@@ -433,6 +494,7 @@ struct Old {
 T4R_THREAD_LOCAL Old s_old; // a work is the same each time, so it is not the picture's own
 
 GamePicture::~GamePicture() {
+    prepare_pause();
     fight::stage_ahead_drop(), fight::stage_ahead_to(nullptr);
     side().over(Side::kTidy), s_old = {};
 }
@@ -451,7 +513,7 @@ void GamePicture::let_go(std::vector<gs::Geometry::Model> (&groups)[gs::ModelSin
 void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     const auto now = [] { return std::chrono::steady_clock::now(); };
     const auto t0 = now();
-    if (prepare_.begun() && !prepare_.done()) // the VS screen was over too soon: better here than when a fighter is first seen
+    if (preparing()) // the VS screen was over too soon: better here than when a fighter is first seen
         prepare(ram, cv, true);
     stock_.put_back();
     fight::dispatch_set_sp(0x01FFFF00);
