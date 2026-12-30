@@ -38,10 +38,22 @@ void pen_registers(ByteSpan ram, u32 at, u32 n) {
         pen_register(rd32(ram, at + 8), rd64(ram, at));
 }
 
-bool pen_draw(std::span<u8> ram, u32 prim, std::span<const gs::FlatCorner> corners, u32 hidden) {
-    gs::ModelSink* const to = draw_models();
+namespace {
+bool pen_knows(u32 prim) {
     const u32 needs = prim & 0x10 ? 31 : 12; // all of them, or the blend and the test
-    if (!to || (s_pen.known & needs) != needs || corners.size() > 32)
+    return draw_models() && (s_pen.known & needs) == needs;
+}
+} // namespace
+
+bool pen_triangles(std::span<u8> ram, u32 prim, std::span<const gs::FlatCorner> corners) {
+    if (!pen_knows(prim))
+        return false;
+    s_pen.look.prim = prim;
+    return corners.empty() || pen_draw_as(ram, s_pen.look, corners);
+}
+
+bool pen_draw(std::span<u8> ram, u32 prim, std::span<const gs::FlatCorner> corners, u32 hidden) {
+    if (!pen_knows(prim) || corners.size() > 32)
         return false;
     s_pen.look.prim = prim;
     // Only what is put there is ever looked at: 96 corners made ready for each small shape cost more than the shape.

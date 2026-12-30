@@ -17,6 +17,9 @@ void pen_registers(ByteSpan ram, u32 at, u32 n);              // so many of them
 // `prim`: the GS's (type, 8 smooth, 0x10 textured, 0x40 blended, 0x100 texels for coordinates). `hidden`: a bit for every corner that ends no triangle.
 bool pen_draw(std::span<u8> ram, u32 prim, std::span<const gs::FlatCorner> corners, u32 hidden = 0);
 
+// The same for as many triangles as there are, three corners each, that a strip or a list of this `prim` comes to.
+bool pen_triangles(std::span<u8> ram, u32 prim, std::span<const gs::FlatCorner> corners);
+
 // More of what pen_draw drew last, with the pen as it was then, sprites or triangles; false: they have to be drawn by themselves.
 bool pen_more(std::span<const gs::FlatCorner> corners);
 

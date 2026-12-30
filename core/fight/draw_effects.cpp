@@ -2,11 +2,14 @@
 
 #include "fight/draw_effects.h"
 
+#include <cstddef>
 #include <initializer_list>
+#include <new>
 
 #include "base/ee_float.h"
 #include "fight/draw_fighters.h"
 #include "fight/draw_nodes.h"
+#include "fight/draw_pen.h"
 #include "fight/layout2d.h"
 #include "fight/real.h"
 #include "fight/select_draw.h"
@@ -91,6 +94,145 @@ u32 thinned(std::span<u8> ram, u32 from, u32 n) {
     return count;
 }
 
+// The triangles of one trail, for the painter in one go: strips of four corners as draw_quad has them, a triangle with a corner off the GS's plane left out.
+struct Ribbon {
+    struct Place {
+        u32 x, y, z;
+        bool off() const { return z >= 0xFFFF1 || x >= 0x10000 || y >= 0x10000; }
+    };
+    static constexpr u32 kMost = 15 * 2 * 6 + 6; // two squares a point, and one
+    alignas(gs::FlatCorner) std::byte room[kMost * sizeof(gs::FlatCorner)]; // only what is put there is looked at
+    u32 n = 0;
+    std::span<const gs::FlatCorner> corners() const { return {std::launder(reinterpret_cast<const gs::FlatCorner*>(room)), n}; }
+
+    static u32 rgba(const V4& c) { return (c.v[0] & 0xFF) | (c.v[1] & 0xFF) << 8 | (c.v[2] & 0xFF) << 16 | (c.v[3] & 0xFF) << 24; }
+    static void st(ByteSpan ram, u32 at, float* to) {
+        for (u32 k = 0; k < 3; k++)
+            to[k] = ee::to_host(rd32(ram, at + 4 * k));
+    }
+    void quad(const Place* p, u32 ab, u32 cd, const float (*const* t)[3]) {
+        if (p[1].off() || p[2].off())
+            return;
+        const auto put = [&](u32 k) { new (room + n++ * sizeof(gs::FlatCorner)) gs::FlatCorner{s32(p[k].x), s32(p[k].y), p[k].z >> 4 & 0xFFFFFF, k < 2 ? ab : cd, (*t[k])[0], (*t[k])[1], (*t[k])[2]}; };
+        if (!p[0].off())
+            put(0), put(1), put(2);
+        if (!p[3].off())
+            put(1), put(2), put(3);
+    }
+};
+
+// What draw_trail draws, in ordinary floats: only the picture takes it. False: it has to go the other way.
+bool trail_quick(std::span<u8> ram, u32 camera, u32 look, u32 from_at, bool shown, u64 tex0) {
+    // As `thinned` has it: a point more than 10 from the one looked from is kept, and the one after it is looked from next.
+    const u8* const path = ram.subspan(from_at, 256).data();
+    float at[16][4];
+    for (u32 k = 0; k < 16; k++)
+        Real4::ram(path + 16 * k).to(at[k]);
+    u32 n = 0;
+    const auto keep = [&](u32 j) { std::memcpy(ram.data() + kThin + 16 * n++, path + 16 * j, 16); };
+    for (u32 a = 0; a < 15;) {
+        u32 next = a + 1;
+        for (u32 j = next; j < 16; j++) {
+            const float x = at[j][0] - at[a][0], y = at[j][1] - at[a][1], z = at[j][2] - at[a][2];
+            if (x * x + y * y + z * z > 100.0f) {
+                keep(j), next = j + 1;
+                break;
+            }
+        }
+        a = next;
+    }
+    keep(15);
+    const Rows4 seen = Rows4::ram(ram, camera);
+    struct Dot {
+        s32 x, y, z, w;
+    } dot[17];
+    for (u32 k = 0; k < n; k++) {
+        float p[4];
+        moved(seen.r, Real4::ram(ram.data() + kThin + 16 * k)).to(p);
+        const Real by = Real{1} / Real{p[3]};
+        dot[k] = {fixed(Real{p[0]} * by, 16), fixed(Real{p[1]} * by, 16), fixed(Real{p[2]} * by, 16), fixed(Real{p[3]}, 16)};
+    }
+    std::memcpy(ram.data() + kDots, dot, 16 * n);
+    if (!shown)
+        return true;
+    std::memcpy(&dot[n], ram.data() + kDots + 16 * n, 16); // the last looks at one more, whatever is there
+
+    draw_register(ram, 0x43, 0x48);
+    draw_register(ram, 7, tex0);
+    Ribbon to_draw;
+    float around_st[4][3], along_st[6][3];
+    for (u32 k = 0; k < 4; k++)
+        Ribbon::st(ram, 0x329530 + 16 * k, around_st[k]);
+    for (u32 k = 0; k < 6; k++)
+        Ribbon::st(ram, 0x329570 + 16 * k, along_st[k]);
+    const float(*const square_st[4])[3] = {&around_st[0], &around_st[1], &around_st[2], &around_st[3]};
+    const float(*const first_st[4])[3] = {&along_st[0], &along_st[1], &along_st[4], &along_st[5]};
+    const float(*const last_st[4])[3] = {&along_st[4], &along_st[5], &along_st[2], &along_st[3]};
+    const float(*const mid_st[4])[3] = {&along_st[4], &along_st[5], &along_st[4], &along_st[5]};
+
+    const s32 size = s32(rd32(ram, look + 0x20) << 15), begin = rs32(ram, look + 0x2C);
+    const u32 nearer = rd32(ram, look + 0x24);
+    const u32 step = u32(fixed(Real{float(rs32(ram, look + 0x30) - begin)} / Real{float(n) - 1.0f}, 1));
+    const float dim = ee::to_host(rd32(ram, 0x355A6C)), fade = ee::to_host(rd32(ram, 0x355A68));
+    const auto square = [&](const Dot& at, u32 colour, u32 r) {
+        const u32 x = u32(at.x), y = u32(at.y), z = u32(at.z) + nearer;
+        const Ribbon::Place p[4] = {{x - r, y - r, z}, {x - r, y + r, z}, {x + r, y - r, z}, {x + r, y + r, z}};
+        to_draw.quad(p, colour, colour, square_st);
+    };
+    const auto wide = [&](u32 j) { return Real{float(quotient(size, dot[j].w))}; };
+    struct Way { // from one to the next, and one by its length
+        Real x, y, by;
+        s32 square; // of its length, as the console's integers have it
+    };
+    const auto way = [&](u32 a) {
+        const u32 x = u32(dot[a + 1].x) - u32(dot[a].x), y = u32(dot[a + 1].y) - u32(dot[a].y);
+        const Real fx{float(s32(x))}, fy{float(s32(y))};
+        return Way{fx, fy, Real{1} / sqrt(fx * fx + fy * fy), s32(x * x + y * y)};
+    };
+    V4 colour = load(ram, look + 0x10);
+    Real r = wide(0);
+    if (n < 5)
+        square(dot[n - 1], Ribbon::rgba(colour), u32(fixed(r, 1)));
+    const u32 plain = Ribbon::rgba({{colour.v[0], colour.v[1], colour.v[2], 0}});
+    const auto shade = [&](u32 a) { return plain | (a & 0xFF) << 24; };
+    const auto times = [&](u32 a, float by) { return u32(fixed(Real{float(s32(a))} * Real{by}, 1)); };
+    u32 from, to = u32(begin);
+    Way here = way(0);
+    u32 ox = u32(fixed(here.y * (r * here.by), 1)), oy = u32(fixed(-here.x * (r * here.by), 1));
+    bool first = true;
+    for (u32 j = 1; j < n; j++) {
+        const Dot &a = dot[j - 1], &b = dot[j];
+        const bool end = j == n - 1;
+        const Way next = way(j);
+        r = wide(j);
+        from = to;
+        const Real x = here.y * here.by + next.y * next.by, y = -(here.x * here.by) - next.x * next.by, by = Real{1} / sqrt(x * x + y * y), around = r * r;
+        const u32 px = u32(fixed(r * (x * by), 1)), py = u32(fixed(r * (y * by), 1)), za = u32(a.z) + nearer, zb = u32(b.z) + nearer;
+        const u32 ax = u32(a.x), ay = u32(a.y), bx = u32(b.x), y1 = u32(b.y);
+        const Ribbon::Place p[4] = {{ax + ox, ay + oy, za}, {ax - ox, ay - oy, za}, {bx + px, y1 + py, zb}, {bx - px, y1 - py, zb}};
+        ox = px, oy = py;
+        to += step;
+        if (!(around < Real{float(here.square)})) { // the points are too close for a ribbon
+            const u32 c = shade(times(from, dim)), half = u32(fixed(r, 1));
+            first = true;
+            square(a, c, half), square(b, c, half);
+        } else if (first) {
+            to_draw.quad(p, shade(from), shade(to), first_st);
+            first = false;
+        } else if (end || Real{float(next.square)} < around) {
+            from = times(from, fade), to = times(to, fade);
+            to_draw.quad(p, shade(from), shade(to), last_st);
+        } else {
+            to_draw.quad(p, shade(from), shade(to), mid_st);
+        }
+        here = next;
+    }
+    if (!pen_triangles(ram, 0x25C, to_draw.corners()))
+        return false;
+    draw_flush(ram);
+    return true;
+}
+
 } // namespace
 
 void trails_state(std::span<u8> ram, StepCall call, u32 trails, u32 fighter) {
@@ -147,8 +289,11 @@ void draw_trail(std::span<u8> ram, StepCall call, u32 trails, u32 k) {
                 store(ram, path + 16 * j, fresh[0]);
     }
     const u64 tex0 = effect_texture(ram, rd32(ram, look + 0x28), 0);
-    const u32 n = thinned(ram, s32(k) < rs32(ram, trails + 4) ? path : 0, 16);
-    mat_project_to(ram, kDots, out(0x216670, {0}), kThin, s32(n), false);
+    const u32 points = s32(k) < rs32(ram, trails + 4) ? path : 0, camera = out(0x216670, {0});
+    if (!exact_picture && (draw_models() || draw_unseen()) && trail_quick(ram, camera, look, points, !draw_unseen(), tex0))
+        return;
+    const u32 n = thinned(ram, points, 16);
+    mat_project_to(ram, kDots, camera, kThin, s32(n), false);
     if (draw_unseen()) // the rest is only drawn
         return;
     draw_register(ram, 0x43, 0x48);
