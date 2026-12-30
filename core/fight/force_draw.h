@@ -10,6 +10,8 @@ namespace t4r::fight {
 
 // fn @ 0x260A20(): each frame in the stage: the beaten enemies leave, the labels, the items, the notes, the ends.
 void force_draw(std::span<u8> ram, StepCall call, u32 sp);
+// The port's: a beaten enemy leaves so many frames after it is beaten, wherever it lies; 0, on the console and in every test: only by the original's rule.
+inline u32 beaten_most = 0;
 u32 force_label(std::span<u8> ram, StepCall call, u32 at, u32 text, u32 font, s32 alpha, u32 side, const u32* shift, u32 sp); // 0x261250
 u32 force_near(std::span<u8> ram, StepCall call, u32 at, u32 sp);                                                           // 0x260968
 void force_name(std::span<u8> ram, StepCall call, u32 at, u32 name, s32 count, u32 alpha, u32 sp);                          // 0x261D60

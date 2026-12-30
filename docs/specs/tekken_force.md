@@ -76,6 +76,8 @@ Status: **verified** by `force_draw` (each step of the ends, random labels, item
 1. Not paused: the waiting list from its end, without the first. One in play with +0x257 set: 10 points and a note where it stands.
    One that lies still and is further than `0x355F08`, or has lain 1800 frames, leaves play. It goes to the front of the list; when 9 or
    more are out, so do the others that lie still.
+   One that never counts as still (stage 15 has one) or is the list's first can stay for good. The port's `beaten_most` (0: off) makes any leave so many
+   frames after it is beaten.
 2. The labels are shown when: the player is in play, block +0x1DB4 is 0, `0x197A78`, the state isn't 17, not paused, and the partner
    (block +0x1758) isn't in the move that ends stages 13 to 15 (move ids 0x8769, 0x876A, 0x8548; 0xAB81, 0xAB82; 0x9FFD, which also
    starts music 12 once).

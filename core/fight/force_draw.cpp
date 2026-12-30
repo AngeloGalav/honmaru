@@ -59,6 +59,20 @@ bool labels_shown(std::span<u8> ram, const Out& out, u32 blk) {
     }
 }
 
+// One of those that wait, to the front of their list.
+void to_front(std::span<u8> ram, u32 list, u32 at) {
+    const u32 next = rd32(ram, at + 0xC), prev = rd32(ram, at + 8);
+    wr32(ram, prev != 0 ? prev + 0xC : list, next);
+    if (next != 0)
+        wr32(ram, next + 8, prev);
+    wr32(ram, at + 8, 0);
+    const u32 first = rd32(ram, list);
+    wr32(ram, at + 0xC, first);
+    if (first != 0)
+        wr32(ram, first + 8, at);
+    wr32(ram, list, at);
+}
+
 // The beaten enemies that lie still far away, or for 30 seconds, leave; when none waits, any that lies still.
 void beaten_leave(std::span<u8> ram, const Out& out, u32 blk, u32 player) {
     const u32 list = blk + 0x1AC;
@@ -93,17 +107,25 @@ void beaten_leave(std::span<u8> ram, const Out& out, u32 blk, u32 player) {
             wr16(ram, who + 0x27E, 60);
         } else if (word(ram, blk + 0x1B4) < 9)
             continue;
-        // To the front of the list.
-        const u32 next = rd32(ram, at + 0xC), prev = rd32(ram, at + 8);
-        wr32(ram, prev != 0 ? prev + 0xC : list, next);
-        if (next != 0)
-            wr32(ram, next + 8, prev);
-        wr32(ram, at + 8, 0);
-        const u32 first = rd32(ram, list);
-        wr32(ram, at + 0xC, first);
-        if (first != 0)
-            wr32(ram, first + 8, at);
-        wr32(ram, list, at);
+        to_front(ram, list, at);
+    }
+}
+
+// The port's (beaten_most): whoever has lain so long leaves, moving, near or in the picture. `first`: who was first before beaten_leave, which counts for the others only.
+void beaten_leave_all(std::span<u8> ram, u32 blk, u32 first) {
+    constexpr u32 kDown = 181; // frames until a beaten one is on the list (force_enemy_frame)
+    const u32 list = blk + 0x1AC, most = beaten_most > kDown ? beaten_most - kDown : 0;
+    if (first != 0 && ram[rd32(ram, first + 4) + 0x19B] != 0)
+        if (const u32 time = rd16(ram, first + 0x1C); time < 1800)
+            wr16(ram, first + 0x1C, u16(time + 1));
+    for (u32 at = rd32(ram, list), next; at != 0; at = next) {
+        const u32 who = rd32(ram, at + 4);
+        next = rd32(ram, at + 0xC);
+        if (ram[who + 0x19B] == 0 || rd16(ram, at + 0x1C) < most)
+            continue;
+        ram[who + 0x19B] = 0;
+        wr16(ram, who + 0x27E, 60);
+        to_front(ram, list, at);
     }
 }
 
@@ -114,8 +136,12 @@ void force_draw(std::span<u8> ram, StepCall call, u32 sp) {
     const u32 blk = out(0x25C020), player = rd32(ram, blk + 0x7A8), partner = rd32(ram, blk + 0x1754);
     if (out(0x1978A0) == 6)
         return;
-    if (out(0x1A8F70) == 0)
+    if (out(0x1A8F70) == 0) {
+        const u32 first = rd32(ram, blk + 0x1AC);
         beaten_leave(ram, out, blk, player);
+        if (beaten_most != 0)
+            beaten_leave_all(ram, blk, first);
+    }
     if (labels_shown(ram, out, blk)) {
         // Whom the names and the bars tell about: the player's opponent, or one of the two words' instead.
         wr32(ram, blk + 0x1DD0, rd32(ram, player + 0x68));
