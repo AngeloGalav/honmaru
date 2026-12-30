@@ -65,6 +65,8 @@ layers a model had so far; with fewer of them, edges where two far surfaces are 
 A painter that answers yes to `joins()` and `leaves_out()` also gets neighbouring models of a stage as one mesh (`core/gs/runs.h`). **Of such a mesh each frame draws another stretch**: same id, same corners and order, same place of the part in `Mesh::parts`, but another `first` and `count`. So go by the part you are given, and keep nothing that
 hangs on a part's `first` or `count` from when the mesh came. A mesh that grows comes anew with a new id, one in four frames at the most.
 
+A painter that answers yes to `sheets()` (the default) also gets parts of one model that differ only in their texture as one part, theirs on one texture (`core/gs/sheet.h`). To it that is a texture like any other: 8 bits a texel, up to 256 by 256, both sides powers of two, clamped. `prepare()` tells of the sheet in place of the textures on it.
+
 ## Parts beside the picture (`Painter::leaves_out`, 2026-12-28)
 
 A painter that answers yes to `leaves_out()` does not get the parts of a stage's models that lie wholly beside the picture or behind the eye (`PartSight`, `core/gs/mesh.h`). The default is no: all of them come, as before. Fighters, silhouettes and

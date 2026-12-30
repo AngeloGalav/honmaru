@@ -1,4 +1,5 @@
 #include "gs/join.h"
+#include "gs/sheet.h"
 
 #include <algorithm>
 #include <array>
@@ -291,13 +292,44 @@ bool touch(const Flat& a, const Flat& b, float slack) {
 }
 } // namespace
 
-std::shared_ptr<const Mesh> join_parts(const Mesh& mesh, std::shared_ptr<const Looks>& looks, SolidTexels& texels, bool& turned) {
+namespace {
+constexpr size_t kTexelsADraw = 16384; // what a sheet may cost for each draw it saves: it is one more texture in the memory
+
+// `out`: the looks that go on no sheet. `again`: more of them are, for theirs would cost too much; without them it may come out otherwise.
+std::shared_ptr<const Mesh> join_once(const Mesh& mesh, std::shared_ptr<const Looks>& looks, SolidTexels& texels, bool& turned, Sheets* sheets, std::map<const Material*, bool>& out, bool& again) {
     const size_t n = mesh.parts.size();
-    if (n < 3 || n > 256 || mesh.moving || mesh.bones || mesh.pairs || looks->size() != n)
+    if (n < 2 || (n < 3 && !sheets) || n > 256 || mesh.moving || mesh.bones || mesh.pairs || looks->size() != n)
         return nullptr;
+    // What of each texture its parts show. One goes on a sheet with all its parts or not at all, or the two kinds could not be told apart in what follows.
+    std::vector<bool> piece(n);
+    std::map<const Material*, Reach> shown;
+    for (size_t k = 0; k < n && sheets; k++) {
+        const MeshPart& p = mesh.parts[k];
+        const Material* const m = (*looks)[k].get();
+        if (!m || out[m])
+            continue;
+        float low[2] = {1e30f, 1e30f}, high[2] = {-1e30f, -1e30f};
+        for (u32 at = p.first; at < p.first + p.count; at++) {
+            const MeshCorner& c = mesh.corners[mesh.order[at]];
+            low[0] = std::min(low[0], c.s), high[0] = std::max(high[0], c.s), low[1] = std::min(low[1], c.t), high[1] = std::max(high[1], c.t);
+        }
+        const auto from = [](float v, int size) { return int(std::floor(v * float(size) + 1.0f / 64)); };
+        const auto to = [](float v, int size) { return int(std::ceil(v * float(size) - 1.0f / 64)); };
+        if (!Sheet::may(*m) || p.shade >= 0 || p.scrolls || p.mirror || p.backdrop || !p.count || !(low[0] > -4 && low[1] > -4 && high[0] < 4 && high[1] < 4)) {
+            out[m] = true;
+            continue;
+        }
+        Reach r{from(low[0], m->u.size), from(low[1], m->v.size), to(high[0], m->u.size), to(high[1], m->v.size)};
+        r.u1 = std::max(r.u1, r.u0 + 1), r.v1 = std::max(r.v1, r.v0 + 1);
+        if (const auto [e, first] = shown.try_emplace(m, r); !first)
+            r = {std::min(r.u0, e->second.u0), std::min(r.v0, e->second.v0), std::max(r.u1, e->second.u1), std::max(r.v1, e->second.v1)};
+        shown[m] = r, out[m] = r.u1 - r.u0 + 2 * Sheet::kRound > Sheet::kMost || r.v1 - r.v0 + 2 * Sheet::kRound > Sheet::kMost;
+    }
+    for (size_t k = 0; k < n && sheets; k++)
+        piece[k] = (*looks)[k] && !out[(*looks)[k].get()];
     const auto alike = [&](size_t a, size_t b) {
         const MeshPart &p = mesh.parts[a], &q = mesh.parts[b];
-        return (*looks)[a] == (*looks)[b] && p.both_sides == q.both_sides && p.scrolls == q.scrolls && p.shade == q.shade && p.prim == q.prim;
+        return ((*looks)[a] == (*looks)[b] || (piece[a] && piece[b] && Sheet::alike(*(*looks)[a], *(*looks)[b]))) && p.both_sides == q.both_sides && p.scrolls == q.scrolls && p.shade == q.shade && p.prim == q.prim;
     };
     bool any = false;
     for (size_t a = 0; a < n; a++) {
@@ -365,11 +397,19 @@ std::shared_ptr<const Mesh> join_parts(const Mesh& mesh, std::shared_ptr<const L
             }
             return is > 0;
         };
+        // Layers of other textures on one place stay draws of their own: a painter lifts each a little over the one before.
+        const auto beside = [&](size_t a, size_t b) {
+            const Flat &p = flat[a], &q = flat[b];
+            if ((*looks)[a] == (*looks)[b] || p.apart(q, near))
+                return true;
+            work += p.faces.size() * q.faces.size();
+            return work < kMostPairs && !touch(p, q, near);
+        };
         std::vector<std::vector<size_t>> runs;
         for (size_t k = 0; k < n; k++) {
             bool put = false;
             for (size_t r = runs.size(); r-- > 0 && !put;) {
-                if (alike(runs[r][0], k))
+                if (alike(runs[r][0], k) && std::all_of(runs[r].begin(), runs[r].end(), [&](size_t j) { return beside(j, k); }))
                     runs[r].push_back(k), put = true;
                 else if (!std::all_of(runs[r].begin(), runs[r].end(), [&](size_t j) { return swaps(j, k); }))
                     break;
@@ -386,23 +426,129 @@ std::shared_ptr<const Mesh> join_parts(const Mesh& mesh, std::shared_ptr<const L
         for (Face& t : f.faces)
             t.up = {-t.up.x, -t.up.y, -t.up.z};
     turned = group() == runs;
+    // Each run as far as a sheet has room; one that has a single look keeps it.
+    struct Cut {
+        std::vector<size_t> parts;
+        size_t sheet = ~size_t(0);
+    };
+    std::vector<Cut> cuts;
+    std::vector<Sheet> on;
+    const auto put = [&](size_t s, size_t k) { return Sheet::alike(*(*looks)[k], *on[s].first()) && on[s].add((*looks)[k], shown[(*looks)[k].get()]); };
+    for (const auto& run : runs) {
+        cuts.push_back({{run[0]}});
+        for (size_t r = 1; r < run.size(); r++) {
+            const size_t k = run[r];
+            Cut& c = cuts.back();
+            if (c.sheet == ~size_t(0) && (*looks)[k] == (*looks)[c.parts[0]]) {
+                c.parts.push_back(k);
+                continue;
+            }
+            if (c.sheet == ~size_t(0)) { // the first other look: a sheet that takes both, or a new one
+                size_t s = 0;
+                for (; s < on.size(); s++) {
+                    const Sheet was = on[s];
+                    if (put(s, c.parts[0]) && put(s, k))
+                        break;
+                    on[s] = was;
+                }
+                if (s == on.size()) {
+                    Sheet fresh;
+                    if (fresh.add((*looks)[c.parts[0]], shown[(*looks)[c.parts[0]].get()]) && fresh.add((*looks)[k], shown[(*looks)[k].get()]))
+                        on.push_back(std::move(fresh));
+                }
+                if (s < on.size())
+                    c.sheet = s, c.parts.push_back(k);
+                else
+                    cuts.push_back({{k}});
+            } else if (put(c.sheet, k)) {
+                c.parts.push_back(k);
+            } else {
+                cuts.push_back({{k}});
+            }
+        }
+    }
+    std::vector<size_t> saves(on.size());
+    for (const Cut& c : cuts)
+        if (c.sheet != ~size_t(0)) {
+            std::vector<const Material*> own;
+            for (const size_t k : c.parts)
+                own.push_back((*looks)[k].get());
+            std::sort(own.begin(), own.end());
+            saves[c.sheet] += size_t(std::unique(own.begin(), own.end()) - own.begin()) - 1;
+        }
+    for (size_t s = 0; s < on.size(); s++)
+        if (on[s].texels() > kTexelsADraw * saves[s])
+            for (const auto& l : *looks)
+                if (on[s].has(l))
+                    out[l.get()] = again = true;
+    if (again || cuts.size() == n)
+        return nullptr;
+    std::vector<std::shared_ptr<const Material>> sheet;
+    for (const Sheet& s : on)
+        sheet.push_back(sheets->of(s));
     const auto made = std::make_shared<Mesh>(mesh);
     const auto wear = std::make_shared<Looks>();
     made->id = next_mesh_id(), made->parts.clear(), made->order.clear();
-    for (const auto& run : runs) {
+    for (const Cut& cut : cuts) {
+        const auto& run = cut.parts;
         MeshPart p = mesh.parts[run[0]];
         p.first = u32(made->order.size());
         for (const size_t k : run) {
             const MeshPart& q = mesh.parts[k];
             p.low = std::min(p.low, q.low), p.high = std::max(p.high, q.high);
-            made->order.insert(made->order.end(), mesh.order.begin() + q.first, mesh.order.begin() + q.first + q.count);
+            if (cut.sheet == ~size_t(0)) {
+                made->order.insert(made->order.end(), mesh.order.begin() + q.first, mesh.order.begin() + q.first + q.count);
+                continue;
+            }
+            float to[4];
+            on[cut.sheet].place((*looks)[k], to);
+            std::map<u16, u16> moved; // its corners get another place on the texture, so they are its own
+            for (u32 at = q.first; at < q.first + q.count; at++) {
+                const auto [e, first] = moved.try_emplace(mesh.order[at], u16(made->corners.size()));
+                if (first) {
+                    MeshCorner c = mesh.corners[mesh.order[at]];
+                    c.s = c.s * to[0] + to[2], c.t = c.t * to[1] + to[3];
+                    made->corners.push_back(c);
+                    if (!mesh.normals.empty())
+                        made->normals.push_back(mesh.normals[mesh.order[at]]);
+                }
+                made->order.push_back(e->second);
+            }
         }
         p.count = u32(made->order.size()) - p.first;
-        made->parts.push_back(p), wear->push_back((*looks)[run[0]]);
+        made->parts.push_back(p), wear->push_back(cut.sheet == ~size_t(0) ? (*looks)[run[0]] : sheet[cut.sheet]);
+    }
+    if (made->corners.size() > 65535)
+        return nullptr;
+    if (!on.empty()) { // those that nothing goes by any more
+        std::vector<MeshCorner> corners;
+        std::vector<std::array<float, 3>> normals;
+        std::vector<u32> to(made->corners.size(), ~0u);
+        for (u16& i : made->order) {
+            if (to[i] == ~0u) {
+                to[i] = u32(corners.size()), corners.push_back(made->corners[i]);
+                if (!made->normals.empty())
+                    normals.push_back(made->normals[i]);
+            }
+            i = u16(to[i]);
+        }
+        made->corners = std::move(corners), made->normals = std::move(normals);
     }
     make_boxes(*made);
     looks = wear;
     return made;
+}
+
+} // namespace
+
+std::shared_ptr<const Mesh> join_parts(const Mesh& mesh, std::shared_ptr<const Looks>& looks, SolidTexels& texels, bool& turned, Sheets* sheets) {
+    std::map<const Material*, bool> out;
+    for (u32 times = 0;; times++) {
+        bool again = false;
+        auto made = join_once(mesh, looks, texels, turned, times < 4 ? sheets : nullptr, out, again);
+        if (!again)
+            return made;
+    }
 }
 
 } // namespace t4r::gs

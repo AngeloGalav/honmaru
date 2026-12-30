@@ -43,7 +43,7 @@ bool GamePicture::Models::look(Known& k) {
                 k.joined = {nullptr, k.solid.mesh ? k.solid.looks : k.looks, false};
                 if (k.solid.mesh)
                     k.solid.row = gs::Runs::kind(*k.solid.mesh, *k.solid.looks);
-                k.joined.mesh = may && stock_.joins ? gs::join_parts(k.solid.mesh ? *k.solid.mesh : *k.mesh, k.joined.looks, now_->texels, k.joined.turned) : nullptr;
+                k.joined.mesh = may && stock_.joins ? gs::join_parts(k.solid.mesh ? *k.solid.mesh : *k.mesh, k.joined.looks, now_->texels, k.joined.turned, stock_.sheets ? &now_->sheets : nullptr) : nullptr;
                 if (k.joined.mesh)
                     k.joined.row = gs::Runs::kind(*k.joined.mesh, *k.joined.looks);
                 if (may)
@@ -329,7 +329,7 @@ void GamePicture::Stock::frame_done() {
         if (frames % 256 == turn)
             std::erase_if(set.known, [&, own = of == 0 || of == gs::ModelSink::kPeople](const auto& e) { return frames - e.second.seen > gs::kKeptFrames && !(own && e.second.seen >= stage_since); }), std::erase_if(set.rigs, [&](const auto& e) { return frames - e.second.seen > gs::kKeptFrames; });
         if (frames % 256 == turn + 1)
-            set.images.tidy(frames), set.texels.clear();
+            set.images.tidy(frames), set.texels.clear(), set.sheets.tidy();
         turn += 2;
     }
 }

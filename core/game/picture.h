@@ -26,6 +26,7 @@
 #include "gs/gs.h"
 #include "gs/join.h"
 #include "gs/runs.h"
+#include "gs/sheet.h"
 #include "gs/scene.h"
 #include "gs/solid.h"
 #include "platform/platform.h"
@@ -135,8 +136,8 @@ private:
         void owner(u32 of) override { now_ = of == 0 ? stage_ : &stock_.of(of); }
         void textures_anew() override { const auto held = hold(); if (!std::exchange(stock_.ready, false)) now_->images.again(); }
         void textures(ByteSpan ram, u32 at, u32 bytes) override { const auto held = hold(); now_->images.put(ram, at, bytes); }
-        // The materials of the one asked about last, once.
-        std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> take_looks() { return std::exchange(looks_, nullptr); }
+        // The materials that the one asked about last is drawn with when it shows whole, once.
+        std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> take_looks() { return joined_.mesh ? looks_ = nullptr, std::move(joined_.looks) : std::exchange(looks_, nullptr); }
         void keep_places() { now_->images.keep_places(); }
         u32 made = 0; // lists of materials so far
         std::vector<gs::Geometry::Model>* to = nullptr;
@@ -177,6 +178,7 @@ private:
         struct Set { // an owner's
             gs::Images images;
             gs::SolidTexels texels;
+            gs::Sheets sheets;
             std::unordered_map<u32, Known> known;
             std::unordered_map<u64, Moving> moving; // by the model and which
             std::unordered_map<u32, Rig> rigs; // by the first batch
@@ -268,10 +270,12 @@ private:
         bool shared = false; // there is a helper
         bool solids = false; // the painter takes them (gs/solid.h)
         bool joins = true; // it takes parts joined (gs/join.h)
+        bool sheets = true; // also those of several textures (gs/sheet.h)
         bool leaves = false; // it wants nothing that is beside the picture
         void made_for(gs::Painter* p) {
             set(solids, !p || p->direct()->solids());
             set(joins, !p || p->direct()->joins());
+            set(sheets, !p || p->direct()->sheets());
             leaves = p && p->direct()->leaves_out();
         }
         static void set(bool& now, bool to) { // a helper that is ahead with the stage reads both: it is not to be there when one changes

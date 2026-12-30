@@ -122,6 +122,7 @@ class Painter {
     virtual bool shades(const MeshShade& shade) { return (void)shade, false; }
     virtual bool silhouettes() { return false; }
     virtual bool joins() { return true; } // whether what is drawn alike may come joined (gs/join.h): a fighter in few meshes, a stage's model in fewer parts; else as the game has them
+    virtual bool sheets() { return true; } // with joins(): whether parts of a stage's model that differ in their textures alone may come joined, those on one texture (gs/sheet.h)
     virtual bool solids() { return false; } // whether it knows DrawState::layer: without it a stage's models come as the game draws them
     // Whether the parts of a stage's models that lie wholly beside the picture (gs/mesh.h, PartSight) may be left out: mesh() does not get them. Of those that
     // would have left a depth and been blended, left_out() tells in their place among the others, for a painter that counts what lies over what.

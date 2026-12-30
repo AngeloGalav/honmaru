@@ -1,0 +1,67 @@
+#pragma once
+
+// Many parts of a stage's models are drawn alike but for their texture: a wall's posters, a tree's leaves. A sheet is one texture with what such parts show of
+// theirs, side by side, so they can be one draw (join_parts). Each piece has some texels round it, as they would come beside it on its own texture, for the
+// filter; and the sheet has the 256 colours of all: where they are more, those that differ by next to nothing become one.
+
+#include <map>
+#include <memory>
+#include <vector>
+
+#include "gs/material.h"
+
+namespace t4r::gs {
+
+struct Reach { // what is used of a texture, in texels and past its edges too: from, and up to but without
+    int u0 = 0, v0 = 0, u1 = 0, v1 = 0;
+};
+
+class Sheet {
+  public:
+    static constexpr int kRound = 4, kMost = 256; // the texels round a piece; the most a sheet is wide and high
+    static bool may(const Material& look);                       // it can go on one
+    static bool alike(const Material& a, const Material& b);     // but for the texture and its colours
+    // False: there is no room, or there are too many colours; the sheet is as it was.
+    bool add(const std::shared_ptr<const Material>& look, const Reach& reach);
+    bool has(const std::shared_ptr<const Material>& look) const { return find(look) != nullptr; }
+    const std::shared_ptr<const Material>& first() const { return pieces_[0].look; }
+    size_t pieces() const { return pieces_.size(); }
+    size_t texels() const { return size_t(w_) * size_t(h_); }
+    std::vector<u64> what() const; // the same for sheets that are the same
+    std::shared_ptr<const Material> make() const;
+    std::vector<std::shared_ptr<const Material>> looks() const;
+    // Where a place on the piece's own texture is on the sheet: s and t times the first two, and the last two more.
+    void place(const std::shared_ptr<const Material>& look, float (&to)[4]) const;
+
+  private:
+    struct Piece {
+        std::shared_ptr<const Material> look;
+        Reach reach;
+        int x = 0, y = 0, w = 0, h = 0; // on the sheet, with what is round it
+        std::vector<bool> used;         // its colours
+        std::vector<u8> to;             // each of its colours on the sheet
+    };
+    const Piece* find(const std::shared_ptr<const Material>& look) const;
+    static bool lay(std::vector<Piece>& pieces, int& w, int& h);
+    static constexpr int kNear = 3; // how much a channel of a colour may be off, where there are more than 256
+    static bool colour(Piece& piece, std::vector<u32>& colours, int near);
+    std::vector<Piece> pieces_;
+    std::vector<u32> colours_;
+    int w_ = 0, h_ = 0, near_ = 0;
+};
+
+// The sheets there are: a stage has many a model more than once, and the same pieces are one texture.
+class Sheets {
+  public:
+    std::shared_ptr<const Material> of(const Sheet& sheet);
+    void tidy() { std::erase_if(all_, [](const auto& e) { return e.second.made.expired(); }); }
+
+  private:
+    struct One {
+        std::weak_ptr<const Material> made;
+        std::vector<std::shared_ptr<const Material>> looks; // kept, for their addresses are what it is known by
+    };
+    std::map<std::vector<u64>, One> all_;
+};
+
+} // namespace t4r::gs
