@@ -203,7 +203,11 @@ private:
             std::shared_ptr<const gs::Material> made; // none: to be looked up
             Set* of = nullptr;
             gs::Images::Under under;
+            u32 top = 0; // of a look that is only added: the most of any colour in its texture
         } flat_;
+        std::shared_ptr<const gs::Material> flat_look(const gs::FlatLook& look, std::span<const gs::FlatCorner> corners);
+        bool fits(std::span<const gs::FlatCorner> corners) const;
+        u32 put_flat(std::shared_ptr<const gs::Material> made, const gs::FlatLook& look, std::span<const gs::FlatCorner> corners, u32 by);
         bool same_flat(const gs::FlatLook& look) { return flat_.made && flat_.of == now_ && flat_.look == look && now_->images.still(flat_.under); }
         std::shared_ptr<const gs::Mesh> last_;
         std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks_;

@@ -3,6 +3,7 @@
 #include "game/picture.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -51,46 +52,115 @@ bool GamePicture::Models::look(Known& k) {
     return std::find(looks_->begin(), looks_->end(), nullptr) == looks_->end();
 }
 
+namespace {
+// What is only added to the picture has its strength in the blend's own number, another for each: of the Mall's fountain every drop was a draw by itself,
+// some two hundred of them. In the corners' colours the strength is the same light, and they are all alike.
+constexpr u64 kAdds = 0x68, kWhole = 128; // the colour times that number (128 is one), and what is there
+bool adds(const gs::FlatLook& look) { return (look.blend & 0xFF) == kAdds && (look.prim & 0x70) == 0x50; } // with a texture and without fog
+gs::FlatLook at_one(const gs::FlatLook& look) {
+    gs::FlatLook one = look;
+    one.blend = (look.blend & ~(0xFFull << 32)) | kWhole << 32;
+    return one;
+}
+u32 strength(const gs::FlatLook& look) { return u32(look.blend >> 32 & 0xFF); }
+u32 brightest(std::span<const gs::FlatCorner> corners) {
+    u32 most = 0;
+    for (const gs::FlatCorner& c : corners)
+        most = std::max({most, c.rgba & 255, c.rgba >> 8 & 255, c.rgba >> 16 & 255});
+    return most;
+}
+u32 brightest(const gs::Material& m) {
+    if (!m.tex || !m.colours || m.how != 0 || m.tex->idx.empty())
+        return 255;
+    std::array<bool, 256> used{};
+    for (const u8 i : m.tex->idx)
+        used[i] = true;
+    u32 most = 0;
+    for (size_t i = 0; i < 256; i++)
+        if (const u32 c = (*m.colours)[i]; used[i])
+            most = std::max({most, c & 255, c >> 8 & 255, c >> 16 & 255});
+    return most;
+}
+// The corners with so much of their colour. Where that is more than a corner can have, the rest comes in the same shapes once more.
+void add_lit(std::vector<gs::FlatCorner>& to, std::span<const gs::FlatCorner> corners, u32 by) {
+    const bool twice = (brightest(corners) * by + 64) >> 7 > 255;
+    for (u32 turn = 0; turn < (twice ? 2u : 1u); turn++)
+        for (gs::FlatCorner c : corners) {
+            const auto part = [&](u32 at) {
+                const u32 all = ((c.rgba >> at & 255) * by + 64) >> 7; // at most 508
+                return (turn ? all - std::min(all, 255u) : std::min(all, 255u)) << at;
+            };
+            c.rgba = part(0) | part(8) | part(16) | (c.rgba & 0xFF000000);
+            to.push_back(c);
+        }
+}
+} // namespace
+
 u32 GamePicture::Models::add_flat(const gs::FlatLook& look, std::span<const gs::FlatCorner> corners) {
     if (to->size() >= 0xFFF0)
         return ~0u;
     const auto held = hold();
-    std::shared_ptr<const gs::Material> made;
-    if (same_flat(look)) {
-        made = flat_.made;
-    } else {
-        gs::MeshPart part; // as a model's header has them
-        const auto put = [&](u32 k, u64 value, u32 reg) { part.head[k][0] = u32(value), part.head[k][1] = u32(value >> 32), part.head[k][2] = reg; };
-        put(0, 0, 0xE68E), put(1, look.blend, 0x42), put(2, look.edges, 0), put(3, look.texture, 0), put(4, look.test, 0x47);
-        part.prim = look.prim & ~0x200u;
-        float used[2][2] = {{1e9f, -1e9f}, {1e9f, -1e9f}};
-        const float wide = float(1u << (look.texture >> 26 & 15)), high = float(1u << (look.texture >> 30 & 15));
-        for (const gs::FlatCorner& c : corners) {
-            const float s = look.prim & 0x100 ? c.s / wide : c.s / c.q, t = look.prim & 0x100 ? c.t / high : c.t / c.q;
-            used[0][0] = std::min(used[0][0], s), used[0][1] = std::max(used[0][1], s), used[1][0] = std::min(used[1][0], t), used[1][1] = std::max(used[1][1], t);
-        }
-        flat_.made = nullptr, flat_.under.clear();
-        bool cut = false;
-        made = now_->images.material(part, flat_.under, used, &cut);
-        if (!made || made->shadow)
-            return ~0u;
-        if (!cut) // else it goes by these corners
-            flat_.look = look, flat_.of = now_, now_->images.made(flat_.under), flat_.made = made;
+    if (adds(look) && strength(look) != kWhole)
+        if (const auto made = flat_look(at_one(look), corners); made && fits(corners))
+            return put_flat(made, look, corners, strength(look));
+    const auto made = flat_look(look, corners);
+    return made ? put_flat(made, look, corners, kWhole) : ~0u;
+}
+
+// Its material, or null: the texture is none of these images.
+std::shared_ptr<const gs::Material> GamePicture::Models::flat_look(const gs::FlatLook& look, std::span<const gs::FlatCorner> corners) {
+    if (same_flat(look))
+        return flat_.made;
+    gs::MeshPart part; // as a model's header has them
+    const auto put = [&](u32 k, u64 value, u32 reg) { part.head[k][0] = u32(value), part.head[k][1] = u32(value >> 32), part.head[k][2] = reg; };
+    put(0, 0, 0xE68E), put(1, look.blend, 0x42), put(2, look.edges, 0), put(3, look.texture, 0), put(4, look.test, 0x47);
+    part.prim = look.prim & ~0x200u;
+    float used[2][2] = {{1e9f, -1e9f}, {1e9f, -1e9f}};
+    const float wide = float(1u << (look.texture >> 26 & 15)), high = float(1u << (look.texture >> 30 & 15));
+    for (const gs::FlatCorner& c : corners) {
+        const float s = look.prim & 0x100 ? c.s / wide : c.s / c.q, t = look.prim & 0x100 ? c.t / high : c.t / c.q;
+        used[0][0] = std::min(used[0][0], s), used[0][1] = std::max(used[0][1], s), used[1][0] = std::min(used[1][0], t), used[1][1] = std::max(used[1][1], t);
     }
+    flat_.made = nullptr, flat_.under.clear(), flat_.top = 0;
+    bool cut = false;
+    auto made = now_->images.material(part, flat_.under, used, &cut);
+    if (!made || made->shadow)
+        return nullptr;
+    if (adds(look))
+        flat_.top = brightest(*made);
+    if (!cut) // else it goes by these corners
+        flat_.look = look, flat_.of = now_, now_->images.made(flat_.under), flat_.made = made;
+    return made;
+}
+
+// Whether the texture's light on these corners stays within one: what is over is cut off before the strength counts.
+bool GamePicture::Models::fits(std::span<const gs::FlatCorner> corners) const { return (flat_.top * brightest(corners)) >> 7 <= 255; }
+
+u32 GamePicture::Models::put_flat(std::shared_ptr<const gs::Material> made, const gs::FlatLook& look, std::span<const gs::FlatCorner> corners, u32 by) {
     auto& m = to->emplace_back();
-    m.what = gs::Geometry::Model::kFlat, m.look = std::move(made), m.corners.assign(corners.begin(), corners.end()), m.prim = look.prim, m.linear = look.linear;
+    m.what = gs::Geometry::Model::kFlat, m.look = std::move(made), m.prim = look.prim, m.linear = look.linear, m.corners.clear();
+    if (by == kWhole)
+        m.corners.assign(corners.begin(), corners.end());
+    else
+        add_lit(m.corners, corners, by);
     return u32(to->size() - 1);
 }
 
 bool GamePicture::Models::more_flat(u32 number, const gs::FlatLook& look, std::span<const gs::FlatCorner> corners) {
     const auto held = hold();
-    if (number >= to->size() || !same_flat(look))
+    if (number >= to->size())
+        return false;
+    const bool lit = adds(look) && strength(look) != kWhole && same_flat(at_one(look)) && fits(corners);
+    if (!lit && !same_flat(look))
         return false;
     auto& m = (*to)[number];
     // What draws with the picture so far sees the one before it.
     if (m.what != gs::Geometry::Model::kFlat || m.look != flat_.made || m.look->screen || m.look->kept)
         return false;
-    m.corners.insert(m.corners.end(), corners.begin(), corners.end());
+    if (lit)
+        add_lit(m.corners, corners, strength(look));
+    else
+        m.corners.insert(m.corners.end(), corners.begin(), corners.end());
     return true;
 }
 
