@@ -1,4 +1,4 @@
-# The PC port, Linux first: SDL3's window, pads and sound, its GPU library for the picture, FFmpeg for the films.
+# The PC port, for Linux and Windows: SDL3's window, pads and sound, its GPU library for the picture, FFmpeg for the films.
 find_package(SDL3 CONFIG REQUIRED)
 
 # The shaders' SPIR-V is made at build time and never committed: its words can match the program's and trip the code checker.
@@ -27,3 +27,8 @@ endif()
 add_executable(t4r main.cpp app.cpp aids.cpp audio/device.cpp audio/sound_out.cpp input/pad.cpp render/gpu_painter.cpp ${T4R_SPV_H})
 target_include_directories(t4r PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(t4r PRIVATE t4r_game t4r_film t4r_common SDL3::SDL3)
+if(WIN32)
+  target_sources(t4r PRIVATE windows/t4r.rc)
+  # No terminal window; GCC's own libraries inside; and as much stack as on Linux, for its threads too.
+  target_link_options(t4r PRIVATE -mwindows -static -Wl,--stack,8388608)
+endif()

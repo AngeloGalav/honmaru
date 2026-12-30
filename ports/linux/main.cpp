@@ -5,8 +5,16 @@
 #include <cstdlib>
 #include <functional>
 #include <string>
+#include <system_error>
+
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h> // on Windows a program without a terminal begins elsewhere
 
 #include "linux/app.h"
+
+#ifdef _WIN32
+#include <io.h>
+#endif
 
 using namespace t4r;
 
@@ -21,9 +29,54 @@ constexpr const char* kUsage =
     "  --import-sys FILE       take the options, unlocks and records from a PS2 save or a card's image\n"
     "  --export-sys FILE       write them there at the end\n"
     "  --frames N, --pad \"frame:button,...\"   for tests: N frames without waiting, with these buttons (--pad2: player two)\n";
+
+// What went wrong, where the player sees it: Windows gives the program no terminal.
+int fail(const std::string& what, int code) {
+    std::fprintf(stderr, "%s\n", what.c_str());
+#ifdef _WIN32
+    if (!std::getenv("T4R_NO_BOXES")) // for tests
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "honmaru", what.c_str(), nullptr);
+#endif
+    return code;
+}
+
+#ifdef _WIN32
+// What the program says goes to log.txt beside the saves, unless it was started with somewhere for it to go.
+void keep_log() {
+    if (_get_osfhandle(_fileno(stderr)) >= 0)
+        return;
+    if (char* user = SDL_GetPrefPath(nullptr, "t4r")) {
+        if (std::freopen((std::string(user) + "log.txt").c_str(), "w", stderr))
+            std::setvbuf(stderr, nullptr, _IONBF, 0);
+        SDL_free(user);
+    }
+}
+
+// The disc image, when none was named: the one beside the program, if there is just one.
+std::string image_beside() {
+    std::string found;
+    if (const char* here = SDL_GetBasePath()) {
+        std::error_code ec;
+        for (std::filesystem::directory_iterator it(here, ec), end; !ec && it != end; it.increment(ec)) {
+            std::string kind = it->path().extension().string();
+            std::transform(kind.begin(), kind.end(), kind.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? char(c + 32) : c; });
+            if (kind == ".iso") {
+                if (!found.empty())
+                    return {};
+                found = it->path().string();
+            }
+        }
+    }
+    return found;
+}
+constexpr const char* kNoImage = "Which disc image?\n\nPut your own image of Tekken 4 (the US release, SLUS-20328) beside t4r.exe, or drop it on t4r.exe.";
+#endif
 }
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+    keep_log();
+#endif
     Options o;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
@@ -56,18 +109,18 @@ int main(int argc, char** argv) {
         else if (a == "--keyboard-player-2") o.keyboard_second = true;
         else if (a[0] != '-' && o.iso.empty()) o.iso = a;
         else {
-            std::fprintf(stderr, "what is %s?\n%s", a.c_str(), kUsage);
-            return 2;
+            return fail("what is " + a + "?\n" + kUsage, 2);
         }
     }
-    if (o.iso.empty()) {
-        std::fputs(kUsage, stderr);
-        return 2;
-    }
+#ifdef _WIN32
+    if (o.iso.empty() && (o.iso = image_beside()).empty())
+        return fail(kNoImage, 2);
+#endif
+    if (o.iso.empty())
+        return fail(kUsage, 2);
     App app;
     if (std::string err; !app.open(o, err)) {
-        std::fprintf(stderr, "%s\n", err.c_str());
-        return 1;
+        return fail(err, 1);
     }
     return app.run();
 }

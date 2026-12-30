@@ -7,6 +7,8 @@ ghidra-emotionengine-reloaded (Apache-2.0), pinned in `docker/ghidra.Dockerfile`
 (LGPL-2.1-or-later, `--disable-gpl`), pinned and built from source in `docker/dev.Dockerfile` and
 **dynamically linked** by the engine for FMV playback (J6.5, decision D14) — no FFmpeg code is
 copied into this repository, and the build configuration and version pin live in the Dockerfile.
+The Windows build (`docker/windows.Dockerfile`) has the same SDL3 and FFmpeg, FFmpeg as DLLs of its own, and zlib and parts of
+MinGW-w64 and GCC's runtime inside the program; the zip carries their licences in `licenses/`.
 
 ## font8x8
 

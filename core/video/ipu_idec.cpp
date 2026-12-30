@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 
 namespace t4r::video {
 
@@ -150,7 +151,7 @@ struct IdctBasis {
     IdctBasis() {
         for (int x = 0; x < 8; x++)
             for (int u = 0; u < 8; u++)
-                c[x][u] = (u == 0 ? std::sqrt(0.5) : 1.0) / 2.0 * std::cos((2 * x + 1) * u * M_PI / 16.0);
+                c[x][u] = (u == 0 ? std::sqrt(0.5) : 1.0) / 2.0 * std::cos((2 * x + 1) * u * std::numbers::pi / 16.0);
     }
 };
 

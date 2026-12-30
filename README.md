@@ -1,7 +1,7 @@
 # honmaru
 
 **honmaru** (本丸, the keep of a Japanese castle) is an open-source reimplementation of the **Tekken 4** engine
-for modern platforms. It runs on Linux, and a PS Vita port is in the works.
+for modern platforms. It runs on Linux; Windows and PS Vita ports are in the works.
 
 It is not an emulator and not a recompilation: the game's logic has been worked out from the original and written
 again in C++, the way [GT3 Revisited](https://github.com/matt-pulsipher/GT3-revisited) did it for Gran Turismo 3.
@@ -79,7 +79,7 @@ are set when you start it:
 | --- | --- |
 | Linux x86-64 | Playable |
 | PS Vita | Runs on the console, in a repository of its own. The goal is a steady 60 fps; some stages are close, others not yet |
-| Windows | Planned |
+| Windows | A first build, made on Linux and tried in Wine only: see [docs/dev/WINDOWS.md](docs/dev/WINDOWS.md) |
 | 3DS | An idea for later |
 
 ## Is it really the same game?

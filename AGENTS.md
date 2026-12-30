@@ -55,10 +55,11 @@ precedence over both.
 | `tools/check_tree.py` | Disc-free guard: no game data, no decompiler output (`FUN_`, `undefined4`, `param_1`, …) | yes |
 | `tools/ghidra/` | Ghidra headless scripts and runner (`docs/dev/GHIDRA.md`) | yes |
 | `core/` | The game, platform-free (`docs/ARCHITECTURE.md`; `tools/check_core.py` keeps it so) | yes |
-| `ports/common/`, `ports/linux/` | What a machine gives the game; the Linux port, `t4r` | yes |
+| `ports/common/`, `ports/linux/` | What a machine gives the game; the PC port, `t4r`, for Linux and Windows | yes |
 | `CMakeLists.txt` | The core, one port (`-DT4R_PORT=linux` or `none`), the developer tools | yes |
 | `docs/` | `HANDOFF.md`, `PLAN-*.md`, `REVERSE_ENGINEERING.md`, `ARCHITECTURE.md`, `FORMATS.md`, `formats/`, `specs/`, `behaviour/`, `dev/` | yes |
 | `docker/dev.Dockerfile`, `docker/dev.sh` | Dev image `tekken4-dev:local`; one-shot commands with the repo at `/work` and the game at `/game` (read-only) | yes |
+| `docker/windows.Dockerfile`, `windows.sh`, `release-windows.sh` | The Windows build, made on Linux with MinGW and tried in Wine (`docs/dev/WINDOWS.md`) | yes |
 | `docker/ghidra.Dockerfile`, `docker/ghidra.sh` | Ghidra 12.2 + R5900 extension (`tekken4-ghidra:local`); project in `build/ghidra` | yes |
 | `docker/decompdecomp.Dockerfile`, `serve.sh`, `host-build.sh`, `mcp-connect.*` | Optional analysis aid: the decompdecomp server (m2c drafts, callers) over MCP | yes |
 | `.agents/skills/` | Agent procedures (opencode loads them; `.claude/skills` links them) | yes |

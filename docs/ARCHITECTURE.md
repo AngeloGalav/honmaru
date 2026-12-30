@@ -6,7 +6,7 @@ The repository has two halves (Angelo, 2026-12-23), so that another machine need
 | --- | --- |
 | `core/` | The game. Platform-free C++20: `tools/check_core.py` finds platform headers, threads, files and the environment in it, and the pre-commit hook runs it. |
 | `ports/common/` | The parts of the interface that the C++ library is enough for: the disc's image and the saves as files, the threads, PNG. For the PC ports and the tools. |
-| `ports/linux/` | SDL3's window, events, pads and sound; the picture through SDL_GPU (Vulkan); the films through FFmpeg; the developer aids; the program `t4r`. |
+| `ports/linux/` | SDL3's window, events, pads and sound; the picture through SDL_GPU (Vulkan); the films through FFmpeg; the developer aids; the program `t4r`. Windows uses it too (`docs/dev/WINDOWS.md`). |
 | `tools/` | The differential harness and the other developer tools. They need the core and `ports/common`, not a port. |
 
 `cmake -DT4R_PORT=none` builds the core and the tools without SDL or FFmpeg.

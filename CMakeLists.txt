@@ -9,11 +9,16 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
 # core/ is the game; ports/<name>/ is what a machine gives it; tools/ is for developers (docs/ARCHITECTURE.md).
-set(T4R_PORT linux CACHE STRING "The port to build: linux, or none for the core and its tests alone")
+set(T4R_PORT linux CACHE STRING "The port to build: linux, windows (docker/windows.sh), or none for the core and its tests alone")
+if(T4R_PORT STREQUAL "windows")
+  # One game in the program: MinGW looks a thread's own variables up with a call at each use (base/bytes.h).
+  add_compile_definitions(T4R_ONE_GAME NOMINMAX WIN32_LEAN_AND_MEAN)
+  set(ZLIB_USE_STATIC_LIBS ON) # inside the program
+endif()
 add_subdirectory(core)
 add_subdirectory(ports/common)
 if(NOT T4R_PORT STREQUAL "none")
-  add_subdirectory(ports/${T4R_PORT})
+  add_subdirectory(ports/linux) # the PC's, on Windows too
 endif()
 
 # The core once more with the PS2's floats to the last bit, for the tools that compare with the original.
@@ -26,7 +31,9 @@ set(T4R_EXACT ${T4R_GAME_EXACT})
 unset(T4R_SET)
 
 # Developer tools: any tools/<name>/devtool.cmake (the differential harness and others).
+if(NOT T4R_PORT STREQUAL "windows")
 file(GLOB T4R_DEVTOOLS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/*/devtool.cmake)
 foreach(t ${T4R_DEVTOOLS})
   include(${t})
 endforeach()
+endif()
