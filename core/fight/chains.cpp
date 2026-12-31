@@ -3,11 +3,11 @@
 
 #include "fight/chains.h"
 
+#include <algorithm>
 #include <initializer_list>
 
 #include "base/ee_float.h"
 #include "fight/body_pose.h"
-#include "fight/direct.h"
 #include "fight/vec4.h"
 #include "sdk/atan2.h"
 
@@ -19,8 +19,7 @@ using vec::Mat;
 using vec::V4;
 
 constexpr u32 kZero = 0, kOne = 0x3F800000u, kMinusOne = 0xBF800000u, k1000 = 0x447A0000u;
-constexpr u32 kEuler = 0x18D9E0, kLimits = 0x18DE68, kAlloc = 0x2320E0, kPadActiveP2 = 0x197A48,
-              kFlowAddr = 0x186C68;
+constexpr u32 kAlloc = 0x2320E0, kPadActiveP2 = 0x197A48, kFlowAddr = 0x186C68;
 
 struct Out {
     std::span<u8> ram;
@@ -35,13 +34,14 @@ void st(std::span<u8> ram, u32 a, const V4& v) { vec::store(ram, a & ~15u, v); }
 Mat lm(std::span<u8> ram, u32 a) { return vec::load_m(ByteSpan(ram), a & ~15u); }
 u32 f32(std::span<u8> ram, u32 a) { return rd32(ram, a); }
 
-// mm(A, B) of chains.md §0: the inline product, which leaves vf9 = B's row 1.
-Mat mm(const Mat& a, const Mat& b) {
-    u32* vf9 = vu0_vf9();
-    for (u32 l = 0; l < 4; l++)
-        vf9[l] = b[1].v[l];
-    return vec::mat_mul(a, b);
-}
+// The work block of chains.md §0, W, as it lies in the RAM. It is read once and written once: what a step leaves, the next has here.
+struct Block {
+    Mat own, back, turn; // W+0, W+0x40, W+0x80
+    V4 way, angle, offset, tip, root, start, wind_way, wind;
+    u32 windy, rest[3];
+};
+static_assert(sizeof(Block) == 0x150);
+
 // ACC = v + 0, then ACC + w*f (lanes 0..2, and 3 unless xyz: then w is v's).
 V4 axpy(const V4& v, const V4& w, u32 f, bool xyz) {
     V4 r = v;
@@ -63,6 +63,14 @@ V4 lerp(const V4& a, const V4& b, u32 k) {
     for (u32 l = 0; l < 4; l++)
         r.v[l] = ee::madd(ee::mul(a.v[l], k), b.v[l], u);
     return r;
+}
+void rows(const Mat& m, const V4& first, V4& to, u32 n) { // each of n vectors by the matrix; none is written before it is read
+#if T4R_EE_ROWS
+    ee::v4::rows(m[0].v, first.v, to.v, n);
+#else
+    for (u32 k = 0; k < n; k++)
+        (&to)[k] = vec::vec_mat(m, (&first)[k]);
+#endif
 }
 using vec::add3;
 using vec::add4;
@@ -95,84 +103,122 @@ bool outside(std::initializer_list<V4> pts) {
     return false;
 }
 
-// The two angles from W's direction (W.C0..C8), as chains.md §3 step 3 / §5 / §6 step 1.
-void angles(std::span<u8> ram, u32 w, u32& y, u32& z) {
-    const u32 cx = f32(ram, w + 0xC0), cy = f32(ram, w + 0xC4), cz = f32(ram, w + 0xC8);
+// The two angles from W's direction, as chains.md §3 step 3 / §5 / §6 step 1.
+void angles(const V4& way, u32& y, u32& z) {
+    const u32 cx = way.v[0], cy = way.v[1], cz = way.v[2];
     y = sdk::atan2f(ee::neg(cz), ee::sqrt(ee::madd(ee::mul(cx, cx), cy, cy)));
     z = sdk::atan2f(cy, cx);
 }
 
-// N's local rows from the euler matrix at W+0x80 and W, row 3 from W+0xE0, then the world matrix.
-void rebuild(std::span<u8> ram, u32 n, u32 w) {
-    vec::mat_mul_to(ram, n, w, w + 0x80);
-    st(ram, n + 0x30, ld(ram, w + 0xE0));
-    direct::mat_mul(ram, n + 0x40, rd32(ram, n + 0x80) + 0x40, n);
+// A node's two matrices, with its parent's world matrix.
+struct Node {
+    const Mat& parent;
+    Mat own, world;
+};
+
+// The local rows from W's angles and matrix, row 3 from its offset, then the world matrix (0x18D9E0, then two products). vf9 is not kept
+// between: each product leaves the parent's row 1 there, and the turn's first row before it is not read by anyone.
+void rebuild(Node& n, Block& w, u32 vf9[4]) {
+    euler_rows(w.turn.data(), w.angle.v[0], w.angle.v[1], w.angle.v[2], vf9);
+    w.turn[3].v[3] = kOne;
+    rows(w.own, w.turn[0], n.own[0], 3);
+    n.own[3] = w.offset;
+    rows(n.parent, n.own[0], n.world[0], 4);
+    std::copy_n(n.parent[1].v, 4, vf9);
+}
+
+// chains.md §6 from the two angles of the direction, which the caller may have.
+void limits(ByteSpan ram, Node& n, Block& w, u32 l, u32 flags, u32 vf9[4]) {
+    const auto f32 = [&](u32 at) { return rd32(ram, l + at); };
+    u32 y, z;
+    angles(w.way, y, z);
+    if (flags & 1) {
+        const u32 a = ee::sub(y, f32(0x34)), b = ee::sub(z, f32(0x3C));
+        const u32 pa = ee::mul(a, f32(0x30)), pb = ee::mul(b, f32(0x38));
+        const u32 q = ee::madd(ee::mul(pa, pa), pb, pb);
+        if (lt(kOne, q)) {
+            const u32 r = ee::rsqrt(kOne, q);
+            y = ee::add(ee::mul(a, r), f32(0x34)), z = ee::add(ee::mul(b, r), f32(0x3C));
+        }
+    } else {
+        if (flags & 0x20) {
+            if (lt(y, f32(0x34)))
+                y = f32(0x34);
+            else if (lt(f32(0x30), y))
+                y = f32(0x30);
+        }
+        if (flags & 0x40) {
+            if (lt(z, f32(0x3C)))
+                z = f32(0x3C);
+            else if (lt(f32(0x38), z))
+                z = f32(0x38);
+        }
+    }
+    w.angle.v[1] = y, w.angle.v[2] = z;
+    rebuild(n, w, vf9);
+    if (flags & 0x80) {
+        const u32 s = n.world[0].v[1];
+        const u32 k = lt(kZero, s) ? f32(0x40) : f32(0x44);
+        n.own[0] = scale3(n.own[0], ee::add(ee::mul(s, k), kOne));
+        rows(n.parent, n.own[0], n.world[0], 1); // the other rows come out as they are
+    }
+    w.tip = axpy(n.world[3], n.world[0], f32(0x2C), false);
 }
 
 } // namespace
 
-void chain_limits(std::span<u8> ram, u32 n, u32 w, u32 l, u32 flags, StepCall call) {
-    const Out c{ram, call};
-    flags &= 0xFF;
-    u32 y, z;
-    angles(ram, w, y, z);
-    if (flags & 1) {
-        const u32 a = ee::sub(y, f32(ram, l + 0x34)), b = ee::sub(z, f32(ram, l + 0x3C));
-        const u32 pa = ee::mul(a, f32(ram, l + 0x30)), pb = ee::mul(b, f32(ram, l + 0x38));
-        const u32 q = ee::madd(ee::mul(pa, pa), pb, pb);
-        if (lt(kOne, q)) {
-            const u32 r = ee::rsqrt(kOne, q);
-            wr32(ram, w + 0xD4, ee::add(ee::mul(a, r), f32(ram, l + 0x34)));
-            wr32(ram, w + 0xD8, ee::add(ee::mul(b, r), f32(ram, l + 0x3C)));
-        } else {
-            wr32(ram, w + 0xD4, y);
-            wr32(ram, w + 0xD8, z);
-        }
-    } else {
-        u32 dy = y, dz = z;
-        if (flags & 0x20) {
-            if (lt(y, f32(ram, l + 0x34)))
-                dy = f32(ram, l + 0x34);
-            else if (lt(f32(ram, l + 0x30), y))
-                dy = f32(ram, l + 0x30);
-        }
-        wr32(ram, w + 0xD4, dy);
-        if (flags & 0x40) {
-            if (lt(z, f32(ram, l + 0x3C)))
-                dz = f32(ram, l + 0x3C);
-            else if (lt(f32(ram, l + 0x38), z))
-                dz = f32(ram, l + 0x38);
-        }
-        wr32(ram, w + 0xD8, dz);
-    }
-    c(kEuler, {w + 0x80, w + 0xD0});
-    rebuild(ram, n, w);
-    if (flags & 0x80) {
-        const u32 s = f32(ram, n + 0x44);
-        const u32 k = lt(kZero, s) ? f32(ram, l + 0x40) : f32(ram, l + 0x44);
-        st(ram, n, scale3(ld(ram, n), ee::add(ee::mul(s, k), kOne)));
-        direct::mat_mul(ram, n + 0x40, rd32(ram, n + 0x80) + 0x40, n);
-    }
-    st(ram, w + 0xF0, axpy(ld(ram, n + 0x70), ld(ram, n + 0x40), f32(ram, l + 0x2C), false));
+void chain_limits(std::span<u8> ram, u32 n, u32 w, u32 l, u32 flags) {
+    const Mat parent = lm(ram, rd32(ram, n + 0x80) + 0x40);
+    Node node{parent, {}, {}};
+    Block block = read_le<Block>(ram, w);
+    limits(ram, node, block, l, flags, vu0_vf9());
+    vec::store_m(ram, n, node.own), vec::store_m(ram, n + 0x40, node.world);
+    write_le<Block>(ram, w, block);
 }
 
-void chains(std::span<u8> ram, u32 n0, u32 skel, u32 count, u32 v, u32 sp, StepCall call) {
+namespace {
+void swing(std::span<u8> ram, const Swing& it, Block& w, u32 vf9[4]);
+}
+
+bool chains_begin(std::span<u8> ram, u32 n0, u32 skel, u32 count, u32 v, u32 sp, StepCall call, Swing* later) {
     const Out c{ram, call};
     const u32 side = rd32(ram, skel + 0x174);
     if (count == 0)
-        return;
+        return false;
     if (c(kPadActiveP2, {}) == 0 && rd32(ram, 0x357AD0 + 4 * side) == 0)
-        return;
+        return false;
     const u32 dyn = rd32(ram, 0x357AC8 + 4 * side);
-    c(kAlloc, {1, 0x150}); // the scratchpad header; the block itself is W below
-    const u32 W = sp + kChainWork;
-    const u32 floor_at = c(kFlowAddr, {side}) + 0x4C;
-    wr32(ram, W + 0xD0, 0);
+    c(kAlloc, {1, 0x150}); // the scratchpad header; the block itself is W
+    const u32 floor_y = rd32(ram, c(kFlowAddr, {side}) + 0x4C);
+    wr32(ram, 0x357AC8 + 4 * side, 1);
+    wr32(ram, 0x357AD0 + 4 * side, 0);
+    const Swing it{n0, skel, count, dyn, floor_y, rd32(ram, rd32(ram, 0x2A9420 + 4 * side) + 0x40) == 0x00120004u, ld(ram, v)};
+    if (later) {
+        *later = it;
+        return true;
+    }
+    Block w = read_le<Block>(ram, sp + kChainWork);
+    swing(ram, it, w, vu0_vf9());
+    write_le<Block>(ram, sp + kChainWork, w);
+    return true;
+}
+
+void chains(std::span<u8> ram, u32 n0, u32 skel, u32 count, u32 v, u32 sp, StepCall call) { chains_begin(ram, n0, skel, count, v, sp, call, nullptr); }
+
+void chains_swing(std::span<u8> ram, const Swing& it) {
+    Block w{};
+    u32 vf9[4] = {}; // the first link sets it, and who comes after the fighter whose this is has its own
+    swing(ram, it, w, vf9);
+}
+
+namespace {
+void swing(std::span<u8> ram, const Swing& it, Block& w, u32 vf9[4]) {
+    const auto [n0, skel, count, dyn, floor_y, shown, wind] = it;
+    w.angle.v[0] = 0;
     {
-        V4 g = ld(ram, v);
-        g = scale3(g, f32(ram, 0x355A0C));
-        st(ram, W + 0x130, g);
-        wr32(ram, W + 0x140, ee::sqrt(acc3(g, g)));
+        const V4 g = scale3(wind, f32(ram, 0x355A0C));
+        w.wind = g;
+        w.windy = ee::sqrt(acc3(g, g));
     }
 
     // The frame slots of the collision tests (sp+0 .. sp+0xA0), re-read across the steps.
@@ -185,72 +231,65 @@ void chains(std::span<u8> ram, u32 n0, u32 skel, u32 count, u32 v, u32 sp, StepC
         const u32 flags = ram[P + 0x13];
         const u32 PWa = rd32(ram, N + 0x80) + 0x40;
         if (s16(rd16(ram, P)) == 0x3E8) {
-            const u32 F = rd32(ram, 0x2A9420 + 4 * side);
-            if (rd32(ram, F + 0x40) != 0x00120004u)
+            if (!shown)
                 for (u32 r = 0; r < 0x30; r += 0x10)
                     st(ram, N + r, V4{});
-            direct::mat_mul(ram, N + 0x40, PWa, N);
+            const V4 row1 = ld(ram, PWa + 0x10);
+            vec::mat_mul_to(ram, N + 0x40, PWa, N);
+            std::copy_n(row1.v, 4, vf9);
             continue;
         }
 
         // §2 the swing.
-        st(ram, W + 0xE0, ld(ram, N + 0x30));
-        for (u32 r = 0; r < 0x40; r += 0x10)
-            st(ram, W + r, ld(ram, N + r));
-        st(ram, W + 0x30, V4{{0, 0, 0, kOne}});
         const Mat PW = lm(ram, PWa);
-        {
-            const Mat r = mm(lm(ram, W), PW);
-            vec::store_m(ram, W + 0x80, r);
-            vec::store_m(ram, W + 0x40, vec::transpose(r));
-        }
+        Node node{PW, lm(ram, N), {}};
+        w.offset = node.own[3];
+        w.own = {node.own[0], node.own[1], node.own[2], V4{{0, 0, 0, kOne}}};
+        rows(PW, w.own[0], w.turn[0], 4);
+        w.back = vec::transpose(w.turn);
+        std::copy_n(PW[1].v, 4, vf9);
         const u32 L2C = f32(ram, L + 0x2C);
+        V4 last; // the link's last tip
         if (dyn == 0) {
-            st(ram, W + 0x100, vec::vec_mat(PW, axpy(ld(ram, N + 0x30), ld(ram, N), L2C, false)));
-            st(ram, W + 0x110, vec::vec_mat(PW, ld(ram, W + 0xE0)));
-            st(ram, W + 0xF0, ld(ram, W + 0x110));
-            wr32(ram, W + 0xF4, ee::sub(f32(ram, W + 0xF4), f32(ram, L + 0x20)));
-            st(ram, W + 0xC0, vec::vec_mat(PW, axpy(ld(ram, N + 0x30), ld(ram, N), k1000, false)));
-            st(ram, W + 0xF0, lerp(ld(ram, W + 0xC0), ld(ram, W + 0xF0), f32(ram, L + 0x28)));
-            st(ram, W + 0xC0, sub4(ld(ram, W + 0xF0), ld(ram, W + 0x110)));
-            st(ram, W + 0xC0, norm(vec::vec_mat(lm(ram, W + 0x40), ld(ram, W + 0xC0))));
+            const V4 at[3] = {axpy(node.own[3], node.own[0], L2C, false), w.offset, axpy(node.own[3], node.own[0], k1000, false)};
+            V4 to[3];
+            rows(PW, at[0], to[0], 3);
+            w.root = to[0], w.start = to[1], w.tip = to[1];
+            w.tip.v[1] = ee::sub(w.tip.v[1], f32(ram, L + 0x20));
+            w.tip = lerp(to[2], w.tip, f32(ram, L + 0x28));
+            w.way = norm(vec::vec_mat(w.back, sub4(w.tip, w.start)));
         } else {
-            st(ram, W + 0x100, axpy(ld(ram, N + 0x70), ld(ram, N + 0x40), L2C, false));
-            st(ram, W + 0xF0, axpy(ld(ram, N + 0x70), ld(ram, N + 0x40), k1000, false));
-            st(ram, W + 0xC0, sub4(ld(ram, W + 0xF0), ld(ram, L + 0x10)));
-            st(ram, L + 0x10, ld(ram, W + 0xF0));
-            st(ram, W + 0xF0, axpy(ld(ram, W + 0xF0), ld(ram, W + 0xC0), f32(ram, L + 0x24), false));
-            wr32(ram, W + 0xF4, ee::sub(f32(ram, W + 0xF4), f32(ram, L + 0x20)));
-            st(ram, W + 0xC0, vec::vec_mat(PW, axpy(ld(ram, N + 0x30), ld(ram, N), k1000, false)));
-            st(ram, W + 0xF0, lerp(ld(ram, W + 0xC0), ld(ram, W + 0xF0), f32(ram, L + 0x28)));
-            st(ram, W + 0x110, vec::vec_mat(PW, ld(ram, W + 0xE0)));
-            st(ram, W + 0xC0, sub4(ld(ram, W + 0xF0), ld(ram, W + 0x110)));
-            st(ram, W + 0xC0, norm(vec::vec_mat(lm(ram, W + 0x40), ld(ram, W + 0xC0))));
-            const u32 g = ee::mul(f32(ram, W + 0x140), f32(ram, L + 0x48));
-            st(ram, W + 0x120, vec::vec_mat(lm(ram, W + 0x40), ld(ram, W + 0x130)));
-            st(ram, W + 0xC0, lerp(ld(ram, W + 0x120), ld(ram, W + 0xC0), g));
+            const V4 along = ld(ram, N + 0x40), from = ld(ram, N + 0x70);
+            w.root = axpy(from, along, L2C, false);
+            w.tip = last = axpy(from, along, k1000, false);
+            w.tip = axpy(w.tip, sub4(w.tip, ld(ram, L + 0x10)), f32(ram, L + 0x24), false);
+            w.tip.v[1] = ee::sub(w.tip.v[1], f32(ram, L + 0x20));
+            const V4 at[2] = {axpy(node.own[3], node.own[0], k1000, false), w.offset};
+            V4 to[2];
+            rows(PW, at[0], to[0], 2);
+            w.tip = lerp(to[0], w.tip, f32(ram, L + 0x28));
+            w.start = to[1];
+            const V4 seen[2] = {sub4(w.tip, w.start), w.wind};
+            rows(w.back, seen[0], to[0], 2);
+            w.wind_way = to[1];
+            w.way = lerp(to[1], norm(to[0]), ee::mul(w.windy, f32(ram, L + 0x48)));
         }
-        c(kLimits, {N, W, L, flags});
+        limits(ram, node, w, L, flags, vf9);
 
         // §3 the floor.
-        const u32 floor_y = f32(ram, floor_at);
-        if ((flags & 8) == 0 && lt(f32(ram, W + 0xF4), floor_y)) {
-            V4 d = sub4(ld(ram, W + 0xF0), ld(ram, W + 0x110));
+        if ((flags & 8) == 0 && lt(w.tip.v[1], floor_y)) {
+            V4 d = sub4(w.tip, w.start);
             d.v[1] = 0;
             d = norm(d);
-            const u32 h = ee::sub(floor_y, f32(ram, W + 0x114));
+            const u32 h = ee::sub(floor_y, w.start.v[1]);
             const u32 r = ee::sqrt(ee::msub(ee::mul(L2C, L2C), h, h));
             d = scale3(d, r);
             d.v[1] = h;
-            st(ram, W + 0xC0, vec::vec_mat(lm(ram, W + 0x40), d));
-            u32 y, z;
-            angles(ram, W, y, z);
-            wr32(ram, W + 0xD4, y);
-            wr32(ram, W + 0xD8, z);
-            c(kEuler, {W + 0x80, W + 0xD0});
-            rebuild(ram, N, W);
-            st(ram, L + 0x10, axpy(ld(ram, N + 0x70), ld(ram, N + 0x40), k1000, false));
-            st(ram, W + 0xF0, axpy(ld(ram, N + 0x70), ld(ram, N + 0x40), L2C, false));
+            w.way = vec::vec_mat(w.back, d);
+            angles(w.way, w.angle.v[1], w.angle.v[2]);
+            rebuild(node, w, vf9);
+            last = axpy(node.world[3], node.world[0], k1000, false);
+            w.tip = axpy(node.world[3], node.world[0], L2C, false);
         }
 
         // §4 the collision list.
@@ -260,17 +299,13 @@ void chains(std::span<u8> ram, u32 n0, u32 skel, u32 count, u32 v, u32 sp, StepC
             const s32 cnt = s32(rd32(ram, C + 4));
             for (s32 k = 0; k < cnt; k++) {
                 const u32 E = rd32(ram, C + 8 + 4 * u32(k));
-                const Mat M1 = lm(ram, E + 0x20), M2 = lm(ram, E + 0x60);
+                const Mat M2 = lm(ram, E + 0x60);
                 const Mat M3 = dyn != 0 ? lm(ram, E + 0xA0) : M2;
                 const V4 Sc = ld(ram, E + 0x10), Tc = ld(ram, E);
-                {
-                    u32* vf9 = vu0_vf9();
-                    for (u32 q = 0; q < 4; q++)
-                        vf9[q] = M2[1].v[q];
-                }
+                std::copy_n(M2[1].v, 4, vf9);
                 const u32 type = rd32(ram, E + 0x124);
                 u32 r = 0;
-                auto finish = [&](const V4& x) { st(ram, W + 0xF0, vec::vec_mat(M1, x)); };
+                auto finish = [&](const V4& x) { w.tip = vec::vec_mat(lm(ram, E + 0x20), x); };
                 // §4.1 step 8 (and §4.3 step 5): the bounce vector at sp+0x40.
                 auto bounce = [&](u32 K, u32 K2) {
                     V4& a = S(0x40);
@@ -295,8 +330,8 @@ void chains(std::span<u8> ram, u32 n0, u32 skel, u32 count, u32 v, u32 sp, StepC
                     if (type == 3 && lt(S(0x10).v[1], kZero))
                         return 0;
                     const u32 K = f32(ram, 0x355A10), K3 = f32(ram, 0x355A18);
-                    const V4 A2 = vec::vec_mat(M2, ld(ram, W + 0xF0));
-                    const V4 B2 = vec::vec_mat(M3, ld(ram, W + 0x100));
+                    const V4 A2 = vec::vec_mat(M2, w.tip);
+                    const V4 B2 = vec::vec_mat(M3, w.root);
                     S(0x60) = A2;
                     S(0x70) = B2;
                     if (outside({A2, B2}))
@@ -380,9 +415,9 @@ void chains(std::span<u8> ram, u32 n0, u32 skel, u32 count, u32 v, u32 sp, StepC
 
                 if (type == 0 || type == 3) { // §4.1
                     const u32 K = f32(ram, 0x355A10), K2 = f32(ram, 0x355A14);
-                    const V4 A = vec::vec_mat(M2, ld(ram, W + 0xF0));
-                    const V4 B = vec::vec_mat(M3, ld(ram, W + 0x100));
-                    const V4 C0 = vec::vec_mat(M2, ld(ram, W + 0x110));
+                    const V4 A = vec::vec_mat(M2, w.tip);
+                    const V4 B = vec::vec_mat(M3, w.root);
+                    const V4 C0 = vec::vec_mat(M2, w.start);
                     S(0x00) = A, S(0x10) = B, S(0x20) = C0;
                     r = [&]() -> u32 {
                         if (outside({A, B, C0}))
@@ -464,9 +499,9 @@ void chains(std::span<u8> ram, u32 n0, u32 skel, u32 count, u32 v, u32 sp, StepC
                     }();
                 } else if (type == 1) { // §4.3
                     const u32 K = f32(ram, 0x355A1C), K2 = f32(ram, 0x355A20);
-                    S(0x00) = vec::vec_mat(M2, ld(ram, W + 0xF0));
-                    S(0x10) = vec::vec_mat(M3, ld(ram, W + 0x100));
-                    S(0x20) = vec::vec_mat(M2, ld(ram, W + 0x110));
+                    S(0x00) = vec::vec_mat(M2, w.tip);
+                    S(0x10) = vec::vec_mat(M3, w.root);
+                    S(0x20) = vec::vec_mat(M2, w.start);
                     r = [&]() -> u32 {
                         if (le(xz2(S(0x00)), kOne))
                             return 0;
@@ -523,22 +558,18 @@ void chains(std::span<u8> ram, u32 n0, u32 skel, u32 count, u32 v, u32 sp, StepC
 
         // §5 after the list.
         if (hit != 0) {
-            st(ram, W + 0xC0,
-               norm(vec::vec_mat(lm(ram, W + 0x40), sub4(ld(ram, W + 0xF0), ld(ram, W + 0x110)))));
-            u32 y, z;
-            angles(ram, W, y, z);
-            wr32(ram, W + 0xD4, y);
-            wr32(ram, W + 0xD8, z);
-            c(kEuler, {W + 0x80, W + 0xD0});
-            rebuild(ram, N, W);
-            st(ram, W + 0xF0, axpy(ld(ram, N + 0x70), ld(ram, N + 0x40), L2C, false));
+            w.way = norm(vec::vec_mat(w.back, sub4(w.tip, w.start)));
+            angles(w.way, w.angle.v[1], w.angle.v[2]);
+            rebuild(node, w, vf9);
+            w.tip = axpy(node.world[3], node.world[0], L2C, false);
         }
-        c(kLimits, {N, W, L, flags});
+        limits(ram, node, w, L, flags, vf9);
         if (dyn == 0)
-            st(ram, L + 0x10, axpy(ld(ram, N + 0x70), ld(ram, N + 0x40), k1000, false));
+            last = axpy(node.world[3], node.world[0], k1000, false);
+        st(ram, L + 0x10, last);
+        vec::store_m(ram, N, node.own), vec::store_m(ram, N + 0x40, node.world);
     }
-    wr32(ram, 0x357AC8 + 4 * side, 1);
-    wr32(ram, 0x357AD0 + 4 * side, 0);
 }
+} // namespace
 
 } // namespace t4r::fight

@@ -16,7 +16,7 @@ namespace t4r {
 
 class Side {
 public:
-    enum Work { kCrowd, kMotion, kPose, kCloth, kPeople, kPoses, kNodes, kSprites, kRigs, kStage, kLate, kFlocks, kBroken, kTidy, kPrepare, kWorks };
+    enum Work { kCrowd, kMotion, kPose, kChains, kCloth, kPeople, kPoses, kNodes, kSprites, kRigs, kStage, kLate, kFlocks, kBroken, kTidy, kPrepare, kWorks };
 
     // Who helps, or null. Only while nothing is going on. `takes`: the works the second one may do, a bit each (Platform::second_takes).
     // `cloth_first`: Platform::cloth_first.

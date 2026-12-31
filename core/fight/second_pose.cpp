@@ -1,6 +1,9 @@
 #include "fight/second_pose.h"
 
+#include <utility>
+
 #include "base/rounding.h"
+#include "fight/dispatch.h"
 #include "fight/body.h"
 #include "fight/body_pose.h"
 #include "fight/chains.h"
@@ -26,6 +29,28 @@ struct Pose {
 T4R_THREAD_LOCAL Pose s_pose; // the game's thread's; a job is handed a reference to it, as its own thread may have another
 T4R_THREAD_LOCAL u32 s_chains = 0; // the helper's: its frame of the chains
 
+struct First {
+    std::span<u8> ram;
+    u32 sp = 0;
+    bool going = false;
+    Swing swing;
+};
+T4R_THREAD_LOCAL First s_first; // the game's thread's, as above
+
+u32 first_call(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf) {
+    if (addr != 0x18E1E0)
+        return hook_call_f(ram, addr, a, n, f, nf);
+    First& it = s_first;
+    if (!chains_begin(ram, a[0], a[1], a[2], a[3], it.sp, hook_call_f, &it.swing))
+        return 0;
+    it.ram = ram, it.going = true;
+    side().start(Side::kChains, 1, [&it](u32) {
+        const ee::Chopping chopping;
+        chains_swing(it.ram, it.swing);
+    });
+    return 0;
+}
+
 u32 lane_sp(u32 sp) { return sp - kLower; }
 
 u32 lane_call(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u32 nf) {
@@ -39,8 +64,6 @@ u32 lane_call(std::span<u8> ram, u32 addr, const u32* a, u32 n, const u32* f, u3
     case 0x197A48: return u32(pad_active_p2(ram));
     case 0x186C68: return u32(flow_addr_1ce6da0(a[0]));
     case 0x2320E0: return 0x70000050; // the scratchpad: nobody uses what it gives
-    case 0x18DE68: return chain_limits(ram, a[0], a[1], a[2], a[3], lane_call), 0;
-    case 0x18D9E0: return euler_matrix(ram, a[0], a[1], vu0_vf9()), 0;
     default: (void)n, (void)f, (void)nf; throw FormatError("second pose: a call it does not know");
     }
 }
@@ -63,6 +86,17 @@ bool second_pose_start(std::span<u8> ram, u32 fighter, u32 sp, StepCall call) {
         world_matrices(it.ram, it.fighter, lane_call);
     });
     return true;
+}
+
+void first_pose(std::span<u8> ram, u32 fighter, u32 sp) {
+    first_chains_over();
+    s_first.sp = sp - kFrame - kChainFrame;
+    world_matrices(ram, fighter, first_call);
+}
+
+void first_chains_over() {
+    if (std::exchange(s_first.going, false))
+        side().over(Side::kChains);
 }
 
 void second_pose_over(std::span<u8> ram) {

@@ -580,6 +580,8 @@ void fighters_motion_tick(std::span<u8> ram, u32 all, MotionCall call) {
             continue;
         if (i == 1 && beside)
             second_pose_over(ram);
+        else if (beside)
+            first_pose(ram, p[0], dispatch_sp());
         else
             c(0x182B08, {p[i]});
         c(0x193800, {rd32(ram, p[i] + 0xF08), p[i] + 0x660});

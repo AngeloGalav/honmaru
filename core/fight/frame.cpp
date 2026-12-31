@@ -22,6 +22,7 @@
 #include "fight/round.h"
 #include "fight/real.h"
 #include "fight/round_start.h"
+#include "fight/second_pose.h"
 #include "fight/stage.h"
 #include "fight/vec4.h"
 #include "fight/yaw.h"
@@ -6053,6 +6054,8 @@ s32 fight_frame(std::span<u8> ram, const FrameHooks& h) {
         cloth_older_over(); // here others than the motion step may set the fighters
     cloth_may();
     frame_movement(ram, play, h);
+    if (play == 0 || round_closing(ram))
+        first_chains_over();
     call(ram, h, 0x19A790, 0x216BB8); // 0x19A790 is only this call
     stage_ahead(ram); // the camera is where the drawing will have it
     frame_hits(ram, play, h);
@@ -6066,7 +6069,7 @@ s32 fight_frame(std::span<u8> ram, const FrameHooks& h) {
 u32 fight_tick(std::span<u8> ram, u32 ctx, const FrameHooks& h) {
     if (fight_frame(ram, h) < 0x1D)
         return 0;
-    cloth_over(); // what comes now may set the fighters anew
+    first_chains_over(), cloth_over(); // what comes now may set the fighters anew
     // The round-end handlers by u32 ctx+0 (table 0x30D2A0); 1 and 10 request sub-mode 0x14.
     static constexpr u32 kEnd[11] = {0x1E8B08, 0, 0x1E95D8, 0x1E8E80, 0x1E91B0, 0x1E8C38,
                                      0x1E99E8, 0x1E8DE8, 0x1E8D70, 0x1E9808, 0};

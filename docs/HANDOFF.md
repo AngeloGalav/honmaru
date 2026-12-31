@@ -7077,6 +7077,13 @@ times. Nothing was measured on the console.
   - **Verified**: memory, sound and 49 pictures of the booth fight the same as before (1,400 frames; helper late and on a thread); stage 15 with the enemies, 1,500 frames, the same memory
     and sound; `stage_debris` and ten more tests; 41 self-tests; no race with one helper or two. With the first two parts alone, 37 pictures each of stages 0 to 9 and the memory of
     12 to 14 were the same but for one pixel. **Not yet**: the full suite, and the Vita.
+- **Christie's chains** (honmaru-vita's `docs/CORE-REQUESTS.md`, item 35): `chains` (0x18E1E0) swings 90 links of hers, 16 to 22 of another fighter's. It works outside the RAM now, reading the work block once and writing it once, and makes
+  only the rows that change; and the first fighter's go to a helper (`first_pose`, `Side::kChains`, new between `kPose` and `kCloth`) while the second one's whole pose is at one: nothing reads those joints before `draw_rigs_start`, where the
+  game waits for them. With no helper, or while one fighter is not moved, the game does them itself.
+  **Counted** (ARM build, simulated cycles, not times; two Christies, file 33, stage 9, picture 1,000): `chains` 1.35 Mc to 1.14; the game's thread 7.34 to 5.99, the helpers 5.31 to 6.37.
+  **Verified:** self-tests 41 of 41; `chains`, `chain_limits` and `world_matrices` pass on every save state with a fight (the menus' states fail them as they did before, with the same numbers); memory and sound of five fights
+  (files 33,33 32,28 34,33 56,32 28,33; stages 9, 0, 3, 5, 11; 1,500 frames, helper late and on a thread) and of the four Force stages, 0 frames differ; 132 pictures of three of those fights, 0 differ; five runs with the thread
+  sanitizer, one and two helpers, no race. **Not yet:** the full suite, and the Vita. Its `kSides` has to follow `Side::kWorks`.
 - **A long row of the stage's things is laid bit by bit** (J9, 2026-12-31; from the Vita agent's times of `d5c41ae`, 25 late pictures in stage 15). Many of the late ones came a picture after one in which the GS's thread had 20 to 30 ms in place of 5 (13 such from picture 8333 to 8654, 16 to 55 apart).
   - **Not the check of the headers**: by the picture's number modulo 8 the game's thread has 13.4 to 13.8 ms, none stands out; and it's another thread's time.
   - **Cause** (on a PC, the same play through; inferred for the console): walking through the fortress, a row (`gs::Runs`) gets one or two more models, at most every 16 pictures, and all of its 40 to 54 were laid anew at once: which faces lie on which. 0.2 to 0.45 ms on a PC, where all the rest of that thread's lists takes 0.2.

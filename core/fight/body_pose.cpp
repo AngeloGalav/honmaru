@@ -73,24 +73,29 @@ V4 v4(float x, float y, float z, float w) {
 // ACC = p * s, ACC[lane] += q[lane] * 1.0, ACC + r * u. What is left of that is below: a product by nothing is a nothing with a sign, which
 // changes only a sum that is nothing itself. The first products are by the row vf9 had from the routine before, whose signs count so.
 void euler_matrix(std::span<u8> ram, u32 dst, u32 e, u32 vf9[4]) {
+    wr32(ram, dst + 0x3C, kOne);
+    const u32 x = rd32(ram, e), y = rd32(ram, e + 4), z = rd32(ram, e + 8);
+    V4 r[3];
+    euler_rows(r, x, y, z, vf9);
+    store(ram, dst, r[0]);
+    store(ram, dst + 0x10, r[1]);
+    store(ram, dst + 0x20, r[2]);
+}
+void euler_rows(V4 r[3], u32 ex, u32 ey, u32 ez, u32 vf9[4]) {
     using ee::fast::near_add, ee::fast::near_mul; // the skeleton calls this over a hundred times a frame
     const auto with = [](u32 x, u32 nothing) { return x << 1 ? x : x & nothing & 0x80000000u; }; // x and a nothing with that sign
     const auto less = [](u32 x) { return x << 1 ? ee::neg(x) : 0u; };                            // 0 - x
     const auto plus = [](u32 x) { return x << 1 ? x : 0u; };                                     // 0 + x
-    wr32(ram, dst + 0x3C, kOne);
-    const auto [sx, cx] = vu_sincos(rd32(ram, e));
-    const auto [sy, cy] = vu_sincos(rd32(ram, e + 4));
-    const auto [sz, cz] = vu_sincos(rd32(ram, e + 8));
+    const auto [sx, cx] = vu_sincos(ex);
+    const auto [sy, cy] = vu_sincos(ey);
+    const auto [sz, cz] = vu_sincos(ez);
     const u32 y0 = plus(cy), z1x = less(sz), z0x = plus(cz), z0y = plus(sz);
-    const V4 r0{{with(near_mul(z0x, y0), z1x), with(near_mul(z0y, y0), z0x), less(sy), 0}};
+    r[0] = {{with(near_mul(z0x, y0), z1x), with(near_mul(z0y, y0), z0x), less(sy), 0}};
     const auto row = [&](u32 u, u32 y) { // from {0, y, u} of the turn around x
         const u32 x = with(near_mul(plus(sy), u), vf9[0]), z = with(near_mul(y0, u), vf9[2]);
         return V4{{near_add(near_mul(z0x, x), near_mul(z1x, y)), near_add(near_mul(z0y, x), near_mul(z0x, y)), with(z, x & y), x & y & 0x80000000u}};
     };
-    const V4 r1 = row(plus(sx), plus(cx)), r2 = row(plus(cx), less(sx));
-    store(ram, dst, r0);
-    store(ram, dst + 0x10, r1);
-    store(ram, dst + 0x20, r2);
+    r[1] = row(plus(sx), plus(cx)), r[2] = row(plus(cx), less(sx));
     vf9[0] = z0x, vf9[1] = z0y, vf9[2] = 0, vf9[3] = 0;
 }
 

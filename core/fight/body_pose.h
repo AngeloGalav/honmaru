@@ -7,6 +7,7 @@
 // image of EE RAM indexed by EE address; float values are PS2 float bits.
 
 #include "base/bytes.h"
+#include "fight/vec4.h"
 
 namespace t4r::fight {
 
@@ -15,6 +16,7 @@ namespace t4r::fight {
 // polynomial 0x18D968. vf9 is the VU0 register the routine's y step reads before writing it (only
 // the sign of a zero lane depends on it); it holds the z step's first row on return.
 void euler_matrix(std::span<u8> ram, u32 dst, u32 e, u32 vf9[4]);
+void euler_rows(vec::V4 r[3], u32 x, u32 y, u32 z, u32 vf9[4]); // the three rows, of the three angles
 
 // The VU0 register vf9 as the ported routines leave it, for euler_matrix's stale read (above). Only
 // 0x18D9E0 (the z step's first row) and 0x1D57C0 (row 1 of its first matrix) write vf9 among the
