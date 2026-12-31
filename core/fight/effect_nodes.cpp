@@ -9,6 +9,7 @@
 
 #include "base/ee_float.h"
 #include "base/rounding.h"
+#include "sdk/trig.h"
 #include "sdk/vu0.h"
 #include "fight/direct.h"
 #include "fight/dispatch.h"
@@ -126,24 +127,42 @@ bool fall_on(std::span<u8> ram, u32 node, u32 dim) {
     return true;
 }
 
+// A curling piece under way, one frame on.
+void curl_on(std::span<u8> ram, u32 node) {
+    const u32 own = node + 0x90; // node_curl
+    const F turn = real(ram, own + 0x24) + real(ram, own + 0x28);
+    put(ram, own + 0x24, turn);
+    const F swing = (F::raw(sdk::cos_poly(turn.bits)) + one) * real(ram, 0x355818) + a_half;
+    const F step = real(ram, own + 0x20) * swing + real(ram, own + 0x1C), flat = real(ram, own + 4) * step;
+    const F up = real(ram, own) * step * real(ram, node + 0x44), z = real(ram, own + 0xC) * flat * real(ram, node + 0x48);
+    const F x = real(ram, own + 8) * flat * real(ram, node + 0x40);
+    put(ram, node + 0x54, real(ram, node + 0x54) + up);
+    put(ram, node + 0x58, real(ram, node + 0x58) + z);
+    put(ram, node + 0x50, real(ram, node + 0x50) + x);
+    put(ram, node + 0x60, real(ram, node + 0x60) + real(ram, own + 0x10));
+    picture(ram, node, own + 0x18, own + 0x14);
+    bump(ram, node + 0x84);
+}
+
 struct NodesBeside {
-    static constexpr u32 kFalls = 1, kFew = 48; // kFalls: it is to be moved too (a node's address is even)
+    static constexpr u32 kFalls = 1, kCurls = 2, kMoves = 3, kFew = 48; // kMoves: it is to be moved too, one way or the other (a node's address has no such bits)
     std::span<u8> ram;
     std::vector<u32> all;
-    u32 falls = 0;
+    u32 moves = 0;
     bool holding = false, going = false;
 
     void work() {
         for (size_t k = 0; k < all.size(); k++) {
             if (k + 1 < all.size())
                 for (u32 b = 0x40; b < 0xC0; b += 0x20)
-                    __builtin_prefetch(ram.data() + (all[k + 1] & ~kFalls) + b, 1);
-            const u32 node = all[k] & ~kFalls;
-            if ((all[k] & kFalls) != 0) {
-                if (!fall_on(ram, node, node + 0x70))
-                    continue;
+                    __builtin_prefetch(ram.data() + (all[k + 1] & ~kMoves) + b, 1);
+            const u32 node = all[k] & ~kMoves;
+            if ((all[k] & kFalls) != 0 && !fall_on(ram, node, node + 0x70))
+                continue;
+            if ((all[k] & kCurls) != 0)
+                curl_on(ram, node);
+            if ((all[k] & kMoves) != 0)
                 at_end(ram, node);
-            }
             show_flat(ram, node);
         }
     }
@@ -166,16 +185,16 @@ bool nodes_hold(std::span<u8> ram, StepCall call) {
     if (call != hook_call_f || !side().any() || !dispatch_unwatched() || rd32(ram, 0x357D38) != 4 || rd32(ram, 0x357D3C) != 0xE || state < 10 || state == 0x17 ||
         state == 28)
         return false;
-    it.ram = ram, it.all.clear(), it.falls = 0;
+    it.ram = ram, it.all.clear(), it.moves = 0;
     return it.holding = true;
 }
 
-void nodes_fall(u32 node) { s_nodes.all.push_back(node | NodesBeside::kFalls), s_nodes.falls++; }
+void nodes_move(u32 node, bool curls) { s_nodes.all.push_back(node | (curls ? NodesBeside::kCurls : NodesBeside::kFalls)), s_nodes.moves++; }
 
 void nodes_start() {
     NodesBeside& it = s_nodes;
     it.holding = false;
-    if (it.falls < it.kFew)
+    if (it.moves < it.kFew)
         return it.work();
     it.going = true;
     side().start(Side::kNodes, 1, [&it](u32) {
@@ -301,18 +320,7 @@ void node_curl(std::span<u8> ram, StepCall call, u32 node) {
         bump(ram, node + 0x1C);
         bump(ram, node + 0x84);
     } else if (running(out)) {
-        const F turn = real(ram, own + 0x24) + real(ram, own + 0x28);
-        put(ram, own + 0x24, turn);
-        const F swing = (out.cosine(turn) + one) * real(ram, 0x355818) + a_half;
-        const F step = real(ram, own + 0x20) * swing + real(ram, own + 0x1C), flat = real(ram, own + 4) * step;
-        const F up = real(ram, own) * step * real(ram, node + 0x44), z = real(ram, own + 0xC) * flat * real(ram, node + 0x48);
-        const F x = real(ram, own + 8) * flat * real(ram, node + 0x40);
-        put(ram, node + 0x54, real(ram, node + 0x54) + up);
-        put(ram, node + 0x58, real(ram, node + 0x58) + z);
-        put(ram, node + 0x50, real(ram, node + 0x50) + x);
-        put(ram, node + 0x60, real(ram, node + 0x60) + real(ram, own + 0x10));
-        picture(ram, node, own + 0x18, own + 0x14);
-        bump(ram, node + 0x84);
+        curl_on(ram, node);
     }
     at_end(ram, node);
     out(0x23A6B8, {node});

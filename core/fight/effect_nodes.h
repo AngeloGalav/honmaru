@@ -25,11 +25,11 @@ void face_matrix(std::span<u8> ram, StepCall call, u32 to, u32 way, u32 sp); // 
 void node_show_flat(std::span<u8> ram, u32 node);                            // 0x23A6B8: on its picture's list
 void node_show_solid(std::span<u8> ram, StepCall call, u32 node);            // 0x22CAB8: on the sorted list
 
-// A splash is hundreds of flat falling pieces. One that is under way changes nothing but itself and its picture's list, which only the sprites' drawing
+// A splash is hundreds of flat falling pieces, a door that bursts as many curling ones. One that is under way changes nothing but itself and its picture's list, which only the sprites' drawing
 // reads (draw_sprites_start), so a helper moves them and puts them on their lists while the game goes on (platform/side.h). nodes_tick holds them from
 // nodes_hold to nodes_start, and with them whatever else goes on those lists meanwhile: the order on a list is the order of the drawing.
 bool nodes_hold(std::span<u8> ram, StepCall call); // false when nobody helps, or this frame may not be drawn as a fight
-void nodes_fall(u32 node);                         // a flat one that is under way, while the game runs
+void nodes_move(u32 node, bool curls);             // a flat falling one, or a curling one, that is under way, while the game runs
 void nodes_start();                                // all are held; a few are done at once
 void nodes_over();                                 // before anyone else looks at them; next to nothing when none are held
 // For the sprites' work, which comes after them, on whatever thread: null, or who has them. nodes_over() knows nothing of them from here on.
