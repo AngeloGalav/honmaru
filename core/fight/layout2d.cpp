@@ -53,7 +53,7 @@ LayoutGsCmd sprite(const s32 rgba[4], const s32 uv0[4], const s32 xyz0[4], const
 }
 
 // fn @ 0x1D92B0 and 0x1D9410(n, strips): as many a packet as the scratchpad's buffer holds.
-void sprites(std::span<u8> ram, const std::vector<LayoutGsCmd>& all) {
+void sprites(std::span<u8> ram, std::span<const LayoutGsCmd> all) {
     if (g_sink)
         g_sink->insert(g_sink->end(), all.begin(), all.end());
     if (!to_list())
@@ -221,8 +221,10 @@ void draw_sprite(std::span<u8> ram, const vec::Mat& m, bool divide, u32 p, u32 t
     corner(r, m, divide, next_prim(r, p), t, xyz[1], uv[1]);
     const s32 dx = s32(u32(xyz[1][0]) - u32(xyz[0][0]));
     if (std::abs(dx) < 0x400) {
-        if (in_range(xyz[0]) && in_range(xyz[1]))
-            sprites(ram, {sprite(rgba, uv[0], xyz[0], uv[1], xyz[1])});
+        if (in_range(xyz[0]) && in_range(xyz[1])) {
+            const LayoutGsCmd one = sprite(rgba, uv[0], xyz[0], uv[1], xyz[1]);
+            sprites(ram, {&one, 1});
+        }
         return;
     }
     const int a = dx < 0 ? 1 : 0, b = 1 - a; // a: the left corner
@@ -262,10 +264,11 @@ void draw_corners(std::span<u8> ram, const vec::Mat& m, bool divide, u32 type, u
     }
     if (g_sink) {
         LayoutGsCmd c{.kind = LayoutGsCmd::kShape, .corners = u8(four ? 4 : 3), .smooth = smooth, .textured = type >= 7};
+        c.shape.resize(c.corners);
         for (u32 k = 0; k < c.corners; k++)
             for (u32 j = 0; j < 4; j++)
                 c.shape[k][j] = s32(colour[smooth ? k : 0].v[j]), c.shape[k][4 + j] = s32(st[k].v[j]), c.shape[k][8 + j] = s32(place[k].v[j]);
-        g_sink->push_back(c);
+        g_sink->push_back(std::move(c));
     } else
         draw_polygon(ram, four ? 4 : 3, smooth, place, colour, type >= 7 ? st : nullptr);
 }

@@ -20,7 +20,7 @@ struct LayoutGsCmd {
     u64 value = 0;  // reg: its value; picture: the TIM2 picture header's address
     u8 corners = 0;  // shape: 3 or 4 (a strip)
     bool smooth = false, textured = false;
-    std::array<std::array<s32, 12>, 4> shape{}; // shape: each corner's RGBAQ, STQ (floats' bits) and XYZF2
+    std::vector<std::array<s32, 12>> shape{}; // shape: each corner's RGBAQ, STQ (floats' bits) and XYZF2; hardly any is one, and there are hundreds a frame
     s32 q[20] = {}; // sprite: RGBAQ, UV, XYZF2, UV, XYZF2 as the PACKED words (4 each); flat: the same without a picture
 };
 

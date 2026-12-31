@@ -441,7 +441,8 @@ bool Game::pass() {
         return false;
     ++picture_frame;
     HudLists::reset(ram_);
-    std::vector<fight::LayoutGsCmd> gs; // the pause menu's steps are in its drawing
+    std::vector<fight::LayoutGsCmd>& gs = layouts_; // the pause menu's steps are in its drawing
+    gs.clear();
     collect_fight(gs, rd32(ram_, kKind));
     fight::icons_empty(ram_);
     if (constexpr u32 kFontsSlot = 0x4B; fight::dispatch(ram_, 0x201A88, &kFontsSlot, 1).v0 != 0)
@@ -450,7 +451,8 @@ bool Game::pass() {
 }
 
 void Game::draw(const Canvas& cv) {
-    std::vector<fight::LayoutGsCmd> gs;
+    std::vector<fight::LayoutGsCmd>& gs = layouts_;
+    gs.clear();
     bool saves = false; // the options' page of the saves
     const bool story = story_scene(); // drawing it takes its flag away
     const u32 now = mode(), state = rd32(ram_, kState), kind = rd32(ram_, kKind);
