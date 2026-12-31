@@ -1,6 +1,7 @@
 #include "gs/runs.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numeric>
 #include <cstring>
@@ -9,6 +10,31 @@ namespace t4r::gs {
 
 namespace {
 bool solid(const Material& l) { return !l.blend && !l.tested && l.depth == 2; }
+
+// Whether a part lies on the very triangles of solid ones of its model, as a painted wall's gloss does: then it shows only where they do, and it is as good as
+// solid as long as it comes after what it lies on.
+bool on_solid(const Mesh& mesh, const Looks& looks, size_t k) {
+    const auto corner = [&](u32 at) {
+        const MeshCorner& c = mesh.corners[mesh.order[at]];
+        return std::array<float, 4>{c.x, c.y, c.z, c.bias};
+    };
+    const auto key = [&](u32 at) { // from the least corner on: the same side
+        std::array<std::array<float, 4>, 3> t{corner(at), corner(at + 1), corner(at + 2)};
+        std::rotate(t.begin(), std::min_element(t.begin(), t.end()), t.end());
+        return t;
+    };
+    std::vector<std::array<std::array<float, 4>, 3>> under;
+    for (size_t j = 0; j < k; j++)
+        if (const MeshPart& p = mesh.parts[j]; solid(*looks[j]) && p.shade < 0 && p.both_sides == mesh.parts[k].both_sides)
+            for (u32 at = p.first; at < p.first + p.count; at += 3)
+                under.push_back(key(at));
+    std::sort(under.begin(), under.end());
+    const MeshPart& p = mesh.parts[k];
+    for (u32 at = p.first; at < p.first + p.count; at += 3)
+        if (!std::binary_search(under.begin(), under.end(), key(at)))
+            return false;
+    return looks[k]->depth == 2;
+}
 } // namespace
 
 u64 Runs::kind(const Mesh& mesh, const Looks& looks) {
@@ -18,9 +44,13 @@ u64 Runs::kind(const Mesh& mesh, const Looks& looks) {
     for (size_t k = 0; k < mesh.parts.size(); k++) {
         const MeshPart& p = mesh.parts[k];
         const Material* const l = looks[k].get();
-        if (!l || p.shade >= 0 || p.backdrop || l->shadow || l->screen || l->kept)
+        if (!l || p.backdrop || l->shadow || l->screen || l->kept || (p.shade >= 0 && mesh.shades[size_t(p.shade)].thrown))
             return 0;
-        all = all && solid(*l);
+        if (p.shade >= 0) { // a gloss, by where the eye is: the only one of its kind that goes with others
+            if (!on_solid(mesh, looks, k))
+                return 0;
+        } else
+            all = all && solid(*l);
     }
     if (all)
         return kSolid;
@@ -224,6 +254,8 @@ bool Runs::make(Seen& seen) {
             all.push_back(o);
         }
         all.insert(all.end(), row->ones.begin() + std::ptrdiff_t(j), row->ones.end());
+        if (all.size() == row->ones.size()) // nothing is new: it saves what it can, and the painter has it already
+            return row->made = frames_, true;
         for (const One& o : all)
             corners += o.mesh->corners.size();
         if (all.size() <= kMost && corners <= kCorners)
@@ -246,6 +278,13 @@ std::vector<u32> Runs::lay(Row& row, bool apart) {
     row.looks.clear(), row.at.clear();
     const auto made = std::make_shared<Mesh>();
     std::vector<u32> which, base, first;
+    const bool shaded = std::any_of(row.ones.begin(), row.ones.end(), [](const One& o) { return !o.mesh->shades.empty(); });
+    // Of one that is not joined later (`apart`): the faces in each part, and the lot it is of.
+    constexpr float kNear = 4;
+    std::vector<std::vector<std::shared_ptr<const PartFaces>>> in;
+    std::vector<size_t> lots;
+    std::vector<u16> order;
+    size_t lot = 0, work = 0;
     for (One& o : row.ones) {
         double b[4][4];
         back(o.from, b);
@@ -265,18 +304,67 @@ std::vector<u32> Runs::lay(Row& row, bool apart) {
             c.z = x * o.from[0][2] + y * o.from[1][2] + z * o.from[2][2] + o.from[3][2];
             made->corners.push_back(c);
         }
+        if (shaded)
+            for (size_t c = 0; c < o.mesh->corners.size(); c++) {
+                const std::array<float, 3> n = o.mesh->normals.empty() ? std::array<float, 3>{} : o.mesh->normals[c];
+                std::array<float, 3>& to = made->normals.emplace_back();
+                for (u32 k = 0; k < 3; k++)
+                    to[k] = n[0] * o.from[0][k] + n[1] * o.from[1][k] + n[2] * o.from[2][k];
+            }
         first.push_back(u32(which.size()));
         for (size_t k = 0; k < o.mesh->parts.size(); k++) {
-            const MeshPart& q = o.mesh->parts[k];
-            size_t n = apart ? made->parts.size() : 0;
-            for (; n < made->parts.size(); n++)
-                if (const MeshPart& p = made->parts[n]; row.looks[n] == (*o.looks)[k] && p.both_sides == q.both_sides && p.scrolls == q.scrolls && p.prim == q.prim)
-                    break;
+            MeshPart q = o.mesh->parts[k];
+            if (q.shade >= 0) {
+                const MeshShade& s = o.mesh->shades[size_t(q.shade)];
+                const auto e = std::find(made->shades.begin(), made->shades.end(), s);
+                q.shade = s32(e - made->shades.begin());
+                if (e == made->shades.end())
+                    made->shades.push_back(s);
+            }
+            size_t n = made->parts.size();
+            if (!apart) {
+                const std::span<const u16> its(o.mesh->order.data() + q.first, q.count);
+                order.resize(its.size());
+                std::transform(its.begin(), its.end(), order.begin(), [&](u16 i) { return u16(base.back() + i); });
+                const auto faces = faces_of(*made, order);
+                const auto on = [&](size_t part) { return std::any_of(in[part].begin(), in[part].end(), [&](const auto& f) { return lies_on(*faces, *f, kNear, work); }); };
+                // A gloss is drawn after all that is solid; what comes later and lies on it begins the next lot.
+                bool under = false;
+                for (size_t m = lot; m < made->parts.size() && q.shade < 0 && !under; m++)
+                    under = made->parts[m].shade >= 0 && on(m);
+                if (under)
+                    lot = made->parts.size();
+                // The last of its kind takes it, unless it lies on something that comes between.
+                size_t kin = made->parts.size();
+                while (kin-- > lot)
+                    if (const MeshPart& p = made->parts[kin]; row.looks[kin] == (*o.looks)[k] && p.both_sides == q.both_sides && p.scrolls == q.scrolls && p.prim == q.prim && p.shade == q.shade)
+                        break;
+                bool free = kin + 1 > lot;
+                for (size_t m = kin + 1; free && m < made->parts.size(); m++)
+                    free = (q.shade >= 0) != (made->parts[m].shade >= 0) || !on(m);
+                if (free)
+                    n = kin;
+                if (n == made->parts.size())
+                    in.emplace_back(), lots.push_back(lot);
+                in[n].push_back(faces);
+            }
             if (n == made->parts.size())
                 made->parts.push_back(q), row.looks.push_back((*o.looks)[k]);
             MeshPart& p = made->parts[n];
             p.low = std::min(p.low, q.low), p.high = std::max(p.high, q.high), which.push_back(u32(n));
         }
+    }
+    if (shaded && !apart) { // of each lot what lies on others comes last
+        std::vector<u32> by(made->parts.size()), to(by.size());
+        std::iota(by.begin(), by.end(), 0u);
+        std::stable_sort(by.begin(), by.end(), [&](u32 a, u32 b) { return std::pair(lots[a], made->parts[a].shade >= 0) < std::pair(lots[b], made->parts[b].shade >= 0); });
+        std::vector<MeshPart> parts;
+        std::vector<std::shared_ptr<const Material>> looks;
+        for (const u32 n : by)
+            to[n] = u32(parts.size()), parts.push_back(made->parts[n]), looks.push_back(std::move(row.looks[n]));
+        made->parts = std::move(parts), row.looks = std::move(looks);
+        for (u32& n : which)
+            n = to[n];
     }
     for (size_t n = 0; n < made->parts.size(); n++) {
         made->parts[n].first = u32(made->order.size());
@@ -351,7 +439,21 @@ const Runs::Row* Runs::Still::some() {
             One& o = row->ones.emplace_back();
             o.mesh = list_[j].mesh, o.looks = list_[j].looks, times(list_[j].at.clip, home, o.from);
         }
-        for (const EyeBox& e : eyes_) {
+        std::vector<EyeBox> eyes = eyes_;
+        if (walks_) { // round the row
+            constexpr float kFar = 9000, kBelow = 2000, kAbove = 5000;
+            EyeBox& near = eyes.emplace_back(EyeBox{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}});
+            for (size_t j = k; j < end; j++) {
+                const MeshBox& r = list_[j].mesh->round;
+                const float(&m)[4][4] = list_[j].at.clip;
+                for (u32 c = 0; c < 3; c++) {
+                    const float mid = r.mid[0] * m[0][c] + r.mid[1] * m[1][c] + r.mid[2] * m[2][c] + m[3][c];
+                    const float half = std::fabs(r.half[0] * m[0][c]) + std::fabs(r.half[1] * m[1][c]) + std::fabs(r.half[2] * m[2][c]);
+                    near.low[c] = std::min(near.low[c], mid - half - (c == 1 ? kBelow : kFar)), near.high[c] = std::max(near.high[c], mid + half + (c == 1 ? kAbove : kFar));
+                }
+            }
+        }
+        for (const EyeBox& e : eyes) {
             EyeBox& to = row->eyes.emplace_back();
             for (u32 c = 0; c < 3; c++) {
                 float mid = home[3][c], half = 0;

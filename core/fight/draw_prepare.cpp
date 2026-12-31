@@ -66,6 +66,7 @@ void DrawPrepare::nodes(ByteSpan ram, u32 root, bool still) {
 // camera stays within some 5,400 of the middle between them, wherever they go; rounded up generously. Which place it will be the game rolls when the round begins,
 // and a throw can end at another, so it is all of them. What is made for these boxes is not used while the camera is outside.
 void DrawPrepare::eyes(ByteSpan ram) {
+    still_.walks = rd32(ram, 0x357D5C) >= 12; // Tekken Force: they begin at a place too, and leave it
     constexpr u32 kPlaces = 0x1B33B08;
     constexpr float kFar = 9000, kBelow = 500, kAbove = 3500;
     const u32 set = rd32(ram, kPlaces);

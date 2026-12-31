@@ -45,6 +45,8 @@ class SolidTexels {
     std::map<std::pair<const void*, const void*>, Thin> thin_;
 };
 // Of a stage's model with all its materials, none null. It holds where the model shows whole: with an alpha of its own (ModelAt::alpha) nothing is solid.
+// The look of what is `opaque` only because its blend puts it there, without blend and test; the same one for all meshes: what is drawn alike is told by it (gs/runs.h).
+std::shared_ptr<const Material> unblended(const std::shared_ptr<const Material>& of);
 Solid split_solid(const Mesh& mesh, const Looks& looks, SolidTexels& texels);
 
 // A part that hides all that is behind it, and leaves its depth, at every texel it can touch; `blended`: also one the game blends, where the blend only puts it there.

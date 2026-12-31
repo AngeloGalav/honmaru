@@ -28,6 +28,11 @@ struct Joined {
 // where the rest lies on the very triangles of something of the kind, as a shine or a second solid layer does; all else keeps its place, and the rest its order.
 std::vector<Joined> join_skins(std::span<const SkinBatch> batches, SolidTexels& texels);
 
+// A person of the crowd (Mesh::pairs, lit) with the parts that are drawn alike in one: they come as a hundred strips that take turns with some eight textures. For one
+// that shows whole. What hides all behind it comes first, without a blend if there are `solids`, then what is soft at its edges alone, which is the better for it;
+// anything else keeps its place. No mesh: there is nothing to join. It has the same corners.
+Solid join_pairs(const Mesh& mesh, const Looks& looks, SolidTexels& texels, bool solids);
+
 // A stage's model with those of its parts joined that are drawn alike and may be drawn one after the other: where another part comes between them, no view may
 // show which of the two was first. Null: there are none. For a model that is turned (ModelAt::turned), whose shown sides are the other ones, only where `turned` comes back true. It has the same corners; `looks` becomes that of its parts.
 // With `sheets` (may be null) also parts that differ in nothing but the texture, theirs on one of its own (gs/sheet.h); their corners are new ones then.
@@ -41,5 +46,11 @@ struct RowJoin {
     std::vector<std::vector<size_t>> from;
 };
 std::shared_ptr<const Mesh> join_row(const Mesh& mesh, std::shared_ptr<const Looks>& looks, SolidTexels& texels, bool& turned, Sheets* sheets, RowJoin& row);
+
+// The faces of a part, as they lie in its mesh.
+struct PartFaces;
+std::shared_ptr<const PartFaces> faces_of(const Mesh& mesh, std::span<const u16> order);
+// Whether a face of the one lies on one of the other, or nearer than `near`: then the later one shows, and the two have to keep their order. What takes too long to tell does.
+bool lies_on(const PartFaces& a, const PartFaces& b, float near, size_t& work);
 
 } // namespace t4r::gs

@@ -73,6 +73,7 @@ struct StillModels {
         float low[3], high[3];
     };
     std::vector<Eyes> eyes; // boxes it is in one of
+    bool walks = false;     // or it goes along with the fighters through all of the stage: wherever it is near a thing
 };
 
 struct MovingModel; // gs/mesh.h

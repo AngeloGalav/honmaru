@@ -211,6 +211,18 @@ bool leaves_all(const Mesh& mesh, const MeshPart& part, const Material& m, Solid
     return true;
 }
 
+std::shared_ptr<const Material> unblended(const std::shared_ptr<const Material>& of) {
+    if (fate(*of) != Fate::drawn)
+        return of;
+    auto look = of->plain.lock();
+    if (!look) {
+        const auto m = std::make_shared<Material>(*of);
+        m->blend = m->tested = false, m->layer = true, m->slot = {}, m->plain.reset();
+        look = m, of->plain = look;
+    }
+    return look;
+}
+
 Solid split_solid(const Mesh& mesh, const Looks& looks, SolidTexels& texels) {
     if (mesh.moving || mesh.bones || mesh.pairs || looks.size() != mesh.parts.size())
         return {};
@@ -245,13 +257,7 @@ Solid split_solid(const Mesh& mesh, const Looks& looks, SolidTexels& texels) {
         };
         found |= !whole.empty();
         if (!whole.empty() && fate(*looks[k]) == Fate::drawn) {
-            auto look = looks[k]->plain.lock(); // the same for all meshes: what is drawn alike is told by it (gs/runs.h)
-            if (!look) {
-                const auto m = std::make_shared<Material>(*looks[k]);
-                m->blend = m->tested = false, m->layer = true, m->slot = {}, m->plain.reset();
-                look = m, looks[k]->plain = look;
-            }
-            put(whole, look, true);
+            put(whole, unblended(looks[k]), true);
         }
         put(rest, looks[k], false);
     }

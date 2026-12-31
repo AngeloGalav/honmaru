@@ -221,6 +221,81 @@ std::vector<Joined> join_skins(std::span<const SkinBatch> batches, SolidTexels& 
     return out;
 }
 
+Solid join_pairs(const Mesh& mesh, const Looks& looks, SolidTexels& texels, bool solids) {
+    const size_t n = mesh.parts.size();
+    if (mesh.pairs != 1 || n < 2 || looks.size() != n || std::find(looks.begin(), looks.end(), nullptr) != looks.end())
+        return {};
+    Mesh plain; // the textures' places, as the questions about a texture want them; all of it as bright as one that shows whole
+    std::vector<u64> where(mesh.corners.size() / 2);
+    for (size_t c = 0; c < where.size(); c++) {
+        MeshPair p;
+        std::memcpy(static_cast<void*>(&p), &mesh.corners[2 * c], sizeof p);
+        MeshCorner& to = plain.corners.emplace_back();
+        to.rgba = 0x80808080, to.s = p.s, to.t = p.t;
+        u64 sum = p.bone[0] | u64(p.bone[1]) << 8;
+        for (const float* const of : {p.a, p.b}) {
+            u64 w[2];
+            std::memcpy(w, of, sizeof w), sum = mixed(mixed(sum, w[0]), w[1]);
+        }
+        where[c] = sum;
+    }
+    plain.order = mesh.order;
+    // As with a fighter's: of a level no two parts have a triangle at the same place, and of what is seen at a place only the nearest is left.
+    struct Set {
+        std::vector<size_t> parts;
+        bool solid = false; // drawn without a blend
+    };
+    std::vector<std::vector<Set>> levels;
+    std::vector<Set> cut, out;
+    std::unordered_map<u64, u32> known;
+    const auto into = [&](std::vector<Set>& sets, size_t k, bool last, bool solid = false) {
+        for (Set& s : sets)
+            if (const size_t of = s.parts[0]; (!last || &s == &sets.back()) && looks[of] == looks[k] && alike(mesh.parts[of], mesh.parts[k]))
+                return s.parts.push_back(k);
+        sets.push_back({{k}, solid});
+    };
+    const auto close = [&] {
+        for (auto& level : levels)
+            out.insert(out.end(), level.begin(), level.end());
+        out.insert(out.end(), cut.begin(), cut.end()), levels.clear(), cut.clear();
+    };
+    for (size_t k = 0; k < n; k++) {
+        const MeshPart& p = mesh.parts[k];
+        if (p.shade >= 0 || p.backdrop || p.scrolls || p.shine || p.mirror)
+            return {};
+        if (opaque(plain, p, *looks[k], texels, true)) {
+            u32 level = 0;
+            std::vector<u64> on;
+            for (u32 at = p.first; at < p.first + p.count; at += 3)
+                if (const auto e = known.find(on.emplace_back(triangle(where, &mesh.order[at]))); e != known.end())
+                    level = std::max(level, e->second);
+            for (const u64 t : on)
+                known[t] = level + 1;
+            if (levels.size() <= level)
+                levels.resize(level + 1);
+            into(levels[level], k, false, solids);
+        } else if (cut_out(plain, p, *looks[k], texels))
+            into(cut, k, true);
+        else
+            close(), into(out, k, true);
+    }
+    close();
+    if (out.size() == n)
+        return {};
+    const auto made = std::make_shared<Mesh>(mesh);
+    const auto wear = std::make_shared<Looks>();
+    made->id = next_mesh_id(), made->order.clear(), made->parts.clear();
+    for (const Set& s : out) {
+        MeshPart& part = made->parts.emplace_back(mesh.parts[s.parts[0]]);
+        part.first = u32(made->order.size());
+        for (const size_t k : s.parts)
+            made->order.insert(made->order.end(), mesh.order.begin() + mesh.parts[k].first, mesh.order.begin() + mesh.parts[k].first + mesh.parts[k].count);
+        part.count = u32(made->order.size()) - part.first;
+        wear->push_back(s.solid ? unblended(looks[s.parts[0]]) : looks[s.parts[0]]);
+    }
+    return {made, wear, true};
+}
+
 namespace {
 struct V3 {
     float x, y, z;
@@ -328,6 +403,47 @@ bool touch(const Flat& a, const Flat& b, float slack) {
     return false;
 }
 } // namespace
+
+constexpr size_t kMostLaid = 12000; // the same for a row that is made in the fight
+struct PartFaces {
+    Flat flat;
+};
+std::shared_ptr<const PartFaces> faces_of(const Mesh& mesh, std::span<const u16> order) {
+    const auto made = std::make_shared<PartFaces>();
+    Flat& f = made->flat;
+    f.faces.reserve(order.size() / 3);
+    for (size_t at = 0; at + 3 <= order.size(); at += 3) {
+        Face& t = f.faces.emplace_back();
+        for (u32 j = 0; j < 3; j++) {
+            const MeshCorner& c = mesh.corners[order[at + j]];
+            t.at[j] = {c.x, c.y, c.z};
+            f.low = {std::min(f.low.x, c.x), std::min(f.low.y, c.y), std::min(f.low.z, c.z)}, f.high = {std::max(f.high.x, c.x), std::max(f.high.y, c.y), std::max(f.high.z, c.z)};
+        }
+        t.up = (t.at[1] - t.at[0]).cross(t.at[2] - t.at[0]);
+        const float l = std::sqrt(t.up.dot(t.up));
+        t.up = l > 0 ? V3{t.up.x / l, t.up.y / l, t.up.z / l} : V3{0, 0, 0};
+    }
+    return made;
+}
+bool lies_on(const PartFaces& a, const PartFaces& b, float near, size_t& work) {
+    if (a.flat.apart(b.flat, near))
+        return false;
+    // Only faces where the other one is.
+    const auto there = [&](const Flat& of, const Flat& other) {
+        Flat to;
+        for (const Face& f : of.faces) {
+            Flat one;
+            for (const V3& v : f.at)
+                one.low = {std::min(one.low.x, v.x), std::min(one.low.y, v.y), std::min(one.low.z, v.z)}, one.high = {std::max(one.high.x, v.x), std::max(one.high.y, v.y), std::max(one.high.z, v.z)};
+            if (!one.apart(other, near))
+                to.faces.push_back(f);
+        }
+        return to;
+    };
+    const Flat p = there(a.flat, b.flat), q = p.faces.empty() ? Flat{} : there(b.flat, a.flat);
+    work += p.faces.size() * q.faces.size();
+    return work >= kMostLaid || touch(p, q, near);
+}
 
 namespace {
 constexpr size_t kTexelsADraw = 16384, kTexelsFaded = 8192; // what a sheet may cost for each draw it saves: it is one more texture in the memory; for a model while it fades

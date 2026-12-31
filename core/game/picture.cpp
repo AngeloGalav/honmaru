@@ -44,7 +44,10 @@ bool GamePicture::Models::look(Known& k) {
                 k.joined = {nullptr, k.solid.mesh ? k.solid.looks : k.looks, false};
                 if (k.solid.mesh)
                     k.solid.row = gs::Runs::kind(*k.solid.mesh, *k.solid.looks);
-                k.joined.mesh = may && stock_.joins ? gs::join_parts(k.solid.mesh ? *k.solid.mesh : *k.mesh, k.joined.looks, now_->texels, k.joined.turned, stock_.sheets ? &now_->sheets : nullptr) : nullptr;
+                if (may && stock_.joins && k.mesh->pairs == 1)
+                    k.joined = gs::join_pairs(*k.mesh, *k.looks, now_->texels, stock_.solids);
+                else
+                    k.joined.mesh = may && stock_.joins ? gs::join_parts(k.solid.mesh ? *k.solid.mesh : *k.mesh, k.joined.looks, now_->texels, k.joined.turned, stock_.sheets ? &now_->sheets : nullptr) : nullptr;
                 if (k.joined.mesh)
                     k.joined.row = gs::Runs::kind(*k.joined.mesh, *k.joined.looks);
                 k.faded = {}, k.tried = !may;
@@ -399,7 +402,7 @@ struct GamePicture::Told final : gs::ModelSink {
             std::vector<gs::EyeBox> eyes(stage.eyes.size());
             for (size_t k = 0; k < eyes.size(); k++)
                 std::copy(std::begin(stage.eyes[k].low), std::end(stage.eyes[k].low), eyes[k].low), std::copy(std::begin(stage.eyes[k].high), std::end(stage.eyes[k].high), eyes[k].high);
-            of.still_ = std::make_unique<gs::Runs::Still>(std::move(list), std::move(eyes), of.stock_.sheets, of.stock_.packs);
+            of.still_ = std::make_unique<gs::Runs::Still>(std::move(list), std::move(eyes), of.stock_.sheets, of.stock_.packs, stage.walks);
             return true;
         }
         if (const gs::Runs::Row* const row = of.still_->some())

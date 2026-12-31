@@ -244,10 +244,32 @@ size_t Geometry::row(std::span<const Model> list, size_t k) {
     p.id = ++instance_;
     std::memcpy(p.clip, f.clip, sizeof p.clip);
     p.scroll[0] = m.at.scroll[0], p.scroll[1] = m.at.scroll[1], p.fog = m.at.fog, p.fog_by_w = m.at.fog_by_w, p.alpha = m.at.alpha, p.turned = m.at.turned, p.lit = &m.at;
+    const MeshPlace own = p; // in the GS's coordinates
     Gs::to_window(p, gs_.window());
+    ModelAt lit; // the row as one model
+    if (f.back) {
+        const ModelAt& of = list[k + f.shaded].at;
+        lit = of;
+        const auto rows = [&](const float (&from)[4][4], float (&to)[4][4], u32 n) {
+            for (u32 r = 0; r < n; r++)
+                for (u32 c = 0; c < 4; c++)
+                    to[r][c] = f.back[r][0] * from[0][c] + f.back[r][1] * from[1][c] + f.back[r][2] * from[2][c] + (r == 3 ? from[3][c] : 0);
+        };
+        rows(of.world, lit.world, 4), rows(of.view, lit.view, 3);
+        for (u32 r = 0; r < 3; r++)
+            for (u32 c = 0; c < 4; c++)
+                lit.lamps[r][c] = f.back[r][0] * of.lamps[0][c] + f.back[r][1] * of.lamps[1][c] + f.back[r][2] * of.lamps[2][c];
+        std::memcpy(lit.clip, f.clip, sizeof lit.clip);
+        for (size_t j = k; j < k + f.models; j++)
+            lit.cut |= list[j].at.cut;
+        p.lit = &lit;
+    }
     T4R_PROBE(kWhole);
     for (const u16 n : f.parts)
-        gs_.whole(f.looks[n], *f.mesh, f.mesh->parts[n], p);
+        if (const MeshPart& part = f.mesh->parts[n]; part.shade < 0 || (gs_.shades(f.mesh->shades[size_t(part.shade)]) && !cut_before_shade(*f.mesh, part, own, lit)))
+            gs_.whole(f.looks[n], *f.mesh, part, p);
+        else
+            gs_.mesh(f.looks[n], *f.mesh, part, own, lit, false);
     for (size_t j = k; j < k + f.models; j++) { // the double buffer as their packets leave it
         const u32 buffer[2] = {0x03000000 | list[j].mesh->base, 0x02000000 | list[j].mesh->offset};
         feed(reinterpret_cast<const u8*>(buffer), sizeof buffer), turns(list[j].mesh->calls);

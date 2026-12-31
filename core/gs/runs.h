@@ -1,7 +1,8 @@
 #pragma once
 
 // Neighbours in a stage's list that stand still to each other, as one mesh: a row that is drawn alike (the airport's lamps), which is one draw then, with
-// nothing in another order; or solid things of any looks, a draw for each look, for the nearest shows in whatever order they come. They are found in the
+// nothing in another order; or solid things of any looks, a draw for each look, for the nearest shows in whatever order they come; the gloss on some of them
+// (Mesh::shades) comes after all that is solid. They are found in the
 // fight itself: a row that came the same way in some frames is made into a mesh, each of its models moved to where it stands from the first one. From then
 // on what a frame has of the row is looked up in it, and any stretch of it can be drawn. A row grows when others of it come into the picture.
 //
@@ -34,6 +35,8 @@ class Runs {
         const std::shared_ptr<const Material>* looks = nullptr; // of each part
         std::span<const u16> parts; // those with something to draw
         float clip[4][4]; // where it is
+        size_t shaded = ~size_t(0); // the first of `models` with a shade, and from the row's own space to its: the shade's matrices are of that one's
+        const float (*back)[4] = nullptr;
     };
     static u64 kind(const Mesh& mesh, const Looks& looks); // Model::row: those of the same can be in a row, if they are placed alike
     void frame(); // one is done
@@ -42,7 +45,7 @@ class Runs {
     struct Row;
     class Still {
       public:
-        Still(std::vector<Model> list, std::vector<EyeBox> eyes, bool sheets, bool packs) : list_(std::move(list)), eyes_(std::move(eyes)), use_sheets_(sheets) { sheets_.packs = packs; }
+        Still(std::vector<Model> list, std::vector<EyeBox> eyes, bool sheets, bool packs, bool walks = false) : list_(std::move(list)), eyes_(std::move(eyes)), walks_(walks), use_sheets_(sheets) { sheets_.packs = packs; }
         const Row* some(); // one more; null: that was all
         std::vector<std::unique_ptr<Row>> rows;
         static const std::vector<std::shared_ptr<const Material>>& looks(const Row& r) { return r.looks; }
@@ -51,6 +54,7 @@ class Runs {
         std::vector<Model> list_;
         size_t next_ = 0;
         std::vector<EyeBox> eyes_;
+        bool walks_; // StillModels::walks
         bool use_sheets_;
         Sheets sheets_;
         SolidTexels texels_;
@@ -92,6 +96,8 @@ class Runs {
                 if (!is)
                     break;
                 one = next;
+                if (!f.back && !ones[one].mesh->shades.empty())
+                    f.shaded = j - k, f.back = ones[one].back;
                 if (const auto all = eye.of(ones[one].box); all != PartSight::kNone) {
                     low = std::min(low, one), high = one;
                     if (!r.still)
