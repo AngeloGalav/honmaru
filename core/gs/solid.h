@@ -4,6 +4,7 @@
 // behind them. Those are taken out, and drawn once as they are: the same picture, and a graphics chip need not look behind them.
 
 #include <array>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -30,11 +31,18 @@ class SolidTexels {
         bool none = false, all = false; // all of them can; none can
     };
     const Mask& of(const Material& m); // it has a texture of indices; good until the next call
-    void clear() { masks_ = {}; }
+    bool thin(const Material& m);      // the same; whether what is neither there nor not is next to one of those, but for a few texels
+    void clear() { masks_ = {}, thin_.clear(); }
 
   private:
-    std::array<Mask, 8> masks_;
+    struct Thin {
+        std::shared_ptr<const Texture> tex; // kept, for its address is what it is known by
+        std::shared_ptr<const std::array<u32, 256>> colours;
+        bool is;
+    };
+    std::array<Mask, 24> masks_;
     u32 next_ = 0;
+    std::map<std::pair<const void*, const void*>, Thin> thin_;
 };
 // Of a stage's model with all its materials, none null. It holds where the model shows whole: with an alpha of its own (ModelAt::alpha) nothing is solid.
 Solid split_solid(const Mesh& mesh, const Looks& looks, SolidTexels& texels);
@@ -42,7 +50,9 @@ Solid split_solid(const Mesh& mesh, const Looks& looks, SolidTexels& texels);
 // A part that hides all that is behind it, and leaves its depth, at every texel it can touch; `blended`: also one the game blends, where the blend only puts it there.
 bool opaque(const Mesh& mesh, const MeshPart& part, const Material& look, SolidTexels& texels, bool blended = false);
 // A part that is there or not: its texture hides all behind it or nothing, but for a soft edge one texel wide, which leaves no depth.
-bool cut_out(const Mesh& mesh, const MeshPart& part, const Material& look);
+bool cut_out(const Mesh& mesh, const MeshPart& part, const Material& look, SolidTexels& texels);
+// Whether at most one texel in 32 is neither 0 nor one and has none of those round it.
+bool thin_edges(const Texture& tex, const std::array<u32, 256>& colours);
 // The same of its depth only, however it is blended: at every texel its alpha is one and passes the test.
 bool leaves_all(const Mesh& mesh, const MeshPart& part, const Material& look, SolidTexels& texels);
 

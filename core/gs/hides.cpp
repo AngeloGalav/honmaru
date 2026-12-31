@@ -19,7 +19,7 @@ D3 cross(D3 a, D3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x
 // All the lines from an eye to a place on q fill the hull of the two, so p is before some of q where it meets that hull. A direction that has the two apart is looked for
 // (Gilbert, Johnson and Keerthi's way, on the differences of their corners): one that is found is the proof; if there is none in so many steps they are said to meet.
 bool hides(const float (&p)[3][3], const float (&q)[3][3], const EyeBox& eyes, float slack) {
-    D3 a[3], b[11];
+    D3 a[3], b[3];
     const float mid[3] = {(p[0][0] + p[1][0] + p[2][0]) / 3, (p[0][1] + p[1][1] + p[2][1]) / 3, (p[0][2] + p[1][2] + p[2][2]) / 3};
     const auto from = [&](const float (&at)[3]) { return D3{double(at[0]) - mid[0], double(at[1]) - mid[1], double(at[2]) - mid[2]}; };
     for (u32 k = 0; k < 3; k++) {
@@ -27,18 +27,17 @@ bool hides(const float (&p)[3][3], const float (&q)[3][3], const EyeBox& eyes, f
         const double l = std::sqrt(dot(o, o)), by = l > 2 * slack ? 1 - slack / l : 0.5;
         a[k] = {o.x * by, o.y * by, o.z * by}, b[k] = from(q[k]);
     }
-    for (u32 k = 0; k < 8; k++) {
-        const float at[3] = {(k & 1 ? eyes.high : eyes.low)[0], (k & 2 ? eyes.high : eyes.low)[1], (k & 4 ? eyes.high : eyes.low)[2]};
-        b[3 + k] = from(at);
-    }
+    const D3 low = from(eyes.low), high = from(eyes.high);
     const auto far = [&](D3 d) {
         D3 x = a[0], y = b[0];
         for (u32 k = 1; k < 3; k++)
             if (dot(a[k], d) > dot(x, d))
                 x = a[k];
-        for (u32 k = 1; k < 11; k++)
+        for (u32 k = 1; k < 3; k++)
             if (dot(b[k], d) < dot(y, d))
                 y = b[k];
+        if (const D3 corner = {d.x < 0 ? high.x : low.x, d.y < 0 ? high.y : low.y, d.z < 0 ? high.z : low.z}; dot(corner, d) < dot(y, d)) // the box's
+            y = corner;
         return sub(x, y);
     };
     D3 s[4], d = sub(a[0], b[0]);

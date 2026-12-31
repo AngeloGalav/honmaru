@@ -258,6 +258,32 @@ bool hides(const Face& p, const Face& q, const EyeBox& eyes, float slack) {
 
 // Whether some eye may see a face of `a` in front of one of `b`; `eyes`: the boxes they are in, null: anywhere.
 bool before(const Flat& a, const Flat& b, float slack, const std::vector<EyeBox>* eyes) {
+    // From which boxes a face shows, a bit each.
+    const auto from = [&](const Flat& of) {
+        std::vector<u32> all(eyes ? of.faces.size() : 0, ~0u);
+        for (size_t k = 0; k < all.size() && !of.both; k++)
+            for (size_t e = all[k] = 0; e < eyes->size(); e++)
+                all[k] |= u32(seen(of.faces[k], (*eyes)[e])) << e;
+        return all;
+    };
+    const std::vector<u32> from_a = from(a), from_b = from(b);
+    const auto hidden = [&](size_t i, size_t j) {
+        const u32 both = from_a[i] & from_b[j] & u32((u64(1) << eyes->size()) - 1);
+        if (both == 0)
+            return false;
+        if ((both & (both - 1)) != 0) { // several: mostly there is none in the box round them
+            EyeBox all{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
+            for (size_t e = 0; e < eyes->size(); e++)
+                for (u32 c = 0; both >> e & 1 && c < 3; c++)
+                    all.low[c] = std::min(all.low[c], (*eyes)[e].low[c]), all.high[c] = std::max(all.high[c], (*eyes)[e].high[c]);
+            if (!hides(a.faces[i], b.faces[j], all, slack))
+                return false;
+        }
+        for (size_t e = 0; e < eyes->size(); e++)
+            if (both >> e & 1 && hides(a.faces[i], b.faces[j], (*eyes)[e], slack))
+                return true;
+        return false;
+    };
     for (const Face& p : a.faces)
         for (const Face& q : b.faces) {
             float low = 1e30f, high = -1e30f, low2 = 1e30f, high2 = -1e30f;
@@ -266,7 +292,7 @@ bool before(const Flat& a, const Flat& b, float slack, const std::vector<EyeBox>
                 low = std::min(low, d), high = std::max(high, d), low2 = std::min(low2, e), high2 = std::max(high2, e);
             }
             // An eye that sees p's shown side has q behind it only if some of q is below p; and p is before q only if some of p is on the side q shows.
-            if ((low < -slack || (a.both && high > slack)) && (high2 > slack || (b.both && low2 < -slack)) && (!eyes || std::any_of(eyes->begin(), eyes->end(), [&](const EyeBox& e) { return (a.both || seen(p, e)) && (b.both || seen(q, e)) && hides(p, q, e, slack); })))
+            if ((low < -slack || (a.both && high > slack)) && (high2 > slack || (b.both && low2 < -slack)) && (!eyes || hidden(size_t(&p - a.faces.data()), size_t(&q - b.faces.data()))))
                 return true;
         }
     return false;
@@ -356,7 +382,7 @@ std::shared_ptr<const Mesh> join_once(const Mesh& mesh, std::shared_ptr<const Lo
     for (size_t k = 0; k < n; k++) {
         const MeshPart& p = mesh.parts[k];
         Flat& f = flat[k];
-        f.opaque = opaque(mesh, p, *(*looks)[k], texels, true), f.cut = !f.opaque && cut_out(mesh, p, *(*looks)[k]), f.both = p.both_sides, f.plain = (*looks)[k]->depth == 2 && !(*looks)[k]->screen && !(*looks)[k]->kept;
+        f.opaque = opaque(mesh, p, *(*looks)[k], texels, true), f.cut = !f.opaque && cut_out(mesh, p, *(*looks)[k], texels), f.both = p.both_sides, f.plain = (*looks)[k]->depth == 2 && !(*looks)[k]->screen && !(*looks)[k]->kept;
         for (u32 at = p.first; at < p.first + p.count; at += 3) {
             Face& t = f.faces.emplace_back();
             for (u32 j = 0; j < 3; j++) {

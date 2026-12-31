@@ -48,24 +48,18 @@ bool Sheet::lay(std::vector<Piece>& pieces, int& w, int& h) {
 
 // The colours of one more piece, each as it is or as one that is there and next to the same. False: there are too many.
 bool Sheet::colour(Piece& p, std::vector<u32>& colours, int near) {
+    SheetColours have;
+    for (const u32 c : colours)
+        have.add(c);
     for (size_t i = 0; i < 256; i++) {
         if (!p.used[i])
             continue;
         const u32 c = (*p.look->colours)[i];
-        size_t best = size_t(std::find(colours.begin(), colours.end(), c) - colours.begin());
-        if (best == colours.size() && near) {
-            int least = 4 * near;
-            for (size_t k = 0; k < colours.size(); k++) {
-                const u32 d = colours[k];
-                const int a = std::abs(int(c & 255) - int(d & 255)), b = std::abs(int(c >> 8 & 255) - int(d >> 8 & 255)), e = std::abs(int(c >> 16 & 255) - int(d >> 16 & 255));
-                if (((c ^ d) >> 24 == 0) & (a <= near) & (b <= near) & (e <= near) && a + b + e < least)
-                    best = k, least = a + b + e;
-            }
-        }
-        if (best == colours.size()) {
+        const size_t best = have.nearest(c, near);
+        if (best == have.n) {
             if (best == 256)
                 return false;
-            colours.push_back(c);
+            colours.push_back(c), have.add(c);
         }
         p.to[i] = u8(best);
     }

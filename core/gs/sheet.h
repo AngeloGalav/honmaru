@@ -5,6 +5,7 @@
 // filter; and the sheet has the 256 colours of all: where they are more, those that differ by next to nothing become one. Where that will not do either it is
 // packed in full colour, for a painter that takes that (gs/pack.h).
 
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <vector>
@@ -15,6 +16,33 @@ namespace t4r::gs {
 
 struct Reach { // what is used of a texture, in texels and past its edges too: from, and up to but without
     int u0 = 0, v0 = 0, u1 = 0, v1 = 0;
+};
+
+// The colours of a sheet so far, a channel at a time: all of them are compared with another at once.
+struct SheetColours {
+    alignas(16) u8 r[256], g[256], b[256], a[256];
+    size_t n = 0;
+    void add(u32 c) { r[n] = u8(c), g[n] = u8(c >> 8), b[n] = u8(c >> 16), a[n] = u8(c >> 24), n++; }
+    // The first of those that differ least from `c`, by at most `near` in a channel and not in the alpha; n: there is none.
+    size_t nearest(u32 c, int near) const {
+        if (n == 0)
+            return n;
+        const u8 cr = u8(c), cg = u8(c >> 8), cb = u8(c >> 16), ca = u8(c >> 24), most = u8(near);
+        alignas(16) u8 off[256];
+        const size_t all = (n + 15) & ~size_t(15);
+        for (size_t at = 0; at < all; at += 16)
+            for (size_t k = at; k < at + 16; k++) {
+                const u8 x = u8(std::max(r[k], cr) - std::min(r[k], cr)), y = u8(std::max(g[k], cg) - std::min(g[k], cg)), z = u8(std::max(b[k], cb) - std::min(b[k], cb));
+                const u8 worst = std::max(std::max(x, y), std::max(z, u8(a[k] == ca ? 0 : 255)));
+                off[k] = worst > most ? u8(255) : u8(x + y + z);
+            }
+        std::fill(off + n, off + all, u8(255));
+        u8 least = 255;
+        for (size_t at = 0; at < all; at += 16)
+            for (size_t k = at; k < at + 16; k++)
+                least = std::min(least, off[k]);
+        return least == 255 ? n : size_t(std::find(off, off + n, least) - off);
+    }
 };
 
 class Sheets;

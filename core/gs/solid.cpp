@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <map>
 
@@ -38,6 +39,16 @@ bool passes(const Material& m) {
     }
 }
 
+// The next whole numbers, as floor and ceil have them; of numbers that fit.
+int down(float v) {
+    const int is = int(v);
+    return is - (float(is) > v);
+}
+int up(float v) {
+    const int is = int(v);
+    return is + (float(is) < v);
+}
+
 // Whether every texel the triangle can touch has the whole alpha.
 bool solid(const Material& m, const SolidTexels::Mask& mask, const MeshCorner* const (&c)[3]) {
     float x[3], y[3];
@@ -56,6 +67,8 @@ bool solid(const Material& m, const SolidTexels::Mask& mask, const MeshCorner* c
     if (mask.none || (piece && ((turn & m.u.lo) != 0 || (base & m.u.lo) != 0)))
         return false;
     const Texture& t = *m.tex;
+    if (mask.all && m.u.mode < 2 && m.v.mode < 2 && t.x0 == 0 && t.y0 == 0 && t.w >= m.u.size && t.h >= m.v.size)
+        return true; // there is no other wherever it is
     // Some texels from one to another of a row of the texture.
     const auto clear = [&](int row, int from, int to) {
         from -= t.x0, to -= t.x0;
@@ -71,7 +84,7 @@ bool solid(const Material& m, const SolidTexels::Mask& mask, const MeshCorner* c
             good = bits[k] == 0;
         return good;
     };
-    const int y0 = int(std::floor(std::min({y[0], y[1], y[2]}) - 0.5f - kReach)), y1 = int(std::ceil(std::max({y[0], y[1], y[2]}) - 0.5f + kReach));
+    const int y0 = down(std::min({y[0], y[1], y[2]}) - 0.5f - kReach), y1 = up(std::max({y[0], y[1], y[2]}) - 0.5f + kReach);
     for (int v = y0; v <= y1; v++) {
         // Where the triangle is between two lines, as far as this row is seen from.
         const float top = float(v) + 0.5f - kReach, bottom = float(v) + 0.5f + kReach;
@@ -81,13 +94,14 @@ bool solid(const Material& m, const SolidTexels::Mask& mask, const MeshCorner* c
             const float from = std::max(std::min(y[k], y[n]), top), to = std::min(std::max(y[k], y[n]), bottom);
             if (from > to)
                 continue;
-            const auto at = [&](float line) { return y[n] == y[k] ? x[k] : x[k] + (x[n] - x[k]) * ((line - y[k]) / (y[n] - y[k])); };
-            for (const float p : {at(from), at(to), y[n] == y[k] ? x[n] : at(to)})
-                lo = std::min(lo, p), hi = std::max(hi, p);
+            const bool level = y[n] == y[k];
+            const auto at = [&](float line) { return x[k] + (x[n] - x[k]) * ((line - y[k]) / (y[n] - y[k])); };
+            const float a = level ? x[k] : at(from), b = level ? x[n] : at(to);
+            lo = std::min({lo, a, b}), hi = std::max({hi, a, b});
         }
         if (lo > hi)
             continue;
-        const int u0 = int(std::ceil(lo - 0.5f - kReach)), u1 = int(std::floor(hi - 0.5f + kReach)), row = m.v(v) - t.y0;
+        const int u0 = up(lo - 0.5f - kReach), u1 = down(hi - 0.5f + kReach), row = m.v(v) - t.y0;
         if (row < 0 || row >= t.h)
             return false;
         if (m.u.mode == 1 || m.u.mode == 2) {
@@ -118,32 +132,62 @@ const SolidTexels::Mask& SolidTexels::of(const Material& m) {
         see[i] = (*m.colours)[i] >> 24 != kWhole;
     const u8* from = t.idx.data();
     size_t seen = 0;
+    u32* to = k.bits.data();
     for (int y = 0; y < t.h; y++)
-        for (int x = 0; x < t.w; x++) {
-            const u32 is = see[*from++];
-            seen += is, k.bits[size_t(y) * k.stride + size_t(x >> 5)] |= is << (x & 31);
+        for (int x = 0; x < t.w; x += 32) {
+            u32 bits = 0;
+            for (int n = std::min(32, t.w - x), i = 0; i < n; i++)
+                bits |= u32(see[*from++]) << i;
+            seen += size_t(std::popcount(bits)), *to++ = bits;
         }
     k.none = seen == size_t(t.w) * size_t(t.h), k.all = seen == 0;
     return k;
 }
 
-bool cut_out(const Mesh& mesh, const MeshPart& part, const Material& m) {
+bool thin_edges(const Texture& t, const std::array<u32, 256>& colours) {
+    const size_t w = size_t(t.w), h = size_t(t.h), words = (w + 31) / 32;
+    if (w == 0 || h == 0)
+        return true;
+    std::array<u8, 256> soft;
+    for (size_t i = 0; i < 256; i++)
+        soft[i] = colours[i] >> 24 != 0 && colours[i] >> 24 != kWhole;
+    // A bit for each texel, ones all round; then those that are still ones with their neighbours of the row.
+    std::vector<u32> rows((h + 2) * words, ~0u);
+    const u8* from = t.idx.data();
+    for (size_t y = 1; y <= h; y++) {
+        u32* const row = &rows[y * words];
+        for (size_t x = 0; x < w; x += 32) {
+            u32 bits = 0;
+            const size_t n = std::min<size_t>(32, w - x);
+            for (size_t k = 0; k < n; k++)
+                bits |= u32(soft[*from++]) << k;
+            row[x / 32] = n < 32 ? bits | ~0u << n : bits;
+        }
+        u32 before = ~0u;
+        for (size_t k = 0; k < words; k++) {
+            const u32 is = row[k], after = k + 1 < words ? row[k + 1] : ~0u;
+            row[k] = is & (is << 1 | before >> 31) & (is >> 1 | after << 31), before = is;
+        }
+    }
+    const u32 last = w % 32 ? ~0u >> (32 - w % 32) : ~0u;
+    size_t inside = 0;
+    for (size_t y = 1; y <= h; y++)
+        for (size_t k = 0; k < words; k++)
+            inside += size_t(std::popcount(rows[(y - 1) * words + k] & rows[y * words + k] & rows[(y + 1) * words + k] & (k + 1 == words ? last : ~0u)));
+    return inside * 32 <= w * h;
+}
+
+bool SolidTexels::thin(const Material& m) {
+    const auto [e, first] = thin_.try_emplace({m.tex.get(), m.colours.get()});
+    if (first)
+        e->second = {m.tex, m.colours, thin_edges(*m.tex, *m.colours)};
+    return e->second.is;
+}
+
+bool cut_out(const Mesh& mesh, const MeshPart& part, const Material& m, SolidTexels& texels) {
     if (fate(m) != Fate::drawn || !m.own_alpha || m.depth != 2 || !m.tested || (m.test != 4 && m.test != 5) || m.least != kWhole || part.low != kWhole || part.high != kWhole || mesh.bones)
         return false;
-    const Texture& t = *m.tex;
-    const auto alpha = [&](int x, int y) { return (*m.colours)[t.idx[size_t(y) * size_t(t.w) + size_t(x)]] >> 24; };
-    size_t inside = 0;
-    for (int y = 0; y < t.h; y++)
-        for (int x = 0; x < t.w; x++) {
-            if (const u32 a = alpha(x, y); a == 0 || a == kWhole)
-                continue;
-            bool edge = false;
-            for (int v = std::max(0, y - 1); v <= std::min(int(t.h) - 1, y + 1) && !edge; v++)
-                for (int u = std::max(0, x - 1); u <= std::min(int(t.w) - 1, x + 1) && !edge; u++)
-                    edge = alpha(u, v) == 0 || alpha(u, v) == kWhole;
-            inside += !edge;
-        }
-    return inside * 32 <= size_t(t.w) * size_t(t.h);
+    return texels.thin(m);
 }
 
 bool opaque(const Mesh& mesh, const MeshPart& part, const Material& m, SolidTexels& texels, bool blended) {
