@@ -57,16 +57,15 @@ The default is no: nothing changes for a painter that does not ask.
 ## Fighters in few meshes (`Painter::joins`, 2026-12-27)
 
 A fighter's thirty batches come as some ten meshes, their parts of one look as one part (`core/gs/join.h`): the same corners and triangles, still at most 20 bones a mesh, so a painter has nothing to change. The parts of one mesh follow each other, the first first, as those of a
-A person of the crowd (`Mesh::pairs` 1) that shows whole comes with its parts of one look as one, too, the solid ones without a blend (`DrawState::layer`) if the painter says yes to `solids()`.
 batch did. The order is another one: what hides all behind it first, then what lies on the very same triangles (a shine, a second solid layer), then the rest in the game's order. `joins()` answering no brings the batches back.
+A person of the crowd (`Mesh::pairs` 1) that shows whole comes with its parts of one look as one, too, the solid ones without a blend (`DrawState::layer`) if the painter says yes to `solids()`.
 
 A stage's model that shows whole and is not turned comes with its parts of one look joined too (`join_parts`), where no view can show which was drawn first (but for single pixels at seams in the far background): it is another mesh with another id, the same corners, and fewer parts. The Vita's recorder steps the depth by how many blended
 layers a model had so far; with fewer of them, edges where two far surfaces are nearly as deep move by two or three pixels.
 
 A painter that answers yes to `joins()` and `leaves_out()` also gets neighbouring models of a stage as one mesh (`core/gs/runs.h`). **Of such a mesh each frame draws another stretch**: same id, same corners and order, same place of the part in `Mesh::parts`, but another `first` and `count`. So go by the part you are given, and keep nothing that
-Such a mesh may have parts with a shade (`MeshPart::shade`), the gloss on some of its models. They come after the solid parts they lie on, and `MeshPlace::lit` is the row's own then: its matrices go with the mesh's places and normals.
-
 hangs on a part's `first` or `count` from when the mesh came. A mesh that grows comes anew with a new id, one in four frames at the most.
+Such a mesh may have parts with a shade (`MeshPart::shade`), the gloss on some of its models. They come after the solid parts they lie on, and `MeshPlace::lit` is the row's own then: its matrices go with the mesh's places and normals.
 
 A painter that answers yes to `sheets()` (the default) also gets parts of one model that differ only in their texture as one part, theirs on one texture (`core/gs/sheet.h`). To it that is a texture like any other: 8 bits a texel, up to 256 by 256, both sides powers of two, clamped. `prepare()` tells of the sheet in place of the textures on it.
 
