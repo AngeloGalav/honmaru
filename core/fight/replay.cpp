@@ -489,22 +489,59 @@ static u32 debris_node(std::span<u8> ram, StepCall call, u32 rec, u32 piece, u32
 }
 
 // The middle of a piece in the world: its own point (+0x84) through its matrix.
-static void piece_middle(std::span<u8> ram, u32 own) {
-    const u32 middle = rd32(ram, own + 0x84);
-    F to[3];
-    for (u32 k = 0; k < 3; k++)
-        to[k] = ee::madd(ee::madd(ee::madd(real(ram, own + 4 * k) * real(ram, middle), real(ram, own + 0x10 + 4 * k), real(ram, middle + 4)),
-                                  real(ram, own + 0x20 + 4 * k), real(ram, middle + 8)), real(ram, own + 0x30 + 4 * k), F::raw(kOne));
-    for (u32 k = 0; k < 3; k++)
-        put(ram, own + 0x50 + 4 * k, to[k]);
-    wr32(ram, own + 0x5C, kOne);
+static void piece_middle(std::span<u8> ram, u32 own, const vec::Mat& m) {
+    const vec::V4 middle = vec::load(ram, rd32(ram, own + 0x84));
+    vec::V4 to{{0, 0, 0, kOne}};
+    for (u32 k = 0; k < 3; k++) {
+        const auto by = [&](u32 row) { return F::raw(m[row].v[k]); };
+        to.v[k] = (ee::madd(ee::madd(by(0) * F::raw(middle.v[0]), by(1), F::raw(middle.v[1])), by(2), F::raw(middle.v[2])) + by(3)).bits; // times one
+    }
+    vec::store(ram, own + 0x50, to);
 }
 
-// The matrix at `m`: turned by the angles at `turn` (z, y, x).
-static void turn_by(std::span<u8> ram, u32 m, u32 turn) {
-    sdk::rot_z_compose(ram, m, m, rd32(ram, turn + 8));
-    sdk::rot_y_compose(ram, m, m, rd32(ram, turn + 4));
-    sdk::rot_x_compose(ram, m, m, rd32(ram, turn));
+// sdk::rot_z_compose, rot_y_compose and rot_x_compose, without the memory between them.
+struct Turn {
+    F s, c, back;
+    explicit Turn(u32 angle) {
+        const auto [sine, cosine] = sdk::vu0_sincos(angle);
+        s = F::raw(sine), c = F::raw(cosine), back = F::raw(0) - s;
+    }
+    void z(F& a, F& b) const { const F was = a; a = ee::madd(c * was, back, b), b = ee::madd(s * was, c, b); }
+    void y(F& a, F& c_) const { const F was = a; a = ee::madd(s * c_, c, was), c_ = ee::madd(c * c_, back, was); }
+    void x(F& b, F& c_) const { const F was = b; b = ee::madd(c * was, back, c_), c_ = ee::madd(s * was, c, c_); }
+};
+// The matrix turned by the angles at `turn` (z, y, x).
+static void turn_by(ByteSpan ram, vec::Mat& m, u32 turn) {
+    const Turn z(rd32(ram, turn + 8)), y(rd32(ram, turn + 4)), x(rd32(ram, turn));
+    for (vec::V4& row : m) {
+        F a = F::raw(row.v[0]), b = F::raw(row.v[1]), c = F::raw(row.v[2]);
+        z.z(a, b), y.y(a, c), x.x(b, c);
+        row.v[0] = a.bits, row.v[1] = b.bits, row.v[2] = c.bits;
+    }
+}
+// A flying piece's: of one size every way, and at `place`. It turns about two axes only, so most of what the turns multiply is nothing, and that need not be worked
+// out as long as the rest is something: then its sign shows nowhere. The same bits.
+static vec::Mat piece_matrix(ByteSpan ram, u32 size, u32 turn, u32 place) {
+    vec::Mat m = vec::identity();
+    for (u32 k = 0; k < 3; k++)
+        m[k].v[k] = size;
+    const vec::V4 to = vec::load(ram, place);
+    const auto plain = [](F v) { return ((v.bits >> 23) & 0xFF) - 87 < 80; }; // from 2^-40 to 2^40: no product of a few of them gets near nothing or the end
+    if (rd32(ram, turn + 8) == 0 && plain(F::raw(size)) && (to.v[0] << 1) && (to.v[1] << 1) && (to.v[2] << 1)) {
+        const Turn y(rd32(ram, turn + 4)), x(rd32(ram, turn)); // (the third's sine is nothing and its cosine one)
+        if (plain(y.s) && plain(y.c) && plain(x.s) && plain(x.c)) {
+            const F by = F::raw(size), zero = F::raw(0), deep = y.c * by;
+            const F once = F::raw(kOne) * by, side = y.back * once; // by that cosine: the console's product may be one less in its last place
+            m[0] = {{(y.c * once).bits, (x.back * side).bits, (x.c * side).bits, 0}};
+            m[1] = {{(y.s * zero + y.c * zero).bits, (x.c * once).bits, (x.s * once).bits, 0}};
+            m[2] = {{(y.s * by).bits, (x.back * deep).bits, (x.c * deep).bits, 0}};
+            m[3] = {{to.v[0], to.v[1], to.v[2], kOne}};
+            return m;
+        }
+    }
+    turn_by(ram, m, turn);
+    m[3] = vec::add3(m[3], to);
+    return m;
 }
 
 // A direction from two angles, `size` long.
@@ -540,9 +577,8 @@ static void debris_launch(std::span<u8> ram, StepCall call, u32 node, u32 sp) {
         const vec::V4 size = vec::load(ram, node + 0x30);
         row = vec::mul3(row, size);
     }
+    turn_by(ram, m, node + 0x40);
     vec::store_m(ram, sp, m);
-    turn_by(ram, sp, node + 0x40);
-    m = vec::load_m(ram, sp);
     vec::store(ram, node + 0x50, vec::add3(vec::vec_mat(m, vec::load(ram, node + 0x50)), vec::load(ram, node + 0x20)));
 
     const F a = some() * at(0x78), b = some() * at(0x78);
@@ -611,13 +647,9 @@ void debris_step(std::span<u8> ram, StepCall call, u32 node, u32 sp) {
         wr16(ram, node + 0x94, u16(rd16(ram, node + 0x94) + 1));
     }
     copy(ram, own + 0x74, node + 0x80, 4);
-    vec::Mat m = vec::identity();
-    for (u32 k = 0; k < 3; k++)
-        m[k].v[k] = rd32(ram, node + 0x88);
+    const vec::Mat m = piece_matrix(ram, rd32(ram, node + 0x88), node + 0x40, node + 0x50);
     vec::store_m(ram, own, m);
-    turn_by(ram, own, node + 0x40);
-    vec::add3_to(ram, own + 0x30, own + 0x30, node + 0x50);
-    piece_middle(ram, own);
+    piece_middle(ram, own, m);
     if (half(ram, node + 0x94) >= half(ram, node + 0x96))
         wr32(ram, node + 0x18, rd32(ram, node + 0x18) | 0x10000);
     out(0x23E9E8, {own});
@@ -649,7 +681,7 @@ void debris_still_step(std::span<u8> ram, StepCall call, u32 node) {
     put(ram, node + 0x80, light);
     wr16(ram, node + 0x94, time);
     put(ram, own + 0x74, light);
-    piece_middle(ram, own);
+    piece_middle(ram, own, vec::load_m(ram, own));
     if (s16(time) >= half(ram, node + 0x96))
         wr32(ram, node + 0x18, rd32(ram, node + 0x18) | 0x10000);
     out(0x23E9E8, {own});

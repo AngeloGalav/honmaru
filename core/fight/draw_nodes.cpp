@@ -985,6 +985,35 @@ struct FlocksBeside {
 };
 T4R_THREAD_LOCAL FlocksBeside s_flocks;
 
+// And the pieces of what broke, some eighty for a phone booth. The step made their list; until the next one nobody touches them.
+struct BrokenBeside {
+    gs::ModelSink* to = nullptr;
+    bool unseen = false, going = false;
+    std::span<u8> ram;
+    u32 root = 0, first = 0; // the list's own word for the first is cleared meanwhile
+    std::vector<u32> missed;
+
+    void work() {
+        const ee::Chopping chopping;
+        to->group(gs::ModelSink::kBroken);
+        PlainView view;
+        u32 last = root;
+        wr32(ram, root + 0x88, 0);
+        for (u32 node = first; node; node = rd32(ram, node + 0x8C)) {
+            ahead(ram, rd32(ram, node + 0x8C));
+            stage_object_update(ram, node, 0, {});
+            if (ram[node + 0xA4] == 0)
+                continue;
+            wr32(ram, last + 0x88, node), wr32(ram, node + 0x88, 0);
+            last = node;
+            if (!unseen && plain_node(ram, node, view, *to) == ~0u)
+                missed.push_back(node);
+        }
+        wr32(ram, root + 0xC4, last);
+    }
+};
+T4R_THREAD_LOCAL BrokenBeside s_broken;
+
 bool Beside::begin(std::span<u8> all) {
     ram = all, keeps = ahead, taken = false;
     for (u32 k = 0; k < 3; k++) {
@@ -1140,7 +1169,21 @@ bool stage_late_draw(std::span<u8> ram, u32 node) {
     return number != ~0u && (draw_model_mark(ram, number), true);
 }
 
-void draw_beside(gs::ModelSink* const* stage, gs::ModelSink* flocks) { s_beside.to = stage, s_flocks.to = flocks; }
+void draw_beside(gs::ModelSink* const* stage, gs::ModelSink* flocks, gs::ModelSink* broken) { s_beside.to = stage, s_flocks.to = flocks, s_broken.to = broken; }
+
+void broken_start(std::span<u8> ram, u32 root) {
+    BrokenBeside& it = s_broken;
+    const u32 first = rd32(ram, root + 0x8C);
+    if (!it.to || !s_beside.going || !s_models || exact_picture || first == 0 || !dispatch_unwatched())
+        return;
+    it.ram = ram, it.root = root, it.first = first, it.unseen = s_unseen, it.going = true, it.missed.clear();
+    t4r::side().start(Side::kBroken, 1, [&it](u32) { it.work(); });
+}
+bool broken_draw(std::span<u8> ram) {
+    if (s_broken.going)
+        draw_model_mark(ram, s_models->add_group(gs::ModelSink::kBroken));
+    return s_broken.going;
+}
 
 void stage_ahead_to(gs::ModelSink* const* stage) { s_beside.to_ahead = stage; }
 void stage_ahead(std::span<u8> ram) { stage_ahead_drop(), s_beside.begin_ahead(ram); }
@@ -1166,6 +1209,8 @@ void draw_beside_over(std::span<u8> ram, StepCall call) {
     s_beside.late.shown = false;
     if (std::exchange(s_flocks.going, false))
         t4r::side().over(Side::kFlocks), rest(s_flocks.missed);
+    if (std::exchange(s_broken.going, false))
+        t4r::side().over(Side::kBroken), rest(s_broken.missed);
     if (std::exchange(s_beside.going, false)) {
         t4r::side().over(Side::kStage), s_beside.link();
         for (u32 k = 0; s_beside.taken && k < s_beside.n; k++)

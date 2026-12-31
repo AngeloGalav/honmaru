@@ -220,6 +220,9 @@ void Geometry::marked(u32 number) {
             draw(groups[m.strength][m.prim]);
     } else if (m.what != Model::kGroup)
         draw(m);
+    else if (m.strength == ModelSink::kBroken) // none of them lies still: no rows
+        for (const Model& one : groups[m.strength])
+            draw(one);
     else
         for (size_t k = 0; k < groups[m.strength].size();) {
             const size_t n = row(groups[m.strength], k);

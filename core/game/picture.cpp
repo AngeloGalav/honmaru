@@ -119,7 +119,7 @@ u32 GamePicture::Models::add_flat(const gs::FlatLook& look, std::span<const gs::
         return ~0u;
     const auto held = hold();
     if (adds(look) && strength(look) != kWhole)
-        if (const auto made = flat_look(at_one(look), corners); made && fits(corners))
+        if (const auto made = flat_look(at_one(look), corners); made && fits(flat_of(at_one(look)), corners))
             return put_flat(made, look, corners, strength(look));
     const auto made = flat_look(look, corners);
     return made ? put_flat(made, look, corners, kWhole) : ~0u;
@@ -127,8 +127,9 @@ u32 GamePicture::Models::add_flat(const gs::FlatLook& look, std::span<const gs::
 
 // Its material, or null: the texture is none of these images.
 std::shared_ptr<const gs::Material> GamePicture::Models::flat_look(const gs::FlatLook& look, std::span<const gs::FlatCorner> corners) {
-    if (same_flat(look))
-        return flat_.made;
+    Flat& flat = flat_of(look);
+    if (same_flat(flat, look))
+        return flat.made;
     gs::MeshPart part; // as a model's header has them
     const auto put = [&](u32 k, u64 value, u32 reg) { part.head[k][0] = u32(value), part.head[k][1] = u32(value >> 32), part.head[k][2] = reg; };
     put(0, 0, 0xE68E), put(1, look.blend, 0x42), put(2, look.edges, 0), put(3, look.texture, 0), put(4, look.test, 0x47);
@@ -139,20 +140,20 @@ std::shared_ptr<const gs::Material> GamePicture::Models::flat_look(const gs::Fla
         const float s = look.prim & 0x100 ? c.s / wide : c.s / c.q, t = look.prim & 0x100 ? c.t / high : c.t / c.q;
         used[0][0] = std::min(used[0][0], s), used[0][1] = std::max(used[0][1], s), used[1][0] = std::min(used[1][0], t), used[1][1] = std::max(used[1][1], t);
     }
-    flat_.made = nullptr, flat_.under.clear(), flat_.top = 0;
+    flat.made = nullptr, flat.under.clear(), flat.top = 0;
     bool cut = false;
-    auto made = now_->images.material(part, flat_.under, used, &cut);
+    auto made = now_->images.material(part, flat.under, used, &cut);
     if (!made || made->shadow)
         return nullptr;
     if (adds(look))
-        flat_.top = brightest(*made);
+        flat.top = brightest(*made);
     if (!cut) // else it goes by these corners
-        flat_.look = look, flat_.of = now_, now_->images.made(flat_.under), flat_.made = made;
+        flat.look = look, flat.of = now_, now_->images.made(flat.under), flat.made = made;
     return made;
 }
 
 // Whether the texture's light on these corners stays within one: what is over is cut off before the strength counts.
-bool GamePicture::Models::fits(std::span<const gs::FlatCorner> corners) const { return (flat_.top * brightest(corners)) >> 7 <= 255; }
+bool GamePicture::Models::fits(const Flat& flat, std::span<const gs::FlatCorner> corners) { return (flat.top * brightest(corners)) >> 7 <= 255; }
 
 u32 GamePicture::Models::put_flat(std::shared_ptr<const gs::Material> made, const gs::FlatLook& look, std::span<const gs::FlatCorner> corners, u32 by) {
     auto& m = to->emplace_back();
@@ -168,12 +169,17 @@ bool GamePicture::Models::more_flat(u32 number, const gs::FlatLook& look, std::s
     const auto held = hold();
     if (number >= to->size())
         return false;
-    const bool lit = adds(look) && strength(look) != kWhole && same_flat(at_one(look)) && fits(corners);
-    if (!lit && !same_flat(look))
+    Flat* flat = nullptr;
+    bool lit = false;
+    if (adds(look) && strength(look) != kWhole) {
+        const gs::FlatLook one = at_one(look);
+        flat = &flat_of(one), lit = same_flat(*flat, one) && fits(*flat, corners);
+    }
+    if (!lit && !same_flat(*(flat = &flat_of(look)), look))
         return false;
     auto& m = (*to)[number];
     // What draws with the picture so far sees the one before it.
-    if (m.what != gs::Geometry::Model::kFlat || m.look != flat_.made || m.look->screen || m.look->kept)
+    if (m.what != gs::Geometry::Model::kFlat || m.look != flat->made || m.look->screen || m.look->kept)
         return false;
     if (lit)
         add_lit(m.corners, corners, strength(look));
@@ -527,12 +533,12 @@ bool GamePicture::pass(std::span<u8> ram) {
     fight::draw_unseen(true);
     gs::ModelSink* nobody[gs::ModelSink::kPieces];
     std::fill(std::begin(nobody), std::end(nobody), &none);
-    fight::draw_beside(helped ? nobody : nullptr, helped ? &none : nullptr);
+    fight::draw_beside(helped ? nobody : nullptr, helped ? &none : nullptr, helped ? &none : nullptr);
     fight::draw_models_to(&none);
     fight::draw_list_open(true);
     fight::draw_frame(ram, fight::hook_call_f);
     fight::draw_list_open(false);
-    fight::draw_models_to(nullptr), fight::draw_beside(nullptr, nullptr);
+    fight::draw_models_to(nullptr), fight::draw_beside(nullptr, nullptr, nullptr);
     fight::draw_unseen(false);
     fight::stage_ahead_drop();
     return true;
@@ -594,14 +600,14 @@ void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {
     l.models.clear();
     stage_.to = &l.models, stage_.owner(0);
     let_go(l.groups);
-    flocks_.groups = rigs_[0].groups = rigs_[1].groups = l.groups, stock_.set(stock_.shared, helped), stock_.made_for(cv.painter());
-    fight::draw_beside(models && helped ? pieces_to_ : nullptr, models && helped ? &flocks_ : nullptr);
+    flocks_.groups = broken_.groups = rigs_[0].groups = rigs_[1].groups = l.groups, stock_.set(stock_.shared, helped), stock_.made_for(cv.painter());
+    fight::draw_beside(models && helped ? pieces_to_ : nullptr, models && helped ? &flocks_ : nullptr, models && helped ? &broken_ : nullptr);
     fight::draw_rigs_beside(models && helped ? rigs_to_ : nullptr);
     fight::draw_models_to(models ? &stage_ : nullptr);
     fight::draw_list_open(true);
     fight::draw_frame(ram, fight::hook_call_f);
     fight::draw_list_open(false);
-    fight::draw_models_to(nullptr), fight::draw_beside(nullptr, nullptr), fight::draw_rigs_beside(nullptr);
+    fight::draw_models_to(nullptr), fight::draw_beside(nullptr, nullptr, nullptr), fight::draw_rigs_beside(nullptr);
     fight::stage_ahead_drop(); // if the stage was not drawn
     for (u32 k = gs::ModelSink::kStage; k < gs::ModelSink::kGroups; k++)
         std::swap(l.groups[k], ahead_[k]);

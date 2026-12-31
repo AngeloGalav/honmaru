@@ -54,8 +54,10 @@ void draw_main(std::span<u8> ram, StepCall call, u32 sp) {
         prop_places(ram, call, 0x2C7E08);
     draw_ground_light(ram, call);
     draw_stage(ram, call, 0, 0, sp);
+    broken_start(ram, 0x1CDF5B0);
     draw_shadows(ram, call, sp);
-    draw_nodes(ram, call, 0x1CDF5B0, 0, 0, sp);
+    if (!broken_draw(ram))
+        draw_nodes(ram, call, 0x1CDF5B0, 0, 0, sp);
     wr32(ram, 0x1CDF670, 0x1CDF5B0);
     wr32(ram, 0x1CDF63C, 0);
     constexpr u32 kRoot = 0x1B34900;

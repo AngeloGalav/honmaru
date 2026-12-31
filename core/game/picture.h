@@ -129,12 +129,12 @@ private:
             m.what = gs::Geometry::Model::kOneOf, m.strength = k, m.prim = number;
             return u32(to->size() - 1);
         }
-        void group(u32 k) override { to = &groups[k], to->clear(), asked_.clear(), when_ = again ? images_now() : 0; }
+        void group(u32 k) override { flats_rest(), to = &groups[k], to->clear(), asked_.clear(), when_ = again ? images_now() : 0; }
         void look_again() override;
         bool again = false; // what was asked for is remembered, for that
         u32 add_flat(const gs::FlatLook& look, std::span<const gs::FlatCorner> corners) override;
         bool more_flat(u32 number, const gs::FlatLook& look, std::span<const gs::FlatCorner> corners) override;
-        void owner(u32 of) override { now_ = of == 0 ? stage_ : &stock_.of(of); }
+        void owner(u32 of) override { flats_rest(), now_ = of == 0 ? stage_ : &stock_.of(of); }
         void textures_anew() override {
             const auto held = hold();
             if (!std::exchange(stock_.ready, false))
@@ -222,17 +222,33 @@ private:
         Stock& stock_;
         Set* const stage_;
         Set* now_;
-        struct Flat { // the last flat thing's look, whose material holds as long as no other image comes to its places
+        struct Flat { // a flat thing's look, whose material holds as long as no other image comes to its places
             gs::FlatLook look;
             std::shared_ptr<const gs::Material> made; // none: to be looked up
             Set* of = nullptr;
             gs::Images::Under under;
             u32 top = 0; // of a look that is only added: the most of any colour in its texture
-        } flat_;
+        };
+        // The looks of late: a broken pane's splinters go through a dozen strengths in turn. Each has its place by what it is, those of one texture side by side by
+        // their strength.
+        static constexpr u32 kFlats = 128, kFlatsKept = 60; // pictures without one, then all are let go of
+        std::vector<Flat> flats_; // none before the first
+        u32 flats_seen_ = 0;      // Stock::frames then
+        Flat& flat_of(const gs::FlatLook& look) {
+            if (flats_.empty())
+                flats_.resize(kFlats);
+            flats_seen_ = stock_.frames;
+            const u64 all = look.texture ^ look.edges << 7 ^ look.test << 21 ^ (look.blend & 0xFFFFFFFF) << 13 ^ u64(look.prim) << 40;
+            return flats_[(((u32(all) ^ u32(all >> 32)) * 0x9E3779B1u >> 25) + u32(look.blend >> 32)) % kFlats];
+        }
+        void flats_rest() {
+            if (!flats_.empty() && stock_.frames - flats_seen_ > kFlatsKept)
+                flats_.clear();
+        }
         std::shared_ptr<const gs::Material> flat_look(const gs::FlatLook& look, std::span<const gs::FlatCorner> corners);
-        bool fits(std::span<const gs::FlatCorner> corners) const;
+        static bool fits(const Flat& flat, std::span<const gs::FlatCorner> corners);
         u32 put_flat(std::shared_ptr<const gs::Material> made, const gs::FlatLook& look, std::span<const gs::FlatCorner> corners, u32 by);
-        bool same_flat(const gs::FlatLook& look) { return flat_.made && flat_.of == now_ && flat_.look == look && now_->images.still(flat_.under); }
+        bool same_flat(Flat& flat, const gs::FlatLook& look) { return flat.made && flat.of == now_ && flat.look == look && now_->images.still(flat.under); }
         // The last one: one that is known, or one of this frame's own. Of the first only what is drawn is copied: to count the holders of all it has costs more than the rest.
         const Known* from_ = nullptr;
         std::shared_ptr<const gs::Mesh> last_;
@@ -330,7 +346,7 @@ private:
         }
         void frame_done(); // lets go of what was not drawn for long
     } stock_;
-    Models stage_{stock_}, flocks_{stock_}, rigs_[2]{Models(stock_), Models(stock_)}; // the last three on a helper
+    Models stage_{stock_}, flocks_{stock_}, broken_{stock_}, rigs_[2]{Models(stock_), Models(stock_)}; // the last four on a helper
     gs::ModelSink* const rigs_to_[2] = {&rigs_[0], &rigs_[1]};
     std::deque<Models> pieces_; // the stage's, one for each piece, on a helper or not
     gs::ModelSink* pieces_to_[gs::ModelSink::kPieces];

@@ -21,7 +21,7 @@ gs::ModelSink* draw_models();
 void draw_unseen(bool is);
 bool draw_unseen();
 // The sink for the stage's own objects when they are prepared beside this thread (platform/side.h); null: they are not. For a frame at a time.
-void draw_beside(gs::ModelSink* const* stage, gs::ModelSink* flocks); // `stage`: one for each of ModelSink::kPieces, or null
+void draw_beside(gs::ModelSink* const* stage, gs::ModelSink* flocks, gs::ModelSink* broken); // `stage`: one for each of ModelSink::kPieces, or null
 void draw_beside_over(std::span<u8> ram, StepCall call); // waits for it: before the frame's list ends
 // The same ahead of the drawing, from the camera's view on: a helper has the time while the game's thread sees to the hits. `stage`: as above, of the frame to
 // come and nobody else's until then; null: not from now on. What is begun is taken by draw_stage if all it was made from still is the same, and else, or by
@@ -76,5 +76,8 @@ void flock_ring(std::span<u8> ram, StepCall call, u32 flock);
 void flock_field(std::span<u8> ram, StepCall call, u32 flock);
 // fn @ 0x181EF0(pass, fighter): the stage.
 void draw_stage(std::span<u8> ram, StepCall call, u32 pass, u32 fighter, u32 sp);
+// The pieces of what broke, the list at `root`: begun on a helper once the stage is, when there is one, and put in their place. False: draw_nodes is to do it.
+void broken_start(std::span<u8> ram, u32 root);
+bool broken_draw(std::span<u8> ram);
 
 } // namespace t4r::fight

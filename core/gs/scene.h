@@ -121,7 +121,7 @@ class ModelSink {
     virtual u32 add_shadow_end(u32 strength) = 0;
     virtual u32 add_jointed(const ModelAt& at, const MeshJoints& joints) = 0; // when it is one of two bones a corner
     // A group of models that another sink of the frame's fills, maybe on another thread and until the frame is over: one mark for all of them, in their order.
-    static constexpr u32 kFlocks = 3, kRigs = 4, kStage = 8, kPieces = 13, kLate = kStage + kPieces - 1, kGroups = kStage + kPieces; // what drifts in the stage, each fighter's two passes, and the stage itself, in pieces, the last what is seen through
+    static constexpr u32 kBroken = 2, kFlocks = 3, kRigs = 4, kStage = 8, kPieces = 13, kLate = kStage + kPieces - 1, kGroups = kStage + kPieces; // what flies about of the things that broke, what drifts in the stage, each fighter's two passes, and the stage itself, in pieces, the last what is seen through
     virtual u32 add_group(u32 k) = 0;
     // One of a group's alone, by its number there; ~0: it can't be.
     virtual u32 add_one_of(u32 k, u32 number) { return (void)k, (void)number, ~0u; }

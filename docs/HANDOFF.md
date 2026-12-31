@@ -7063,6 +7063,20 @@ times. Nothing was measured on the console.
   - **Pixels**: 8.5 screens at frame 680, 7.1 at 720. 2.9 and 3.2 of them are solid and leave depth, which a chip that sorts by tiles mostly does not paint twice (**inferred**). The rest at 680: see-through pieces 1.4, solid ones without depth 1.9, flat ones by the mask 0.9, the sparks' added light 0.7.
   - **Draws**: 190 a picture at 680, 771 at 732, as the enemies come in, while the pixels are still at 7. Stage 13 has up to 1,631 with 4.7 screens at most.
   - **Seen on the way, the Vita renderer's own**: the sparks (one draw of 260 sprites) are painted small in some pictures (0.15 screens) and in full size in others (0.7), from 580 to 750; its rule is an estimate of 1.6 screens for a run. **Unknown** which is faster there.
+- **J9, 2026-12-31: a broken phone booth costs the game's thread less** (item 33 of honmaru-vita's `docs/CORE-REQUESTS.md`, its first part). What grew in `draw` after a break
+  (**counted**, ARM build with simulated caches; not times): the splinters' looks, looked up twice each (at full strength, then at their own: 17 strengths in turn, and only the last
+  look was known), and the pieces, some 80, each placed and handed over on the game's thread.
+  - `Models::flats_`: the looks of late in a table, by texture and strength; let go of after 60 pictures without a flat thing.
+  - `BrokenBeside` (`draw_nodes.cpp`), `Side::kBroken`, `ModelSink::kBroken`: the pieces go to a helper as one group, begun once the stage is, as the flocks do.
+  - `debris_step`: the turns without the memory between them, and without the products of what is nothing. The same bits; note that the console's product by one is **not** always
+    the number itself (1 x size, in that order, may be one less in its last place: seen in stage 15, whose pieces have other sizes than one).
+  - The game's thread, stage 4 A, two Xiaoyus, `--breaks 600/100` (Mc a picture): before the break 11.49 (picture 620). After: 645 13.05 -> 12.05, 670 13.87 -> 12.78, 745 13.99 -> 12.93.
+    `draw_frame` grew by 1.19 at 670, now by 0.26. The helpers have 0.5 more.
+  - **The pieces cannot go in rows** (`gs/runs.h`): they never lie still. Each turns by the same angle in every picture and falls, through the floor in the end, until its time is over
+    (**verified**, 33,676 steps logged). The whole booths of street C do stand still: still to be done.
+  - **Verified**: memory, sound and 49 pictures of the booth fight the same as before (1,400 frames; helper late and on a thread); stage 15 with the enemies, 1,500 frames, the same memory
+    and sound; `stage_debris` and ten more tests; 41 self-tests; no race with one helper or two. With the first two parts alone, 37 pictures each of stages 0 to 9 and the memory of
+    12 to 14 were the same but for one pixel. **Not yet**: the full suite, and the Vita.
 - **A long row of the stage's things is laid bit by bit** (J9, 2026-12-31; from the Vita agent's times of `d5c41ae`, 25 late pictures in stage 15). Many of the late ones came a picture after one in which the GS's thread had 20 to 30 ms in place of 5 (13 such from picture 8333 to 8654, 16 to 55 apart).
   - **Not the check of the headers**: by the picture's number modulo 8 the game's thread has 13.4 to 13.8 ms, none stands out; and it's another thread's time.
   - **Cause** (on a PC, the same play through; inferred for the console): walking through the fortress, a row (`gs::Runs`) gets one or two more models, at most every 16 pictures, and all of its 40 to 54 were laid anew at once: which faces lie on which. 0.2 to 0.45 ms on a PC, where all the rest of that thread's lists takes 0.2.
