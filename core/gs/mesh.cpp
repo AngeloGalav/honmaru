@@ -689,12 +689,34 @@ void place_part(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, con
         default: return (kMiddle + lit.across) * c.v[3] - c.v[0];
         }
     };
+    const auto bent_of = [](const float* v) { return Bent{{v[11], v[12], v[13]}, {v[14], v[15], v[16]}, {v[4], v[5], v[6], v[7]}, v[8], v[9]}; };
+    const auto painted = [](const Bent& b, float* v) { std::copy(b.rgba, b.rgba + 4, v + 4), v[8] = b.s, v[9] = b.t; };
+    const auto placed = [&](const float* v) {
+        const float q = 1 / v[3];
+        return Placed{v[0] * q, v[1] * q, part.backdrop ? 0 : std::clamp(v[2] * q + v[10], 0.0f, kDeep), {std::max(v[4], 0.0f), std::max(v[5], 0.0f), std::max(v[6], 0.0f), v[7]},
+                      thrown ? 0 : std::clamp(at.fog + at.fog_by_w * v[3], 0.0f, 255.0f), v[8] * q, v[9] * q, q};
+    };
+    const auto away = [&](float area, bool other) { return !part.both_sides && (area == 0 || (at.turned != other ? area > 0 : area < 0) != kFrontIsNegative); };
+    // A strip's triangles share their corners: the last ones, as they were placed, and once one shows, as they were shaded.
+    struct Known {
+        u32 of = ~0u;
+        bool shaded = false;
+        Corner c;
+        Placed p;
+    } known[8];
+    const bool chained = part.shade >= 0 && mesh.shades[size_t(part.shade)].look == 7; // one corner's goes by the one before it
     for (u32 k = part.first; k + 2 < part.first + part.count; k += 3) {
         Corner poly[12], next[12];
         u32 n = 3;
         const u16* const o = &mesh.order[k];
         const bool other = o[1] > o[2]; // every second one of a strip is turned round: cut as it was
-        poly[0] = corner(o[0]), poly[1] = corner(o[other ? 2 : 1]), poly[2] = corner(o[other ? 1 : 2]);
+        const u32 of[3] = {o[0], o[other ? 2 : 1], o[other ? 1 : 2]};
+        for (u32 j = 0; j < 3; j++) {
+            Known& it = known[of[j] % 8];
+            if (it.of != of[j])
+                it.c = corner(of[j]), it.of = of[j], it.shaded = false;
+            poly[j] = it.c;
+        }
         bool cut = false;
         for (u32 j = 0; j < 3; j++) {
             const float *const v = poly[j].v, edge = 2 * kMiddle * v[3];
@@ -710,6 +732,34 @@ void place_part(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, con
         }
         if (cut && !lit.cut)
             continue;
+        if (!cut && !chained) { // the one triangle: which side it shows is known before its shades are
+            float x[3], y[3];
+            for (u32 j = 0; j < 3; j++) {
+                const float q = 1 / poly[j].v[3];
+                x[j] = poly[j].v[0] * q, y[j] = poly[j].v[1] * q;
+            }
+            if (away((x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]), other))
+                continue;
+            Placed p[3];
+            for (u32 j = 0; j < 3; j++) {
+                Known& it = known[of[j] % 8];
+                if (it.of == of[j] && it.shaded) {
+                    p[j] = it.p;
+                    continue;
+                }
+                float* const v = poly[j].v;
+                if (part.shade >= 0) {
+                    Bent bent = bent_of(v);
+                    shade(mesh.shades[size_t(part.shade)], lit, &bent, 1);
+                    painted(bent, v);
+                }
+                p[j] = placed(v);
+                if (it.of == of[j])
+                    it.p = p[j], it.shaded = true;
+            }
+            to(p);
+            continue;
+        }
         for (int side = 0; cut && side < 5 && n >= 3; side++) {
             u32 m = 0;
             for (u32 j = 0; j < n; j++) {
@@ -737,28 +787,19 @@ void place_part(const Mesh& mesh, const MeshPart& part, const MeshPlace& at, con
             continue;
         if (part.shade >= 0) {
             Bent bent[12];
-            for (u32 j = 0; j < n; j++) {
-                const float* const v = poly[j].v;
-                bent[j] = {{v[11], v[12], v[13]}, {v[14], v[15], v[16]}, {v[4], v[5], v[6], v[7]}, v[8], v[9]};
-            }
+            for (u32 j = 0; j < n; j++)
+                bent[j] = bent_of(poly[j].v);
             shade(mesh.shades[size_t(part.shade)], lit, bent, n);
             for (u32 j = 0; j < n; j++)
-                std::copy(bent[j].rgba, bent[j].rgba + 4, poly[j].v + 4), poly[j].v[8] = bent[j].s, poly[j].v[9] = bent[j].t;
+                painted(bent[j], poly[j].v);
         }
         Placed p[12];
-        for (u32 j = 0; j < n; j++) {
-            const float* const v = poly[j].v;
-            const float q = 1 / v[3];
-            p[j] = {v[0] * q, v[1] * q, part.backdrop ? 0 : std::clamp(v[2] * q + v[10], 0.0f, kDeep), {std::max(v[4], 0.0f), std::max(v[5], 0.0f), std::max(v[6], 0.0f), v[7]},
-                    std::clamp(at.fog + at.fog_by_w * v[3], 0.0f, 255.0f), v[8] * q, v[9] * q, q};
-        }
-        if (part.shade >= 0 && mesh.shades[size_t(part.shade)].thrown)
-            for (u32 j = 0; j < n; j++)
-                p[j].fog = 0;
+        for (u32 j = 0; j < n; j++)
+            p[j] = placed(poly[j].v);
         float area = 0;
         for (u32 j = 1; j + 1 < n; j++)
             area += (p[j].x - p[0].x) * (p[j + 1].y - p[0].y) - (p[j + 1].x - p[0].x) * (p[j].y - p[0].y);
-        if (!part.both_sides && (area == 0 || (at.turned != other ? area > 0 : area < 0) != kFrontIsNegative))
+        if (away(area, other))
             continue;
         for (u32 j = 1; j + 1 < n; j++)
             to({p[0], p[j], p[j + 1]});
