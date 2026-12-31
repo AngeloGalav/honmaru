@@ -251,7 +251,9 @@ std::shared_ptr<const Material> Images::material(const MeshPart& part, Under& un
             const auto cut = [](Axis& a, int& from, int& n, const float (&of)[2]) {
                 if (a.mode != 2 && (of[0] < -0.001f || of[1] > 1.001f)) // it repeats
                     return false;
-                const int lo = std::max(from, int(std::floor(of[0] * float(a.size)))), hi = std::min(from + n, int(std::ceil(of[1] * float(a.size)))) - 1;
+                // A hair over is not a texel more: the ribbon behind a limb goes to 0.87500006 of 64, and its picture has 56.
+                constexpr float kHair = 1.0f / 64;
+                const int lo = std::max(from, int(std::floor(of[0] * float(a.size) + kHair))), hi = std::min(from + n, int(std::ceil(of[1] * float(a.size) - kHair))) - 1;
                 if (hi < lo)
                     return false;
                 from = lo, n = hi - lo + 1, a.lo = lo, a.hi = hi, a.mode = 2;

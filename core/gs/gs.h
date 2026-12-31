@@ -166,6 +166,7 @@ class Gs {
     std::array<u32, 256> clut_{}; // the CLUT buffer as 32-bit colours (the only layout the game uses)
     std::array<u32, 16> clut_id_{}; // the content of each 16 of them
     using Colours = std::array<u32, 256>;
+    bool noted_palette(u32 cbp, u32 n, Colours& to) const;
     std::unordered_map<u64, Colours> loads_; // what was loaded, by the content of its blocks
     std::unordered_map<u64, std::shared_ptr<const Colours>> palettes_; // what was drawn with, by clut_id_
     u32 cbp0_ = ~0u, cbp1_ = ~0u;

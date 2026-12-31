@@ -1037,6 +1037,32 @@ void Gs::local_copy() {
 
 // ---- CLUT -----------------------------------------------------------------------------------------
 
+// The colours out of the transfer that is to bring them, if it is still to be done: for sixteen of them all the others need not be. A limb's ribbon has a
+// palette of its own in every field, and all that came before it went to the memory each time.
+bool Gs::noted_palette(u32 cbp, u32 n, Colours& to) const {
+    const u32 blocks = n == 256 ? 4 : 1;
+    const auto touches = [&](const Noted& e) {
+        bool is = false;
+        each_block(e.psm, e.bp, e.bw, e.x, e.y, e.w, e.h, [&](u32 b, bool) { is |= ((b - cbp) & 16383) < blocks; });
+        return is;
+    };
+    const Noted* from = nullptr;
+    const u8* data = nullptr;
+    for (size_t k = noted_.size(); !from && k-- > 0;)
+        if (touches(noted_[k]))
+            from = &noted_[k], data = from->data ? from->data : kept_.data() + from->at;
+    for (size_t k = held_.size(); !from && k-- > 0;) // these came before
+        if (touches(held_[k].e))
+            from = &held_[k].e, data = held_[k].bytes.data();
+    if (!from || from->psm != kCT32 || from->bp != cbp || from->x || from->y || (n == 256 ? from->w != 16 || from->h != 16 : from->w != 8 || from->h != 2))
+        return false;
+    for (u32 i = 0; i < n; i++) {
+        const u32 x = (i & 7) | (n == 256 ? i >> 1 & 8 : 0), y = n == 256 ? (i >> 5) * 2 | (i >> 3 & 1) : i >> 3;
+        std::memcpy(&to[i], data + 4 * (size_t(y) * from->w + x), 4);
+    }
+    return true;
+}
+
 void Gs::load_clut(u64 tex0) {
     load_late_cluts();
     T4R_PROBE(kPalette);
@@ -1074,6 +1100,11 @@ void Gs::load_clut(u64 tex0) {
             e = &it->second;
     }
     Colours once;
+    if (!e && csm == 0 && cpsm == kCT32 && noted_palette(cbp, n, once)) {
+        if (loads_.size() >= kPalettesKept)
+            loads_.clear();
+        e = &(loads_[key] = once);
+    }
     if (!e) {
         settle();
         if (loads_.size() >= kPalettesKept)
