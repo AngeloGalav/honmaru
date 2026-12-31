@@ -22,7 +22,25 @@ void add(Mesh& mesh, MeshPart& p, u32 base, u32 n, u32 turn, u32 step) {
         return c.bone[0] | u32(c.bone[1]) << 8;
     };
     p.first = u32(mesh.order.size());
-    for (u32 k = 2; k < n; k++) {
+    if (step == 1 && !mesh.pairs && n >= 3 && n <= 85) { // the same as below: a corner is compared with the one before and the one before that, once each
+        u16 some[3 * 83], *to = some;
+        const MeshCorner* const of = &mesh.corners[base];
+        const auto same = [&](u32 i, u32 j) {
+            u32 x[3], y[3];
+            std::memcpy(x, &of[i], 12), std::memcpy(y, &of[j], 12);
+            return ((x[0] ^ y[0]) | (x[1] ^ y[1]) | (x[2] ^ y[2])) == 0;
+        };
+        bool before = same(0, 1);
+        for (u32 k = 2; k < n; k++) {
+            const bool now = same(k - 1, k);
+            if (!before && !now && !same(k - 2, k)) {
+                const u32 a = base + k - 2, odd = ((turn & 0x20) ^ (k & 1 ? 0 : 0x20)) != 0;
+                to[0] = u16(a), to[1] = u16(a + 2 - odd), to[2] = u16(a + 1 + odd), to += 3;
+            }
+            before = now;
+        }
+        mesh.order.insert(mesh.order.end(), some, to);
+    } else for (u32 k = 2; k < n; k++) {
         const u32 a = base + k - 2, b = a + 1, c = a + 2;
         const auto same = [&](u32 i, u32 j) { return std::memcmp(&mesh.corners[i * step], &mesh.corners[j * step], mesh.pairs ? 32 : 12) == 0 && (!mesh.pairs || bones_of(i) == bones_of(j)); };
         if (same(a, b) || same(b, c) || same(a, c))
@@ -349,13 +367,16 @@ std::atomic<u64> g_ids{0};
 constexpr bool kFrontIsNegative = true; // of add()'s triangles, y down
 } // namespace
 
-static std::shared_ptr<Mesh> read_model(ByteSpan ram, u32 at, std::vector<MovingModel::Piece>* where) {
+// `room`: so many corners, and so many of `order`, it will likely have; what it had is put there.
+static std::shared_ptr<Mesh> read_model(ByteSpan ram, u32 at, std::vector<MovingModel::Piece>* where, u32* room = nullptr) {
     const auto word = [&](u32 a) { return a <= ram.size() - 4 ? rd32(ram, a) : 0; };
     const auto real = [&](u32 a) { return a <= ram.size() - 4 ? rdf(ram, a) : 0.0f; };
     const u32 pieces = word(at + 0x08), tags = word(at + 0x14);
     if (pieces == 0 || pieces > 20000 || word(at + 0x10) != pieces + 1 || tags >= ram.size() || ram.size() - tags < 16 * size_t(pieces + 1))
         return nullptr;
     auto mesh = std::make_shared<Mesh>();
+    if (room)
+        mesh->corners.reserve(room[0]), mesh->normals.reserve(room[0]), mesh->order.reserve(room[1]);
     for (u32 piece = 1; piece <= pieces; piece++) { // a strip each: a header of six, then the colours, then the rest of each corner
         const u32 from = word(tags + 16 * piece + 4), end = from + 16 * (word(tags + 16 * piece) & 0xFFFF);
         if (end > ram.size() || end < from)
@@ -375,6 +396,8 @@ static std::shared_ptr<Mesh> read_model(ByteSpan ram, u32 at, std::vector<Moving
             else if (kind != 0 && kind != 1 && kind != 0x10 && kind != 0x11)
                 return nullptr;
         }
+        if (corners > ram.size() || ram.size() - corners < 36 * n || colours > ram.size() || ram.size() - colours < 4 * n)
+            return nullptr;
         if (!head || !colours || !corners || n < 3 || 3 * n > 255 || (program != kPlain && program != kScroll && program != kLit && program != kMirror && program != kThrown && program != kThrownFront) || (word(head + 80) & 0x7FFF) != n || mesh->corners.size() + n > 65535)
             return nullptr;
         MeshPart part;
@@ -387,13 +410,21 @@ static std::shared_ptr<Mesh> read_model(ByteSpan ram, u32 at, std::vector<Moving
         const u32 turn = u16(word(head + 28)), base = u32(mesh->corners.size());
         const bool painted = u16(word(head + 60)) != 0;
         part.backdrop = u16(word(head + 12)) != 0, part.both_sides = program == kMirror || program == kThrown || turn & ~0x20u, part.scrolls = program == kScroll;
-        for (u32 k = 0; k < n; k++) {
-            const u32 c = corners + 36 * k;
-            mesh->corners.push_back({real(c + 24), real(c + 28), real(c + 32), painted ? word(colours + 4 * k) : 0x80808080, real(c), real(c + 4), real(c + 8), 0});
-            const u8 alpha = u8(mesh->corners.back().rgba >> 24);
-            part.low = std::min(part.low, alpha), part.high = std::max(part.high, alpha);
-            mesh->normals.push_back({real(c + 12), real(c + 16), real(c + 20)});
+        MeshCorner here[85];
+        std::array<float, 3> normals[85];
+        u8 low = part.low, high = part.high;
+        for (u32 k = 0; k < n; k++) { // the texture's place, the normal, the corner's
+            float c[9];
+            std::memcpy(c, &ram[corners + 36 * k], sizeof c);
+            const u32 rgba = painted ? rd32(ram, colours + 4 * k) : 0x80808080;
+            here[k] = {c[6], c[7], c[8], rgba, c[0], c[1], c[2], 0};
+            normals[k] = {c[3], c[4], c[5]};
+            const u8 alpha = u8(rgba >> 24);
+            low = std::min(low, alpha), high = std::max(high, alpha);
         }
+        part.low = low, part.high = high;
+        mesh->corners.insert(mesh->corners.end(), here, here + n);
+        mesh->normals.insert(mesh->normals.end(), normals, normals + n);
         if (program != kPlain && program != kScroll) {
             part.backdrop &= program == kLit;
             const MeshShade how{s16(word(head + 40)), s16(word(head + 92)), u16(word(head + 44)) != 0, program == kMirror, real(head + 76), word(head + 76) & 0xFF, u8(program == kThrown ? 1 : program == kThrownFront ? 2 : 0)};
@@ -412,6 +443,8 @@ static std::shared_ptr<Mesh> read_model(ByteSpan ram, u32 at, std::vector<Moving
     if (mesh->shades.empty())
         mesh->normals.clear();
     mesh->id = ++g_ids, mesh->calls = pieces;
+    if (room)
+        room[0] = u32(mesh->corners.size()), room[1] = u32(mesh->order.size());
     if (!where)
         make_boxes(*mesh);
     return mesh;
@@ -449,7 +482,7 @@ std::shared_ptr<const Mesh> stage_model(ByteSpan ram, u32 at) { return read_mode
 
 void MovingModel::read(ByteSpan ram, u32 at) {
     pieces.clear(), second = nullptr;
-    if ((mesh = read_model(ram, at, &pieces)))
+    if ((mesh = read_model(ram, at, &pieces, room)))
         mesh->moving = true;
 }
 void MovingModel::read_twice(ByteSpan ram, u32 at) {

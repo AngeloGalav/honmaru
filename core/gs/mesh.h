@@ -144,6 +144,7 @@ struct MovingModel {
     };
     std::shared_ptr<Mesh> mesh; // none: it can't be read
     std::vector<Piece> pieces;
+    u32 room[2] = {};             // the last one's corners, and triangles times three
     std::shared_ptr<Mesh> second; // a copy for the first who asks, made beforehand; or none
     void read(ByteSpan ram, u32 at);
     void read_twice(ByteSpan ram, u32 at); // on a helper, which has time for the copy

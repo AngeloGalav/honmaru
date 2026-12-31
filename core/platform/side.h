@@ -19,9 +19,10 @@ public:
     enum Work { kCrowd, kMotion, kPose, kCloth, kPeople, kPoses, kNodes, kSprites, kRigs, kStage, kLate, kFlocks, kTidy, kPrepare, kWorks };
 
     // Who helps, or null. Only while nothing is going on. `takes`: the works the second one may do, a bit each (Platform::second_takes).
-    void helpers(Reader* first, Reader* second, u32 takes = ~0u) {
+    // `cloth_first`: Platform::cloth_first.
+    void helpers(Reader* first, Reader* second, u32 takes = ~0u, bool cloth_first = true) {
         helper_[0] = first, helper_[1] = second;
-        board().takes.store(takes, std::memory_order_relaxed);
+        board().takes.store(takes, std::memory_order_relaxed), board_->cloth_first.store(cloth_first, std::memory_order_relaxed);
     }
     bool any() const { return helper_[0] || helper_[1]; }
     bool idle(Work which) const { return (helper_[0] && helper_[0]->done()) || (helper_[1] && board_->may(1, which) && helper_[1]->done()); } // one of them would begin it at once
@@ -116,13 +117,14 @@ private:
     };
     struct Board {
         Job jobs[kWorks];
-        std::atomic<u32> takes{~0u}, late{0}; // the second helper's works, and those it may take for now
+        std::atomic<u32> takes{~0u}, late{0}; std::atomic<bool> cloth_first{true}; // the second helper's works, and those it may take for now
         bool may(u32 h, u32 which) const { return h == 0 || ((takes.load(std::memory_order_relaxed) | late.load(std::memory_order_relaxed)) >> which & 1); }
         void run(u32 h) {
             for (bool found = true; found;) {
                 found = false;
-                // The cloth has time until the next frame. Where the first helper has it alone, all else goes before it, or the second would have to do that.
-                const bool last = !(takes.load(std::memory_order_relaxed) >> kCloth & 1);
+                // The cloth takes longest, and the drawing's end waits for it: it goes before the picture's works, which the second helper takes meanwhile.
+                // Or, where the first has it alone and the port says so, after all else, so that the second has less to do.
+                const bool last = !cloth_first.load(std::memory_order_relaxed) && !(takes.load(std::memory_order_relaxed) >> kCloth & 1);
                 for (u32 w = 0; w < kWorks; w++)
                     while (!(w == kCloth && last) && may(h, w) && jobs[w].part_held(h))
                         found = true;
