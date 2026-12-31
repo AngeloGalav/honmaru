@@ -28,7 +28,7 @@ that `t4r_gsreplay` draws as the console did: practice_mode, survival, story_bat
 | `0x196940` | always | fog and clear, the stage, the reflections and shadows, the sorted translucent pieces |
 | `0x20DB98` | | the floor's grid |
 | `0x1FF888(0, 1)`, then `(1, 1)`, `(2, 1)` | parts bit 2; layer 0 only without parts bit 8 (with the stage they are among the sorted pieces) | the fighters' second pass |
-| `0x23A778`, `0x246DC8` and `0x247F80` a fighter, `0x248498` | | the 3D effects: sparks, trails, lines |
+| `0x23A778`, `0x246DC8` and `0x247F80` a fighter, `0x248498` | a fighter's two, as `0x244648` above: only if `0x215E60(0x40, i)` and `0x215600(i)` say it is there and shown (test `draw_order`) | the 3D effects: sparks, trails, lines |
 | `0x249A68`, `0x1FEFE0`, `0x22B6A0`, `0x250988`, `0x27FDE8`, `0x251290`, `0x2512B8`, `0x1DCA28`, `0x2512E0` | by mode | the 2D |
 
 ## 3. VU0's programs

@@ -306,6 +306,8 @@ void draw_frame(std::span<u8> ram, StepCall call) {
     }
     out(0x23A778);
     for (u32 i = 0; i < 2; i++) {
+        if (out(0x215E60, {0x40, i}) == 0 || out(0x215600, {i}) == 0)
+            continue;
         const u32 fighter = rd32(ram, kFighters + 4 * i);
         out(0x246DC8, {fighter});
         out(0x247F80, {fighter});

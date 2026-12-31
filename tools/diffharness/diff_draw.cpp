@@ -2,6 +2,7 @@
 // from a RAM image (T4R_FIGHT_STATE), whole RAM and so the packets' ring compared. T4R_DRAW_OUT=<file> writes the original's
 // RAM with the list closed by an END tag, for t4r_gsreplay.
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -9,6 +10,7 @@
 #include <memory>
 
 #include "fight/dispatch.h"
+#include "fight/draw_frame.h"
 #include "fight/draw_list.h"
 #include "gs/gs.h"
 #include "state_run.h"
@@ -322,6 +324,50 @@ DIFF_TEST(draw_ready, "0x1FFA70, the fighters made ready for a frame's drawing: 
                 ++bad, ctx.expect_eq(o, p, [&] { return "case " + std::to_string(k) + " ram @" + hex32(x); });
     }
     ee.clear_hle();
+}
+
+DIFF_TEST(draw_order, "0x196A78 to 0x196BC8 of the main loop: which builders a frame calls, by what is shown, vs t4r::fight::draw_frame") {
+    static constexpr u32 kCalled[] = {0x256B40, 0x1FF888, 0x244648, 0x196940, 0x20DB98, 0x23A778, 0x246DC8, 0x247F80, 0x248498, 0x249A68, 0x1FEFE0};
+    static constexpr u32 kHead[] = {0x2324C8, 0x22A578, 0x2325F8};
+    static std::string s_calls; // the port's
+    FrameRun frame(ctx);
+    if (!frame.ready)
+        return;
+    Ee& ee = ctx.ee;
+    std::span<u8> ram(ee.host_ptr(0, Ee::kRamSize), Ee::kRamSize);
+    const auto said = [](u32 addr, u32 a0, u32 a1) {
+        const u32 n = addr == 0x1FF888 ? 2 : addr == 0x244648 || addr == 0x246DC8 || addr == 0x247F80 ? 1 : 0;
+        return " " + hex32(addr) + (n > 0 ? "(" + hex32(a0) : "") + (n > 1 ? ", " + hex32(a1) : "") + (n > 0 ? ")" : "");
+    };
+    std::string theirs;
+    for (u32 a : kHead)
+        ee.hle(a, [](Ee& e) { e.set_v0(0); }, "head");
+    for (u32 a : kCalled)
+        ee.hle(a, [&, a](Ee& e) { theirs += said(a, e.g32(4), e.g32(5)), e.set_v0(0); }, "builder");
+    ee.hle(0x1978A0, [](Ee&) { throw PassEnd{}; }, "end");
+    static decltype(said) s_said = said;
+    // Each fighter there (0x40, 0x80) and shown, the fighters' part of the picture, the stage's.
+    for (u32 k = 0; k < 64; k++) {
+        std::memcpy(ram.data(), frame.state.data(), frame.state.size());
+        drawing_state(ee);
+        for (u32 i = 0; i < 2; i++) {
+            const u32 there = 0x40u << i;
+            wr32(ram, 0x3579E0u, (rd32(ram, 0x3579E0u) & ~there) | (k >> i & 1 ? there : 0));
+            wr32(ram, 0x1CC9600 + 8 * i, k >> (2 + i) & 1);
+        }
+        wr32(ram, 0x3579E4u, (rd32(ram, 0x3579E4u) & ~2u) | (k >> 4 & 1) * 2);
+        wr32(ram, 0x3579E0, (rd32(ram, 0x3579E0) & ~8u) | (k >> 5 & 1) * 8);
+        theirs.clear(), s_calls.clear();
+        const std::string trap = FrameRun::run(ee);
+        fight::draw_frame(ram, [](std::span<u8> all, u32 addr, const u32* a, u32 n, const u32* f, u32 nf) -> u32 {
+            if (std::find(std::begin(kCalled), std::end(kCalled), addr) != std::end(kCalled))
+                return s_calls += s_said(addr, n > 0 ? a[0] : 0, n > 1 ? a[1] : 0), 0;
+            return addr == 0x22A490 ? 0 : fight::hook_call_f(all, addr, a, n, f, nf);
+        });
+        ctx.sample();
+        ctx.expect_eq(1, theirs == s_calls && trap.empty() && theirs.size() > 50, [&] { return "case " + std::to_string(k) + trap + ": the original" + theirs + ", the port" + s_calls; });
+    }
+    FrameRun::done(ee);
 }
 
 DIFF_TEST(draw_trial, "the frame's drawing by the original alone, from the main loop; T4R_DRAW_OUT=<file>") {
