@@ -82,7 +82,7 @@ private:
         bool has(ByteSpan ram, u32 model, bool fades) override;
         bool asked(ByteSpan ram, const gs::StillModel& still, gs::Geometry::Model& to); // as it will be drawn while it shows whole; false: it cannot be
         bool has_moving(ByteSpan ram, u32 model, gs::MovingModel& from, u32 which, bool last) override;
-        bool lit() const override { return !last_->shades.empty(); }
+        bool lit() const override { return lit_; }
         u32 add(const gs::ModelAt& at) override { return drawn(at), u32(to->size() - 1); }
         u32 add_later(const gs::ModelAt& at) override {
             auto& m = to->emplace_back();
@@ -96,7 +96,7 @@ private:
         bool has_posed(ByteSpan ram, u32 at, u32 bytes, u32 base, u32 offset) override;
         u32 add_posed(const gs::ModelAt& at, const gs::MeshSkin& skin) override {
             const auto copy = std::make_shared<gs::MeshSkin>();
-            std::memcpy(static_cast<void*>(copy.get()), &skin, offsetof(gs::MeshSkin, bone) + sizeof skin.bone[0] * std::min(last_->bones, gs::MeshSkin::kBones));
+            std::memcpy(static_cast<void*>(copy.get()), &skin, offsetof(gs::MeshSkin, bone) + sizeof skin.bone[0] * std::min(bones_, gs::MeshSkin::kBones));
             return drawn(at).skin = copy, u32(to->size() - 1);
         }
         u32 add_rig(ByteSpan ram, const gs::ModelAt& at, const gs::MeshSkin& lights, std::span<const gs::RigBatch> batches, u32& first) override;
@@ -138,7 +138,12 @@ private:
         void textures_anew() override { const auto held = hold(); if (!std::exchange(stock_.ready, false)) now_->images.again(); }
         void textures(ByteSpan ram, u32 at, u32 bytes) override { const auto held = hold(); now_->images.put(ram, at, bytes); }
         // The materials that the one asked about last is drawn with when it shows whole, once.
-        std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> take_looks() { return joined_.mesh ? looks_ = nullptr, std::move(joined_.looks) : std::exchange(looks_, nullptr); }
+        std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> take_looks() {
+            const auto held = hold();
+            if (!from_)
+                return std::exchange(looks_, nullptr);
+            return looks_ = nullptr, [](const Known& k) { return k.joined.mesh ? k.joined.looks : k.looks; }(*std::exchange(from_, nullptr));
+        }
         void keep_places() { now_->images.keep_places(); }
         u32 made = 0; // lists of materials so far
         std::vector<gs::Geometry::Model>* to = nullptr;
@@ -155,6 +160,8 @@ private:
             gs::Solid faded;  // and when it has an alpha of its own, either way round: only of those that fade
             u64 row = 0;      // of the whole one (gs/runs.h)
             bool fades = false, tried = false; // whether it ever may; whether `faded` is what comes of these looks
+            bool all = false; // the looks are all there
+            u32 end = 0;      // of the model, by its header
             struct Made {
                 std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks;
                 gs::Solid solid, joined, faded;
@@ -204,7 +211,7 @@ private:
             return std::unique_lock(now_->lock);
         }
         Known* posed(ByteSpan ram, u32 at, u32 bytes, u32 base, u32 offset); // the block's mesh, if it has one
-        gs::Geometry::Model& drawn(const gs::ModelAt& at); // the last one, once more
+        gs::Geometry::Model& drawn(const gs::ModelAt& at, bool held = false); // the last one, once more; held: `hold` is
         bool look(Known& k); // its materials; whether it has them all
         Stock& stock_;
         Set* const stage_;
@@ -220,18 +227,33 @@ private:
         bool fits(std::span<const gs::FlatCorner> corners) const;
         u32 put_flat(std::shared_ptr<const gs::Material> made, const gs::FlatLook& look, std::span<const gs::FlatCorner> corners, u32 by);
         bool same_flat(const gs::FlatLook& look) { return flat_.made && flat_.of == now_ && flat_.look == look && now_->images.still(flat_.under); }
+        // The last one: one that is known, or one of this frame's own. Of the first only what is drawn is copied: to count the holders of all it has costs more than the rest.
+        const Known* from_ = nullptr;
         std::shared_ptr<const gs::Mesh> last_;
         std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks_;
-        gs::Solid solid_, joined_, faded_; // the last one's
-        u64 row_ = 0;
+        bool lit_ = false;
+        u32 bones_ = 0;
+        void own(const std::shared_ptr<const gs::Mesh>& mesh, std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks) {
+            from_ = nullptr, last_ = mesh, looks_ = std::move(looks), lit_ = !mesh->shades.empty(), bones_ = mesh->bones;
+        }
         void give(gs::Geometry::Model& m) { // the last one, to one that knows where it is
+            if (from_) {
+                const auto held = hold();
+                give_held(m);
+            } else
+                give_held(m);
+        }
+        void give_held(gs::Geometry::Model& m) {
+            if (!from_)
+                return void((m.mesh = last_, m.looks = looks_, m.row = 0));
+            const Known& k = *from_;
             const bool whole = m.at.alpha == 1;
-            if (!whole && faded_.mesh)
-                m.mesh = faded_.mesh, m.looks = faded_.looks, m.row = faded_.row;
-            else if (const gs::Solid& to = whole && joined_.mesh && (joined_.turned || !m.at.turned) ? joined_ : solid_; whole && to.mesh)
+            if (!whole && k.faded.mesh)
+                m.mesh = k.faded.mesh, m.looks = k.faded.looks, m.row = k.faded.row;
+            else if (const gs::Solid& to = whole && k.joined.mesh && (k.joined.turned || !m.at.turned) ? k.joined : k.solid; whole && to.mesh)
                 m.mesh = to.mesh, m.looks = to.looks, m.row = to.row;
             else
-                m.mesh = last_, m.looks = looks_, m.row = row_;
+                m.mesh = k.mesh, m.looks = k.looks, m.row = k.row;
         }
     };
     // Of a frame nobody sees: it says yes to all, and only takes the images that come to the stage and stay there.

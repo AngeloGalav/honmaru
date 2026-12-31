@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <cstring>
 
 namespace t4r::gs {
@@ -110,12 +111,22 @@ void Runs::stretch(const Row& row, size_t from, size_t to, Found& f) {
     const_cast<Row&>(row).seen = frames_;
     // Painters know a part by its place in the mesh, so it is the same one each time.
     f.mesh = row.mesh, f.looks = row.looks.data();
-    for (size_t k = 0; k < row.mesh->parts.size(); k++) {
-        const u32* const at = &row.at[k * (row.ones.size() + 1)];
-        MeshPart& p = row.mesh->parts[k];
-        const bool any = from <= to && (!row.still || hits_[k]);
-        p.first = any ? at[from] : 0, p.count = any ? at[to + 1] - at[from] : 0;
-    }
+    // Only what was drawn and what is now is touched: a row can have many parts.
+    std::vector<u16>& drawn = const_cast<Row&>(row).drawn;
+    for (const u16 k : drawn)
+        row.mesh->parts[k].count = 0;
+    drawn.clear();
+    if (from <= to)
+        for (size_t k = 0; k < row.mesh->parts.size(); k++) {
+            if (row.still && !hits_[k])
+                continue;
+            const u32* const at = &row.at[k * (row.ones.size() + 1)];
+            if (const u32 first = at[from], count = at[to + 1] - first; count) {
+                MeshPart& p = row.mesh->parts[k];
+                p.first = first, p.count = count, drawn.push_back(u16(k));
+            }
+        }
+    f.parts = drawn;
 }
 
 void Runs::learn(std::span<const Model> list, size_t k, size_t saves) {
@@ -282,6 +293,8 @@ std::vector<u32> Runs::lay(Row& row, bool apart) {
     }
     made->id = next_mesh_id(), make_boxes(*made);
     row.mesh = made;
+    row.drawn.resize(made->parts.size()); // all, until the first time
+    std::iota(row.drawn.begin(), row.drawn.end(), u16(0));
     return which;
 }
 
@@ -303,6 +316,7 @@ void Runs::join(Row& row, const std::vector<u32>& which, Sheets* sheets, SolidTe
     for (size_t k = 0; k < which.size(); k++)
         row.parts.push_back({laid->boxes[which[k]], 0});
     row.mesh = std::make_shared<Mesh>(*joined), row.looks = *looks, row.at.clear();
+    row.drawn.resize(joined->parts.size());
     for (size_t n = 0; n < how.from.size(); n++) {
         u32 at = joined->parts[n].first;
         size_t e = 0;

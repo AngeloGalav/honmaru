@@ -6058,8 +6058,8 @@ s32 fight_frame(std::span<u8> ram, const FrameHooks& h) {
     frame_hits(ram, play, h);
     const s32 r = s16(call(ram, h, 0x19AA48, 0x1BB590));
     cloth_done(); // what frame_movement left to the helper
-    if (!exact_picture) // before the round is on there is time for them: then the round has fewer to do
-        first_poses_some(ram, hook_call_f, rd32(ram, kRoundState) == kLive ? 0 : 8);
+    if (!exact_picture) // before the round is on, a few of those that will be read: then the round has fewer to do
+        first_poses_some(ram, hook_call_f, rd32(ram, kRoundState) == kLive ? 0 : 4);
     return r;
 }
 

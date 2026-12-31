@@ -246,9 +246,8 @@ size_t Geometry::row(std::span<const Model> list, size_t k) {
     p.scroll[0] = m.at.scroll[0], p.scroll[1] = m.at.scroll[1], p.fog = m.at.fog, p.fog_by_w = m.at.fog_by_w, p.alpha = m.at.alpha, p.turned = m.at.turned, p.lit = &m.at;
     Gs::to_window(p, gs_.window());
     T4R_PROBE(kWhole);
-    for (size_t n = 0; n < f.mesh->parts.size(); n++)
-        if (const MeshPart& part = f.mesh->parts[n]; part.count)
-            gs_.whole(f.looks[n], *f.mesh, part, p);
+    for (const u16 n : f.parts)
+        gs_.whole(f.looks[n], *f.mesh, f.mesh->parts[n], p);
     for (size_t j = k; j < k + f.models; j++) { // the double buffer as their packets leave it
         const u32 buffer[2] = {0x03000000 | list[j].mesh->base, 0x02000000 | list[j].mesh->offset};
         feed(reinterpret_cast<const u8*>(buffer), sizeof buffer), turns(list[j].mesh->calls);

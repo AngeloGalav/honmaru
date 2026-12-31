@@ -884,6 +884,7 @@ struct Beside {
     // What an object had before, when that may have to come back: all that stage_object_update and the chain write.
     struct Kept {
         static constexpr u32 kFrom = 0x40, kSize = 0x4C;
+        Kept() {} // written out: it is filled at once, and there are hundreds a picture
         u32 node;
         u8 seen, words[kSize];
     };

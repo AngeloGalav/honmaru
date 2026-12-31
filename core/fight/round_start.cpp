@@ -2,6 +2,7 @@
 
 #include "fight/round_start.h"
 
+#include <bit>
 #include <algorithm>
 #include <initializer_list>
 
@@ -569,9 +570,11 @@ void trails_start(std::span<u8> ram, StepCall call, u32 f0, u32 f1) {
 constexpr u32 kPoseWaits = 0x7FC0DEA0;
 
 namespace {
-// How far first_poses_some has come in the table, and how many poses were sampled since it was last there.
+// The table's motions that somebody has begun, how far first_poses_some has come in each, and how many poses were sampled since it was last there.
 struct Ahead {
-    u32 motion = 0, frame = 0, sampled = 0;
+    u64 begun = 0; // a bit each: the table has 0x40 at most
+    u16 next[64] = {}, left[64] = {}; // of its poses: on from the one that was read last, and round
+    u32 sampled = 0;
 };
 T4R_THREAD_LOCAL Ahead s_ahead;
 } // namespace
@@ -628,19 +631,28 @@ u32 first_poses_add(std::span<u8> ram, StepCall call, u32 to, u32 end, u32 recor
 
 void first_pose(std::span<u8> ram, StepCall call, u32 motion, u32 first, u32 i) {
     const u32 to = first + 0x170 * i, mark = rd32(ram, to);
-    if ((mark & ~1u) == kPoseWaits)
-        s_ahead.sampled++, Out{ram, call}(0x1852E0, {motion, to, fighter(ram, 0), mark & 1}, {num(s32(i)).bits});
+    if ((mark & ~1u) != kPoseWaits)
+        return;
+    s_ahead.sampled++, Out{ram, call}(0x1852E0, {motion, to, fighter(ram, 0), mark & 1}, {num(s32(i)).bits});
+    const u32 table = rd32(ram, 0x357BF8), n = std::min(rd32(ram, 0x357464), 64u);
+    for (u32 k = 0; k < n; k++)
+        if (rd32(ram, table + 8 * k + 4) + 4 == first)
+            s_ahead.begun |= u64(1) << k, s_ahead.next[k] = u16(i + 1), s_ahead.left[k] = u16(rd32(ram, first - 4));
 }
 
+// Half of the table and more is never read, and who begins a motion goes on through it: so only the rest of those that were begun.
 void first_poses_some(std::span<u8> ram, StepCall call, u32 most) {
     Ahead& a = s_ahead;
-    const u32 table = rd32(ram, 0x357BF8), n = rd32(ram, 0x357464);
-    for (; table != 0 && a.sampled < most && a.motion < n; a.motion++, a.frame = 0) {
-        const u32 at = rd32(ram, table + 8 * a.motion + 4), frames = rd32(ram, at);
-        for (; a.sampled < most && a.frame < frames; a.frame++)
-            first_pose(ram, call, rd32(ram, table + 8 * a.motion), at + 4, a.frame);
-        if (a.frame < frames)
-            break;
+    const u32 table = rd32(ram, 0x357BF8);
+    for (u64 left = a.begun; left && a.sampled < most; left &= left - 1) {
+        const u32 k = u32(std::countr_zero(left)), at = rd32(ram, table + 8 * k + 4), frames = rd32(ram, at);
+        while (a.sampled < most && a.left[k]) {
+            const u32 i = a.next[k] < frames ? a.next[k] : 0, others = a.left[k] - 1u;
+            first_pose(ram, call, rd32(ram, table + 8 * k), at + 4, i);
+            a.next[k] = u16(i + 1), a.left[k] = u16(others);
+        }
+        if (!a.left[k])
+            a.begun &= ~(u64(1) << k); // no pose of it waits any more
     }
     a.sampled = 0;
 }

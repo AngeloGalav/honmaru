@@ -11,7 +11,7 @@
 
 #include <algorithm>
 #include <atomic>
-#include <array>
+#include <bitset>
 #include <memory>
 #include <mutex>
 #include <span>
@@ -32,6 +32,7 @@ class Runs {
         size_t saves = 0;  // draws
         std::shared_ptr<const Mesh> mesh; // its parts are what to draw of it, until the next is asked for; count 0: nothing
         const std::shared_ptr<const Material>* looks = nullptr; // of each part
+        std::span<const u16> parts; // those with something to draw
         float clip[4][4]; // where it is
     };
     static u64 kind(const Mesh& mesh, const Looks& looks); // Model::row: those of the same can be in a row, if they are placed alike
@@ -80,7 +81,7 @@ class Runs {
             const size_t holes = r.still ? n : kHoles;
             size_t own = 0;
             if (r.still)
-                hit_.fill(false);
+                hit_.reset();
             size_t j = k, one = e.k;
             for (; j < stop && one < n && (j == k || (r.still ? placed(list[k], list[j]) : alike(list[k], list[j]))); j++, one++) {
                 size_t next = one;
@@ -104,7 +105,7 @@ class Runs {
             f.models = j - k;
             size_t drawn = 0;
             if (r.still)
-                drawn = size_t(std::count(hit_.begin(), hit_.end(), true));
+                drawn = hit_.count();
             else if (low <= high)
                 for (size_t p = 0; p < r.looks.size(); p++)
                     drawn += r.at[p * (n + 1) + high + 1] > r.at[p * (n + 1) + low];
@@ -112,7 +113,7 @@ class Runs {
             if (f.models > 1 && (!r.still || f.saves) && (f.saves > best.saves || (f.saves == best.saves && f.models > best.models))) {
                 best = f, what = e, from = low, to = high;
                 if (r.still)
-                    std::swap(hit_, hits_);
+                    hits_ = hit_;
             }
         };
         const auto more = [&] { // whether others would go with them
@@ -201,6 +202,7 @@ class Runs {
         };
         std::vector<Part> parts;
         std::vector<u32> first; // each one's in `parts`, and the end
+        std::vector<u16> drawn; // the mesh's parts that had something to draw the last time
     };
 
   private:
@@ -235,7 +237,7 @@ class Runs {
     std::unordered_multimap<const Mesh*, Where> where_;
     std::vector<Where> was_, is_; // what the last picture had and this one has, in turn
     size_t next_ = 0;             // in `was_`
-    std::array<bool, kParts> hit_{}, hits_{}; // the parts to draw of a row made ahead: of the one that is looked at, of the best
+    std::bitset<kParts> hit_, hits_; // the parts to draw of a row made ahead: of the one that is looked at, of the best
     std::mutex coming_lock_;
     std::vector<std::unique_ptr<Row>> coming_;
     std::atomic<bool> come_{false};

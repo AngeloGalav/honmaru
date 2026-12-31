@@ -83,8 +83,10 @@ void Images::made(Under& under) const {
     under.when = now_;
 }
 bool Images::still(Under& under) const {
-    if (!changed(under.pages, under.when))
+    if (under.when == now_)
         return true;
+    if (!changed(under.pages, under.when))
+        return under.when = now_, true;
     for (size_t k = 0; k < under.pages.size(); k++)
         if (page_changed_[under.pages[k]] > under.when && lay(under.pages[k], under.used[k].tiles) != under.used[k].lay)
             return false;

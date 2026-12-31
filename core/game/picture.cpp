@@ -33,7 +33,7 @@ bool GamePicture::Models::look(Known& k) {
             looks->push_back(images.material(p, k.under));
         const bool same = k.looks && *k.looks == *looks; // the images that came were the same ones
         k.looks = std::move(looks), images.made(k.under);
-        const bool all = std::find(k.looks->begin(), k.looks->end(), nullptr) == k.looks->end();
+        const bool all = k.all = std::find(k.looks->begin(), k.looks->end(), nullptr) == k.looks->end();
         if (!same) {
             const auto known = std::find_if(k.before.begin(), k.before.end(), [&](const auto& b) { return *b.looks == *k.looks; });
             if (known != k.before.end()) {
@@ -54,7 +54,7 @@ bool GamePicture::Models::look(Known& k) {
             k.row = gs::Runs::kind(*k.mesh, *k.looks);
         }
     }
-    if (k.fades && !k.tried && stock_.joins && std::find(k.looks->begin(), k.looks->end(), nullptr) == k.looks->end()) {
+    if (k.fades && !k.tried && stock_.joins && k.all) {
         k.tried = true, k.faded = {nullptr, k.looks, true};
         k.faded.mesh = gs::join_parts(*k.mesh, k.faded.looks, now_->texels, k.faded.turned, stock_.sheets ? &now_->sheets : nullptr, true);
         if (k.faded.mesh)
@@ -63,8 +63,8 @@ bool GamePicture::Models::look(Known& k) {
             if (*b.looks == *k.looks)
                 b.faded = k.faded, b.tried = true;
     }
-    row_ = k.row, last_ = k.mesh, looks_ = k.looks, solid_ = k.solid, joined_ = k.joined, faded_ = k.faded;
-    return std::find(looks_->begin(), looks_->end(), nullptr) == looks_->end();
+    from_ = &k, lit_ = !k.mesh->shades.empty(), bones_ = k.mesh->bones;
+    return k.all;
 }
 
 namespace {
@@ -179,11 +179,11 @@ bool GamePicture::Models::more_flat(u32 number, const gs::FlatLook& look, std::s
     return true;
 }
 
-gs::Geometry::Model& GamePicture::Models::drawn(const gs::ModelAt& at) {
+gs::Geometry::Model& GamePicture::Models::drawn(const gs::ModelAt& at, bool held) {
     auto& m = to->emplace_back();
     constexpr size_t kPlain = offsetof(gs::ModelAt, world);
     std::memcpy(static_cast<void*>(&m.at), &at, lit() ? sizeof at : kPlain);
-    give(m);
+    held ? give_held(m) : give(m);
     if (again)
         asked_.push_back(known_);
     return m;
@@ -194,7 +194,7 @@ void GamePicture::Models::look_again() {
     if (now_->images.now() == when_ || asked_.size() != to->size())
         return;
     for (size_t k = 0; k < asked_.size(); k++)
-        look(*asked_[k]), give((*to)[k]);
+        look(*asked_[k]), give_held((*to)[k]);
 }
 
 bool GamePicture::Models::has(ByteSpan ram, u32 model, bool fades) {
@@ -203,8 +203,12 @@ bool GamePicture::Models::has(ByteSpan ram, u32 model, bool fades) {
         return false;
     { // the stage has many a model more than once
         const auto held = hold();
-        if (const auto e = now_->known.find(model); e != now_->known.end() && e->second.seen == stock_.frames && e->second.mesh)
-            return e->second.fades |= fades, look(*(known_ = &e->second)), true;
+        if (const auto e = now_->known.find(model); e != now_->known.end() && e->second.mesh) {
+            // What was drawn in the last picture too is still there, so its words are only read in every eighth, each model in another; what is loaded anew was not.
+            Known& k = e->second;
+            if (k.seen == stock_.frames || (k.seen + 1 == stock_.frames && (stock_.frames + (model >> 6)) % 8 != 0 && rd32(ram, model + 0x14) == k.end))
+                return k.seen = stock_.frames, k.fades |= fades, look(*(known_ = &k)), true;
+        }
     }
     const u32 sum = gs::stage_model_sum(ram, model); // from the memory, while others look theirs up
     if (sum == 0)
@@ -212,7 +216,7 @@ bool GamePicture::Models::has(ByteSpan ram, u32 model, bool fades) {
     const auto held = hold();
     Known& k = now_->known[model];
     if (k.sum != sum)
-        k = {sum, gs::stage_model(ram, model), 0, {}, nullptr};
+        k = {sum, gs::stage_model(ram, model), 0, {}, nullptr}, k.end = rd32(ram, model + 0x14);
     k.seen = stock_.frames, k.fades |= fades;
     if (!k.mesh)
         return false;
@@ -257,12 +261,12 @@ bool GamePicture::Models::has_moving(ByteSpan ram, u32 model, gs::MovingModel& f
             }
             looks->push_back(now_->images.material(p, m.under, p.count && !p.scrolls ? used : nullptr, &cut));
         }
-        row_ = 0, last_ = mesh, looks_ = std::move(looks), solid_ = joined_ = faded_ = {}, now_->images.made(m.under);
+        own(mesh, std::move(looks)), now_->images.made(m.under);
         const bool all = std::find(looks_->begin(), looks_->end(), nullptr) == looks_->end();
         m.looks = all && !cut ? looks_ : nullptr;
         return all;
     }
-    row_ = 0, last_ = mesh, looks_ = m.looks, solid_ = joined_ = faded_ = {};
+    own(mesh, m.looks);
     return true;
 }
 
@@ -318,7 +322,7 @@ u32 GamePicture::Models::add_rig(ByteSpan ram, const gs::ModelAt& at, const gs::
         for (size_t b = 0; b < batches.size(); b++) {
             if (!look(*known[b]))
                 return rig.of.clear(), rig.times--, 0; // its images are still to come
-            looks.push_back(looks_), parts.push_back({known[b]->mesh, *looks_, batches[b].bone});
+            looks.push_back(known[b]->looks), parts.push_back({known[b]->mesh, *looks.back(), batches[b].bone});
         }
         for (gs::Joined& j : gs::join_skins(parts, now_->texels))
             rig.meshes.push_back({0, std::move(j.mesh), 0, {}, nullptr}), rig.bones.push_back(std::move(j.bones));
@@ -338,7 +342,7 @@ u32 GamePicture::Models::add_rig(ByteSpan ram, const gs::ModelAt& at, const gs::
                 std::memcpy(skin->bone[b], ram.subspan(from, sizeof skin->bone[b]).data(), sizeof skin->bone[b]);
             else // none came: nothing
                 std::memset(skin->bone[b], 0, sizeof skin->bone[b]);
-        drawn(at).skin = skin;
+        drawn(at, true).skin = skin;
     }
     return u32(rig.meshes.size());
 }
