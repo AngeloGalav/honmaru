@@ -52,7 +52,8 @@ struct Texture {
     std::shared_ptr<const Packed> packed;
     // Whether it is a shape cut out, hardly soft at its edge, or not: of one made of several textures (gs/sheet.h), what each of them is by cut_out(); -1: count.
     s8 cut = -1;
-    static bool cut_out(size_t clear, size_t solid, size_t all) { return clear * 4 >= all || (clear > 0 && solid * 10 >= all * 7); } // texels of alpha 2 or less, of 128 or more
+    // `kinds`: of each texel 0 where its alpha is 2 or less, 2 where it is 128 or more, 1 between.
+    static bool cut_out(const std::vector<u8>& kinds, int w, int h);
     static u64 next_id();
 };
 

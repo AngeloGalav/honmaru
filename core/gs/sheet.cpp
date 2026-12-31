@@ -73,17 +73,18 @@ bool Sheet::add(const std::shared_ptr<const Material>& look, const Reach& reach)
     Piece p{look, reach, 0, 0, up(reach.u1 - reach.u0), up(reach.v1 - reach.v0), std::vector<bool>(256), std::vector<u8>(256)};
     if (p.w > kMost || p.h > kMost)
         return false;
-    std::array<u32, 256> times{};
+    std::array<u8, 256> kind{};
     for (const u8 i : look->tex->idx)
-        times[i]++;
-    size_t clear = 0, solid = 0;
-    for (size_t i = 0; i < 256; i++)
-        if (times[i]) {
-            const u32 alpha = (*look->colours)[i] >> 24;
-            p.used[i] = true, clear += alpha <= 2 ? times[i] : 0, solid += alpha >= 128 ? times[i] : 0;
-        }
-    if (look->blend)
-        p.cut = Texture::cut_out(clear, solid, look->tex->idx.size());
+        p.used[i] = true;
+    for (size_t i = 0; i < 256; i++) {
+        const u32 alpha = (*look->colours)[i] >> 24;
+        kind[i] = alpha <= 2 ? 0 : alpha >= 128 ? 2 : 1;
+    }
+    if (look->blend) {
+        std::vector<u8> kinds(look->tex->idx.size());
+        std::transform(look->tex->idx.begin(), look->tex->idx.end(), kinds.begin(), [&](u8 i) { return kind[i]; });
+        p.cut = Texture::cut_out(kinds, look->tex->w, look->tex->h);
+    }
     std::vector<Piece> all = pieces_;
     all.push_back(p);
     int w = 0, h = 0;

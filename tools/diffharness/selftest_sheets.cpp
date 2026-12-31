@@ -38,6 +38,25 @@ SELF_TEST(sheet_colours, "the nearest colour of a sheet, sixteen at a time again
     ctx.expect_eq(1, found > 1000 && found < 5000, [&] { return std::to_string(found) + " found"; });
 }
 
+SELF_TEST(cut_out, "whether a texture is a shape cut out: a disc, with and without a faint line round its square") {
+    const auto disc = [](int r, bool line, u8 rim) { // 64 by 64
+        std::vector<u8> k(64 * 64);
+        for (int y = 0; y < 64; y++)
+            for (int x = 0; x < 64; x++) {
+                const int d = (2 * x - 63) * (2 * x - 63) + (2 * y - 63) * (2 * y - 63);
+                k[size_t(y * 64 + x)] = d < 4 * (r - 1) * (r - 1) ? 2 : d < 4 * r * r ? rim : line && (x == 0 || y == 0 || x == 63 || y == 63) ? 1 : 0;
+            }
+        return k;
+    };
+    const auto is = [&](const std::vector<u8>& k, bool want, const char* what) { ctx.expect_eq(u32(want), u32(gs::Texture::cut_out(k, 64, 64)), [&] { return std::string(what); }); };
+    is(disc(32, false, 1), true, "a disc with a soft edge");
+    is(disc(32, false, 0), true, "a disc with a hard edge");
+    is(disc(32, true, 1), false, "a disc in a faint line"); // the Mall's
+    is(disc(24, true, 1), true, "a small disc in a faint line: a quarter is clear");
+    is(std::vector<u8>(64 * 64, 2), false, "nothing clear");
+    is(std::vector<u8>(64 * 64, 1), false, "all of it soft");
+}
+
 SELF_TEST(thin_edges, "whether a texture is soft only at its edges, thirty-two texels at a time against one by one") {
     u32 yes = 0, no = 0;
     std::array<u32, 256> colours;

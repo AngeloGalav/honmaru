@@ -41,6 +41,31 @@ bool is24(u32 psm) { return psm == kCT24 || psm == kZ24; }
 bool indexed(u32 psm) { return psm == kT8 || psm == kT4 || psm == kT8H || psm == kT4HL || psm == kT4HH; }
 } // namespace
 
+bool Texture::cut_out(const std::vector<u8>& kinds, int w, int h) {
+    std::array<size_t, 3> n{};
+    for (const u8 k : kinds)
+        n[k]++;
+    const size_t all = kinds.size();
+    if (n[0] * 4 >= all)
+        return true;
+    if (n[0] == 0 || n[2] * 10 < all * 7)
+        return false;
+    // Mostly solid. What is faint and has nothing solid within three texels is no edge: the disc under the Mall's fountain has a line of it all round its
+    // square, as wide as a strip of the floor in the picture. Drawn as a shape cut out it would leave its depth, unseen, and the water is missing there.
+    size_t apart = 0;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            if (kinds[size_t(y) * size_t(w) + size_t(x)] != 1)
+                continue;
+            bool near = false;
+            for (int v = std::max(0, y - 3); v <= std::min(h - 1, y + 3) && !near; v++)
+                for (int u = std::max(0, x - 3); u <= std::min(w - 1, x + 3) && !near; u++)
+                    near = kinds[size_t(v) * size_t(w) + size_t(u)] == 2;
+            apart += !near;
+        }
+    return apart * 40 <= all;
+}
+
 u64 Texture::next_id() {
     static std::atomic<u64> n{1};
     return n++;
