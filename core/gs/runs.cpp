@@ -211,6 +211,33 @@ void Runs::learn(std::span<const Model> list, size_t k, size_t saves) {
     }
 }
 
+// Its mesh, model by model. How much is done at a time makes no difference to what comes out.
+struct Runs::Laying {
+    Laying(Row& row, bool apart)
+        : row(row), apart(apart), shaded(std::any_of(row.ones.begin(), row.ones.end(), [](const One& o) { return !o.mesh->shades.empty(); })) {
+        row.looks.clear(), row.at.clear();
+    }
+    bool more(size_t most); // goes on until it has cost so much, in faces looked at; false: nothing was left but end()
+    std::vector<u32> end();
+
+    std::unique_ptr<Row> own; // the row, if nobody else has it yet
+    Row& row;
+
+private:
+    static constexpr float kNear = 4;
+    void place(One& o);
+    void part(const One& o, size_t k);
+    const bool apart, shaded;
+    const std::shared_ptr<Mesh> made = std::make_shared<Mesh>();
+    std::vector<u32> which, base, first;
+    // Of one that is not joined later (not `apart`): the faces in each part, and the lot it is of.
+    std::vector<std::vector<std::shared_ptr<const PartFaces>>> in;
+    std::vector<size_t> lots;
+    std::vector<u16> order;
+    size_t lot = 0, work = 0, spent = 0;
+    size_t one = 0, next = 0; // the model that is laid, and its part
+};
+
 bool Runs::make(Seen& seen) {
     // One that has some of these grows; its own come between them where they came before.
     Row* row = nullptr;
@@ -263,97 +290,101 @@ bool Runs::make(Seen& seen) {
         else
             row = nullptr; // too much for one
     }
-    if (!row) {
-        if (std::count_if(rows_.begin(), rows_.end(), [](const auto& r) { return !r->still; }) >= 128)
-            return true;
-        row = rows_.emplace_back(std::make_unique<Row>()).get();
-    }
-    row->ones = std::move(seen.ones), row->kind = seen.kind, row->seen = row->made = frames_;
-    lay(*row, false);
-    look_up();
+    if (!row && std::count_if(rows_.begin(), rows_.end(), [](const auto& r) { return !r->still; }) >= 128)
+        return true;
+    auto anew = std::make_unique<Row>();
+    anew->ones = std::move(seen.ones), anew->kind = seen.kind, grows_ = row;
+    laying_ = std::make_unique<Laying>(*anew, false), laying_->own = std::move(anew);
     return true;
 }
 
-std::vector<u32> Runs::lay(Row& row, bool apart) {
-    row.looks.clear(), row.at.clear();
-    const auto made = std::make_shared<Mesh>();
-    std::vector<u32> which, base, first;
-    const bool shaded = std::any_of(row.ones.begin(), row.ones.end(), [](const One& o) { return !o.mesh->shades.empty(); });
-    // Of one that is not joined later (`apart`): the faces in each part, and the lot it is of.
-    constexpr float kNear = 4;
-    std::vector<std::vector<std::shared_ptr<const PartFaces>>> in;
-    std::vector<size_t> lots;
-    std::vector<u16> order;
-    size_t lot = 0, work = 0;
-    for (One& o : row.ones) {
-        double b[4][4];
-        back(o.from, b);
-        for (u32 k = 0; k < 4; k++)
-            for (u32 c = 0; c < 4; c++)
-                o.back[k][c] = float(b[k][c]);
-        const MeshBox& r = o.mesh->round;
-        for (u32 c = 0; c < 3; c++) {
-            o.box.mid[c] = r.mid[0] * o.from[0][c] + r.mid[1] * o.from[1][c] + r.mid[2] * o.from[2][c] + o.from[3][c];
-            o.box.half[c] = std::fabs(r.half[0] * o.from[0][c]) + std::fabs(r.half[1] * o.from[1][c]) + std::fabs(r.half[2] * o.from[2][c]);
-        }
-        base.push_back(u32(made->corners.size()));
-        for (MeshCorner c : o.mesh->corners) {
-            const float x = c.x, y = c.y, z = c.z;
-            c.x = x * o.from[0][0] + y * o.from[1][0] + z * o.from[2][0] + o.from[3][0];
-            c.y = x * o.from[0][1] + y * o.from[1][1] + z * o.from[2][1] + o.from[3][1];
-            c.z = x * o.from[0][2] + y * o.from[1][2] + z * o.from[2][2] + o.from[3][2];
-            made->corners.push_back(c);
-        }
-        if (shaded)
-            for (size_t c = 0; c < o.mesh->corners.size(); c++) {
-                const std::array<float, 3> n = o.mesh->normals.empty() ? std::array<float, 3>{} : o.mesh->normals[c];
-                std::array<float, 3>& to = made->normals.emplace_back();
-                for (u32 k = 0; k < 3; k++)
-                    to[k] = n[0] * o.from[0][k] + n[1] * o.from[1][k] + n[2] * o.from[2][k];
-            }
-        first.push_back(u32(which.size()));
-        for (size_t k = 0; k < o.mesh->parts.size(); k++) {
-            MeshPart q = o.mesh->parts[k];
-            if (q.shade >= 0) {
-                const MeshShade& s = o.mesh->shades[size_t(q.shade)];
-                const auto e = std::find(made->shades.begin(), made->shades.end(), s);
-                q.shade = s32(e - made->shades.begin());
-                if (e == made->shades.end())
-                    made->shades.push_back(s);
-            }
-            size_t n = made->parts.size();
-            if (!apart) {
-                const std::span<const u16> its(o.mesh->order.data() + q.first, q.count);
-                order.resize(its.size());
-                std::transform(its.begin(), its.end(), order.begin(), [&](u16 i) { return u16(base.back() + i); });
-                const auto faces = faces_of(*made, order);
-                const auto on = [&](size_t part) { return std::any_of(in[part].begin(), in[part].end(), [&](const auto& f) { return lies_on(*faces, *f, kNear, work); }); };
-                // A gloss is drawn after all that is solid; what comes later and lies on it begins the next lot.
-                bool under = false;
-                for (size_t m = lot; m < made->parts.size() && q.shade < 0 && !under; m++)
-                    under = made->parts[m].shade >= 0 && on(m);
-                if (under)
-                    lot = made->parts.size();
-                // The last of its kind takes it, unless it lies on something that comes between.
-                size_t kin = made->parts.size();
-                while (kin-- > lot)
-                    if (const MeshPart& p = made->parts[kin]; row.looks[kin] == (*o.looks)[k] && p.both_sides == q.both_sides && p.scrolls == q.scrolls && p.prim == q.prim && p.shade == q.shade)
-                        break;
-                bool free = kin + 1 > lot;
-                for (size_t m = kin + 1; free && m < made->parts.size(); m++)
-                    free = (q.shade >= 0) != (made->parts[m].shade >= 0) || !on(m);
-                if (free)
-                    n = kin;
-                if (n == made->parts.size())
-                    in.emplace_back(), lots.push_back(lot);
-                in[n].push_back(faces);
-            }
-            if (n == made->parts.size())
-                made->parts.push_back(q), row.looks.push_back((*o.looks)[k]);
-            MeshPart& p = made->parts[n];
-            p.low = std::min(p.low, q.low), p.high = std::max(p.high, q.high), which.push_back(u32(n));
+bool Runs::Laying::more(size_t most) {
+    for (spent = 0; one < row.ones.size(); one++, next = 0) {
+        One& o = row.ones[one];
+        if (next == 0)
+            place(o), spent += o.mesh->corners.size() / 8;
+        while (next < o.mesh->parts.size()) {
+            part(o, next++);
+            if (spent >= most)
+                return true;
         }
     }
+    return spent > 0; // the end is for another time
+}
+
+void Runs::Laying::place(One& o) {
+    double b[4][4];
+    back(o.from, b);
+    for (u32 k = 0; k < 4; k++)
+        for (u32 c = 0; c < 4; c++)
+            o.back[k][c] = float(b[k][c]);
+    const MeshBox& r = o.mesh->round;
+    for (u32 c = 0; c < 3; c++) {
+        o.box.mid[c] = r.mid[0] * o.from[0][c] + r.mid[1] * o.from[1][c] + r.mid[2] * o.from[2][c] + o.from[3][c];
+        o.box.half[c] = std::fabs(r.half[0] * o.from[0][c]) + std::fabs(r.half[1] * o.from[1][c]) + std::fabs(r.half[2] * o.from[2][c]);
+    }
+    base.push_back(u32(made->corners.size()));
+    for (MeshCorner c : o.mesh->corners) {
+        const float x = c.x, y = c.y, z = c.z;
+        c.x = x * o.from[0][0] + y * o.from[1][0] + z * o.from[2][0] + o.from[3][0];
+        c.y = x * o.from[0][1] + y * o.from[1][1] + z * o.from[2][1] + o.from[3][1];
+        c.z = x * o.from[0][2] + y * o.from[1][2] + z * o.from[2][2] + o.from[3][2];
+        made->corners.push_back(c);
+    }
+    if (shaded)
+        for (size_t c = 0; c < o.mesh->corners.size(); c++) {
+            const std::array<float, 3> n = o.mesh->normals.empty() ? std::array<float, 3>{} : o.mesh->normals[c];
+            std::array<float, 3>& to = made->normals.emplace_back();
+            for (u32 k = 0; k < 3; k++)
+                to[k] = n[0] * o.from[0][k] + n[1] * o.from[1][k] + n[2] * o.from[2][k];
+        }
+    first.push_back(u32(which.size()));
+}
+
+void Runs::Laying::part(const One& o, size_t k) {
+    MeshPart q = o.mesh->parts[k];
+    if (q.shade >= 0) {
+        const MeshShade& s = o.mesh->shades[size_t(q.shade)];
+        const auto e = std::find(made->shades.begin(), made->shades.end(), s);
+        q.shade = s32(e - made->shades.begin());
+        if (e == made->shades.end())
+            made->shades.push_back(s);
+    }
+    size_t n = made->parts.size();
+    if (!apart) {
+        const std::span<const u16> its(o.mesh->order.data() + q.first, q.count);
+        order.resize(its.size());
+        std::transform(its.begin(), its.end(), order.begin(), [&](u16 i) { return u16(base.back() + i); });
+        const auto faces = faces_of(*made, order);
+        spent += its.size() / 3 + made->parts.size();
+        const auto on = [&](size_t part) { return std::any_of(in[part].begin(), in[part].end(), [&](const auto& f) { return lies_on(*faces, *f, kNear, work, &spent); }); };
+        // A gloss is drawn after all that is solid; what comes later and lies on it begins the next lot.
+        bool under = false;
+        for (size_t m = lot; m < made->parts.size() && q.shade < 0 && !under; m++)
+            under = made->parts[m].shade >= 0 && on(m);
+        if (under)
+            lot = made->parts.size();
+        // The last of its kind takes it, unless it lies on something that comes between.
+        size_t kin = made->parts.size();
+        while (kin-- > lot)
+            if (const MeshPart& p = made->parts[kin]; row.looks[kin] == (*o.looks)[k] && p.both_sides == q.both_sides && p.scrolls == q.scrolls && p.prim == q.prim && p.shade == q.shade)
+                break;
+        bool free = kin + 1 > lot;
+        for (size_t m = kin + 1; free && m < made->parts.size(); m++)
+            free = (q.shade >= 0) != (made->parts[m].shade >= 0) || !on(m);
+        if (free)
+            n = kin;
+        if (n == made->parts.size())
+            in.emplace_back(), lots.push_back(lot);
+        in[n].push_back(faces);
+    }
+    if (n == made->parts.size())
+        made->parts.push_back(q), row.looks.push_back((*o.looks)[k]);
+    MeshPart& p = made->parts[n];
+    p.low = std::min(p.low, q.low), p.high = std::max(p.high, q.high), which.push_back(u32(n));
+}
+
+std::vector<u32> Runs::Laying::end() {
     if (shaded && !apart) { // of each lot what lies on others comes last
         std::vector<u32> by(made->parts.size()), to(by.size());
         std::iota(by.begin(), by.end(), 0u);
@@ -366,15 +397,32 @@ std::vector<u32> Runs::lay(Row& row, bool apart) {
         for (u32& n : which)
             n = to[n];
     }
+    // The models' parts by the row's, in their order.
+    struct Piece {
+        u32 one, part;
+    };
+    std::vector<u32> begins(made->parts.size() + 1);
+    size_t corners = 0;
+    for (const u32 n : which)
+        begins[n + 1]++;
+    std::partial_sum(begins.begin(), begins.end(), begins.begin());
+    std::vector<Piece> pieces(which.size());
+    std::vector<u32> filled(begins.begin(), begins.end() - 1);
+    for (u32 j = 0; j < row.ones.size(); j++)
+        for (u32 k = 0; k < row.ones[j].mesh->parts.size(); k++)
+            pieces[filled[which[first[j] + k]]++] = {j, k}, corners += row.ones[j].mesh->parts[k].count;
+    made->order.reserve(corners), row.at.reserve(made->parts.size() * (row.ones.size() + 1));
     for (size_t n = 0; n < made->parts.size(); n++) {
         made->parts[n].first = u32(made->order.size());
+        size_t at = begins[n];
         for (size_t j = 0; j < row.ones.size(); j++) {
             row.at.push_back(u32(made->order.size()));
             const Mesh& m = *row.ones[j].mesh;
-            for (size_t k = 0; k < m.parts.size(); k++)
-                if (which[first[j] + k] == n)
-                    for (u32 e = m.parts[k].first; e < m.parts[k].first + m.parts[k].count; e++)
-                        made->order.push_back(u16(base[j] + m.order[e]));
+            for (; at < begins[n + 1] && pieces[at].one == j; at++) {
+                const MeshPart& p = m.parts[pieces[at].part];
+                for (u32 e = p.first; e < p.first + p.count; e++)
+                    made->order.push_back(u16(base[j] + m.order[e]));
+            }
         }
         row.at.push_back(u32(made->order.size()));
         made->parts[n].count = u32(made->order.size()) - made->parts[n].first;
@@ -383,7 +431,30 @@ std::vector<u32> Runs::lay(Row& row, bool apart) {
     row.mesh = made;
     row.drawn.resize(made->parts.size()); // all, until the first time
     std::iota(row.drawn.begin(), row.drawn.end(), u16(0));
-    return which;
+    return std::move(which);
+}
+
+std::vector<u32> Runs::lay(Row& row, bool apart) {
+    Laying it(row, apart);
+    it.more(~size_t(0));
+    return it.end();
+}
+
+// Between two pictures: some of the row that is made; the one it takes the place of is drawn until it is whole.
+void Runs::lay_on() {
+    made_ = frames_; // nothing else is looked for meanwhile
+    if (laying_->more(kLaid))
+        return;
+    laying_->end();
+    std::unique_ptr<Row> row = std::move(laying_->own);
+    laying_ = nullptr;
+    row->seen = row->made = frames_;
+    const auto was = std::find_if(rows_.begin(), rows_.end(), [&](const auto& r) { return r.get() == grows_ && !r->still; });
+    if (was != rows_.end())
+        *was = std::move(row);
+    else
+        rows_.push_back(std::move(row));
+    look_up();
 }
 
 void Runs::join(Row& row, const std::vector<u32>& which, Sheets* sheets, SolidTexels& texels) {
@@ -501,7 +572,9 @@ void Runs::frame() {
     frames_++;
     was_.swap(is_), is_.clear(), next_ = 0;
     // Only here, between two pictures: a row that grows has others at its places, and in a picture they may have been found already.
-    if (frames_ - made_ >= kPause)
+    if (laying_)
+        lay_on();
+    else if (frames_ - made_ >= kPause)
         for (auto s = seen_.begin(); s != seen_.end(); ++s)
             if (s->times >= kTimes && s->last + 1 == frames_ && make(*s)) {
                 seen_.erase(s);

@@ -51,6 +51,6 @@ std::shared_ptr<const Mesh> join_row(const Mesh& mesh, std::shared_ptr<const Loo
 struct PartFaces;
 std::shared_ptr<const PartFaces> faces_of(const Mesh& mesh, std::span<const u16> order);
 // Whether a face of the one lies on one of the other, or nearer than `near`: then the later one shows, and the two have to keep their order. What takes too long to tell does.
-bool lies_on(const PartFaces& a, const PartFaces& b, float near, size_t& work);
+bool lies_on(const PartFaces& a, const PartFaces& b, float near, size_t& work, size_t* looked = nullptr); // looked: counts what it cost, in faces
 
 } // namespace t4r::gs

@@ -425,9 +425,11 @@ std::shared_ptr<const PartFaces> faces_of(const Mesh& mesh, std::span<const u16>
     }
     return made;
 }
-bool lies_on(const PartFaces& a, const PartFaces& b, float near, size_t& work) {
+bool lies_on(const PartFaces& a, const PartFaces& b, float near, size_t& work, size_t* looked) {
     if (a.flat.apart(b.flat, near))
         return false;
+    if (looked)
+        *looked += a.flat.faces.size() + b.flat.faces.size();
     // Only faces where the other one is.
     const auto there = [&](const Flat& of, const Flat& other) {
         Flat to;
@@ -442,6 +444,8 @@ bool lies_on(const PartFaces& a, const PartFaces& b, float near, size_t& work) {
     };
     const Flat p = there(a.flat, b.flat), q = p.faces.empty() ? Flat{} : there(b.flat, a.flat);
     work += p.faces.size() * q.faces.size();
+    if (looked)
+        *looked += p.faces.size() * q.faces.size();
     return work >= kMostLaid || touch(p, q, near);
 }
 

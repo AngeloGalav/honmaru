@@ -184,6 +184,7 @@ class Runs {
     static constexpr size_t kHoles = 8, kCorners = 16384, kMost = 256, kStill = 24, kParts = 256; // the last two of one made ahead
     static constexpr u32 kTimes = 4, kPatience = 30, kPause = 4, kGrows = 16, kAnew = 16; // frames
     static constexpr size_t kGain = 2; // draws
+    static constexpr size_t kLaid = 600; // faces a picture, Laying
     struct One {
         std::shared_ptr<const Mesh> mesh; // kept, for its address is what it is known by
         float from[4][4], back[4][4];     // its own space to the first one's, and the way back
@@ -236,10 +237,14 @@ class Runs {
     void learn(std::span<const Model> list, size_t k, size_t saves); // saves: what is saved without
     bool make(Seen& seen); // false: not now
     void look_up();
+    struct Laying; // a row's mesh, begun
+    void lay_on();
     static std::vector<u32> lay(Row& row, bool apart); // its mesh, of its `ones`; `apart`: each part stays one. For each one's parts, the row's
     static void join(Row& row, const std::vector<u32>& which, Sheets* sheets, SolidTexels& texels);
     std::vector<std::unique_ptr<Row>> rows_;
     std::vector<Seen> seen_;
+    std::unique_ptr<Laying> laying_; // the row that is made now, a part of it after every picture: all of a long one at once was a picture too late
+    Row* grows_ = nullptr;           // the one whose place it takes; none: it is a new one
     std::unordered_multimap<const Mesh*, Where> where_;
     std::vector<Where> was_, is_; // what the last picture had and this one has, in turn
     size_t next_ = 0;             // in `was_`
