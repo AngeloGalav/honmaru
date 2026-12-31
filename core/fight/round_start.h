@@ -17,6 +17,16 @@ void round_state_first(std::span<u8> ram, u32 act);                             
 u32 demo_player_place(std::span<u8> ram, StepCall call, u32 to, u32 angle);     // 0x25C490
 void push_boxes_update(std::span<u8> ram, StepCall call, u32 f);                // 0x1AE5F8
 void fighter_skeleton_start(std::span<u8> ram, StepCall call, u32 f);           // 0x182430
+// While it lives, the skeletons that start are started over or moved before anybody looks: of what is written over then, unread, nothing is worked out.
+// Only for the game itself: where the calls are watched, and in the exact build, everything is.
+class SkeletonStarts {
+public:
+    enum Then { kWhole, kAgain, kMoved }; // what follows: nothing known, another start (and what comes between), the motion's tick
+    explicit SkeletonStarts(Then then);
+    ~SkeletonStarts();
+};
+// Both starts that are followed by the motion's tick, each with its 0x1A7180, the second one's world matrices beside the first's. False: nobody helps, nothing was done.
+bool skeletons_start_beside(std::span<u8> ram, u32 f0, u32 f1);
 void fighter_parts_find(std::span<u8> ram, u32 f);                              // 0x258260
 void feet_start(std::span<u8> ram, StepCall call, u32 f);                       // 0x186810
 void head_aim_start(std::span<u8> ram, StepCall call, u32 f);                   // 0x18B410

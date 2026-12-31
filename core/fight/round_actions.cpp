@@ -8,6 +8,7 @@
 #include "fight/fighters.h"
 #include "fight/frame.h"
 #include "fight/hitconfirm.h"
+#include "fight/round_start.h"
 
 namespace t4r::fight {
 
@@ -348,6 +349,7 @@ void round_fighter_reset(std::span<u8> ram, u32 f, u32 o, u32 act, const RoundHo
 
 void round_action(std::span<u8> ram, u32 act, const RoundHooks& h) {
     const u32 a = p(ram, 0), b = p(ram, 1);
+    const bool own = in(act, {2, 3, 4}) && h.game; // the entrances' and the round's, in the game itself: each skeleton starts twice
     const auto reset = [&](u32 f, u32 o) { round_fighter_reset(ram, f, o, act, h); };
     // Both fighters, the first one given first; that one ends with +0x19B = 0, the other with 1.
     const auto pair = [&](bool a_first) {
@@ -431,6 +433,7 @@ void round_action(std::span<u8> ram, u32 act, const RoundHooks& h) {
     } else if (act == 0 || act == 0xC) {
         one_fighter(ram, a, h);
     } else {
+        const SkeletonStarts starts(own ? SkeletonStarts::kAgain : SkeletonStarts::kWhole); // both start again below
         for (u32 i = 0; i < 2; i++) {
             const u32 f = p(ram, 0) + 0xF20 * i;
             call(h, ram, 0x182430, {f});
@@ -532,13 +535,18 @@ void round_action(std::span<u8> ram, u32 act, const RoundHooks& h) {
             call(h, ram, 0x1A8A78, {a, b, act});
         call(h, ram, 0x1A8320, {});
         call(h, ram, 0x2598F8, {});
-        for (u32 i = 0; i < 2; i++) {
-            const u32 f = p(ram, 0) + 0xF20 * i;
-            call(h, ram, 0x182430, {f});
-            call(h, ram, 0x1A7180, {f, 1});
-        }
         const u32 cur = rd32(ram, 0x2DFBBC);
-        if (cur == 0x2DFC44 || cur == 0x2DFC84)
+        const bool other = cur == 0x2DFC44 || cur == 0x2DFC84;
+        const bool moved = own && !other;
+        if (!moved || !skeletons_start_beside(ram, p(ram, 0), p(ram, 0) + 0xF20)) {
+            const SkeletonStarts starts(moved ? SkeletonStarts::kMoved : SkeletonStarts::kWhole);
+            for (u32 i = 0; i < 2; i++) {
+                const u32 f = p(ram, 0) + 0xF20 * i;
+                call(h, ram, 0x182430, {f});
+                call(h, ram, 0x1A7180, {f, 1});
+            }
+        }
+        if (other)
             call(h, ram, 0x198130, {1});
         else
             call(h, ram, 0x197EE0, {1});

@@ -13,6 +13,7 @@ namespace t4r::fight {
 // addr is the original's entry point, args its integer arguments in order; the result is its v0.
 struct RoundHooks {
     u32 (*call)(std::span<u8> ram, u32 addr, const u32* args, u32 n);
+    bool game = false; // the calls are the game's: they go where the table says
 };
 
 // Every outside call does nothing and returns 0.

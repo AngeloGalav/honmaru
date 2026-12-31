@@ -4,9 +4,16 @@
 
 #include <bit>
 #include <algorithm>
+#include <cstring>
 #include <initializer_list>
+#include <vector>
 
 #include "base/ee_float.h"
+#include "fight/body_pose.h"
+#include "fight/dispatch.h"
+#include "fight/real.h"
+#include "fight/second_pose.h"
+#include "platform/side.h"
 #include "fight/vec4.h"
 
 namespace t4r::fight {
@@ -336,11 +343,68 @@ void push_boxes_update(std::span<u8> ram, StepCall call, u32 f) {
             wr32(ram, radius(i), 0);
 }
 
-void fighter_skeleton_start(std::span<u8> ram, StepCall call, u32 f) {
+namespace {
+
+T4R_THREAD_LOCAL SkeletonStarts::Then s_then = SkeletonStarts::kWhole;
+
+// The bones of a rig at rest, as they came out last time: the same for a whole fight, and wanted four times each time a round is set up.
+struct Rest {
+    static constexpr u32 kBones = 0x100, kBone = 0x90, kMade = 0x80; // a bone's own matrix and its world's; its parent is behind them
+    std::vector<u8> given, made, now, out;
+    u32 sign = 0;
+    u32 vf9[4] = {}, signs = 0; // signs: a bit for each two signs in vf9 at the start (the first turn takes them over) that they came out like this with
+
+    // What they are made of. False: not a rig that can be kept (a bone under one further on, or one outside of it).
+    bool gather(ByteSpan ram, u32 rig, u32 f) {
+        const u32 bones = rd32(ram, rig + 0x18C), n = rd32(ram, rig + 0x178), extra = rd32(ram, rig + 0x17C);
+        if (n == 0 || n > kBones || extra > kBones || 0x6F + extra > n || half(ram, f + 0x42) == 0x12 || half(ram, f + 0x48) == 0x25)
+            return false;
+        now.resize(28 * n + 16);
+        const u32 head[4] = {n, extra};
+        std::memcpy(now.data(), head, 16);
+        sign = 1u << (vu0_vf9()[0] >> 31 | vu0_vf9()[2] >> 31 << 1);
+        std::memcpy(now.data() + 16, ram.data() + rd32(ram, rig + 0x1A0), 12 * n);
+        std::memcpy(now.data() + 16 + 12 * n, ram.data() + rd32(ram, rig + 0x1A4), 12 * n);
+        for (u32 i = 0; i < n; i++) {
+            const u32 parent = rd32(ram, bones + kBone * i + 0x80);
+            const bool own = parent + 0x40 == f + 0xDD0 || parent + 0x40 == f + 0xE10; // the fighter's, which turn nothing here
+            const u32 at = parent == 0 ? ~0u : own ? ~1u : parent - bones;
+            if (parent != 0 && !own && (at % kBone != 0 || at / kBone >= i))
+                return false;
+            std::memcpy(now.data() + 16 + 24 * n + 4 * i, &at, 4);
+        }
+        return true;
+    }
+    bool known() const { return (signs & sign) != 0 && now == given; }
+    void put(std::span<u8> ram, u32 rig) const {
+        const u32 bones = rd32(ram, rig + 0x18C), worlds = rd32(ram, rig + 0x194), n = u32(made.size()) / (kMade + 0x40);
+        for (u32 i = 0; i < n; i++)
+            std::memcpy(ram.data() + bones + kBone * i, made.data() + kMade * i, kMade);
+        std::memcpy(ram.data() + worlds, made.data() + kMade * n, 0x40 * n);
+        std::copy_n(vf9, 4, vu0_vf9());
+    }
+    void keep(ByteSpan ram, u32 rig) {
+        const u32 bones = rd32(ram, rig + 0x18C), n = rd32(ram, rig + 0x178);
+        out.resize((kMade + 0x40) * n);
+        for (u32 i = 0; i < n; i++)
+            std::memcpy(out.data() + kMade * i, ram.data() + bones + kBone * i, kMade);
+        std::memcpy(out.data() + kMade * n, ram.data() + rd32(ram, rig + 0x194), 0x40 * n);
+        const bool same = now == given && out == made && std::equal(vf9, vf9 + 4, vu0_vf9());
+        signs = same ? signs | sign : sign;
+        std::copy_n(vu0_vf9(), 4, vf9);
+        given.swap(now), made.swap(out);
+    }
+};
+T4R_THREAD_LOCAL Rest s_rest[2];
+
+} // namespace
+
+SkeletonStarts::SkeletonStarts(Then then) { s_then = then; }
+SkeletonStarts::~SkeletonStarts() { s_then = kWhole; }
+
+static void skeleton_rest(std::span<u8> ram, StepCall call, u32 f) {
     const Out out{ram, call};
     const u32 rig = rd32(ram, f + 0xF08), bones = rd32(ram, rig + 0x18C);
-    out(0x1D59D8, {f + 0xDD0});
-    out(0x1D59D8, {f + 0xE10});
     const s32 n = s32(rd32(ram, rig + 0x178));
     const u32 turns = rd32(ram, rig + 0x1A0), offsets = rd32(ram, rig + 0x1A4), worlds = rd32(ram, rig + 0x194);
     const auto local = [&](u32 bone, u32 i) { // a bone's own matrix, from the rig's rest pose
@@ -373,6 +437,25 @@ void fighter_skeleton_start(std::span<u8> ram, StepCall call, u32 f) {
     const s32 extra = s32(rd32(ram, rig + 0x17C));
     for (u32 i = 0; s32(i) < extra; i++)
         out(0x18D9E0, {rd32(ram, rig + 0x18C) + 0x3E70 + 0x90 * i, rd32(ram, rig + 0x1A0) + 0x534 + 12 * i});
+}
+
+static bool the_games_own(StepCall call) { return !exact_picture && call == hook_call_f && dispatch_unwatched(); }
+
+// Up to the world's matrices, and what comes after them.
+static void skeleton_start_first(std::span<u8> ram, StepCall call, u32 f) {
+    const Out out{ram, call};
+    const u32 rig = rd32(ram, f + 0xF08);
+    const bool own = the_games_own(call);
+    out(0x1D59D8, {f + 0xDD0});
+    out(0x1D59D8, {f + 0xE10});
+    Rest& rest = s_rest[rd16(ram, f + 0x3C) & 1];
+    if (const bool keeps = own && rest.gather(ram, rig, f); keeps && rest.known()) {
+        rest.put(ram, rig);
+    } else {
+        skeleton_rest(ram, call, f);
+        if (keeps)
+            rest.keep(ram, rig);
+    }
     for (u32 k = 0; k < 3; k++)
         wr32(ram, f + 0x30 + 4 * k, 0);
     for (u32 a : {0x183AD0u, 0x183F18u, 0x258260u, 0x186810u, 0x18B410u})
@@ -380,15 +463,44 @@ void fighter_skeleton_start(std::span<u8> ram, StepCall call, u32 f) {
     wr32(ram, f + 0xDC0, 0);
     for (u32 k = 1; k < 4; k++)
         wr32(ram, f + 0xDB0 + 4 * k, rd32(ram, f + 0xDB0));
-    const u32 id = u32(half(ram, f + 0x3C));
-    out(0x18DE48, {id, 1});
+    out(0x18DE48, {u32(half(ram, f + 0x3C)), 1});
     out(0x193A90, {rig, 1});
-    out(0x182B08, {f});
-    out(0x193800, {rig, f + 0x660});
-    out(0x18DE48, {id, 1});
+}
+static void skeleton_start_last(std::span<u8> ram, StepCall call, u32 f) {
+    const Out out{ram, call};
+    const u32 rig = rd32(ram, f + 0xF08);
+    out(0x18DE48, {u32(half(ram, f + 0x3C)), 1});
     out(0x193A90, {rig, 1});
     for (u32 a : {0x247E70u, 0x247F48u, 0x246D60u, 0x248030u, 0x246E90u})
         out(a, {f});
+}
+
+void fighter_skeleton_start(std::span<u8> ram, StepCall call, u32 f) {
+    const Out out{ram, call};
+    const SkeletonStarts::Then then = the_games_own(call) ? s_then : SkeletonStarts::kWhole;
+    skeleton_start_first(ram, call, f);
+    if (then != SkeletonStarts::kAgain)
+        out(0x182B08, {f});
+    if (then == SkeletonStarts::kWhole)
+        out(0x193800, {rd32(ram, f + 0xF08), f + 0x660});
+    skeleton_start_last(ram, call, f);
+}
+
+bool skeletons_start_beside(std::span<u8> ram, u32 f0, u32 f1) {
+    constexpr StepCall call = hook_call_f;
+    if (!the_games_own(call) || !side().any())
+        return false;
+    skeleton_start_first(ram, call, f0), skeleton_start_first(ram, call, f1);
+    const bool beside = second_pose_start(ram, f1, dispatch_sp(), call);
+    const Out out{ram, call};
+    out(0x182B08, {f0});
+    if (beside)
+        second_pose_over(ram);
+    else
+        out(0x182B08, {f1});
+    for (const u32 f : {f0, f1})
+        skeleton_start_last(ram, call, f), out(0x1A7180, {f, 1});
+    return true;
 }
 
 void fighter_parts_find(std::span<u8> ram, u32 f) {
