@@ -81,6 +81,7 @@ struct Mesh {
     bool moving = false; // of one frame only
     std::vector<MeshShade> shades;
     std::vector<std::array<float, 3>> normals; // of every corner, when there are shades
+    std::vector<u32> heads; // where in what it was made of its parts' headers lie (heads_sum); none: not known
     std::vector<MeshBox> boxes; // round each part; none: not known (a fighter, a silhouette, a mesh of one frame)
 };
 
@@ -153,6 +154,9 @@ struct MovingModel {
 };
 // Whether what lies at `at` is still what a mesh was made of: a sum of some of its words, 0 for no model.
 u32 stage_model_sum(ByteSpan ram, u32 at);
+// The same for the headers alone, which such a sum may miss: another stage's file can have the same model at the same place, but with its textures elsewhere
+// in the GS's memory. `from` is what `mesh` was made of. `all`: of every one; false: only where the first one's texture is.
+u32 heads_sum(ByteSpan from, const Mesh& mesh, bool all);
 
 // A part's triangles on the screen, for a painter that places nothing itself: what is in front of the eye, the hidden sides left out.
 struct Placed {

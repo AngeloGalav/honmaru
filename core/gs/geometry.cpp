@@ -180,9 +180,10 @@ bool Geometry::block(u32 at, ByteSpan data) {
             sum = (sum ^ word_at((words - 1) * k / 5)) * 0x9E3779B1u, sum ^= sum >> 15;
         Known& e = known_[at];
         found = &e;
-        if (e.size != data.size() || e.sum != sum) {
+        if (e.size != data.size() || e.sum != sum || (e.mesh && e.heads != heads_sum(data, *e.mesh, true))) {
             T4R_PROBE(kBake);
             e = {u32(data.size()), sum, bake(data, buffer_base(), buffer_offset())};
+            e.heads = e.mesh ? heads_sum(data, *e.mesh, true) : 0;
         }
         e.seen = frames_;
     }

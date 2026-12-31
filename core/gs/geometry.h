@@ -79,6 +79,7 @@ class Geometry : public Vif1 {
         u32 size = 0, sum = 0; // the sum of some of its words: another model may have been loaded there
         std::shared_ptr<const Mesh> mesh;
         u32 seen = 0; // frames_, when it was drawn last
+        u32 heads = 0; // heads_sum
     };
     NearMap<u32, Known, 12> known_;
     std::unique_ptr<Runs> runs_;

@@ -406,6 +406,7 @@ static std::shared_ptr<Mesh> read_model(ByteSpan ram, u32 at, std::vector<Moving
                 part.head[k][j] = word(head + 16 * k + 4 * j);
         if ((part.head[0][0] & 0x7FFF) != 1 || part.head[0][1] >> 28 != 4 || word(head + 84) >> 28 != 3)
             return nullptr;
+        mesh->heads.push_back(head - at);
         part.prim = word(head + 84) >> 15 & 0x7FF;
         const u32 turn = u16(word(head + 28)), base = u32(mesh->corners.size());
         const bool painted = u16(word(head + 60)) != 0;
@@ -531,6 +532,52 @@ u32 stage_model_sum(ByteSpan ram, u32 at) {
     for (u32 k = 0; k < 6; k++)
         sum = (sum ^ rd32(ram, (at + 0x20 + u32(u64(end - at - 0x20) * k / 5)) & ~3u)) * 0x9E3779B1u, sum ^= sum >> 15;
     return sum | 1;
+}
+
+u32 heads_sum(ByteSpan from, const Mesh& mesh, bool all) {
+    u32 sum = 0x811C9DC5u;
+    const auto add = [&](u32 at) {
+        if (at + 4 <= from.size())
+            sum = (sum ^ rd32(from, at)) * 0x9E3779B1u, sum ^= sum >> 15;
+    };
+    if (mesh.heads.empty()) { // all there is, now and then
+        for (u32 at = 0; all && at + 4 <= from.size(); at += 4)
+            add(at);
+    } else if (!all) {
+        add(mesh.heads[0] + 0x30), add(mesh.heads[0] + 0x34);
+    } else {
+        for (const u32 head : mesh.heads)
+            for (u32 k = 0; k < 5; k++)
+                add(head + 16 * k), add(head + 16 * k + 4);
+    }
+    return sum;
+}
+
+// Where a block has the headers of a mesh made of it: wherever the registers of one of its parts are (how it blends, its edges, its texture), however often.
+static void find_heads(Mesh& mesh, ByteSpan block) {
+    struct Head {
+        const MeshPart* of; // the first with these registers
+        bool found = false;
+    };
+    const auto each = [](auto same) { // the fourth word of a row is not a register's
+        for (u32 k = 1; k < 4; k++)
+            for (u32 j = 0; j < 3; j++)
+                if (!same(k, j))
+                    return false;
+        return true;
+    };
+    std::vector<Head> all;
+    for (const MeshPart& p : mesh.parts)
+        if (std::none_of(all.begin(), all.end(), [&](const Head& h) { return each([&](u32 k, u32 j) { return h.of->head[k][j] == p.head[k][j]; }); }))
+            all.push_back({&p});
+    for (u32 at = 0; at + 80 <= block.size(); at += 4)
+        for (Head& h : all)
+            if (rd32(block, at + 0x30) == h.of->head[3][0] && each([&](u32 k, u32 j) { return rd32(block, at + 16 * k + 4 * j) == h.of->head[k][j]; })) {
+                h.found = true, mesh.heads.push_back(at);
+                break;
+            }
+    if (!std::all_of(all.begin(), all.end(), [](const Head& h) { return h.found; }))
+        mesh.heads.clear();
 }
 
 // A fighter's part: every corner hangs on up to four bones (docs/specs/character_render.md §3, §4); or one of a thing of two bones. What leaves the GS's plane is left out, as in the game.
@@ -815,7 +862,7 @@ std::shared_ptr<const Mesh> bake(ByteSpan block, u32 base, u32 offset) {
     if (!b.good || b.mesh.parts.empty() || (b.mesh.pairs && !b.whole()))
         return nullptr;
     b.mesh.id = ++g_ids, b.mesh.base = base, b.mesh.offset = offset;
-    make_boxes(b.mesh);
+    make_boxes(b.mesh), find_heads(b.mesh, block);
     return std::make_shared<Mesh>(std::move(b.mesh));
 }
 

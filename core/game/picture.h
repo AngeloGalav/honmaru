@@ -135,7 +135,11 @@ private:
         u32 add_flat(const gs::FlatLook& look, std::span<const gs::FlatCorner> corners) override;
         bool more_flat(u32 number, const gs::FlatLook& look, std::span<const gs::FlatCorner> corners) override;
         void owner(u32 of) override { now_ = of == 0 ? stage_ : &stock_.of(of); }
-        void textures_anew() override { const auto held = hold(); if (!std::exchange(stock_.ready, false)) now_->images.again(); }
+        void textures_anew() override {
+            const auto held = hold();
+            if (!std::exchange(stock_.ready, false))
+                stock_.anew++, now_->images.again();
+        }
         void textures(ByteSpan ram, u32 at, u32 bytes) override { const auto held = hold(); now_->images.put(ram, at, bytes); }
         // The materials that the one asked about last is drawn with when it shows whole, once.
         std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> take_looks() {
@@ -162,6 +166,7 @@ private:
             bool fades = false, tried = false; // whether it ever may; whether `faded` is what comes of these looks
             bool all = false; // the looks are all there
             u32 end = 0;      // of the model, by its header
+            u32 heads = 0, head = 0, anew = 0; // gs::heads_sum, of all and of the first; Stock::anew when all were looked at
             struct Made {
                 std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks;
                 gs::Solid solid, joined, faded;
@@ -171,7 +176,8 @@ private:
         };
         struct Rig { // a fighter's pass, joined (gs/join.h)
             struct Batch {
-                u32 at = 0, sum = 0;
+                u32 at = 0;
+                u64 mesh = 0; // its id
                 u32 bone[gs::MeshSkin::kBones];
             };
             std::vector<Batch> of; // what it was made of
@@ -315,6 +321,7 @@ private:
                 fight::stage_ahead_drop(), now = to;
         }
         bool ready = false; // the stage's textures were made anew already, by prepare()
+        std::atomic<u32> anew{1}; // counts the times they were: nothing known from before is taken for what it was without a look
         void put_back() { // (a helper may be ahead with the stage)
             for (auto& [of, set] : sets) {
                 const auto held = shared ? std::unique_lock(set.lock) : std::unique_lock<std::mutex>();

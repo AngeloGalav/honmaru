@@ -209,7 +209,7 @@ bool GamePicture::Models::has(ByteSpan ram, u32 model, bool fades) {
         if (const auto e = now_->known.find(model); e != now_->known.end() && e->second.mesh) {
             // What was drawn in the last picture too is still there, so its words are only read in every eighth, each model in another; what is loaded anew was not.
             Known& k = e->second;
-            if (k.seen == stock_.frames || (k.seen + 1 == stock_.frames && (stock_.frames + (model >> 6)) % 8 != 0 && rd32(ram, model + 0x14) == k.end))
+            if (k.anew == stock_.anew && (k.seen == stock_.frames || (k.seen + 1 == stock_.frames && (stock_.frames + (model >> 6)) % 8 != 0 && rd32(ram, model + 0x14) == k.end)))
                 return k.seen = stock_.frames, k.fades |= fades, look(*(known_ = &k)), true;
         }
     }
@@ -218,9 +218,11 @@ bool GamePicture::Models::has(ByteSpan ram, u32 model, bool fades) {
         return false;
     const auto held = hold();
     Known& k = now_->known[model];
-    if (k.sum != sum)
+    if (const ByteSpan from = ram.subspan(model); k.sum != sum || (k.mesh && k.heads != gs::heads_sum(from, *k.mesh, true))) {
         k = {sum, gs::stage_model(ram, model), 0, {}, nullptr}, k.end = rd32(ram, model + 0x14);
-    k.seen = stock_.frames, k.fades |= fades;
+        k.heads = k.mesh ? gs::heads_sum(from, *k.mesh, true) : 0;
+    }
+    k.seen = stock_.frames, k.anew = stock_.anew, k.fades |= fades;
     if (!k.mesh)
         return false;
     look(*(known_ = &k)); // the shadows' picture has no material yet
@@ -281,9 +283,21 @@ GamePicture::Models::Known* GamePicture::Models::posed(ByteSpan ram, u32 at, u32
     for (u32 k = 0; k < 8; k++)
         sum = (sum ^ rd32(ram, at + (u32(u64(bytes - 4) * k / 7) & ~3u))) * 0x9E3779B1u, sum ^= sum >> 15;
     Known& k = now_->known[at];
-    if (k.sum != sum)
-        k = {sum, gs::bake(ram.subspan(at, bytes), base, offset), 0, {}, nullptr};
-    k.seen = stock_.frames;
+    const ByteSpan block = ram.subspan(at, bytes);
+    bool same = k.sum == sum;
+    const u32 anew = stock_.anew;
+    if (same && k.mesh && (k.seen != stock_.frames || k.anew != anew)) { // its headers too: all of them where it may be another one, and now and then
+        if (k.anew != anew || k.seen + 1 != stock_.frames || (stock_.frames + (at >> 6)) % 8 == 0)
+            same = k.heads == gs::heads_sum(block, *k.mesh, true);
+        else
+            same = k.head == gs::heads_sum(block, *k.mesh, false);
+    }
+    if (!same) {
+        k = {sum, gs::bake(block, base, offset), 0, {}, nullptr};
+        if (k.mesh)
+            k.heads = gs::heads_sum(block, *k.mesh, true), k.head = gs::heads_sum(block, *k.mesh, false);
+    }
+    k.seen = stock_.frames, k.anew = anew;
     return k.mesh && (k.mesh->bones || k.mesh->pairs) ? &k : nullptr;
 }
 
@@ -311,8 +325,8 @@ u32 GamePicture::Models::add_rig(ByteSpan ram, const gs::ModelAt& at, const gs::
             return rig.of.clear(), 0;
         Rig::Batch& was = rig.of[b];
         const size_t bones = k->mesh->bones * sizeof was.bone[0]; // those after them are another batch's
-        if (was.at != it.at || was.sum != k->sum || std::memcmp(was.bone, it.bone, bones) != 0)
-            was.at = it.at, was.sum = k->sum, std::memcpy(was.bone, it.bone, sizeof was.bone), same = false;
+        if (was.at != it.at || was.mesh != k->mesh->id || std::memcmp(was.bone, it.bone, bones) != 0)
+            was.at = it.at, was.mesh = k->mesh->id, std::memcpy(was.bone, it.bone, sizeof was.bone), same = false;
     }
     if (!same) {
         rig.meshes.clear(), rig.bones.clear();
