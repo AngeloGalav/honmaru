@@ -883,10 +883,19 @@ namespace {
 struct Beside {
     // What an object had before, when that may have to come back: all that stage_object_update and the chain write.
     struct Kept {
-        static constexpr u32 kFrom = 0x40, kSize = 0x4C;
         Kept() {} // written out: it is filled at once, and there are hundreds a picture
-        u32 node;
-        u8 seen, words[kSize];
+        u32 node, next;
+        u8 seen, middle[16], place[16], rest[12]; // what the update writes: its two places in the view, how much of it shows, its texture's
+        void take(ByteSpan ram, u32 of) {
+            const u8* const p = ram.data() + of;
+            node = of, seen = p[0xA4], next = rd32(ram, of + 0x88);
+            std::memcpy(middle, p + 0x40, 16), std::memcpy(place, p + 0x60, 16), std::memcpy(rest, p + 0x74, 12);
+        }
+        void back(std::span<u8> ram) const {
+            u8* const p = ram.data() + node;
+            p[0xA4] = seen, wr32(ram, node + 0x88, next);
+            std::memcpy(p + 0x40, middle, 16), std::memcpy(p + 0x60, place, 16), std::memcpy(p + 0x74, rest, 12);
+        }
     };
     // Some of one list, for whoever takes it: a sink of its own, and its own piece of the chain of those that are seen.
     struct Piece {
@@ -1052,8 +1061,7 @@ void Beside::work(u32 number) {
     const auto keep = [&](u32 node) {
         if (!keeps)
             return;
-        Kept& was = p.kept.emplace_back();
-        was.node = node, was.seen = ram[node + 0xA4], std::memcpy(was.words, ram.data() + node + Kept::kFrom, Kept::kSize);
+        p.kept.emplace_back().take(ram, node);
     };
     walks[p.list]->run(ram, p.from, p.to, [&](u32 node) {
         keep(node);
@@ -1078,8 +1086,7 @@ void Beside::work_late() {
     sink.group(gs::ModelSink::kLate);
     late.seen.clear(), late.number.clear(), late.kept.clear();
     for (u32 node = rd32(ram, kLateRoot + 0x8C); node; node = rd32(ram, node + 0x8C)) {
-        Kept& was = late.kept.emplace_back();
-        was.node = node, was.seen = ram[node + 0xA4], std::memcpy(was.words, ram.data() + node + Kept::kFrom, Kept::kSize);
+        late.kept.emplace_back().take(ram, node);
         wr32(ram, node + 0x90, 0x1820E8); // always the same
         stage_object_update(ram, node, 0, {});
         if (ram[node + 0xA4] != 0)
@@ -1121,10 +1128,10 @@ bool Beside::take(std::span<u8> all) {
 void Beside::undo() {
     t4r::side().over(Side::kStage), t4r::side().over(Side::kLate);
     for (const Kept& was : late.kept)
-        ram[was.node + 0xA4] = was.seen, std::memcpy(ram.data() + was.node + Kept::kFrom, was.words, Kept::kSize);
+        was.back(ram);
     for (u32 k = 0; k < n; k++)
         for (const Kept& was : pieces[k].kept) // no object twice
-            ram[was.node + 0xA4] = was.seen, std::memcpy(ram.data() + was.node + Kept::kFrom, was.words, Kept::kSize);
+            was.back(ram);
     for (u32 k = 0; k < 3; k++)
         if (roots[k])
             wr32(ram, rd32(ram, roots[k] + 0xC0) + 0x8C, tails[k]);

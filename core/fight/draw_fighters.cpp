@@ -116,7 +116,7 @@ template <class Added> static bool rig_blocks(ByteSpan ram, u32 rig, u32 pass, g
     };
     const u32 model = rd32(ram, rig + 0xB0 * rd32(ram, rig + 0x1EC) + 0x200);
     gs::MeshSkin skin;
-    std::memset(static_cast<void*>(&skin), 0, sizeof skin);
+    std::memset(static_cast<void*>(&skin), 0, offsetof(gs::MeshSkin, bone));
     gs::ModelAt at;
     rows(&skin.offset, rig, 1), rows(&skin.towards, rig + 0x10, 1), rows(at.clip, rig + 0x20, 4), rows(skin.lights, rig + 0x60, 3);
     rows(skin.colour, rig + 0xA0, 3), rows(&skin.ambient, rig + 0xD0, 1);
@@ -163,6 +163,7 @@ template <class Added> static bool rig_blocks(ByteSpan ram, u32 rig, u32 pass, g
             added(first + k);
         return true;
     }
+    std::memset(static_cast<void*>(skin.bone), 0, sizeof skin.bone); // by packets, or a batch at a time
     u32 there[gs::MeshSkin::kBones] = {};
     for (const gs::RigBatch& one : batches) {
         if (!to.has_posed(ram, one.at, one.bytes, one.base, one.offset))

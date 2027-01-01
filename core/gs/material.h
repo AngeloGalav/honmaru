@@ -43,9 +43,9 @@ class Images {
             u32 tiles; // a bit each
             u64 lay;
         };
-        std::vector<u16> pages; // read each time, the rest only when something came to one of them
+        u32 when = 0; // now(), when they were made or last found to be the same: all that is read while no image comes
+        std::vector<u16> pages;
         std::vector<Used> used; // of each page
-        u32 when = 0; // now(), when they were made or last found to be the same
         void clear() { pages.clear(), used.clear(); }
     };
     // The same places are to be filled again, a stage's at each round's start, most often with the same images: nothing lies there any more, but what was

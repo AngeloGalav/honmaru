@@ -13,6 +13,7 @@ void fighters_ready(std::span<u8> ram, StepCall call, u32 sp);
 // The next fighters_ready may leave the bones' matrices for draw_frame, which has them made before it draws the fighters (draw_rigs_start).
 void bones_may_wait(bool may);
 const void* bones_waiting(u32 rig); // of this frame: what bones_work needs, on any thread; null: they are there
+void binds_anew(); // the bind poses were written: until then those of a rig are what they were
 void bones_work(std::span<u8> ram, const void* waiting);
 // fn @ 0x208458(set, to): the lamps of a light set (or of the winner's close-up), with kind 10's two that flicker.
 void lamps_ready(std::span<u8> ram, StepCall call, u32 set, u32 to, u32 sp);

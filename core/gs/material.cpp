@@ -104,6 +104,20 @@ bool Images::put_one(ByteSpan ram, u32 data, u32 n, u32 place, u32 width, u32 ps
     const u64 where = mix(mix(data | u64(place & 0x3FFF) << 32 | u64(width & 63) << 46 | u64(psm) << 52, u64(w) | u64(h) << 32), 0); // each with bits of its own
     const u32 words = n / 4, step = n <= 1024 ? 1 : words / 61, turns = n <= 1024 ? 1 : 4;
     const auto sum_of = [&](u32 turn) {
+        if (turns == 1) { // four words at a time, each in a lane of its own; the rest of them one by one
+            typedef u32 U4 __attribute__((vector_size(16)));
+            U4 all = {1, 2, 3, 4};
+            u32 i = 0;
+            for (; i + 4 <= words; i += 4) {
+                U4 v;
+                std::memcpy(&v, ram.data() + data + 4 * i, sizeof v);
+                all = (all ^ v) * 0x9E3779B1u, all ^= all >> 15;
+            }
+            u64 sum = mix(mix(0, u64(all[0]) << 32 | all[1]), u64(all[2]) << 32 | all[3]);
+            for (; i < words; i++)
+                sum = mix(sum, rd32(ram, data + 4 * i));
+            return sum;
+        }
         // (In two halves of 32 bits, for a 32-bit processor. Each step can be undone, so one word that changed always shows.)
         u32 one = 0, two = 0;
         for (u32 i = turn * step; i < words; i += turns * step) {

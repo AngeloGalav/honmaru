@@ -7100,6 +7100,25 @@ times. Nothing was measured on the console.
   What the original leaves in `vf9` after the chains is no longer put there; only the sign of a nothing hangs on it, and the helpers' own copy was never the original's either.
   **Counted** (ARM build in qemu, million simulated cycles, two Christies, stage 9): `Game::step` with what it waits for 4.84 and 5.12, now 3.66 and 3.91 (pictures 1000, 1200); all together as before, 12.3.
   **Verified**: memory (but for the chains' dead work block on the stack, blanked in both) and sound of five fights with her, 1,500 fields, helper late and on a thread: 0 differ; 78 pictures of three fights: 0 differ; five runs with the thread sanitizer, one and two helpers: no race. The full suite on `31eebe3`: 1,593 of 1,595, the two that always fail (`record_scan`, `mode4_challenger`). **Not yet**: the console.
+- **The helpers' `stage` and `rigs` made cheaper** (honmaru-vita's `docs/CORE-REQUESTS.md`, item 38; 2027-01-01). Less is done again each picture though nothing changed; nothing was moved to another thread:
+  - The entries of a stage's list stay from one time to the next (`gs::Geometry::ModelList`): a model that comes to its old place takes no mesh and no look and nothing has to be let go of for it. What did not come again goes at the next start, and all of it after nine
+    empty starts. `what`, `row`, the mesh and the looks stand together now, as does what every picture asks a known model about.
+  - A model's headers are read again every 32nd picture in a row, not every 8th (`kLooked`), and a fighter's block goes by its first header until then. A known model is found by a table of 1,024 places before the map.
+  - A fighter's bind pose is only compared when a round's start wrote it (`binds_anew`), and a sixteenth of it each picture. A palette is summed four words at a time.
+  - What an undo needs of an object is 52 bytes, not 80; an object's matrix is only read by the update where a fade asks for it.
+  - **Counted** (ARM build, simulated cycles, not times; Mc, before and after; all that the helpers do / `stage` / `rigs`):
+
+    | Picture | all | `stage` | `rigs` |
+    | --- | --- | --- | --- |
+    | Mall B, files 64,9, 1100 | 4.65, 3.69 | 2.03, 1.58 | 1.23, 0.89 |
+    | the same, 1300 | 4.60, 3.60 | 2.00, 1.54 | 1.24, 0.86 |
+    | Street C, two Christies, 800 | 4.92, 4.28 | 0.89, 0.73 | 1.46, 1.04 |
+    | the same, 1000 | 5.95, 5.08 | 1.80, 1.47 | 1.46, 1.07 |
+
+  - **Verified**: memory and sound of seven fights (stages 0, 2, 4, 5; 900 or 1,300 frames; helper late, on a thread, two) 0 frames differ; 66 pictures (stages 2, 3, 4) 0 differ; the thread sanitizer, two helpers, 700 frames asked for in stages 2 and 4, no race;
+    43 self-tests. A build with `T4R_CHECK_KEPT` makes every check that is skipped and says where it would have found something: 0 in 21 runs over all 15 stages (18,204 lines; six of the first 15 ended after 184 frames, and those stages were run again with other files). **Not yet**: the full suite; the Vita.
+  - **Heavy fights of Mall B for a PC** (`view --stage 2 --place 1`): files 64,9 stays at 700 to 780 draws from 800 to 1520, 33,20 and 56,32 come close; 28,28 falls to 200 after the opening. Joining further was tried again on the first two: 739 to 730 and 655 to 646 draws on average, so
+    it still does not pay.
 - **Fewer draws in the street and the Mall: three ways tried, none kept** (the rest of item 33; counted on a PC with honmaru-vita's `view`, files 28,28, places as `--place`; no code changed):
   - *Alike parts that stand apart on the screen, as one* (the four phone booths and everything else drawn alike). What could join at best, over 150 pictures of each: street 11 to 16 draws in the mean and 49 at most (A 15.6, B 12.8, C 11.3); Mall 34, 19 and 16 in the mean. It would need a new kind of row and a look at every pair in each picture.
   - *Models with a gloss in the rows made ahead* (`Runs::kind` gives them none unless the gloss lies on the model's own solid triangles; about half of what the Mall draws by itself, and the booths' last part). Let in as they are, they save 2 to 3 % in the Mall and nothing in the street, and 78 of 96 pictures differ, up to 84,080 pixels by more than 8 of 255: the shine is wrong. Why is **unknown**.

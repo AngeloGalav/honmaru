@@ -5,6 +5,7 @@
 // the loader's textures are sent once.
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstring>
@@ -66,12 +67,12 @@ public:
 
 private:
     size_t send(ByteSpan ram); // the lists to the GS
-    void let_go(std::vector<gs::Geometry::Model> (&groups)[gs::ModelSink::kGroups]); // empties them, on a helper if there is one
+    void let_go(gs::Geometry::ModelList (&groups)[gs::ModelSink::kGroups]); // empties them, on a helper if there is one
     // The frame's lists, kept while the next one is written (gs/later.h): two frames may be on their way.
     struct Lists {
         std::unique_ptr<u8[]> bytes;
         u32 size = 0, room = 0;
-        std::vector<gs::Geometry::Model> models, groups[gs::ModelSink::kGroups];
+        gs::Geometry::ModelList models, groups[gs::ModelSink::kGroups];
     } lists_[3];
     u32 turn_ = 0;
     // The stage's models, by where the loader put them (gs/scene.h).
@@ -83,7 +84,7 @@ private:
         bool asked(ByteSpan ram, const gs::StillModel& still, gs::Geometry::Model& to); // as it will be drawn while it shows whole; false: it cannot be
         bool has_moving(ByteSpan ram, u32 model, gs::MovingModel& from, u32 which, bool last) override;
         bool lit() const override { return lit_; }
-        u32 add(const gs::ModelAt& at) override { return drawn(at), u32(to->size() - 1); }
+        u32 add(const gs::ModelAt& at) override { return placed(to->plain(), at, false), u32(to->size() - 1); }
         u32 add_later(const gs::ModelAt& at) override {
             auto& m = to->emplace_back();
             std::memcpy(static_cast<void*>(&m.at), &at, sizeof at);
@@ -150,23 +151,25 @@ private:
         }
         void keep_places() { now_->images.keep_places(); }
         u32 made = 0; // lists of materials so far
-        std::vector<gs::Geometry::Model>* to = nullptr;
-        std::vector<gs::Geometry::Model>* groups = nullptr;
+        gs::Geometry::ModelList* to = nullptr;
+        gs::Geometry::ModelList* groups = nullptr;
 
         struct Known {
+            // (What every picture asks each of them about comes first.)
             u32 sum = 0;
             std::shared_ptr<const gs::Mesh> mesh;
             u32 seen = 0; // Stock::frames, when it was drawn last, and found to be what lies there
-            gs::Images::Under under; // its looks
+            u32 anew = 0; // Stock::anew when all its words were looked at
+            u32 end = 0;  // of the model, by its header; of a posed block, how it was asked for
             std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks;
-            gs::Solid solid; // of these looks, what is drawn when it shows whole
-            gs::Solid joined; // and when it is not turned either (gs/join.h)
+            gs::Images::Under under;  // these looks
+            gs::Solid joined; // what is drawn of them when it shows whole and is not turned (gs/join.h)
+            gs::Solid solid;  // and when it is turned
             gs::Solid faded;  // and when it has an alpha of its own, either way round: only of those that fade
             u64 row = 0;      // of the whole one (gs/runs.h)
             bool fades = false, tried = false; // whether it ever may; whether `faded` is what comes of these looks
             bool all = false; // the looks are all there
-            u32 end = 0;      // of the model, by its header
-            u32 heads = 0, head = 0, anew = 0; // gs::heads_sum, of all and of the first; Stock::anew when all were looked at
+            u32 heads = 0, head = 0; // gs::heads_sum, of all and of the first
             struct Made {
                 std::shared_ptr<const std::vector<std::shared_ptr<const gs::Material>>> looks;
                 gs::Solid solid, joined, faded;
@@ -197,12 +200,19 @@ private:
             gs::SolidTexels texels;
             gs::Sheets sheets;
             std::unordered_map<u32, Known> known;
+            struct Near {
+                u32 model = 0;
+                Known* it = nullptr;
+            };
+            std::array<Near, 1024> near{}; // those of `known` asked for last, each at its place by the model: most are found here. Empty whenever one goes
+            static constexpr u32 near_of(u32 model) { return (model >> 4 ^ model >> 14) % 1024; }
             std::unordered_map<u64, Moving> moving; // by the model and which
             std::unordered_map<u32, Rig> rigs; // by the first batch
             std::mutex lock;
         };
 
       private:
+        static constexpr u32 kLooked = 32; // pictures in a row until all that tells a model from another is read again, each model's in another one
         u32 images_now() { const auto held = hold(); return now_->images.now(); }
         std::vector<Known*> asked_; // for each of `to`; they stay where they are until the frame is done
         Known* known_ = nullptr;    // the last one
@@ -217,7 +227,8 @@ private:
             return std::unique_lock(now_->lock);
         }
         Known* posed(ByteSpan ram, u32 at, u32 bytes, u32 base, u32 offset); // the block's mesh, if it has one
-        gs::Geometry::Model& drawn(const gs::ModelAt& at, bool held = false); // the last one, once more; held: `hold` is
+        gs::Geometry::Model& placed(gs::Geometry::Model& m, const gs::ModelAt& at, bool held); // the last one, once more; held: `hold` is
+        gs::Geometry::Model& drawn(const gs::ModelAt& at, bool held = false) { return placed(to->emplace_back(), at, held); }
         bool look(Known& k); // its materials; whether it has them all
         Stock& stock_;
         Set* const stage_;
@@ -266,16 +277,23 @@ private:
                 give_held(m);
         }
         void give_held(gs::Geometry::Model& m) {
+            const auto give = [&m](const auto& mesh, const auto& looks, u64 row) { // it may have them from the last time
+                if (m.mesh != mesh)
+                    m.mesh = mesh;
+                if (m.looks != looks)
+                    m.looks = looks;
+                m.row = row;
+            };
             if (!from_)
-                return void((m.mesh = last_, m.looks = looks_, m.row = 0));
+                return give(last_, looks_, 0);
             const Known& k = *from_;
             const bool whole = m.at.alpha == 1;
             if (!whole && k.faded.mesh)
-                m.mesh = k.faded.mesh, m.looks = k.faded.looks, m.row = k.faded.row;
+                give(k.faded.mesh, k.faded.looks, k.faded.row);
             else if (const gs::Solid& to = whole && k.joined.mesh && (k.joined.turned || !m.at.turned) ? k.joined : k.solid; whole && to.mesh)
-                m.mesh = to.mesh, m.looks = to.looks, m.row = to.row;
+                give(to.mesh, to.looks, to.row);
             else
-                m.mesh = k.mesh, m.looks = k.looks, m.row = k.row;
+                give(k.mesh, k.looks, k.row);
         }
     };
     // Of a frame nobody sees: it says yes to all, and only takes the images that come to the stage and stay there.
@@ -350,7 +368,7 @@ private:
     gs::ModelSink* const rigs_to_[2] = {&rigs_[0], &rigs_[1]};
     std::deque<Models> pieces_; // the stage's, one for each piece, on a helper or not
     gs::ModelSink* pieces_to_[gs::ModelSink::kPieces];
-    std::vector<gs::Geometry::Model> ahead_[gs::ModelSink::kGroups]; // theirs, changed for the list's own once the frame is written
+    gs::Geometry::ModelList ahead_[gs::ModelSink::kGroups]; // theirs, changed for the list's own once the frame is written
     fight::DrawPrepare prepare_;
     std::unordered_set<const gs::Material*> told_; // of this fight's
     std::unique_ptr<gs::Runs::Still> still_;       // the stage's rows, while they are made
@@ -361,7 +379,7 @@ private:
     std::atomic<u32> pace_{kAsLong};
     bool making_ = false, prepared_ = false; // begun, on whichever thread; all is made
     ByteSpan making_from_;
-    std::vector<gs::Geometry::Model> unseen_; // nothing is drawn
+    gs::Geometry::ModelList unseen_; // nothing is drawn
     std::vector<std::shared_ptr<const gs::Material>> news_, news_made_; // not told to the painter yet; those a helper adds to
     std::mutex news_lock_;                                              // the second's
     gs::Gs gs_;

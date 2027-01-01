@@ -195,7 +195,7 @@ template <class N> void update(std::span<u8> ram, u32 obj, s32 pass, const Stage
         wr8(ram, obj + 0xA4, 0);
         return;
     }
-    const Rows<N> obj_rows = rows<N>(ram, obj);
+    const Rows<N> obj_rows = flags & 0x270 ? rows<N>(ram, obj) : Rows<N>{}; // (b), (c), (d) and (f) want them
     const Four<N> cam = four<N>(ram, kCamPos);
     const auto of = [&](u32 at) { return get<N>(ram, inst + at); };
     bool no_ease = rd32(ram, kNoEase) != 0;

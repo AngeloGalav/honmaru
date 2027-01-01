@@ -2,6 +2,8 @@
 
 #include "fight/draw_frame.h"
 
+#include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <initializer_list>
 #include <vector>
@@ -114,10 +116,17 @@ void flicker(std::span<u8> ram, u32 lamp, u32 c) {
     put(ram, lamp + 0x18, both < one ? one : both);
 }
 
+#if defined(T4R_CHECK_KEPT)
+constexpr bool kCheckKept = true;
+#else
+constexpr bool kCheckKept = false;
+#endif
+
 // The way back from the bind pose, a matrix a bone: a rig's bind pose stays as it is loaded, so what was worked out from the same numbers is
 // kept. Only this side of the game's memory: nothing of it is stored there.
+std::atomic<u32> s_binds{1}; // another number each time they were written (binds_anew)
 struct Back {
-    u32 rig = 0;
+    u32 rig = 0, at = 0, made = 0, turn = 0;
     bool whole = false;
     Mat root{}, inverse{};
     std::vector<Mat> bind, back;
@@ -139,14 +148,21 @@ void bones_ready(std::span<u8> ram, u32 rig, const Mat& view, Back& known) {
     const u32 bones = rd32(ram, rig + 0x18C), bind = rd32(ram, rig + 0x194), to = rd32(ram, rig + 0x190), n = rd32(ram, rig + 0x178);
     if (known.bind.size() != n)
         known.bind.assign(n, Mat{}), known.back.assign(n, Mat{}), known.plain.assign(n, Rows4{}), known.whole = false;
-    const Mat root = load_m(ram, bind);
     const Rows4 seen = Rows4::of(view);
+    // For the picture the pose itself is only read when it was written, and a bone of it in sixteen each time.
+    const u32 made = s_binds, turn = known.turn++;
+    const bool still = !exact_picture && known.whole && known.at == bind && known.made == made;
+    known.at = bind, known.made = made;
+    const Mat root = load_m(ram, bind);
     if (n && std::memcmp(&root, &known.root, sizeof root) != 0)
         known.root = root, known.inverse = rigid_inverse(root), known.whole = false;
     for (u32 k = 0; k < n; k++) {
-        const Mat own = load_m(ram, bind + 0x40 * k);
-        if (!known.whole || std::memcmp(&own, &known.bind[k], sizeof own) != 0)
-            known.bind[k] = own, known.back[k] = rigid_inverse(mat_mul(own, known.inverse)), known.plain[k] = Rows4::of(known.back[k]);
+        if (!still || !known.whole || (k + turn) % 16 == 0 || kCheckKept)
+            if (const Mat own = load_m(ram, bind + 0x40 * k); !known.whole || std::memcmp(&own, &known.bind[k], sizeof own) != 0) {
+                if (kCheckKept && still)
+                    std::fprintf(stderr, "kept: bone %u of the rig at 0x%X has another bind pose\n", k, rig);
+                known.bind[k] = own, known.back[k] = rigid_inverse(mat_mul(own, known.inverse)), known.plain[k] = Rows4::of(known.back[k]);
+            }
         if (exact_picture) {
             store_m(ram, to + 0x40 * k, mat_mul(mat_mul(known.back[k], load_m(ram, bones + 0x90 * k + 0x40)), view));
             continue;
@@ -198,6 +214,7 @@ void end_list(std::span<u8> ram, u32 at) {
 
 } // namespace
 
+void binds_anew() { s_binds++; }
 void bones_may_wait(bool may) { s_bones.may = may && !exact_picture, s_bones.n = 0; }
 const void* bones_waiting(u32 rig) {
     for (u32 k = 0; k < s_bones.n; k++)

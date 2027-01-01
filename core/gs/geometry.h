@@ -28,16 +28,58 @@ class Geometry : public Vif1 {
         Model() {} // written out, or it would be cleared first
         std::shared_ptr<const Mesh> mesh;
         std::shared_ptr<const std::vector<std::shared_ptr<const Material>>> looks; // of its parts; null among them: by its header
+        u64 row = 0; // what it can be drawn in a row with (gs/runs.h); 0: nothing
+        enum { kDraw, kShadowStarts, kShadowEnds, kFlat, kKeep, kGroup, kOneOf, kNothing } what = kDraw;
+        bool plain = false; // kDraw, and of the rest only what stands above and `at` was ever set (ModelList)
+        u32 prim = 0;
         std::shared_ptr<const MeshSkin> skin; // of a fighter's
         std::shared_ptr<const MeshJoints> joints; // of a thing of two bones
-        enum { kDraw, kShadowStarts, kShadowEnds, kFlat, kKeep, kGroup, kOneOf, kNothing } what = kDraw;
+        ModelAt at;
         std::shared_ptr<const Material> look; // of something flat
         std::vector<FlatCorner> corners;
-        u32 prim = 0;
         bool linear = false;
         u32 strength = 0; // of the shadow; or the kept picture's page; or the group's number (and `prim` which of it, for one alone)
-        u64 row = 0; // what it can be drawn in a row with (gs/runs.h); 0: nothing
-        ModelAt at;
+    };
+    // A picture's models. A stage's are nearly the same ones each time: what was there stays when the list is begun anew, so that one that comes to its old
+    // place takes no mesh and no look (their counts come from the memory), and writes nothing but where it is.
+    class ModelList {
+      public:
+        size_t size() const { return n_; }
+        Model* begin() { return all_.data(); }
+        Model* end() { return all_.data() + n_; }
+        const Model* begin() const { return all_.data(); }
+        const Model* end() const { return all_.data() + n_; }
+        Model& operator[](size_t k) { return all_[k]; }
+        Model& back() { return all_[n_ - 1]; }
+        Model& emplace_back() { // a new one
+            if (n_ == all_.size())
+                all_.emplace_back();
+            else
+                std::destroy_at(&all_[n_]), std::construct_at(&all_[n_]);
+            return all_[n_++];
+        }
+        Model& plain() { // one whose mesh, looks, row and place are all still to be set: they are another one's
+            if (n_ < all_.size() && all_[n_].plain)
+                return all_[n_++];
+            Model& m = emplace_back();
+            return m.plain = true, m;
+        }
+        void resize(size_t n) { // fewer
+            all_.resize(n_ = n);
+        }
+        void clear() { // what this time did not come to is let go of; all of it when nothing came for a while
+            if (n_)
+                all_.resize(n_), idle_ = 0;
+            else if (!all_.empty() && ++idle_ > 8)
+                all_.clear();
+            n_ = 0;
+        }
+        void drop() { all_.clear(), n_ = 0; }
+
+      private:
+        std::vector<Model> all_;
+        size_t n_ = 0;
+        u32 idle_ = 0;
     };
     std::span<const Model> models; // the frame's
     std::span<const Model> groups[ModelSink::kGroups]; // and those that stand for one mark

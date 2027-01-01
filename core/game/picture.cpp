@@ -22,6 +22,12 @@ constexpr size_t kSplits = 8; // sets of looks of one model that are split and j
 constexpr u32 kToldAPicture = 8;                             // new textures for the painter
 constexpr auto kPreparedTime = std::chrono::milliseconds(4); // where no helper makes them: as many as begin within so long, one at the least
 
+#if defined(T4R_CHECK_KEPT) // says so where something taken for what it was is not
+constexpr bool kCheckKept = true;
+#else
+constexpr bool kCheckKept = false;
+#endif
+
 bool GamePicture::Models::look(Known& k) {
     gs::Images& images = now_->images;
     now_->sheets.packs = stock_.packs;
@@ -188,8 +194,7 @@ bool GamePicture::Models::more_flat(u32 number, const gs::FlatLook& look, std::s
     return true;
 }
 
-gs::Geometry::Model& GamePicture::Models::drawn(const gs::ModelAt& at, bool held) {
-    auto& m = to->emplace_back();
+gs::Geometry::Model& GamePicture::Models::placed(gs::Geometry::Model& m, const gs::ModelAt& at, bool held) {
     constexpr size_t kPlain = offsetof(gs::ModelAt, world);
     std::memcpy(static_cast<void*>(&m.at), &at, lit() ? sizeof at : kPlain);
     held ? give_held(m) : give(m);
@@ -212,11 +217,21 @@ bool GamePicture::Models::has(ByteSpan ram, u32 model, bool fades) {
         return false;
     { // the stage has many a model more than once
         const auto held = hold();
-        if (const auto e = now_->known.find(model); e != now_->known.end() && e->second.mesh) {
-            // What was drawn in the last picture too is still there, so its words are only read in every eighth, each model in another; what is loaded anew was not.
-            Known& k = e->second;
-            if (k.anew == stock_.anew && (k.seen == stock_.frames || (k.seen + 1 == stock_.frames && (stock_.frames + (model >> 6)) % 8 != 0 && rd32(ram, model + 0x14) == k.end)))
+        Set::Near& near = now_->near[Set::near_of(model)];
+        if (near.model != model || !near.it) {
+            const auto e = now_->known.find(model);
+            near = {model, e != now_->known.end() ? &e->second : nullptr};
+        }
+        if (near.it && near.it->mesh) {
+            // What was drawn in the last picture too is still there, so its words are only read now and then; what is loaded anew was not.
+            Known& k = *near.it;
+            if (k.anew == stock_.anew && (k.seen == stock_.frames || (k.seen + 1 == stock_.frames && (stock_.frames + (model >> 6)) % kLooked != 0 && rd32(ram, model + 0x14) == k.end))) {
+#if defined(T4R_CHECK_KEPT)
+                if (k.sum != gs::stage_model_sum(ram, model) || k.heads != gs::heads_sum(ram.subspan(model), *k.mesh, true))
+                    std::fprintf(stderr, "kept: the model at 0x%X is another one\n", model);
+#endif
                 return k.seen = stock_.frames, k.fades |= fades, look(*(known_ = &k)), true;
+            }
         }
     }
     const u32 sum = gs::stage_model_sum(ram, model); // from the memory, while others look theirs up
@@ -225,7 +240,7 @@ bool GamePicture::Models::has(ByteSpan ram, u32 model, bool fades) {
     const auto held = hold();
     Known& k = now_->known[model];
     if (const ByteSpan from = ram.subspan(model); k.sum != sum || (k.mesh && k.heads != gs::heads_sum(from, *k.mesh, true))) {
-        k = {sum, gs::stage_model(ram, model), 0, {}, nullptr}, k.end = rd32(ram, model + 0x14);
+        k = {.sum = sum, .mesh = gs::stage_model(ram, model)}, k.end = rd32(ram, model + 0x14);
         k.heads = k.mesh ? gs::heads_sum(from, *k.mesh, true) : 0;
     }
     k.seen = stock_.frames, k.anew = stock_.anew, k.fades |= fades;
@@ -285,25 +300,31 @@ GamePicture::Models::Known* GamePicture::Models::posed(ByteSpan ram, u32 at, u32
     at &= 0x1FFFFFFF;
     if (at > ram.size() || bytes > ram.size() - at || bytes < 64 || to->size() >= 0xFF00)
         return nullptr;
-    u32 sum = bytes ^ base << 16 ^ offset;
-    for (u32 k = 0; k < 8; k++)
-        sum = (sum ^ rd32(ram, at + (u32(u64(bytes - 4) * k / 7) & ~3u))) * 0x9E3779B1u, sum ^= sum >> 15;
+    const u32 asked = bytes ^ base << 16 ^ offset, anew = stock_.anew;
     Known& k = now_->known[at];
     const ByteSpan block = ram.subspan(at, bytes);
+    const bool still = k.mesh && k.end == asked && k.anew == anew &&
+                       (k.seen == stock_.frames || (k.seen + 1 == stock_.frames && (stock_.frames + (at >> 6)) % kLooked != 0 && k.head == gs::heads_sum(block, *k.mesh, false)));
+    if (still && !kCheckKept)
+        return k.seen = stock_.frames, k.mesh->bones || k.mesh->pairs ? &k : nullptr;
+    u32 sum = asked;
+    for (u32 k = 0; k < 8; k++)
+        sum = (sum ^ rd32(ram, at + (u32(u64(bytes - 4) * k / 7) & ~3u))) * 0x9E3779B1u, sum ^= sum >> 15;
     bool same = k.sum == sum;
-    const u32 anew = stock_.anew;
+    if (kCheckKept && still && !(same && k.heads == gs::heads_sum(block, *k.mesh, true)))
+        std::fprintf(stderr, "kept: the block at 0x%X is another one\n", at);
     if (same && k.mesh && (k.seen != stock_.frames || k.anew != anew)) { // its headers too: all of them where it may be another one, and now and then
-        if (k.anew != anew || k.seen + 1 != stock_.frames || (stock_.frames + (at >> 6)) % 8 == 0)
+        if (k.anew != anew || k.seen + 1 != stock_.frames || (stock_.frames + (at >> 6)) % kLooked == 0)
             same = k.heads == gs::heads_sum(block, *k.mesh, true);
         else
             same = k.head == gs::heads_sum(block, *k.mesh, false);
     }
     if (!same) {
-        k = {sum, gs::bake(block, base, offset), 0, {}, nullptr};
+        k = {.sum = sum, .mesh = gs::bake(block, base, offset)};
         if (k.mesh)
             k.heads = gs::heads_sum(block, *k.mesh, true), k.head = gs::heads_sum(block, *k.mesh, false);
     }
-    k.seen = stock_.frames, k.anew = anew;
+    k.seen = stock_.frames, k.anew = anew, k.end = asked;
     return k.mesh && (k.mesh->bones || k.mesh->pairs) ? &k : nullptr;
 }
 
@@ -348,7 +369,7 @@ u32 GamePicture::Models::add_rig(ByteSpan ram, const gs::ModelAt& at, const gs::
             looks.push_back(known[b]->looks), parts.push_back({known[b]->mesh, *looks.back(), batches[b].bone});
         }
         for (gs::Joined& j : gs::join_skins(parts, now_->texels))
-            rig.meshes.push_back({0, std::move(j.mesh), 0, {}, nullptr}), rig.bones.push_back(std::move(j.bones));
+            rig.meshes.push_back({.mesh = std::move(j.mesh)}), rig.bones.push_back(std::move(j.bones));
     }
     if (rig.meshes.empty())
         return 0;
@@ -376,8 +397,11 @@ void GamePicture::Stock::frame_done() {
     frames++;
     u32 turn = 0; // an owner's at a time, its models and its images in frames of their own
     for (auto& [of, set] : sets) {
-        if (frames % 256 == turn)
-            std::erase_if(set.known, [&, own = of == 0 || of == gs::ModelSink::kPeople](const auto& e) { return frames - e.second.seen > gs::kKeptFrames && !(own && e.second.seen >= stage_since); }), std::erase_if(set.rigs, [&](const auto& e) { return frames - e.second.seen > gs::kKeptFrames; });
+        if (frames % 256 == turn) {
+            set.near.fill({});
+            std::erase_if(set.known, [&, own = of == 0 || of == gs::ModelSink::kPeople](const auto& e) { return frames - e.second.seen > gs::kKeptFrames && !(own && e.second.seen >= stage_since); });
+            std::erase_if(set.rigs, [&](const auto& e) { return frames - e.second.seen > gs::kKeptFrames; });
+        }
         if (frames % 256 == turn + 1)
             set.images.tidy(frames), set.texels.clear(), set.sheets.tidy();
         turn += 2;
@@ -560,11 +584,11 @@ size_t GamePicture::send(ByteSpan ram) {
 // memory. A helper does that after the drawing, when it has nothing else to do.
 namespace {
 struct Old {
-    std::vector<gs::Geometry::Model> groups[gs::ModelSink::kGroups];
+    gs::Geometry::ModelList groups[gs::ModelSink::kStage]; // the stage's stay for the next time
     bool full = false;
     void empty() {
         for (auto& g : groups)
-            g.clear();
+            g.drop();
     }
 };
 } // namespace
@@ -576,7 +600,7 @@ GamePicture::~GamePicture() {
     side().over(Side::kTidy), s_old = {};
 }
 
-void GamePicture::let_go(std::vector<gs::Geometry::Model> (&groups)[gs::ModelSink::kGroups]) {
+void GamePicture::let_go(gs::Geometry::ModelList (&groups)[gs::ModelSink::kGroups]) {
     side().over(Side::kTidy);
     s_old.empty(); // nothing is left, but for a frame that ended in the middle
     s_old.full = models && helped;
@@ -584,7 +608,9 @@ void GamePicture::let_go(std::vector<gs::Geometry::Model> (&groups)[gs::ModelSin
         if (s_old.full)
             std::swap(groups[k], s_old.groups[k]); // their room stays in use
         else
-            groups[k].clear();
+            groups[k].drop();
+    for (u32 k = gs::ModelSink::kStage; k < gs::ModelSink::kGroups; k++)
+        groups[k].clear();
 }
 
 void GamePicture::draw(std::span<u8> ram, const Canvas& cv) {

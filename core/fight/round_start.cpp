@@ -11,6 +11,7 @@
 #include "base/ee_float.h"
 #include "fight/body_pose.h"
 #include "fight/dispatch.h"
+#include "fight/draw_frame.h"
 #include "fight/real.h"
 #include "fight/second_pose.h"
 #include "platform/side.h"
@@ -380,7 +381,7 @@ struct Rest {
         const u32 bones = rd32(ram, rig + 0x18C), worlds = rd32(ram, rig + 0x194), n = u32(made.size()) / (kMade + 0x40);
         for (u32 i = 0; i < n; i++)
             std::memcpy(ram.data() + bones + kBone * i, made.data() + kMade * i, kMade);
-        std::memcpy(ram.data() + worlds, made.data() + kMade * n, 0x40 * n);
+        std::memcpy(ram.data() + worlds, made.data() + kMade * n, 0x40 * n), binds_anew();
         std::copy_n(vf9, 4, vu0_vf9());
     }
     void keep(ByteSpan ram, u32 rig) {
@@ -437,6 +438,7 @@ static void skeleton_rest(std::span<u8> ram, StepCall call, u32 f) {
     const s32 extra = s32(rd32(ram, rig + 0x17C));
     for (u32 i = 0; s32(i) < extra; i++)
         out(0x18D9E0, {rd32(ram, rig + 0x18C) + 0x3E70 + 0x90 * i, rd32(ram, rig + 0x1A0) + 0x534 + 12 * i});
+    binds_anew();
 }
 
 static bool the_games_own(StepCall call) { return !exact_picture && call == hook_call_f && dispatch_unwatched(); }
