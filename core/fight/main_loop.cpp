@@ -488,6 +488,10 @@ void nodes_tick(std::span<u8> ram, StepCall call) {
             for (u32 k = 0; k < (held ? 0x20u : 0xC0u); k += 0x20)
                 __builtin_prefetch(ram.data() + next + k, 1);
         const u32 how = rd32(ram, node + 8);
+        if (held && how == 0x237D48 && rd16(ram, node + 0x1C) == 0) {
+            nodes_born(ram, node);
+            continue;
+        }
         if (held && (how == 0x237D48 || how == 0x237708) && rd16(ram, node + 0x1C) != 0) {
             if (runs < 0)
                 runs = out(0x197A48) != 0 && rd32(ram, rd32(ram, 0x2DFBBC) + 0x20) != 0;

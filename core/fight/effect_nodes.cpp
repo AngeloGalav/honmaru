@@ -2,13 +2,16 @@
 
 #include "fight/effect_nodes.h"
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <initializer_list>
 #include <utility>
 #include <vector>
 
 #include "base/ee_float.h"
 #include "base/rounding.h"
+#include "sdk/rand.h"
 #include "sdk/trig.h"
 #include "sdk/vu0.h"
 #include "fight/direct.h"
@@ -65,6 +68,23 @@ void scale3(std::span<u8> ram, u32 at, u32 by) {
 void move3(std::span<u8> ram, u32 at, u32 by) {
     for (u32 k = 0; k < 12; k += 4)
         put(ram, at + k, real(ram, at + k) + real(ram, by + k));
+}
+F cosine(F a) { return F::raw(sdk::cos_poly(a.bits)); } // what 0x1D44E8 gives
+struct Draws { // 0x1D4520 and 0x2A2538 from a state of their own
+    static constexpr u32 kDraws = 7;
+    u32 state;
+    u32 next() { return (state = sdk::rand_next(state)) & 0x7FFFFFFF; }
+    F centred() { return F::raw(sdk::rand_unit(next())) - a_half; }
+};
+// `amount` along two angles: y the sine of the first, x and z the sine and the cosine of the second.
+void along(std::span<u8> ram, u32 to, F a, F b, F amount) {
+    const F ca = cosine(a);
+    wr32(ram, to + 0xC, 0);
+    const F flat = ca * amount;
+    put(ram, to + 4, sine(a, ca) * amount);
+    const F cb = cosine(b);
+    put(ram, to + 8, cb * flat);
+    put(ram, to, sine(b, cb) * flat);
 }
 // `amount` along two angles: y the sine of the first, x and z the sine and the cosine of the second.
 void along(const Out& out, u32 to, F a, F b, F amount) {
@@ -144,27 +164,112 @@ void curl_on(std::span<u8> ram, u32 node) {
     bump(ram, node + 0x84);
 }
 
+// A falling piece's first frame, all but its end. Its draws are kDraws, whatever it is like.
+void fall_born(std::span<u8> ram, u32 node, Fall kind, Draws draw) {
+    const u32 way = node + 0x90, at = node + 0x50, dim = kind == Fall::flat ? node + 0x70 : node + 0xB4;
+    wr32(ram, node + 0x64, 0);
+    wr32(ram, node + 0x60, kOne);
+    const F box[3] = {real(ram, way), real(ram, way + 4), real(ram, way + 8)};
+    const F speed = real(ram, way + 0x10), more = real(ram, way + 0x14), wide = real(ram, way + 0x20);
+    const u32 lean = rd32(ram, way + 0x18), turn = rd32(ram, way + 0x1C), weight = rd32(ram, way + 0x2C);
+    const s32 grown = half(ram, way + 0x24), light = half(ram, way + 0x26), longer = half(ram, way + 0x28);
+    if (word(ram, node + 0x18) < 0) { // in a ball, not a box
+        const F k = real(ram, kind == Fall::flat ? 0x355824 : kind == Fall::solid ? 0x355830 : 0x355854);
+        const F a = draw.centred() * k, b = draw.centred() * k, r = draw.centred();
+        const F ca = cosine(a), flat = ca * r, y = sine(a, ca) * r;
+        const F cb = cosine(b), z = cb * flat, x = sine(b, cb) * flat;
+        put(ram, at, box[0] * x);
+        put(ram, at + 4, box[1] * y);
+        put(ram, at + 8, box[2] * z);
+    } else {
+        for (u32 k = 0; k < 3; k++)
+            put(ram, at + 4 * k, draw.centred() * box[k]);
+    }
+    scale3(ram, at, node + 0x40);
+    wr32(ram, node + 0x5C, kOne);
+    const F a = draw.centred() * wide + real(ram, node + 0x30), b = draw.centred() * wide;
+    along(ram, way, a, b, speed + draw.centred() * more);
+    // Turned about x, then about y.
+    const auto [s1, c1] = sdk::vu0_sincos(lean);
+    const auto [s2, c2] = sdk::vu0_sincos(turn);
+    const F sx = F::raw(s1), cx = F::raw(c1), sy = F::raw(s2), cy = zero + F::raw(c2), back = zero - sy;
+    std::array<Row, 4> m = {Row{zero + one, zero, zero, zero}, Row{zero, zero + cx, zero + sx, zero}, Row{zero, zero - sx, zero + cx, zero},
+                            Row{zero, zero, zero, one}};
+    for (Row& r : m) {
+        const F x = r[0], z = r[2];
+        r[0] = ee::madd(sy * z, cy, x);
+        r[2] = ee::madd(cy * z, back, x);
+    }
+    const Row v = times(m, row(ram, way));
+    for (u32 k = 0; k < 4; k++)
+        put(ram, way + 4 * k, k < 3 ? v[k] * real(ram, node + 0x40 + 4 * k) : v[k]);
+    wr16(ram, node + 0x86, u16(rd16(ram, node + 0x86) + u32(modulo(s32(draw.next()), longer + 1))));
+    const F life = num(half(ram, node + 0x86));
+    put(ram, way + 0x10, (num(grown) / num(half(ram, node + 0x6E)) - one) / life);
+    put(ram, way + 0x14, (num(light) - real(ram, node + 0x70)) / life);
+    put(ram, way + 0x18, pictures(ram, node, life));
+    wr32(ram, way + 0x20, weight);
+    put(ram, way + 0x1C, num(half(ram, node + 0x88)));
+    if (kind != Fall::flat)
+        wr32(ram, dim, rd32(ram, node + 0x70));
+    bump(ram, node + 0x1C);
+    bump(ram, node + 0x84);
+}
+
 struct NodesBeside {
-    static constexpr u32 kFalls = 1, kCurls = 2, kMoves = 3, kFew = 48; // kMoves: it is to be moved too, one way or the other (a node's address has no such bits)
+    enum : u8 { kShow, kFall, kCurl, kBirth };
+    struct Held {
+        u32 node, seed;
+        u8 what;
+        bool shown;
+    };
+    static constexpr u32 kFew = 48, kBirthWeighs = 8, kParts = 4, kPart = 400; // in pieces under way; a first frame is as much work as so many
     std::span<u8> ram;
-    std::vector<u32> all;
-    u32 moves = 0;
+    std::vector<Held> all;
+    u32 weight = 0, parts = 1, from[kParts + 1] = {};
+    std::atomic<u32> left{0}; // parts not done yet
     bool holding = false, going = false;
 
-    void work() {
-        for (size_t k = 0; k < all.size(); k++) {
-            if (k + 1 < all.size())
-                for (u32 b = 0x40; b < 0xC0; b += 0x20)
-                    __builtin_prefetch(ram.data() + (all[k + 1] & ~kMoves) + b, 1);
-            const u32 node = all[k] & ~kMoves;
-            if ((all[k] & kFalls) != 0 && !fall_on(ram, node, node + 0x70))
-                continue;
-            if ((all[k] & kCurls) != 0)
-                curl_on(ram, node);
-            if ((all[k] & kMoves) != 0)
-                at_end(ram, node);
-            show_flat(ram, node);
+    void add(u32 node, u8 what, u32 seed = 0) { all.push_back({node, seed, what, true}), weight += weighs(what); }
+    static u32 weighs(u8 what) { return what == kShow ? 0 : what == kBirth ? kBirthWeighs : 1; }
+    u32 share() { // into parts of about the same weight
+        const u32 n = parts = std::clamp(weight / kPart, 1u, kParts);
+        u32 part = 1, sum = 0;
+        for (u32 k = 0; k < all.size() && part < n; k++)
+            if ((sum += weighs(all[k].what)) >= weight / n * part)
+                from[part++] = k + 1;
+        while (part <= n)
+            from[part++] = u32(all.size());
+        left.store(n, std::memory_order_relaxed);
+        return n;
+    }
+    void fetch(size_t k, u32 b) const {
+        if (k < all.size())
+            for (; b < 0xC0; b += 0x20)
+                __builtin_prefetch(ram.data() + all[k].node + b, 1);
+    }
+    void move(Held& it) {
+        switch (it.what) {
+        case kShow: return;
+        case kFall: it.shown = fall_on(ram, it.node, it.node + 0x70); break;
+        case kCurl: curl_on(ram, it.node); break;
+        case kBirth: fall_born(ram, it.node, Fall::flat, {it.seed}); break;
         }
+        if (it.shown)
+            at_end(ram, it.node);
+    }
+    void work(u32 part) {
+        const bool alone = parts == 1;
+        for (size_t k = from[part]; k < from[part + 1]; k++) {
+            fetch(k + 1, 0x40);
+            move(all[k]);
+            if (alone && all[k].shown)
+                show_flat(ram, all[k].node);
+        }
+        if (!alone && left.fetch_sub(1, std::memory_order_acq_rel) == 1) // the last one done: the lists in the pieces' order
+            for (const Held& it : all)
+                if (it.shown)
+                    show_flat(ram, it.node);
     }
 };
 T4R_THREAD_LOCAL NodesBeside s_nodes;
@@ -173,7 +278,7 @@ T4R_THREAD_LOCAL NodesBeside s_nodes;
 
 void node_show_flat(std::span<u8> ram, u32 node) {
     if (s_nodes.holding)
-        return s_nodes.all.push_back(node);
+        return s_nodes.add(node, NodesBeside::kShow);
     nodes_over();
     show_flat(ram, node);
 }
@@ -185,21 +290,23 @@ bool nodes_hold(std::span<u8> ram, StepCall call) {
     if (call != hook_call_f || !side().any() || !dispatch_unwatched() || rd32(ram, 0x357D38) != 4 || rd32(ram, 0x357D3C) != 0xE || state < 10 || state == 0x17 ||
         state == 28)
         return false;
-    it.ram = ram, it.all.clear(), it.moves = 0;
+    it.ram = ram, it.all.clear(), it.weight = 0;
     return it.holding = true;
 }
 
-void nodes_move(u32 node, bool curls) { s_nodes.all.push_back(node | (curls ? NodesBeside::kCurls : NodesBeside::kFalls)), s_nodes.moves++; }
+void nodes_move(u32 node, bool curls) { s_nodes.add(node, curls ? NodesBeside::kCurl : NodesBeside::kFall); }
+void nodes_born(std::span<u8> ram, u32 node) { s_nodes.add(node, NodesBeside::kBirth, sdk::rand_skip(ram, Draws::kDraws)); }
 
 void nodes_start() {
     NodesBeside& it = s_nodes;
     it.holding = false;
-    if (it.moves < it.kFew)
-        return it.work();
+    const u32 n = it.share();
+    if (it.weight < it.kFew)
+        return it.work(0);
     it.going = true;
-    side().start(Side::kNodes, 1, [&it](u32) {
+    side().start(Side::kNodes, n, [&it](u32 part) {
         const ee::Chopping chopping;
-        it.work();
+        it.work(part);
     });
 }
 
@@ -360,55 +467,9 @@ void node_puff(std::span<u8> ram, StepCall call, u32 node) {
 
 void node_fall(std::span<u8> ram, StepCall call, u32 node, Fall kind) {
     const Out out{ram, call};
-    const u32 way = node + 0x90, at = node + 0x50, dim = kind == Fall::flat ? node + 0x70 : node + 0xB4;
+    const u32 at = node + 0x50, dim = kind == Fall::flat ? node + 0x70 : node + 0xB4;
     if (rd16(ram, node + 0x1C) == 0) {
-        wr32(ram, node + 0x64, 0);
-        wr32(ram, node + 0x60, kOne);
-        const F box[3] = {real(ram, way), real(ram, way + 4), real(ram, way + 8)};
-        const F speed = real(ram, way + 0x10), more = real(ram, way + 0x14), wide = real(ram, way + 0x20);
-        const u32 lean = rd32(ram, way + 0x18), turn = rd32(ram, way + 0x1C), weight = rd32(ram, way + 0x2C);
-        const s32 grown = half(ram, way + 0x24), light = half(ram, way + 0x26), longer = half(ram, way + 0x28);
-        if (word(ram, node + 0x18) < 0) { // in a ball, not a box
-            const F k = real(ram, kind == Fall::flat ? 0x355824 : kind == Fall::solid ? 0x355830 : 0x355854);
-            const F a = out.centred() * k, b = out.centred() * k, r = out.centred();
-            const F ca = out.cosine(a), flat = ca * r, y = sine(a, ca) * r;
-            const F cb = out.cosine(b), z = cb * flat, x = sine(b, cb) * flat;
-            put(ram, at, box[0] * x);
-            put(ram, at + 4, box[1] * y);
-            put(ram, at + 8, box[2] * z);
-        } else {
-            for (u32 k = 0; k < 3; k++)
-                put(ram, at + 4 * k, out.centred() * box[k]);
-        }
-        scale3(ram, at, node + 0x40);
-        wr32(ram, node + 0x5C, kOne);
-        const F a = out.centred() * wide + real(ram, node + 0x30), b = out.centred() * wide;
-        along(out, way, a, b, speed + out.centred() * more);
-        // Turned about x, then about y.
-        const auto [s1, c1] = sdk::vu0_sincos(lean);
-        const auto [s2, c2] = sdk::vu0_sincos(turn);
-        const F sx = F::raw(s1), cx = F::raw(c1), sy = F::raw(s2), cy = zero + F::raw(c2), back = zero - sy;
-        std::array<Row, 4> m = {Row{zero + one, zero, zero, zero}, Row{zero, zero + cx, zero + sx, zero}, Row{zero, zero - sx, zero + cx, zero},
-                                Row{zero, zero, zero, one}};
-        for (Row& r : m) {
-            const F x = r[0], z = r[2];
-            r[0] = ee::madd(sy * z, cy, x);
-            r[2] = ee::madd(cy * z, back, x);
-        }
-        const Row v = times(m, row(ram, way));
-        for (u32 k = 0; k < 4; k++)
-            put(ram, way + 4 * k, k < 3 ? v[k] * real(ram, node + 0x40 + 4 * k) : v[k]);
-        wr16(ram, node + 0x86, u16(rd16(ram, node + 0x86) + u32(modulo(s32(out(0x2A2538)), longer + 1))));
-        const F life = num(half(ram, node + 0x86));
-        put(ram, way + 0x10, (num(grown) / num(half(ram, node + 0x6E)) - one) / life);
-        put(ram, way + 0x14, (num(light) - real(ram, node + 0x70)) / life);
-        put(ram, way + 0x18, pictures(ram, node, life));
-        wr32(ram, way + 0x20, weight);
-        put(ram, way + 0x1C, num(half(ram, node + 0x88)));
-        if (kind != Fall::flat)
-            wr32(ram, dim, rd32(ram, node + 0x70));
-        bump(ram, node + 0x1C);
-        bump(ram, node + 0x84);
+        fall_born(ram, node, kind, {sdk::rand_skip(ram, Draws::kDraws)});
     } else if (running(out)) {
         if (!fall_on(ram, node, dim))
             return;

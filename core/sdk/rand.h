@@ -11,6 +11,9 @@ namespace t4r::sdk {
 // The original's 0x2A2538(): state = *(block+0x58) with block = *(0x304B94);
 // state = state * 0x41C64E6D + 0x3039 (low 32 bits), stored back; returns state & 0x7FFFFFFF.
 u32 rand_lcg(std::span<u8> ram);
+constexpr u32 rand_next(u32 state) { return state * 0x41C64E6Du + 0x3039u; } // the draw is its low 31 bits
+u32 rand_skip(std::span<u8> ram, u32 n); // n draws that somebody else makes, from the state it gives back
+u32 rand_unit(u32 r);                    // a draw as rand_float_0_to_1 has it
 
 // The original's 0x2A2528(v): stores v to block+0x58 (the LCG state), with block = *(0x304B94);
 // the seed setter of rand_lcg. The return value (0x30000000) is incidental, callers ignore it.

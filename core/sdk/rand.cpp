@@ -7,15 +7,29 @@ namespace t4r::sdk {
 
 u32 rand_lcg(std::span<u8> ram) {
     const u32 block = rd32(ram, 0x304B94);
-    const u32 next = u32(u64(rd32(ram, block + 0x58)) * 0x41C64E6Dull + 0x3039u);
+    const u32 next = rand_next(rd32(ram, block + 0x58));
     wr32(ram, block + 0x58, next);
     return next & 0x7FFFFFFF;
+}
+
+u32 rand_skip(std::span<u8> ram, u32 n) {
+    const u32 at = rd32(ram, 0x304B94) + 0x58, was = rd32(ram, at);
+    u32 now = was;
+    for (u32 k = 0; k < n; k++)
+        now = rand_next(now);
+    wr32(ram, at, now);
+    return was;
+}
+
+u32 rand_unit(u32 r) { // r / 2^31: nothing to round but what the conversion chops
+    const u32 v = ee::from_int(s32(r));
+    return v ? v - (31u << 23) : 0;
 }
 
 void rand_lcg_seed(std::span<u8> ram, u32 v) { wr32(ram, rd32(ram, 0x304B94) + 0x58, v); }
 
 u32 rand_float_0_to_1(std::span<u8> ram) {
-    return ee::div(ee::from_int(s32(rand_lcg(ram))), 0x4F000000u);
+    return rand_unit(rand_lcg(ram));
 }
 
 s32 rand_pick(std::span<u8> ram, s32 n) {
