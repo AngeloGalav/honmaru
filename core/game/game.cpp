@@ -139,12 +139,12 @@ void Game::forget_pictures() { // they are kept by their RAM address
     layout_ = LayoutRaster{};
 }
 
-void Game::settle() { fight::first_chains_over(), fight::stage_ahead_drop(), fight::cloth_over(), fight::nodes_over(); }
+void Game::settle() { fight::chains_over(), fight::stage_ahead_drop(), fight::cloth_over(), fight::nodes_over(); }
 
 // One frame of the original's loop: the pads, the mode's handler, then the loop's tail.
 void Game::step(u32 pad, std::optional<u32> second) {
     const ee::Chopping chopping;
-    fight::first_chains_over(), fight::stage_ahead_drop(), fight::nodes_over(); // of a frame that was not drawn at all
+    fight::chains_over(), fight::stage_ahead_drop(), fight::nodes_over(); // of a frame that was not drawn at all
     // In a fight the cloth of a frame that was not drawn may still be at a helper; the frame's own steps wait where they need it.
     if (mode() != 4 || rd32(ram_, kState) != 13)
         settle();

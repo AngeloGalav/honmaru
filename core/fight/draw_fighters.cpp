@@ -211,7 +211,7 @@ T4R_THREAD_LOCAL Rigs s_rigs;
 void draw_rigs_beside(gs::ModelSink* const* sink) { s_rigs.beside = sink; }
 
 void draw_rigs_start(std::span<u8> ram) {
-    first_chains_over();
+    chains_over();
     Rigs& it = s_rigs;
     it.ram = ram, it.frame = true, it.n = 0;
     for (u32 p = 0x357958; p != rd32(ram, 0x357960) && it.n < std::size(it.of); p += 4)

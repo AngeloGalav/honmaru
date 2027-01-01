@@ -551,6 +551,7 @@ void fighters_motion_tick(std::span<u8> ram, u32 all, MotionCall call) {
         c(rd32(ram, o + 0x1C), {self, v, arg});
     };
     c(0x2075F8, {});
+    chains_over(); // the last field's, if nobody drew it
     const bool ahead = active(0) && active(1) && second_motion_start(ram, p[1], dispatch_sp(), call);
     for (u32 i = 0; i < 2; i++)
         if (i == 1 && ahead)
@@ -581,7 +582,7 @@ void fighters_motion_tick(std::span<u8> ram, u32 all, MotionCall call) {
         if (i == 1 && beside)
             second_pose_over(ram);
         else if (beside)
-            first_pose(ram, p[0], dispatch_sp());
+            first_pose(ram, p[0]);
         else
             c(0x182B08, {p[i]});
         c(0x193800, {rd32(ram, p[i] + 0xF08), p[i] + 0x660});

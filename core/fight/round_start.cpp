@@ -495,7 +495,7 @@ bool skeletons_start_beside(std::span<u8> ram, u32 f0, u32 f1) {
     const Out out{ram, call};
     out(0x182B08, {f0});
     if (beside)
-        second_pose_over(ram);
+        second_pose_over(ram), chains_over(); // the last of it reads them
     else
         out(0x182B08, {f1});
     for (const u32 f : {f0, f1})

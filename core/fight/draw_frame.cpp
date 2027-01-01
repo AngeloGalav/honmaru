@@ -249,7 +249,7 @@ void lamps_ready(std::span<u8> ram, StepCall call, u32 set, u32 to, u32 sp) {
 void fighters_ready(std::span<u8> ram, StepCall call, u32 sp) {
     const Out out{ram, call};
     if (!s_bones.may)
-        first_chains_over();
+        chains_over();
     u32 at = 0x357958;
     for (u32 i = 0; i < 2; i++)
         if (out(0x215E60, {0x40, i}) != 0 && out(0x215600, {i}) != 0)
