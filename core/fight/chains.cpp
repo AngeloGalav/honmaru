@@ -205,6 +205,25 @@ bool chains_begin(std::span<u8> ram, u32 n0, u32 skel, u32 count, u32 v, u32 sp,
 
 void chains(std::span<u8> ram, u32 n0, u32 skel, u32 count, u32 v, u32 sp, StepCall call) { chains_begin(ram, n0, skel, count, v, sp, call, nullptr); }
 
+u32 chains_split(ByteSpan ram, const Swing& it, u32 least, Swing* to, u32 most) {
+    constexpr u32 kLinks = 256;
+    to[0] = it;
+    if (it.count > kLinks || it.count < 2 * least)
+        return 1;
+    bool joined[kLinks + 1] = {}; // a link before this one and one from here on are parent and child
+    for (u32 i = 0; i < it.count; i++) {
+        const u32 off = rd32(ram, it.n0 + 0x90 * i + 0x80) - it.n0, p = off / 0x90;
+        for (u32 k = std::min(i, p) + 1; p < it.count && k <= std::max(i, p); k++)
+            joined[k] = true;
+    }
+    least = std::max(least, (it.count + most - 1) / most);
+    u32 n = 0;
+    for (u32 k = least; k + least / 2 <= it.count && n + 1 < most; k++)
+        if (!joined[k] && k - to[n].from >= least)
+            to[n].count = k, to[++n] = it, to[n].from = k;
+    return n + 1;
+}
+
 void chains_swing(std::span<u8> ram, const Swing& it) {
     Block w{};
     u32 vf9[4] = {}; // the first link sets it, and who comes after the fighter whose this is has its own
@@ -213,7 +232,7 @@ void chains_swing(std::span<u8> ram, const Swing& it) {
 
 namespace {
 void swing(std::span<u8> ram, const Swing& it, Block& w, u32 vf9[4]) {
-    const auto [n0, skel, count, dyn, floor_y, shown, wind] = it;
+    const auto [n0, skel, count, dyn, floor_y, shown, wind, first] = it;
     w.angle.v[0] = 0;
     {
         const V4 g = scale3(wind, f32(ram, 0x355A0C));
@@ -225,8 +244,8 @@ void swing(std::span<u8> ram, const Swing& it, Block& w, u32 vf9[4]) {
     V4 slot[11] = {};
     auto S = [&](u32 off) -> V4& { return slot[off / 16]; };
 
-    u32 N = n0, L = rd32(ram, skel + 0x1C8);
-    for (u32 i = 0; i < count; i++, N += 0x90, L += 0x60) {
+    u32 N = n0 + 0x90 * first, L = rd32(ram, skel + 0x1C8) + 0x60 * first;
+    for (u32 i = first; i < count; i++, N += 0x90, L += 0x60) {
         const u32 P = rd32(ram, L + 0x50);
         const u32 flags = ram[P + 0x13];
         const u32 PWa = rd32(ram, N + 0x80) + 0x40;

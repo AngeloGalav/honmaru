@@ -26,13 +26,14 @@ struct Pose {
 };
 T4R_THREAD_LOCAL Pose s_pose; // the game's thread's; a job is handed a reference to it, as its own thread may have another
 
-// The chains of both, for a helper each when both are where they are.
+// The chains of both, when both are where they are. A fighter with many is done in parts: the game waits for one a helper is in the middle of, so none is to be long.
 struct Swings {
     std::span<u8> ram;
     u32 sp = 0;
     Swing of[2];
     bool is[2] = {}, going = false; // is: there is something to swing
-    u32 which[2] = {};
+    static constexpr u32 kLeast = 11, kParts = 4; // links in a part; parts of a fighter
+    Swing part[2 * kParts];
 };
 T4R_THREAD_LOCAL Swings s_swings; // the game's thread's, as above
 struct Lane {
@@ -94,13 +95,13 @@ void second_pose_over(std::span<u8>) {
     u32 n = 0;
     for (u32 k = 0; k < 2; k++)
         if (it.is[k])
-            it.which[n++] = k;
+            n += chains_split(it.ram, it.of[k], Swings::kLeast, it.part + n, Swings::kParts);
     if (n == 0)
         return;
     it.going = true;
     side().start(Side::kChains, n, [&it](u32 k) {
         const ee::Chopping chopping;
-        chains_swing(it.ram, it.of[it.which[k]]);
+        chains_swing(it.ram, it.part[k]);
     });
 }
 

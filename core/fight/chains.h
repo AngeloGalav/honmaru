@@ -25,7 +25,10 @@ struct Swing {
     u32 n0, skel, count, dyn, floor; // dyn: there is a last frame to swing from
     bool shown; // the links of kind 1000: else they are nothing
     vec::V4 wind;
+    u32 from = 0; // the first of them to do; `count` is where to stop
 };
+// The same in parts of some `least` links or more, that need nothing of each other: a link hangs on one before it, or on a bone. Gives how many, `most` at most.
+u32 chains_split(ByteSpan ram, const Swing& it, u32 least, Swing* to, u32 most);
 bool chains_begin(std::span<u8> ram, u32 n0, u32 skel, u32 count, u32 v, u32 sp, StepCall call, Swing* later);
 void chains_swing(std::span<u8> ram, const Swing& it); // without the work block and the vf9 the original leaves
 
