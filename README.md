@@ -1,7 +1,7 @@
 # honmaru
 
 **honmaru** (本丸, the keep of a Japanese castle) is an open-source reimplementation of the **Tekken 4** engine
-for modern platforms. It runs on Linux; Windows and PS Vita ports are in the works.
+for modern platforms. It runs on Linux and Windows; a PS Vita port is in the works.
 
 It is not an emulator and not a recompilation: the game's logic has been worked out from the original and written
 again in C++, the way [GT3 Revisited](https://github.com/matt-pulsipher/GT3-revisited) did it for Gran Turismo 3.
@@ -33,16 +33,32 @@ sides, smoothed edges, and modern gamepads.
 
 ## Play it on Linux
 
-You need an x86-64 PC, your disc image, and Docker to build it (nothing else gets installed). There are no
-downloads yet. A graphics card with Vulkan is best; without one the processor draws.
+You need a 64-bit PC with a fairly recent system (glibc 2.38: Ubuntu 24.04, Fedora 39, Debian 13 or newer) and your
+disc image. A graphics card with Vulkan is best; without one the processor draws. Download
+`honmaru-linux-x86_64-<version>.tar.gz` from the [releases](https://github.com/AngeloGalav/honmaru/releases), then:
 
 ```sh
-docker/release.sh        # the first time it also builds the Docker image, which takes a while
-cd build/release/t4r-linux-x86_64-*/
+tar xf honmaru-linux-x86_64-*.tar.gz
+cd honmaru-linux-x86_64-*/
 ./play.sh "/path/to/your/disc.iso"
 ```
 
+## Play it on Windows
+
+You need 64-bit Windows 10 (version 1903) or later. Download and unpack `honmaru-windows-x86_64-<version>.zip` from the
+[releases](https://github.com/AngeloGalav/honmaru/releases), then drop your disc image on `t4r.exe`. So far it has been tried
+in Wine only, not on a real Windows PC.
+
 (The program is called `t4r`, after the project's first name.)
+
+### Build it yourself
+
+With Docker, nothing else gets installed. The first time it also builds the Docker image, which takes a while.
+
+```sh
+docker/release.sh            # Linux:   build/release/honmaru-linux-x86_64-<date>.tar.gz
+docker/release-windows.sh    # Windows: build/release/honmaru-windows-x86_64-<date>.zip
+```
 
 ### Controls
 
@@ -78,8 +94,10 @@ are set when you start it:
 | --- | --- |
 | Linux x86-64 | Playable |
 | PS Vita | Runs on the console, in a repository of its own. The goal is a steady 60 fps; some stages are close, others not yet |
-| Windows | A first build, made on Linux and tried in Wine only: see [docs/dev/WINDOWS.md](docs/dev/WINDOWS.md) |
+| Windows | A first release, made on Linux and tried in Wine only: see [docs/dev/WINDOWS.md](docs/dev/WINDOWS.md) |
 | 3DS | An idea for later |
+
+What is planned after 1.0.0 is in [TODO.md](TODO.md): PAL discs and translations, ultra-wide screens, online play, texture packs, mods.
 
 ## Is it really the same game?
 

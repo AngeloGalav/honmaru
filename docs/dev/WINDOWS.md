@@ -6,7 +6,7 @@ Windows PC is needed to build it. **State: runs in Wine; nobody has started it o
 ## Build it
 
 ```sh
-docker/release-windows.sh    # the zip for players: build/release/t4r-windows-x86_64-<date>.zip
+docker/release-windows.sh    # the zip for players: build/release/honmaru-windows-x86_64-<date>.zip
 ```
 
 While working on it:

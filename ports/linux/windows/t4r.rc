@@ -2,6 +2,8 @@
 #include <winver.h>
 1 RT_MANIFEST "t4r.manifest"
 VS_VERSION_INFO VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
 BEGIN
     BLOCK "StringFileInfo"
     BEGIN
@@ -9,6 +11,7 @@ BEGIN
         BEGIN
             VALUE "FileDescription", "honmaru"
             VALUE "ProductName", "honmaru"
+            VALUE "ProductVersion", "1.0.0"
             VALUE "LegalCopyright", "GNU General Public License, version 3"
         END
     END

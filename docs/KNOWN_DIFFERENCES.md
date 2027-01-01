@@ -1,6 +1,6 @@
 # Known differences from the original
 
-What the build does differently from the PS2 original, as of 2026-12-23 (tried one menu entry at a time).
+What the build does differently from the PS2 original, as of version 1.0.0 (2027-01-01; the menu entries were tried one at a time on 2026-12-23).
 
 ## Modes
 
@@ -30,6 +30,7 @@ The fight is drawn from the display list the ported code builds, on the graphics
 
 ## Platform
 
+- **Windows**: tried in Wine only. A real Windows PC, its graphics drivers, sound and gamepads are not checked yet.
 - **Wide picture** (16:9 by default, 16:10, or the console's 4:3): the stages show more at the sides, the menus and bars keep their shape in the middle, the logos and the story's
   paintings stay 4:3. DISPLAY has the life bars and the films at 4:3 or 16:9. The fight is the same whatever the shape (docs/WIDESCREEN.md). The staff roll and the records screen haven't been looked at in 16:9.
 - The line in the middle of the timer, and in its sign for no limit (its left half drawn as the mirror of the right), is closed on the graphics card (docs/WIDESCREEN.md).

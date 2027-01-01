@@ -1,12 +1,12 @@
 #!/bin/sh
 # Build the Windows zip for players, on Linux: t4r.exe, FFmpeg's DLLs, a README and the known differences, in
-# build/release/t4r-windows-x86_64-<VERSION>.zip.
+# build/release/honmaru-windows-x86_64-<VERSION>.zip.
 # Usage: docker/release-windows.sh   (VERSION=... to stamp a release; output is gitignored under build/)
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(dirname "$HERE")
 VERSION=${VERSION:-$(date -u +%Y%m%d)}
-NAME=t4r-windows-x86_64-$VERSION
+NAME=honmaru-windows-x86_64-$VERSION
 
 "$HERE/windows.sh" sh -c 'cmake -S . -B build/release-tree-windows -G Ninja -DCMAKE_TOOLCHAIN_FILE=/opt/windows.cmake \
   -DCMAKE_BUILD_TYPE=Release -DT4R_PORT=windows && cmake --build build/release-tree-windows --target t4r'
@@ -17,7 +17,7 @@ mkdir -p "$STAGE"
 cp "$REPO/docs/KNOWN_DIFFERENCES.md" "$REPO/THIRD-PARTY-NOTICES.md" "$STAGE/"
 cp "$REPO/LICENSE" "$STAGE/LICENSE.txt"
 cat > "$STAGE/README.txt" <<'TEXT'
-honmaru - a Tekken 4 reimplementation (Windows preview)
+honmaru - a Tekken 4 reimplementation (Windows)
 
 Not an emulator: a native reimplementation of the Tekken 4 engine. It contains no game code or data. You need your
 own image of the disc: the PS2's US release, SLUS-20328.
@@ -25,6 +25,8 @@ own image of the disc: the PS2's US release, SLUS-20328.
 To play: drop the disc image on t4r.exe, or put it (one .iso) in this folder and start t4r.exe.
 You need 64-bit Windows 10 (version 1903) or later. A graphics card with Vulkan is best: its usual driver has it.
 Without one the processor draws, at the console's size.
+The program is not signed, so Windows may ask before it starts it the first time.
+This is the first Windows release. It was tried in Wine only, not on a real Windows PC: please tell us how it goes.
 
 Controls
   Any usual gamepad (Xbox, DualShock, DualSense, Switch Pro, 8BitDo and others). The face buttons go by their place:
@@ -40,7 +42,8 @@ Something wrong? https://github.com/AngeloGalav/honmaru/issues - please add log.
 KNOWN_DIFFERENCES.md lists what is missing or not checked yet.
 
 honmaru is free software under the GNU General Public License, version 3 (LICENSE.txt); its source is at
-https://github.com/AngeloGalav/honmaru. The av*.dll and sw*.dll files are FFmpeg's, under the LGPL: you may replace them.
+https://github.com/AngeloGalav/honmaru. The av*.dll and sw*.dll files are FFmpeg n7.1, unmodified, under the LGPL (licenses): you may replace them;
+their source is at https://git.ffmpeg.org/ffmpeg (tag n7.1) and beside this download.
 Tekken is a trademark of Bandai Namco Entertainment. This project is not affiliated with or endorsed by it.
 TEXT
 # The program and each DLL it needs that isn't Windows' own, from wherever ours are.

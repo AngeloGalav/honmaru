@@ -41,7 +41,7 @@ body:
     attributes:
       label: Which version?
       description: The name of the folder or archive you started it from, or the commit you built.
-      placeholder: t4r-linux-x86_64-20261230, or 3e7abf2
+      placeholder: honmaru-linux-x86_64-1.0.0, or 3e7abf2
     validations:
       required: true
   - type: input

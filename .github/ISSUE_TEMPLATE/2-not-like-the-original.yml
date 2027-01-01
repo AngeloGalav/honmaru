@@ -56,6 +56,6 @@ body:
     attributes:
       label: Version and system
       description: The name of the folder or archive you started it from, or the commit you built; and where you played.
-      placeholder: t4r-linux-x86_64-20261230 on Linux
+      placeholder: honmaru-linux-x86_64-1.0.0 on Linux
     validations:
       required: true
